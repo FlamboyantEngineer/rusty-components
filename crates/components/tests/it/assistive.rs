@@ -25,7 +25,7 @@ use rusty_components::{Board, BoardColumn, GroupBy, Table, TableColumn, TableSlo
 #[cfg(feature = "conversation")]
 use rusty_components::{CommentComposer, MentionCandidate, MentionSearch};
 
-use super::support::Drive as _;
+use super::support::{Drive as _, window_of};
 
 /// Asks `action` of the named control as assistive technology does, and shows the frames after.
 pub(super) fn ask<S>(
@@ -98,9 +98,7 @@ fn assert_adjusts<S>(
 }
 
 fn page<S: 'static>(state: S, show: fn(&mut Ui, &mut S)) -> Harness<'static, S> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(800.0, 500.0))
-        .build_ui_state(show, state);
+    let mut harness = window_of(vec2(800.0, 500.0), state, show);
     harness.run();
     harness
 }
@@ -436,9 +434,7 @@ fn assert_inside(
     (role, label): (Role, &str),
     containers: &[(Role, &str)],
 ) {
-    let mut harness = Harness::builder()
-        .with_size(vec2(800.0, 700.0))
-        .build_ui_state(move |ui, (): &mut ()| show(ui), ());
+    let mut harness = window_of(vec2(800.0, 700.0), (), move |ui, (): &mut ()| show(ui));
     harness.run();
     let chain = around(&harness, role, label);
     let mut outward = chain.iter();

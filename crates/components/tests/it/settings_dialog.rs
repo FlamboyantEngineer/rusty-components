@@ -2,14 +2,14 @@
 //! would.
 
 use egui::{Response, Role, Ui, pos2, vec2};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::{Harness, HarnessBuilder, kittest::Queryable as _};
 use rusty_components::{
-    Button, Input, SelectField, SettingsApplyMode, SettingsDialog, SettingsDialogState,
-    SettingsError, SettingsItem, SettingsPage, SettingsPane, SettingsSection, SettingsView,
-    SettingsViewState, Switch,
+    Button, Input, SelectField, SettingsApplyMode, SettingsDialog, SettingsDialogResponse,
+    SettingsDialogState, SettingsError, SettingsItem, SettingsPage, SettingsPane, SettingsSection,
+    SettingsView, SettingsViewState, Switch,
 };
 
-use super::support::{Drive as _, wheel_event};
+use super::support::{Drive as _, wheel_event, window, window_of};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Values {
@@ -69,17 +69,12 @@ fn view_harness(width: f32, setup: impl FnOnce(&mut ViewLab)) -> Harness<'static
         ..ViewLab::default()
     };
     setup(&mut lab);
-    let mut harness = Harness::builder()
-        .with_size(vec2(width, 520.0))
-        .build_ui_state(
-            |ui, lab: &mut ViewLab| {
-                let response = SettingsView::new("settings", &lab.sections)
-                    .label("Preferences")
-                    .show_with_pages(ui, &mut lab.state, &mut lab.values, control, page);
-                lab.changes.extend(response.changed);
-            },
-            lab,
-        );
+    let mut harness = window_of(vec2(width, 520.0), lab, |ui, lab: &mut ViewLab| {
+        let response = SettingsView::new("settings", &lab.sections)
+            .label("Preferences")
+            .show_with_pages(ui, &mut lab.state, &mut lab.values, control, page);
+        lab.changes.extend(response.changed);
+    });
     harness.run();
     harness
 }
@@ -190,30 +185,42 @@ struct DialogLab {
     values: Values,
     saves: usize,
     closes: usize,
+    refusals: Vec<SettingsError>,
 }
 
-fn dialog_harness(mode: SettingsApplyMode) -> Harness<'static, DialogLab> {
+/// The dialog `draw` shows for `sections`, open in a window of `builder`.
+fn opened(
+    builder: HarnessBuilder<DialogLab>,
+    sections: Vec<SettingsSection>,
+    mut draw: impl FnMut(&mut Ui, &mut DialogLab) -> SettingsDialogResponse + 'static,
+) -> Harness<'static, DialogLab> {
     let mut lab = DialogLab {
-        sections: sections(),
+        sections,
         ..DialogLab::default()
     };
     lab.state.open = true;
-    let mut harness = Harness::builder()
-        .with_size(vec2(1000.0, 760.0))
-        .with_max_steps(12)
-        .build_ui_state(
-            move |ui, lab: &mut DialogLab| {
-                let response =
-                    SettingsDialog::new(("dialog", mode == SettingsApplyMode::Save), &lab.sections)
-                        .apply_mode(mode)
-                        .show(ui.ctx(), &mut lab.state, &mut lab.values, control);
-                lab.saves += usize::from(response.saved);
-                lab.closes += usize::from(response.closed);
-            },
-            lab,
-        );
+    let page = move |ui: &mut Ui, lab: &mut DialogLab| {
+        let response = draw(ui, lab);
+        lab.saves += usize::from(response.saved);
+        lab.closes += usize::from(response.closed);
+        lab.refusals.extend(response.refused);
+    };
+    let mut harness = builder.build_ui_state(page, lab);
     harness.run();
     harness
+}
+
+fn roomy() -> HarnessBuilder<DialogLab> {
+    let size = vec2(1000.0, 760.0);
+    Harness::builder().with_size(size).with_max_steps(12)
+}
+
+fn dialog_harness(mode: SettingsApplyMode) -> Harness<'static, DialogLab> {
+    opened(roomy(), sections(), move |ui, lab| {
+        SettingsDialog::new(("dialog", mode == SettingsApplyMode::Save), &lab.sections)
+            .apply_mode(mode)
+            .show(ui.ctx(), &mut lab.state, &mut lab.values, control)
+    })
 }
 
 // RC-SETTINGS-DIALOG-4.1: a titled dialog with a close button and no footer; changes apply at
@@ -368,18 +375,17 @@ fn stay_returns_the_focus_to_the_control() {
         vec![SettingsSection::new("a", "Alpha").settings(vec![SettingsItem::new("n", "Name")])];
     let mut state = SettingsDialogState::<String>::default();
     state.open = true;
-    let mut harness = Harness::builder()
-        .with_size(vec2(1000.0, 760.0))
-        .build_ui_state(
-            move |ui, (state, value): &mut (SettingsDialogState<String>, String)| {
-                SettingsDialog::new("stay", &sections)
-                    .apply_mode(SettingsApplyMode::Save)
-                    .show(ui.ctx(), state, value, |ui, _, value| {
-                        ui.add(Input::new(value).label("Name"))
-                    });
-            },
-            (state, String::new()),
-        );
+    let mut harness = window_of(
+        vec2(1000.0, 760.0),
+        (state, String::new()),
+        move |ui, (state, value): &mut (SettingsDialogState<String>, String)| {
+            SettingsDialog::new("stay", &sections)
+                .apply_mode(SettingsApplyMode::Save)
+                .show(ui.ctx(), state, value, |ui, _, value| {
+                    ui.add(Input::new(value).label("Name"))
+                });
+        },
+    );
     harness.run_steps(12);
     harness.focus(Role::TextInput, "Name").run_steps(4);
     harness.event(egui::Event::Text("x".to_owned()));
@@ -398,48 +404,24 @@ fn stay_returns_the_focus_to_the_control() {
     assert!(harness.has_focus(Role::TextInput, "Name"));
 }
 
-#[derive(Default)]
-struct CheckedLab {
-    sections: Vec<SettingsSection>,
-    state: SettingsDialogState<Values>,
-    values: Values,
-    saves: usize,
-    refusals: Vec<SettingsError>,
-}
-
 // RC-SETTINGS-DIALOG-4.3: Bluetooth may not turn on with reduced motion; the refusal stays open
 // on the Display page.
-fn checked_harness() -> Harness<'static, CheckedLab> {
-    let mut lab = CheckedLab {
-        sections: sections(),
-        ..CheckedLab::default()
-    };
-    lab.state.open = true;
-    let mut harness = Harness::builder()
-        .with_size(vec2(1000.0, 760.0))
-        .with_max_steps(12)
-        .build_ui_state(
-            move |ui, lab: &mut CheckedLab| {
-                let response = SettingsDialog::new("checked", &lab.sections)
-                    .apply_mode(SettingsApplyMode::Save)
-                    .validate(|draft: &mut Values| {
-                        if draft.bluetooth && draft.motion {
-                            Err(SettingsError::new(
-                                "display",
-                                "Reduced motion needs Bluetooth off.",
-                            ))
-                        } else {
-                            Ok(())
-                        }
-                    })
-                    .show(ui.ctx(), &mut lab.state, &mut lab.values, control);
-                lab.saves += usize::from(response.saved);
-                lab.refusals.extend(response.refused);
-            },
-            lab,
-        );
-    harness.run();
-    harness
+fn checked_harness() -> Harness<'static, DialogLab> {
+    opened(roomy(), sections(), |ui, lab| {
+        SettingsDialog::new("checked", &lab.sections)
+            .apply_mode(SettingsApplyMode::Save)
+            .validate(|draft: &mut Values| {
+                if draft.bluetooth && draft.motion {
+                    Err(SettingsError::new(
+                        "display",
+                        "Reduced motion needs Bluetooth off.",
+                    ))
+                } else {
+                    Ok(())
+                }
+            })
+            .show(ui.ctx(), &mut lab.state, &mut lab.values, control)
+    })
 }
 
 // RC-SETTINGS-DIALOG-4.3: a refused Save keeps the dialog and its draft, opens the named section
@@ -520,22 +502,20 @@ fn controls_without_a_name_of_their_own_stay_apart() {
             SettingsItem::new("region", "Region").wide(wide),
         ])];
         let mut state = SettingsViewState::default();
-        let mut harness = Harness::builder()
-            .with_size(vec2(800.0, 520.0))
-            .build_ui(move |ui| {
-                let _ = SettingsView::new("settings", &sections).show(
-                    ui,
-                    &mut state,
-                    &mut [None::<String>, None],
-                    |ui, setting, values| {
-                        let place = usize::from(setting.id == "region");
-                        SelectField::single("", &mut values[place])
-                            .options(vec![PickerOption::new("a", "Alpha")])
-                            .show(ui)
-                            .response
-                    },
-                );
-            });
+        let mut harness = window(vec2(800.0, 520.0), move |ui| {
+            let _ = SettingsView::new("settings", &sections).show(
+                ui,
+                &mut state,
+                &mut [None::<String>, None],
+                |ui, setting, values| {
+                    let place = usize::from(setting.id == "region");
+                    SelectField::single("", &mut values[place])
+                        .options(vec![PickerOption::new("a", "Alpha")])
+                        .show(ui)
+                        .response
+                },
+            );
+        });
         harness.run();
         for name in ["Language", "Region"] {
             harness.get_by_role_and_label(Role::ComboBox, name);
@@ -545,38 +525,28 @@ fn controls_without_a_name_of_their_own_stay_apart() {
 
 /// A save mode dialog of a long page, a branch and a custom page that switches Reduce motion,
 /// whose Save is always refused for section `refused`.
-fn refusing(refused: &'static str) -> Harness<'static, CheckedLab> {
+fn refusing(refused: &'static str) -> Harness<'static, DialogLab> {
     let settings: Vec<_> = (0..30)
         .map(|n| SettingsItem::new(format!("s{n}"), format!("Setting {n}")))
         .chain([SettingsItem::new("wifi", "Wi-Fi")])
         .collect();
-    let mut lab = CheckedLab {
-        sections: vec![
-            SettingsSection::new("general", "General").settings(settings),
-            SettingsSection::new("device", "Device").children(vec![
-                SettingsSection::new("display", "Display").custom_page(true),
-            ]),
-        ],
-        ..CheckedLab::default()
-    };
-    lab.state.open = true;
-    let mut harness = Harness::builder()
-        .with_size(vec2(1000.0, 700.0))
-        .build_ui_state(
-            move |ui, lab: &mut CheckedLab| {
-                let response = SettingsDialog::new("refusing", &lab.sections)
-                    .apply_mode(SettingsApplyMode::Save)
-                    .validate(|_| Err(SettingsError::new(refused, "Pick another value.")))
-                    .show_with_pages(ui.ctx(), &mut lab.state, &mut lab.values, control, |page| {
-                        let mut motion = page.values().motion;
-                        page.ui().add(Switch::new(&mut motion, "Fewer animations"));
-                        page.values().motion = motion;
-                    });
-                lab.refusals.extend(response.refused);
-            },
-            lab,
-        );
-    harness.run();
+    let sections = vec![
+        SettingsSection::new("general", "General").settings(settings),
+        SettingsSection::new("device", "Device").children(vec![
+            SettingsSection::new("display", "Display").custom_page(true),
+        ]),
+    ];
+    let builder = Harness::builder().with_size(vec2(1000.0, 700.0));
+    let mut harness = opened(builder, sections, move |ui, lab| {
+        SettingsDialog::new("refusing", &lab.sections)
+            .apply_mode(SettingsApplyMode::Save)
+            .validate(|_| Err(SettingsError::new(refused, "Pick another value.")))
+            .show_with_pages(ui.ctx(), &mut lab.state, &mut lab.values, control, |page| {
+                let mut motion = page.values().motion;
+                page.ui().add(Switch::new(&mut motion, "Fewer animations"));
+                page.values().motion = motion;
+            })
+    });
     harness
         .get_by_role_and_label(Role::Switch, "Wi-Fi")
         .scroll_to_me();
@@ -630,25 +600,24 @@ fn a_select_field_reports_its_setting() {
     let sections = [SettingsSection::new("general", "General")
         .settings(vec![SettingsItem::new("language", "Language")])];
     let mut state = SettingsViewState::default();
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 520.0))
-        .build_ui_state(
-            move |ui, (value, changes): &mut (Option<String>, Vec<String>)| {
-                let shown = SettingsView::new("settings", &sections).show(
-                    ui,
-                    &mut state,
-                    value,
-                    |ui, _, value| {
-                        SelectField::single("Tongue", value)
-                            .options(super::support::fruits())
-                            .show(ui)
-                            .response
-                    },
-                );
-                changes.extend(shown.changed);
-            },
-            (None, Vec::new()),
-        );
+    let mut harness = window_of(
+        vec2(900.0, 520.0),
+        (None, Vec::new()),
+        move |ui, (value, changes): &mut (Option<String>, Vec<String>)| {
+            let shown = SettingsView::new("settings", &sections).show(
+                ui,
+                &mut state,
+                value,
+                |ui, _, value| {
+                    SelectField::single("Tongue", value)
+                        .options(super::support::fruits())
+                        .show(ui)
+                        .response
+                },
+            );
+            changes.extend(shown.changed);
+        },
+    );
     harness.run();
     harness.click(Role::ComboBox, "Tongue").run_steps(6);
     harness.click(Role::ListBoxOption, "Cherry").run_steps(6);

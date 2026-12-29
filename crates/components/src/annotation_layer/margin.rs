@@ -7,8 +7,8 @@ use crate::fit::Arrows;
 use std::collections::{BTreeSet, HashMap};
 
 use egui::{
-    Align, CursorIcon, Id, Key, Layout, Modifiers, Pos2, Rect, Response, Role, Sense, Shape,
-    Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
+    CursorIcon, Id, Key, Modifiers, Pos2, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo,
+    pos2, vec2,
 };
 use rusty_theme::Theme;
 
@@ -250,10 +250,8 @@ impl<'a> AnnotationMargin<'a> {
             .clone()
             .unwrap_or_else(|| strings::ANNOTATIONS.to_owned());
         let mut list = ui.new_child(
-            UiBuilder::new()
+            crate::common::column_in(Rect::from_min_size(place.origin, vec2(place.width, 0.0)))
                 .id_salt("annotation-margin")
-                .max_rect(Rect::from_min_size(place.origin, vec2(place.width, 0.0)))
-                .layout(Layout::top_down(Align::Min))
                 .accessibility_role(Role::List)
                 .accessibility_label(label),
         );
@@ -302,10 +300,8 @@ impl<'a> AnnotationMargin<'a> {
                 _ => Sense::CLICK,
             };
             let mut entry = list.new_child(
-                UiBuilder::new()
+                crate::common::column_in(Rect::from_min_size(pos2(x, top), vec2(width, 0.0)))
                     .scope_id(entry_id(key))
-                    .max_rect(Rect::from_min_size(pos2(x, top), vec2(width, 0.0)))
-                    .layout(Layout::top_down(Align::Min))
                     .sense(sense)
                     .accessibility_role(Role::ListItem),
             );
@@ -590,14 +586,11 @@ fn paint_card_frame(
 ) {
     let radius = rusty_theme::radius(theme.tokens.radius);
     if state.orphaned {
-        let mut shapes: Vec<Shape> = Vec::new();
-        crate::field::dashed_frame(
-            &mut shapes,
+        ui.painter().extend(crate::field::dashed_frame(
             rect.expand(OUTLINE_OFFSET + 1.0),
             rusty_theme::radius(theme.tokens.radius + OUTLINE_OFFSET + 1.0),
             Stroke::new(1.0, theme.border_strong()),
-        );
-        ui.painter().extend(shapes);
+        ));
     }
     if focus_visible(response) {
         paint_focus_halo(ui.painter(), rect, radius, theme);

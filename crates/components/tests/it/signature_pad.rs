@@ -12,7 +12,7 @@ use rusty_components::{
     format_signature_svg, without_last_stroke,
 };
 
-use super::support::{Drive as _, primary};
+use super::support::{Drive as _, page_of, primary};
 
 #[derive(Default)]
 struct PadState {
@@ -28,31 +28,28 @@ struct PadState {
 }
 
 fn pad(state: PadState) -> Harness<'static, PadState> {
-    Harness::new_ui_state(
-        |ui, state: &mut PadState| {
-            let mut pad = SignaturePad::new("Signature", &mut state.value)
-                .committed(state.committed.clone())
-                .max_image_size(400)
-                .read_only(state.read_only)
-                .show_restore_button(true);
-            if let Some(modes) = &state.modes {
-                pad = pad.modes(modes);
-            }
-            if let Some((bytes, mime)) = state.offer.take() {
-                pad = pad.offer_image(bytes, mime);
-            }
-            if std::mem::take(&mut state.no_paste) {
-                pad = pad.no_image_pasted();
-            }
-            let response = pad.show(ui);
-            if response.committed {
-                state.commits += 1;
-            }
-            state.uploads += usize::from(response.upload_requested);
-            state.pastes += usize::from(response.paste_requested);
-        },
-        state,
-    )
+    page_of(state, |ui, state: &mut PadState| {
+        let mut pad = SignaturePad::new("Signature", &mut state.value)
+            .committed(state.committed.clone())
+            .max_image_size(400)
+            .read_only(state.read_only)
+            .show_restore_button(true);
+        if let Some(modes) = &state.modes {
+            pad = pad.modes(modes);
+        }
+        if let Some((bytes, mime)) = state.offer.take() {
+            pad = pad.offer_image(bytes, mime);
+        }
+        if std::mem::take(&mut state.no_paste) {
+            pad = pad.no_image_pasted();
+        }
+        let response = pad.show(ui);
+        if response.committed {
+            state.commits += 1;
+        }
+        state.uploads += usize::from(response.upload_requested);
+        state.pastes += usize::from(response.paste_requested);
+    })
 }
 
 /// Draws a stroke across the drawing area through `points`, given as fractions of its size.
@@ -552,7 +549,8 @@ fn a_pad_that_is_gone_leaves_no_image_behind() {
         let bytes = loaders.bytes.lock();
         bytes.iter().map(|loader| loader.byte_size()).sum()
     };
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        (false, None, None),
         |ui, (shown, value, offer): &mut (bool, Option<SignatureValue>, Option<Vec<u8>>)| {
             if *shown {
                 let mut pad = SignaturePad::new("Signature", value)
@@ -564,7 +562,6 @@ fn a_pad_that_is_gone_leaves_no_image_behind() {
                 let _ = pad.show(ui);
             }
         },
-        (false, None, None),
     );
     harness.run();
     let before = held(&harness.ctx);

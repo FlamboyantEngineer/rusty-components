@@ -2,9 +2,11 @@
 
 use crate::common::access;
 use egui::{
-    CornerRadius, Id, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
+    CornerRadius, Galley, Id, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
+    pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
+use std::sync::Arc;
 
 use super::{LinkedLineChart, LinkedMemory, MarkId, MarkKind};
 use crate::chart::XValue;
@@ -19,6 +21,17 @@ struct Row {
     cells: Vec<String>,
     /// A cursor's or marker's row: which, and whether it is permanent.
     line: Option<(MarkId, bool)>,
+}
+
+/// A row that is no line's and has no note: its `first` cell, then the `rest`.
+fn row(key: String, name: String, first: String, rest: impl IntoIterator<Item = String>) -> Row {
+    Row {
+        key,
+        name,
+        note: None,
+        cells: std::iter::once(first).chain(rest).collect(),
+        line: None,
+    }
 }
 
 fn rows(
@@ -43,13 +56,13 @@ fn rows(
     for kind in MarkKind::ALL {
         for line in linked.lines(kind) {
             body.push(Row {
-                key: kind.key(&line.id),
-                name: line.name().to_owned(),
-                note: None,
-                cells: std::iter::once(chart.view.write(line.value))
-                    .chain(reading(line.value))
-                    .collect(),
                 line: Some(((kind, line.id.clone()), line.permanent)),
+                ..row(
+                    kind.key(&line.id),
+                    line.name().to_owned(),
+                    chart.view.write(line.value),
+                    reading(line.value),
+                )
             });
         }
     }
@@ -58,74 +71,66 @@ fn rows(
             continue;
         };
         body.push(Row {
-            key: format!("reference:{}", reference.id),
-            name: reference.label.clone(),
             note: Some("Fixed"),
-            cells: std::iter::once(chart.view.write(value))
-                .chain(reading(value))
-                .collect(),
-            line: None,
+            ..row(
+                format!("reference:{}", reference.id),
+                reference.label.clone(),
+                chart.view.write(value),
+                reading(value),
+            )
         });
     }
     for channel in &chart.channels {
         for point in &channel.points {
-            body.push(Row {
-                key: format!("point:{}:{}", channel.id, point.id),
-                name: point.label.clone(),
-                note: None,
-                cells: std::iter::once(chart.view.write(point.x))
-                    .chain(chart.channels.iter().map(|other| {
-                        if other.id == channel.id {
-                            channel.write(point.y)
-                        } else {
-                            String::new()
-                        }
-                    }))
-                    .collect(),
-                line: None,
+            let cells = chart.channels.iter().map(|other| {
+                if other.id == channel.id {
+                    channel.write(point.y)
+                } else {
+                    String::new()
+                }
             });
+            body.push(row(
+                format!("point:{}:{}", channel.id, point.id),
+                point.label.clone(),
+                chart.view.write(point.x),
+                cells,
+            ));
         }
     }
     let mut footer = Vec::new();
     if let (Some(a), Some(b)) = (linked.cursor("A"), linked.cursor("B")) {
-        footer.push(Row {
-            key: "delta".to_owned(),
-            name: format!("{} − {}", b.name(), a.name()),
-            note: None,
-            cells: std::iter::once(chart.view.write(b.value - a.value))
-                .chain(chart.channels.iter().map(|channel| {
-                    match (
-                        channel.sample_at(a.value, scale),
-                        channel.sample_at(b.value, scale),
-                    ) {
-                        // A difference of named states has no number (RC-CHART-17.4).
-                        _ if channel.states.is_some() => String::new(),
-                        (Some(ra), Some(rb)) => channel.write(rb.y - ra.y),
-                        _ => "No data".to_owned(),
-                    }
-                }))
-                .collect(),
-            line: None,
+        let cells = chart.channels.iter().map(|channel| {
+            match (
+                channel.sample_at(a.value, scale),
+                channel.sample_at(b.value, scale),
+            ) {
+                // A difference of named states has no number (RC-CHART-17.4).
+                _ if channel.states.is_some() => String::new(),
+                (Some(ra), Some(rb)) => channel.write(rb.y - ra.y),
+                _ => "No data".to_owned(),
+            }
         });
+        footer.push(row(
+            "delta".to_owned(),
+            format!("{} − {}", b.name(), a.name()),
+            chart.view.write(b.value - a.value),
+            cells,
+        ));
     }
-    footer.push(Row {
-        key: "peak".to_owned(),
-        name: "Peak-to-peak".to_owned(),
-        note: None,
-        cells: std::iter::once("Visible range".to_owned())
-            .chain(
-                chart
-                    .channels
-                    .iter()
-                    .map(|channel| match channel.peak_to_peak(visible) {
-                        _ if channel.states.is_some() => String::new(),
-                        Some(value) => channel.write(value),
-                        None => "No data".to_owned(),
-                    }),
-            )
-            .collect(),
-        line: None,
-    });
+    let peaks = chart
+        .channels
+        .iter()
+        .map(|channel| match channel.peak_to_peak(visible) {
+            _ if channel.states.is_some() => String::new(),
+            Some(value) => channel.write(value),
+            None => "No data".to_owned(),
+        });
+    footer.push(row(
+        "peak".to_owned(),
+        "Peak-to-peak".to_owned(),
+        "Visible range".to_owned(),
+        peaks,
+    ));
     (body, footer)
 }
 
@@ -222,6 +227,10 @@ pub(super) fn show(
                 CornerRadius::ZERO,
                 theme.surface(),
             );
+            let write = |cell: Rect, text: Arc<Galley>| {
+                let at = pos2(cell.min.x + 8.0, cell.center().y - text.size().y / 2.0);
+                painter.galley(at, text, theme.text());
+            };
             // The header.
             let mut x = rect.min.x;
             for (column, (head, width)) in heads.iter().zip(&widths).enumerate() {
@@ -231,12 +240,7 @@ pub(super) fn show(
                 access::widget_info(&response, &|| {
                     WidgetInfo::labeled(Role::ColumnHeader, true, head)
                 });
-                let text = galley(ui, head, strong.clone());
-                painter.galley(
-                    pos2(cell.min.x + 8.0, cell.center().y - text.size().y / 2.0),
-                    text,
-                    theme.text(),
-                );
+                write(cell, galley(ui, head, strong.clone()));
                 x += width;
             }
             let footer_start = body.len();
@@ -314,12 +318,7 @@ pub(super) fn show(
                         access::widget_info(&response, &|| {
                             WidgetInfo::labeled(Role::Cell, true, text)
                         });
-                        let text = galley(ui, text, regular.clone());
-                        painter.galley(
-                            pos2(cell.min.x + 8.0, cell.center().y - text.size().y / 2.0),
-                            text,
-                            theme.text(),
-                        );
+                        write(cell, galley(ui, text, regular.clone()));
                     }
                     x += width;
                 }

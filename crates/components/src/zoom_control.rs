@@ -36,27 +36,19 @@ fn sorted_levels(levels: &[f64]) -> Vec<f64> {
 /// The level above (`up`) or below `value`, or none past the last or first level: a value
 /// between levels steps to the neighbouring level on that side (RC-ZOOM-CONTROL-1.3).
 pub fn find_next_zoom_level(levels: &[f64], value: f64, up: bool) -> Option<f64> {
-    let levels = sorted_levels(levels);
-    if let Some(exact) = levels
-        .iter()
-        .position(|&level| level.to_bits() == value.to_bits())
-    {
-        return if up {
-            levels.get(exact + 1).copied()
-        } else {
-            exact
-                .checked_sub(1)
-                .and_then(|index| levels.get(index))
-                .copied()
-        };
-    }
+    let finite = levels.iter().copied().filter(|level| level.is_finite());
+    let exact = finite
+        .clone()
+        .any(|level| level.to_bits() == value.to_bits());
+    let room = if exact { 0.0 } else { TOLERANCE };
     if up {
-        levels.into_iter().find(|&level| level > value + TOLERANCE)
+        finite
+            .filter(|level| *level > value + room)
+            .reduce(f64::min)
     } else {
-        levels
-            .into_iter()
-            .rev()
-            .find(|&level| level < value - TOLERANCE)
+        finite
+            .filter(|level| *level < value - room)
+            .reduce(f64::max)
     }
 }
 
@@ -535,6 +527,18 @@ mod tests {
         assert_eq!(find_next_zoom_level(&levels, 137.5, true), Some(150.0));
         assert_eq!(find_next_zoom_level(&levels, 400.0, true), None);
         assert_eq!(find_next_zoom_level(&levels, 25.0, false), None);
+        // Levels in any order, repeated or no numbers, step as the sorted ones do.
+        let mixed = [200.0, f64::NAN, 50.0, 100.0, f64::INFINITY, 100.0];
+        for (value, down, up) in [
+            (100.0, Some(50.0), Some(200.0)),
+            (100.0 + TOLERANCE / 2.0, Some(50.0), Some(200.0)),
+            (120.0, Some(100.0), Some(200.0)),
+            (200.0, Some(100.0), None),
+            (f64::NAN, None, None),
+        ] {
+            assert_eq!(find_next_zoom_level(&mixed, value, false), down, "{value}");
+            assert_eq!(find_next_zoom_level(&mixed, value, true), up, "{value}");
+        }
     }
 
     // RC-ZOOM-CONTROL-1.4: a value between levels is a stop of its own.

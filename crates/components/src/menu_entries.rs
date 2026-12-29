@@ -105,18 +105,14 @@ pub(crate) fn show_entries(menu: &mut Menu<'_>, entries: &[MenuEntry]) -> Option
     for entry in entries {
         match entry {
             MenuEntry::Item(item) => {
-                let mut row = MenuItem::new(item.label.as_str())
+                let row = MenuItem::new(item.label.as_str())
                     .tone(item.tone)
-                    .enabled(item.enabled);
-                if let Some(glyph) = item.glyph {
-                    row = row.glyph(glyph);
-                }
-                if let Some(description) = &item.description {
-                    row = row.description(description.as_str());
-                }
-                if let Some(shortcut) = &item.shortcut {
-                    row = row.shortcut(shortcut.as_str());
-                }
+                    .enabled(item.enabled)
+                    .details(
+                        item.glyph,
+                        item.description.as_deref(),
+                        item.shortcut.as_deref(),
+                    );
                 if menu.add(row).clicked() {
                     if let Some(url) = &item.url {
                         crate::common::press::follow(menu.ui(), url);
@@ -131,10 +127,7 @@ pub(crate) fn show_entries(menu: &mut Menu<'_>, entries: &[MenuEntry]) -> Option
                 glyph,
                 entries,
             } => {
-                let mut row = MenuItem::new(label.as_str());
-                if let Some(glyph) = glyph {
-                    row = row.glyph(*glyph);
-                }
+                let row = MenuItem::new(label.as_str()).details(*glyph, None, None);
                 let (_, inner) = menu.submenu(row, |menu| show_entries(menu, entries));
                 if let Some(Some(id)) = inner {
                     chosen = Some(id);

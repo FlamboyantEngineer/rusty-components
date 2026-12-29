@@ -4,14 +4,16 @@
 use egui::{Event, ImeEvent, Key, Modifiers, accesskit::Role};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    Button, CodeEditor, Combobox, Command, CommandEntry, CommandPalette, DateTimeField, Decimal,
+    CodeEditor, Combobox, Command, CommandEntry, CommandPalette, DateTimeField, Decimal,
     ExpressionField, InlineEdit, InlineTextField, InputGroup, MaskedTextField, NumberField,
     PickerOption, SearchField, SelectField, TagsInput, TextField, Textarea,
 };
 #[cfg(feature = "rich-text")]
 use rusty_components::{RichTextDocument, RichTextEditor};
 
-use super::support::{Drive as _, calendar_button, key_event, preedit};
+use super::support::{
+    Drive as _, calendar_button, key_event, key_up, page_of, preedit, record_buttons,
+};
 
 /// What two fields of one kind hold and reported.
 #[derive(Default)]
@@ -42,16 +44,13 @@ fn cut_a_composition_off(harness: &mut Harness<'_, Pair>) {
 // RC-FIELD-6.2: a composition that a press on another field cut off holds no key of that field.
 #[test]
 fn a_composition_cut_off_leaves_the_other_text_field_its_keys() {
-    let mut harness = Harness::new_ui_state(
-        |ui, pair: &mut Pair| {
-            let [a, b] = &mut pair.values;
-            for (name, value) in [("A", a), ("B", b)] {
-                let edit = TextField::new(name, value).show(ui);
-                pair.reported.extend(edit.committed);
-            }
-        },
-        Pair::default(),
-    );
+    let mut harness = page_of(Pair::default(), |ui, pair| {
+        let [a, b] = &mut pair.values;
+        for (name, value) in [("A", a), ("B", b)] {
+            let edit = TextField::new(name, value).show(ui);
+            pair.reported.extend(edit.committed);
+        }
+    });
     cut_a_composition_off(&mut harness);
     harness.state_mut().reported.clear();
     harness.press(Key::Enter).run();
@@ -78,36 +77,27 @@ fn a_composition_cut_off_ends_in_every_field() {
         harness.press(Key::Enter).run();
         harness.state().reported.clone()
     }
-    let mut search = Harness::new_ui_state(
-        |ui, pair: &mut Pair| {
-            let [a, b] = &mut pair.values;
-            for (name, value) in [("A", a), ("B", b)] {
-                let search = SearchField::new(name, value).show(ui);
-                pair.reported.extend(search.submitted);
-            }
-        },
-        Pair::default(),
-    );
+    let mut search = page_of(Pair::default(), |ui, pair| {
+        let [a, b] = &mut pair.values;
+        for (name, value) in [("A", a), ("B", b)] {
+            let search = SearchField::new(name, value).show(ui);
+            pair.reported.extend(search.submitted);
+        }
+    });
     assert_eq!(back_and_enter(&mut search).len(), 1);
-    let mut inline = Harness::new_ui_state(
-        |ui, pair: &mut Pair| {
-            for name in ["A", "B"] {
-                let edit = InlineTextField::new(name, "").show(ui);
-                pair.reported.extend(edit.committed);
-            }
-        },
-        Pair::default(),
-    );
+    let mut inline = page_of(Pair::default(), |ui, pair| {
+        for name in ["A", "B"] {
+            let edit = InlineTextField::new(name, "").show(ui);
+            pair.reported.extend(edit.committed);
+        }
+    });
     assert_eq!(back_and_enter(&mut inline).len(), 1);
-    let mut tags = Harness::new_ui_state(
-        |ui, pair: &mut Pair| {
-            let [a, b] = &mut pair.tags;
-            for (name, value) in [("A", a), ("B", b)] {
-                TagsInput::new(name, value).show(ui);
-            }
-        },
-        Pair::default(),
-    );
+    let mut tags = page_of(Pair::default(), |ui, pair| {
+        let [a, b] = &mut pair.tags;
+        for (name, value) in [("A", a), ("B", b)] {
+            TagsInput::new(name, value).show(ui);
+        }
+    });
     back_and_enter(&mut tags);
     assert_eq!(tags.state().tags[0].len(), 1);
 }
@@ -169,7 +159,7 @@ fn word_keys_at_the_end_of_right_to_left_text_are_safe() {
         },
     ];
     for show in shows {
-        let mut harness = Harness::new_ui_state(show, String::new());
+        let mut harness = page_of(String::new(), show);
         // The scripts need no font here: their layout miscounts without one too.
         harness
             .ctx
@@ -205,13 +195,7 @@ fn press(key: Key) -> Event {
 }
 
 fn release(key: Key) -> Event {
-    Event::Key {
-        key,
-        physical_key: None,
-        pressed: false,
-        repeat: false,
-        modifiers: Modifiers::NONE,
-    }
+    key_up(key, Modifiers::NONE)
 }
 
 fn focus_text<S>(harness: &mut Harness<'_, S>) {
@@ -228,14 +212,11 @@ fn palette() -> Harness<'static, Vec<String>> {
         .into_iter()
         .map(|label| Command::new(label, label).into())
         .collect();
-    let mut harness = Harness::new_ui_state(
-        move |ui, ran: &mut Vec<String>| {
-            let mut open = true;
-            let palette = CommandPalette::new("commands", &entries).show(ui.ctx(), &mut open);
-            ran.extend(palette.action);
-        },
-        Vec::new(),
-    );
+    let mut harness = page_of(Vec::new(), move |ui, ran: &mut Vec<String>| {
+        let mut open = true;
+        let palette = CommandPalette::new("commands", &entries).show(ui.ctx(), &mut open);
+        ran.extend(palette.action);
+    });
     harness.run();
     harness
 }
@@ -264,31 +245,25 @@ fn fruits() -> Vec<PickerOption> {
 }
 
 fn combobox() -> Harness<'static, Option<String>> {
-    let mut harness = Harness::new_ui_state(
-        |ui, value: &mut Option<String>| {
-            Combobox::single("fruit", value)
-                .label("Fruit")
-                .default_items(fruits())
-                .auto_highlight(true)
-                .show(ui);
-        },
-        None,
-    );
+    let mut harness = page_of(None, |ui, value: &mut Option<String>| {
+        Combobox::single("fruit", value)
+            .label("Fruit")
+            .default_items(fruits())
+            .auto_highlight(true)
+            .show(ui);
+    });
     harness.run();
     harness.focus(Role::EditableComboBox, "Fruit").run();
     harness
 }
 
 fn filtered_select() -> Harness<'static, Option<String>> {
-    let mut harness = Harness::new_ui_state(
-        |ui, value: &mut Option<String>| {
-            SelectField::single("Fruit", value)
-                .options(fruits())
-                .filterable(true)
-                .show(ui);
-        },
-        None,
-    );
+    let mut harness = page_of(None, |ui, value: &mut Option<String>| {
+        SelectField::single("Fruit", value)
+            .options(fruits())
+            .filterable(true)
+            .show(ui);
+    });
     harness.run();
     harness.click(Role::ComboBox, "Fruit").run();
     harness
@@ -313,7 +288,8 @@ fn letters_and_enter_in_one_frame_choose_the_typed_option() {
 // RC-FIELD-6.1: a code editor that submits and an expression field keep the Enter after a letter.
 #[test]
 fn letters_and_enter_in_one_frame_submit_the_code() {
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        Default::default(),
         |ui, (source, sent): &mut (String, Vec<String>)| {
             let editor = CodeEditor::new(source)
                 .label("Text")
@@ -322,16 +298,15 @@ fn letters_and_enter_in_one_frame_submit_the_code() {
                 .show(ui);
             sent.extend(editor.submitted);
         },
-        Default::default(),
     );
     focus_text(&mut harness);
     one_frame(&mut harness, [text_event("i"), press(Key::Enter)]);
     assert_eq!(harness.state().1, ["i"]);
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        Default::default(),
         |ui, (source, sent): &mut (String, Vec<String>)| {
             sent.extend(ExpressionField::new("Area", source).show(ui).committed);
         },
-        Default::default(),
     );
     focus_text(&mut harness);
     one_frame(&mut harness, [text_event("i"), press(Key::Enter)]);
@@ -342,10 +317,9 @@ fn letters_and_enter_in_one_frame_submit_the_code() {
 #[test]
 fn deletions_in_one_frame_all_count_in_a_masked_field() {
     for (count, left) in [(1, "1234"), (2, "123"), (3, "12"), (4, "1"), (7, "")] {
-        let mut harness = Harness::new_ui_state(
-            |ui, value: &mut String| drop(MaskedTextField::new("Code", value, "999-999").show(ui)),
-            "12345".to_owned(),
-        );
+        let mut harness = page_of("12345".to_owned(), |ui, value: &mut String| {
+            drop(MaskedTextField::new("Code", value, "999-999").show(ui));
+        });
         focus_text(&mut harness);
         one_frame(&mut harness, [press(Key::End)]);
         one_frame(&mut harness, vec![press(Key::Backspace); count]);
@@ -374,10 +348,9 @@ fn keys_inside_a_composition_belong_to_the_input_method() {
     composed(&mut harness, "ban", Key::Enter);
     assert_eq!(harness.state(), &None);
     for key in [Key::Enter, Key::ArrowUp] {
-        let mut harness = Harness::new_ui_state(
-            |ui, value: &mut Option<Decimal>| drop(NumberField::new("Count", value).show(ui)),
-            None,
-        );
+        let mut harness = page_of(None, |ui, value: &mut Option<Decimal>| {
+            drop(NumberField::new("Count", value).show(ui));
+        });
         focus_text(&mut harness);
         composed(&mut harness, "12", key);
         assert_eq!(harness.state(), &None, "{key:?}");
@@ -395,19 +368,15 @@ struct Records {
 
 /// A list of the two records before a form that shows one of them.
 fn records(form: impl Fn(&mut egui::Ui, &mut Records) + 'static) -> Harness<'static, Records> {
-    let mut harness = Harness::new_ui_state(
-        move |ui, state: &mut Records| {
-            for (index, name) in ["First", "Second"].into_iter().enumerate() {
-                if ui.add(Button::new(name)).clicked() {
-                    state.shown = index;
-                }
-            }
-            form(ui, state);
-        },
+    let mut harness = page_of(
         Records {
             texts: ["alpha".into(), "beta".into()],
             numbers: [Some(Decimal::from(5)), Some(Decimal::from(5))],
             ..Records::default()
+        },
+        move |ui, state| {
+            record_buttons(ui, &mut state.shown);
+            form(ui, state);
         },
     );
     harness.run();
@@ -497,7 +466,7 @@ struct Pages {
 }
 
 #[cfg(feature = "rich-text")]
-fn document(text: &str) -> RichTextDocument {
+pub(super) fn document(text: &str) -> RichTextDocument {
     let read = RichTextDocument::from_json(serde_json::json!({
         "type": "doc",
         "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": text }] }],
@@ -517,21 +486,17 @@ fn text_of(document: &RichTextDocument) -> String {
 }
 
 fn start(form: impl Fn(&mut egui::Ui, &mut Pages) + 'static) -> Harness<'static, Pages> {
-    let mut harness = Harness::new_ui_state(
-        move |ui, state: &mut Pages| {
-            for (index, name) in ["First", "Second"].into_iter().enumerate() {
-                if ui.add(Button::new(name)).clicked() {
-                    state.shown = index;
-                }
-            }
-            form(ui, state);
-        },
+    let mut harness = page_of(
         Pages {
             shown: 0,
             #[cfg(feature = "rich-text")]
             documents: ["alpha", "beta"].map(document),
             dates: ["2026-03-05", "2026-04-06"].map(|date| Some(date.to_owned())),
             commits: Vec::new(),
+        },
+        move |ui, state| {
+            record_buttons(ui, &mut state.shown);
+            form(ui, state);
         },
     );
     harness.run();

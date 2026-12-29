@@ -5,9 +5,8 @@ const positions = {
   shadcn: { reply: [270, 645] },
 };
 
-export default async function interact(page, lab) {
+export default async function interact(page, lab, flavor) {
   if (lab !== 'comment-thread') return;
-  const flavor = page.url().includes('flavor=shadcn') ? 'shadcn' : 'reference';
   await page.mouse.click(...positions[flavor].reply);
   await page.keyboard.type('Thanks @c');
   await page.waitForTimeout(400);

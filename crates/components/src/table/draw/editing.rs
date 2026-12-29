@@ -3,10 +3,10 @@
 
 use std::cell::RefCell;
 
-use egui::{Align, Key, Layout, Rect, Ui, UiBuilder, vec2};
+use egui::{Key, Rect, Ui, vec2};
 use rusty_theme::Size;
 
-use super::{Part, Run, Spot};
+use super::{Run, Spot};
 use crate::common::{layer::painter_over, take_escape_key};
 use crate::{
     Input,
@@ -119,16 +119,12 @@ impl<T> Run<'_, '_, T> {
     ) {
         let (Some(column), Some(row), Some(editing)) = (
             self.data_column(lane),
-            self.node(at).map(|node| node.row),
+            self.row_at(at),
             self.memory.editing.clone(),
         ) else {
             return;
         };
-        let spot = Spot {
-            row: at + 1,
-            lane: Some(lane),
-            part: Part::Cell,
-        };
+        let spot = Spot::at(at + 1, Some(lane));
         if column.custom_editor {
             self.custom_editor(ui, (row, column), editing, spot, rect, cell);
         } else {
@@ -161,11 +157,9 @@ impl<T> Run<'_, '_, T> {
             check: &check,
             end: RefCell::new(None),
         };
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .max_rect(rect.shrink2(vec2(EDITING_PADDING, 0.0)))
-                .layout(Layout::left_to_right(Align::Center)),
-        );
+        let mut child = ui.new_child(crate::common::row_in(
+            rect.shrink2(vec2(EDITING_PADDING, 0.0)),
+        ));
         cell(&mut child, row, TableSlot::Editor(&editor));
         let drawn = child.min_rect().union(rect);
         let focused = ui.memory(egui::Memory::focused);
@@ -218,11 +212,7 @@ impl<T> Run<'_, '_, T> {
             Size::Md
         };
         let inner = rect.shrink2(vec2(EDITING_PADDING, 0.0));
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .max_rect(inner)
-                .layout(Layout::left_to_right(Align::Center)),
-        );
+        let mut child = ui.new_child(crate::common::row_in(inner));
         let response = child.add(
             Input::new(&mut editing.text)
                 .label(column.header.clone())

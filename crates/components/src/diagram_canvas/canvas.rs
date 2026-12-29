@@ -680,9 +680,11 @@ fn paint_node_box(
         painter.rect_filled(screen, corner, fill);
     }
     if source {
-        let mut shapes = Vec::new();
-        crate::field::dashed_frame(&mut shapes, screen, corner, Stroke::new(1.0, border));
-        painter.extend(shapes);
+        painter.extend(crate::field::dashed_frame(
+            screen,
+            corner,
+            Stroke::new(1.0, border),
+        ));
     } else if !state.bare {
         painter.rect_stroke(screen, corner, Stroke::new(1.0, border), StrokeKind::Inside);
     }
@@ -717,12 +719,9 @@ fn node_content(
         viewport: view.rect.intersect(ui.clip_rect()),
     };
     if let Some(content) = state.content.as_deref_mut() {
-        child.scope_builder(
-            UiBuilder::new()
-                .max_rect(inner)
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-            |ui| content(ui, node, node_state),
-        );
+        child.scope_builder(crate::common::column_in(inner), |ui| {
+            content(ui, node, node_state);
+        });
     } else if child.is_rect_visible(screen) {
         let node_font = theme.font(theme.tokens.font_size_md * view.scale, Weight::Regular);
         let job =

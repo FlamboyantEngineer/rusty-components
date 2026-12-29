@@ -4,8 +4,7 @@ export const outline = true;
 
 const triggers = { reference: [354, 892], shadcn: [354, 910] };
 
-export default async function interact(page) {
-  const flavor = page.url().includes('flavor=shadcn') ? 'shadcn' : 'reference';
+export default async function interact(page, _lab, flavor) {
   await page.mouse.click(...triggers[flavor]);
   await page.waitForTimeout(500);
 }

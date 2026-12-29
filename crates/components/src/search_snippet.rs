@@ -184,15 +184,6 @@ fn collapse_spaces(parts: [&str; 4]) -> [String; 4] {
     })
 }
 
-/// Clamps `offset` into `source` on a character boundary.
-fn clamp_offset(source: &str, offset: usize) -> usize {
-    let mut offset = offset.min(source.len());
-    while !source.is_char_boundary(offset) {
-        offset -= 1;
-    }
-    offset
-}
-
 /// Builds the one-line snippet that shows `matched` (byte offsets into `source`) in its context:
 /// whole words before and after it, within `context` characters, every run of white space
 /// written as one space, and flags for where text was left out. A word too long to keep whole is
@@ -202,8 +193,8 @@ pub fn build_search_snippet(
     matched: Range<usize>,
     context: SnippetContext,
 ) -> SearchSnippet {
-    let start = clamp_offset(source, matched.start);
-    let end = clamp_offset(source, matched.end).max(start);
+    let start = source.floor_char_boundary(matched.start);
+    let end = source.floor_char_boundary(matched.end).max(start);
     let mut snippet_start = start;
     let mut snippet_end = end;
     let mut near_start = start;

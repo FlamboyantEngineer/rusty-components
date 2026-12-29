@@ -55,97 +55,60 @@ pub(crate) struct RenderKey {
     pub turns: Turns,
 }
 
-/// Work for the engine, tagged with the document lifetime it belongs to.
-enum Job {
-    Open {
-        lifetime: u64,
-        bytes: Arc<[u8]>,
-        password: Option<String>,
-    },
-    Render {
-        lifetime: u64,
-        key: RenderKey,
-    },
-    Text {
-        lifetime: u64,
-        page: usize,
-    },
-    /// The bytes of a file the document carries, from its embedded file stream.
-    File {
-        lifetime: u64,
-        stream: ObjectIdentifier,
-    },
+/// The document an engine works on, to open it, and again on another worker.
+struct Open {
+    lifetime: u64,
+    bytes: Arc<[u8]>,
+    password: Option<String>,
 }
 
-/// Which work a job is.
-#[cfg(not(target_arch = "wasm32"))]
+/// Work on the open document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Work {
     Open,
     Render(RenderKey),
     Text(usize),
+    /// The bytes of a file the document carries, from its embedded file stream.
     File(ObjectIdentifier),
+}
+
+/// Work for the engine, with the document it belongs to.
+struct Job {
+    work: Work,
+    open: Arc<Open>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Work {
-    fn of(job: &Job) -> Self {
-        match job {
-            Job::Open { .. } => Self::Open,
-            Job::Render { key, .. } => Self::Render(*key),
-            Job::Text { page, .. } => Self::Text(*page),
-            Job::File { stream, .. } => Self::File(*stream),
-        }
-    }
-
-    fn done(done: &Done) -> Self {
-        match done {
-            Done::Opened { .. } => Self::Open,
-            Done::Rendered { key, .. } => Self::Render(*key),
-            Done::Text { page, .. } => Self::Text(*page),
-            Done::File { stream, .. } => Self::File(*stream),
-        }
-    }
-
-    fn job(self, open: &Open) -> Job {
-        let lifetime = open.lifetime;
-        match self {
-            Self::Open => Job::Open {
-                lifetime,
-                bytes: Arc::clone(&open.bytes),
-                password: open.password.clone(),
-            },
-            Self::Render(key) => Job::Render { lifetime, key },
-            Self::Text(page) => Job::Text { lifetime, page },
-            Self::File(stream) => Job::File { lifetime, stream },
+    /// The work `answer` answers.
+    fn answered(answer: &Answer) -> Self {
+        match answer {
+            Answer::Opened(_) => Self::Open,
+            Answer::Rendered { key, .. } => Self::Render(*key),
+            Answer::Text { page, .. } => Self::Text(*page),
+            Answer::File { stream, .. } => Self::File(*stream),
         }
     }
 
     /// What the work ends as when the engine gives up on it.
-    fn failed(self, lifetime: u64) -> Done {
+    fn failed(self) -> Answer {
         match self {
-            Self::Open => Done::Opened {
-                lifetime,
-                result: Err(OpenError::Invalid(
-                    "the document takes too long to read".to_owned(),
-                )),
-            },
-            Self::Render(key) => Done::Rendered {
-                lifetime,
+            Self::Open => Answer::Opened(Err(OpenError::Invalid(
+                "the document takes too long to read".to_owned(),
+            ))),
+            Self::Render(key) => Answer::Rendered {
                 key,
                 missing_maps: BTreeSet::new(),
                 result: Err(format!("page {} takes too long to draw", key.page + 1)),
             },
-            Self::Text(page) => Done::Text {
-                lifetime,
+            Self::Text(page) => Answer::Text {
                 page,
                 result: Err(format!(
                     "the text of page {} takes too long to read",
                     page + 1
                 )),
             },
-            Self::File(stream) => Done::File {
-                lifetime,
+            Self::File(stream) => Answer::File {
                 stream,
                 result: Err("the file takes too long to read".to_owned()),
             },
@@ -153,17 +116,19 @@ impl Work {
     }
 }
 
-/// What the engine finished.
-pub(crate) enum Done {
+/// What the engine finished, tagged with the document lifetime it belongs to.
+pub(crate) struct Done {
+    pub lifetime: u64,
+    pub answer: Answer,
+}
+
+/// What some work came to.
+pub(crate) enum Answer {
     /// A document opened, with each page's size in points as displayed and its links,
     /// destinations and outline, or did not.
-    Opened {
-        lifetime: u64,
-        result: Result<(Vec<Vec2>, Navigation), OpenError>,
-    },
+    Opened(Result<(Vec<Vec2>, Navigation), OpenError>),
     /// A page was drawn, or failed to.
     Rendered {
-        lifetime: u64,
         key: RenderKey,
         /// The predefined character maps its fonts name and this build does not have.
         missing_maps: BTreeSet<String>,
@@ -171,14 +136,12 @@ pub(crate) enum Done {
     },
     /// A page's text was read, or could not be.
     Text {
-        lifetime: u64,
         page: usize,
         result: Result<Arc<PageText>, String>,
     },
     /// The bytes of a file the document carries were read, or could not be
     /// (RC-PDF-VIEWER-12.1).
     File {
-        lifetime: u64,
         stream: ObjectIdentifier,
         result: Result<Arc<[u8]>, String>,
     },
@@ -198,85 +161,57 @@ struct Worker {
 }
 
 impl Worker {
-    fn run(&mut self, job: Job, wanted: &Mutex<Wanted>) -> Option<Done> {
-        match job {
-            Job::Open {
-                lifetime,
-                bytes,
-                password,
-            } => {
-                let current = wanted
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .lifetime;
-                if current != lifetime {
-                    return None;
-                }
+    /// Does the job, unless its document is no longer the one open or its drawing no longer wanted.
+    fn run(&mut self, Job { work, open }: Job, wanted: &Mutex<Wanted>) -> Option<Done> {
+        {
+            let wanted = lock(wanted);
+            if wanted.lifetime != open.lifetime
+                || matches!(&work, Work::Render(key) if !wanted.keys.contains(key))
+            {
+                return None;
+            }
+        }
+        let pdf = (self.document.as_ref())
+            .filter(|(lifetime, _)| *lifetime == open.lifetime)
+            .map(|(_, pdf)| Arc::clone(pdf));
+        let answer = match work {
+            Work::Open => {
                 self.document = None;
-                let result = guard(|| read_document(bytes, password.as_deref()))
+                let read = || read_document(Arc::clone(&open.bytes), open.password.as_deref());
+                let result = guard(read)
                     .unwrap_or_else(|| {
                         Err(OpenError::Invalid(
                             "the document could not be read".to_owned(),
                         ))
                     })
                     .map(|(pdf, sizes, navigation)| {
-                        self.document = Some((lifetime, Arc::new(pdf)));
+                        self.document = Some((open.lifetime, Arc::new(pdf)));
                         (sizes, navigation)
                     });
-                Some(Done::Opened { lifetime, result })
+                Answer::Opened(result)
             }
-            Job::Render { lifetime, key } => {
-                {
-                    let wanted = wanted.lock().unwrap_or_else(PoisonError::into_inner);
-                    if wanted.lifetime != lifetime || !wanted.keys.contains(&key) {
-                        return None;
-                    }
-                }
-                let (open_lifetime, pdf) = self.document.as_ref()?;
-                if *open_lifetime != lifetime {
-                    return None;
-                }
+            Work::Render(key) => {
                 let missing = MissingMaps::default();
-                let result = render(pdf, key, &missing);
-                Some(Done::Rendered {
-                    lifetime,
+                let result = render(&*pdf?, key, &missing);
+                Answer::Rendered {
                     key,
                     missing_maps: std::mem::take(&mut lock(&missing)),
                     result,
-                })
-            }
-            Job::Text { lifetime, page } => {
-                let current = wanted
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .lifetime;
-                let (open_lifetime, pdf) = self.document.as_ref()?;
-                if current != lifetime || *open_lifetime != lifetime {
-                    return None;
                 }
-                let result = read_text(pdf, page).map(Arc::new);
-                Some(Done::Text {
-                    lifetime,
-                    page,
-                    result,
-                })
             }
-            Job::File { lifetime, stream } => {
-                let current = wanted
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .lifetime;
-                let (open_lifetime, pdf) = self.document.as_ref()?;
-                if current != lifetime || *open_lifetime != lifetime {
-                    return None;
-                }
-                Some(Done::File {
-                    lifetime,
-                    stream,
-                    result: read_file(pdf, stream),
-                })
-            }
-        }
+            Work::Text(page) => Answer::Text {
+                page,
+                result: read_text(&*pdf?, page).map(Arc::new),
+            },
+            Work::File(stream) => Answer::File {
+                stream,
+                result: read_file(&*pdf?, stream),
+            },
+        };
+        Some(Done {
+            lifetime: open.lifetime,
+            answer,
+        })
     }
 }
 
@@ -480,10 +415,13 @@ struct Asked {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Asked {
-    /// `job`, asked for by the window `ctx` draws.
-    fn of(ctx: &Context, job: Job) -> Self {
+    /// `work` on the document `open`, asked for by the window `ctx` draws.
+    fn of(ctx: &Context, work: Work, open: &Arc<Open>) -> Self {
         Self {
-            job,
+            job: Job {
+                work,
+                open: Arc::clone(open),
+            },
             ctx: ctx.clone(),
             window: ctx.viewport_id(),
         }
@@ -521,7 +459,7 @@ impl Thread {
             .spawn(move || {
                 let mut worker = Worker::default();
                 while let Ok(Asked { job, ctx, window }) = incoming.recv() {
-                    lock(&own).current = Some((Instant::now(), Work::of(&job)));
+                    lock(&own).current = Some((Instant::now(), job.work));
                     // The time limit runs from here: the next poll sees it, and wakes again
                     // when it is over (RC-PDF-VIEWER-1.9).
                     ctx.request_repaint_of(window);
@@ -560,14 +498,6 @@ fn lock<T>(held: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     held.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The document an engine works on, to open it again on another worker.
-#[cfg(not(target_arch = "wasm32"))]
-struct Open {
-    lifetime: u64,
-    bytes: Arc<[u8]>,
-    password: Option<String>,
-}
-
 /// Opens documents and draws pages away from the frame that asked, and hands the results back. It
 /// holds a worker only from the first document it opens until it is released, and leaves one that
 /// is busy with work nobody waits for or that takes too long (RC-PDF-VIEWER-1.9).
@@ -576,8 +506,7 @@ pub(crate) struct Engine {
     wanted: Arc<Mutex<Wanted>>,
     #[cfg(not(target_arch = "wasm32"))]
     thread: Option<Thread>,
-    #[cfg(not(target_arch = "wasm32"))]
-    open: Option<Open>,
+    open: Option<Arc<Open>>,
     /// The work asked for and not answered.
     #[cfg(not(target_arch = "wasm32"))]
     waiting: Vec<Work>,
@@ -600,14 +529,27 @@ impl Engine {
         let Some(open) = &self.open else {
             return;
         };
-        match &self.thread {
-            // A worker that hung up answers nothing: the work fails at once.
-            Some(thread) if thread.jobs.send(Asked::of(ctx, work.job(open))).is_err() => {
-                self.given_up.push(work.failed(open.lifetime));
-            }
-            Some(_) => self.waiting.push(work),
-            // No worker could take over from the last one.
-            None => self.given_up.push(work.failed(open.lifetime)),
+        let sent = |thread: &Thread| thread.jobs.send(Asked::of(ctx, work, open)).is_ok();
+        if self.thread.as_ref().is_some_and(sent) {
+            self.waiting.push(work);
+        } else {
+            // A worker that hung up answers nothing, and none could take over from the last one:
+            // the work fails at once.
+            self.given_up.push(Done {
+                lifetime: open.lifetime,
+                answer: work.failed(),
+            });
+        }
+    }
+
+    /// Asks for work on the open document, for the next poll; without one there is nothing to do.
+    #[cfg(target_arch = "wasm32")]
+    fn submit(&mut self, _: &Context, work: Work) {
+        if let Some(open) = &self.open {
+            self.queue.push_back(Job {
+                work,
+                open: Arc::clone(open),
+            });
         }
     }
 
@@ -621,35 +563,30 @@ impl Engine {
         password: Option<String>,
     ) {
         self.start(lifetime);
+        self.open = Some(Arc::new(Open {
+            lifetime,
+            bytes,
+            password,
+        }));
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.waiting.clear();
             self.given_up.clear();
-            self.open = Some(Open {
-                lifetime,
-                bytes,
-                password,
-            });
             // A worker still on an earlier document would keep this one waiting: another takes it.
             let busy = |thread: &Thread| lock(&thread.status).current.is_some();
             self.thread.take_if(|thread| busy(thread));
             if let Err(error) = self.begin(ctx) {
-                self.given_up.push(Done::Opened {
+                self.given_up.push(Done {
                     lifetime,
-                    result: Err(OpenError::Invalid(error.to_string())),
+                    answer: Answer::Opened(Err(OpenError::Invalid(error.to_string()))),
                 });
                 ctx.request_repaint();
             }
         }
         #[cfg(target_arch = "wasm32")]
         {
-            let _ = ctx;
             self.queue.clear();
-            self.queue.push_back(Job::Open {
-                lifetime,
-                bytes,
-                password,
-            });
+            self.submit(ctx, Work::Open);
         }
     }
 
@@ -659,12 +596,7 @@ impl Engine {
         let Some(open) = &self.open else {
             return Ok(());
         };
-        let sent = |thread: &Thread| {
-            thread
-                .jobs
-                .send(Asked::of(ctx, Work::Open.job(open)))
-                .is_ok()
-        };
+        let sent = |thread: &Thread| thread.jobs.send(Asked::of(ctx, Work::Open, open)).is_ok();
         if self.thread.as_ref().is_some_and(sent) {
             return Ok(());
         }
@@ -697,7 +629,10 @@ impl Engine {
         }
         self.thread = None;
         let lifetime = self.open.as_ref().map_or(0, |open| open.lifetime);
-        self.given_up.push(work.failed(lifetime));
+        self.given_up.push(Done {
+            lifetime,
+            answer: work.failed(),
+        });
         let waiting = std::mem::take(&mut self.waiting);
         if work != Work::Open {
             // Without another worker (one that cannot start leaves none) the rest fails as it is
@@ -737,38 +672,17 @@ impl Engine {
     /// Asks for a drawing of a page, waking `ctx` when it is there.
     pub(crate) fn render(&mut self, ctx: &Context, key: RenderKey) {
         lock(&self.wanted).keys.insert(key);
-        #[cfg(not(target_arch = "wasm32"))]
         self.submit(ctx, Work::Render(key));
-        #[cfg(target_arch = "wasm32")]
-        {
-            let _ = ctx;
-            let lifetime = lock(&self.wanted).lifetime;
-            self.queue.push_back(Job::Render { lifetime, key });
-        }
     }
 
     /// Asks for a page's text, waking `ctx` when it is there.
     pub(crate) fn read_text(&mut self, ctx: &Context, page: usize) {
-        #[cfg(not(target_arch = "wasm32"))]
         self.submit(ctx, Work::Text(page));
-        #[cfg(target_arch = "wasm32")]
-        {
-            let _ = ctx;
-            let lifetime = lock(&self.wanted).lifetime;
-            self.queue.push_back(Job::Text { lifetime, page });
-        }
     }
 
     /// Asks for the bytes of a file the document carries, waking `ctx` when they are there.
     pub(crate) fn read_file(&mut self, ctx: &Context, stream: ObjectIdentifier) {
-        #[cfg(not(target_arch = "wasm32"))]
         self.submit(ctx, Work::File(stream));
-        #[cfg(target_arch = "wasm32")]
-        {
-            let _ = ctx;
-            let lifetime = lock(&self.wanted).lifetime;
-            self.queue.push_back(Job::File { lifetime, stream });
-        }
     }
 
     /// Keeps only these drawings wanted: the others are skipped if not yet started.
@@ -808,7 +722,7 @@ impl Engine {
                 .flat_map(|thread| thread.done.try_iter())
                 .collect();
             for done in &finished {
-                let work = Work::done(done);
+                let work = Work::answered(&done.answer);
                 self.waiting.retain(|waiting| *waiting != work);
             }
             self.give_up_late_work(ctx);
@@ -827,17 +741,19 @@ mod tests {
 
     /// Polls until the engine answers an open.
     fn opened(engine: &mut Engine, ctx: &Context) -> Result<usize, OpenError> {
-        answered(engine, ctx, |done| match done {
-            Done::Opened { result, .. } => Some(result.map(|(sizes, _)| sizes.len())),
-            Done::Rendered { .. } | Done::Text { .. } | Done::File { .. } => None,
+        answered(engine, ctx, |answer| match answer {
+            Answer::Opened(result) => Some(result.map(|(sizes, _)| sizes.len())),
+            Answer::Rendered { .. } | Answer::Text { .. } | Answer::File { .. } => None,
         })
     }
 
     /// Polls until the engine gives the answer `wanted` takes.
-    fn answered<T>(engine: &mut Engine, ctx: &Context, wanted: impl Fn(Done) -> Option<T>) -> T {
+    fn answered<T>(engine: &mut Engine, ctx: &Context, wanted: impl Fn(Answer) -> Option<T>) -> T {
         let wakes = Wakes::of(ctx);
         loop {
-            if let Some(answer) = engine.poll(ctx).into_iter().find_map(&wanted) {
+            if let Some(answer) =
+                (engine.poll(ctx).into_iter()).find_map(|done| wanted(done.answer))
+            {
                 return answer;
             }
             wakes.next("the engine did not answer");
@@ -947,9 +863,9 @@ mod tests {
         engine.render(&ctx, key(0));
         engine.render(&ctx, key(1));
         let drawn = |engine: &mut Engine| {
-            answered(engine, &ctx, |done| match done {
-                Done::Rendered { key, result, .. } => Some((key.page, result.is_ok())),
-                Done::Opened { .. } | Done::Text { .. } | Done::File { .. } => None,
+            answered(engine, &ctx, |answer| match answer {
+                Answer::Rendered { key, result, .. } => Some((key.page, result.is_ok())),
+                Answer::Opened(_) | Answer::Text { .. } | Answer::File { .. } => None,
             })
         };
         assert_eq!(drawn(&mut engine), (0, false));

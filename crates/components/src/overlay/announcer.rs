@@ -77,10 +77,7 @@ impl Announcer {
             messages.items.clone()
         });
         if let Some(oldest) = items.iter().map(|(_, _, _, at)| *at).reduce(f64::min) {
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_secs_f64(
-                    (oldest + LIFETIME - now).max(0.0),
-                ));
+            crate::common::repaint_after_seconds(ui.ctx(), oldest + LIFETIME - now);
         }
         let rect = Rect::from_min_size(ui.next_widget_position(), Vec2::ZERO);
         for (key, text, politeness, _) in &items {

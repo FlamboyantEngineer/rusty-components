@@ -8,7 +8,7 @@ use egui_kittest::{
 
 use rusty_components::{CompareTreeNode, ComparedTreeRow, TreeCompare, TreeCompareSide};
 
-use super::support::{Drive as _, focused_label};
+use super::support::{Drive as _, focused_label, page_of, window_of};
 
 struct Host {
     left: Vec<CompareTreeNode>,
@@ -49,30 +49,28 @@ fn trees() -> (Vec<CompareTreeNode>, Vec<CompareTreeNode>) {
 
 fn harness(custom: bool) -> Harness<'static, Host> {
     let (left, right) = trees();
-    Harness::builder()
-        .with_size(egui::vec2(720.0, 520.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                let mut render =
-                    |ui: &mut egui::Ui, row: &ComparedTreeRow, side: TreeCompareSide| {
-                        let label = match side {
-                            TreeCompareSide::Left => row.left.clone(),
-                            TreeCompareSide::Right => row.right.clone(),
-                        };
-                        ui.label(format!("[{}]", label.unwrap_or_default()));
-                    };
-                let mut compare = TreeCompare::new("garden", &host.left, &host.right);
-                if host.custom {
-                    compare = compare.render_label(&mut render);
-                }
-                let _ = compare.show(ui);
-            },
-            Host {
-                left,
-                right,
-                custom,
-            },
-        )
+    window_of(
+        egui::vec2(720.0, 520.0),
+        Host {
+            left,
+            right,
+            custom,
+        },
+        |ui, host| {
+            let mut render = |ui: &mut egui::Ui, row: &ComparedTreeRow, side: TreeCompareSide| {
+                let label = match side {
+                    TreeCompareSide::Left => row.left.clone(),
+                    TreeCompareSide::Right => row.right.clone(),
+                };
+                ui.label(format!("[{}]", label.unwrap_or_default()));
+            };
+            let mut compare = TreeCompare::new("garden", &host.left, &host.right);
+            if host.custom {
+                compare = compare.render_label(&mut render);
+            }
+            let _ = compare.show(ui);
+        },
+    )
 }
 
 // RC-TREE-COMPARE-2.1, 2.2, 3.1, 5.1, 6.1: rows read their differences, rows above a difference
@@ -112,12 +110,7 @@ fn only_differences() {
     assert!(!harness.shows(Role::TreeItem, "Beds"));
     // The summary and the tree's empty state both say so.
     assert_eq!(harness.query_all_by_label("No differences").count(), 2);
-    assert!(
-        harness
-            .get_by_label("Next difference")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled_label("Next difference"));
 }
 
 // RC-TREE-COMPARE-4.1: the buttons, F7 and Shift+F7 step between differences, wrapping.
@@ -186,17 +179,16 @@ fn draws_deep_trees() {
         vec![deep]
     };
     let (left, right) = (chain("Old"), chain("New"));
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(720.0, 400.0))
-        .build_ui_state(
-            |ui, (left, right, changes_only): &mut (Vec<_>, Vec<_>, bool)| {
-                let _ = TreeCompare::new("deep", left, right)
-                    .changes_only(changes_only)
-                    .max_height(300.0)
-                    .show(ui);
-            },
-            (left, right, false),
-        );
+    let mut harness = window_of(
+        egui::vec2(720.0, 400.0),
+        (left, right, false),
+        |ui, (left, right, changes_only): &mut (Vec<_>, Vec<_>, bool)| {
+            let _ = TreeCompare::new("deep", left, right)
+                .changes_only(changes_only)
+                .max_height(300.0)
+                .show(ui);
+        },
+    );
     harness.step();
     assert!(harness.shows_label("1 changed"));
     harness.state_mut().2 = true;
@@ -274,8 +266,13 @@ fn rc_tree_compare_3_3_compares_only_when_the_trees_change() {
     }
     let (left, right) = trees();
     let reads = std::rc::Rc::new(std::cell::Cell::new(0));
-    let mut harness = Harness::new_ui_state(
-        |ui, host: &mut Counted| {
+    let mut harness = page_of(
+        Counted {
+            left,
+            right,
+            reads: reads.clone(),
+        },
+        |ui, host| {
             let reads = host.reads.clone();
             let equal = move |a: &CompareTreeNode, b: &CompareTreeNode| {
                 reads.set(reads.get() + 1);
@@ -284,11 +281,6 @@ fn rc_tree_compare_3_3_compares_only_when_the_trees_change() {
             let _ = TreeCompare::new("garden", &host.left, &host.right)
                 .is_equal(&equal)
                 .show(ui);
-        },
-        Counted {
-            left,
-            right,
-            reads: reads.clone(),
         },
     );
     harness.run();

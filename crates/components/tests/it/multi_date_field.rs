@@ -8,7 +8,7 @@ use egui_kittest::{
 };
 use rusty_components::{Date, MultiDateField, ValidationStatus, Validity};
 
-use super::support::{Drive as _, Seen, now};
+use super::support::{Drive as _, Seen, now, page_of};
 
 #[derive(Default)]
 struct State {
@@ -20,16 +20,16 @@ fn field(
     value: &[&str],
     build: impl Fn(MultiDateField<'_>) -> MultiDateField<'_> + 'static,
 ) -> Harness<'static, State> {
-    Harness::new_ui_state(
-        move |ui, state: &mut State| {
+    page_of(
+        State {
+            value: value.iter().map(|text| (*text).to_owned()).collect(),
+            ..State::default()
+        },
+        move |ui, state| {
             let response =
                 build(MultiDateField::new("Days off", &mut state.value).now(now())).show(ui);
             state.seen.changes += usize::from(response.changed);
             state.seen.validation(&response.validation);
-        },
-        State {
-            value: value.iter().map(|text| (*text).to_owned()).collect(),
-            ..State::default()
         },
     )
 }

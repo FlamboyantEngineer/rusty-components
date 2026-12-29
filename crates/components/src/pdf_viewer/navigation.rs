@@ -2,6 +2,7 @@
 //! dictionaries with hayro-syntax when it opens (RC-PDF-VIEWER-2.4, 4.5, 10.3).
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use egui::{Rect, pos2};
 use hayro::hayro_interpret::util::TransformExt as _;
@@ -77,9 +78,9 @@ pub(crate) struct Navigation {
     pub links: Vec<Vec<PageLink>>,
     /// The named destinations, resolved.
     pub destinations: HashMap<String, PdfDestination>,
-    pub outline: Vec<PdfOutlineItem>,
+    pub outline: Arc<[PdfOutlineItem]>,
     /// The files the document carries (RC-PDF-VIEWER-12.1).
-    pub attachments: Vec<super::PdfAttachment>,
+    pub attachments: Arc<[super::PdfAttachment]>,
 }
 
 /// The most outline entries read, against a cycle or a runaway document.
@@ -101,28 +102,31 @@ const MAX_DESTINATION_DEPTH: usize = 4;
 /// Decodes a PDF text string: UTF-16 with its byte-order mark, UTF-8 with its mark, else
 /// `PDFDocEncoding`, read as Latin-1 (they share the printable characters that matter here).
 pub(crate) fn text_string(bytes: &[u8]) -> String {
-    if let Some(rest) = bytes.strip_prefix(&[0xfe, 0xff]) {
-        let units: Vec<u16> = rest
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|pair| u16::from_be_bytes(*pair))
+    let utf16 = |rest: &[u8], unit: fn([u8; 2]) -> u16| {
+        let units: Vec<u16> = (rest.as_chunks::<2>().0.iter())
+            .map(|pair| unit(*pair))
             .collect();
-        return String::from_utf16_lossy(&units);
+        String::from_utf16_lossy(&units)
+    };
+    if let Some(rest) = bytes.strip_prefix(&[0xfe, 0xff]) {
+        return utf16(rest, u16::from_be_bytes);
     }
     if let Some(rest) = bytes.strip_prefix(&[0xff, 0xfe]) {
-        let units: Vec<u16> = rest
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|pair| u16::from_le_bytes(*pair))
-            .collect();
-        return String::from_utf16_lossy(&units);
+        return utf16(rest, u16::from_le_bytes);
     }
     if let Some(rest) = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]) {
         return String::from_utf8_lossy(rest).into_owned();
     }
     bytes.iter().map(|byte| char::from(*byte)).collect()
+}
+
+/// Where an annotation lies on its page as displayed; numbers that overflow make no place.
+pub(super) fn annotation_rect(annotation: &Dict<'_>, transform: Affine) -> Option<Rect> {
+    let [x0, y0, x1, y1] = annotation.get::<[f32; 4]>(keys::RECT)?;
+    let a = transform * Point::new(f64::from(x0), f64::from(y0));
+    let b = transform * Point::new(f64::from(x1), f64::from(y1));
+    let rect = Rect::from_two_pos(pos2(a.x as f32, a.y as f32), pos2(b.x as f32, b.y as f32));
+    rect.is_finite().then_some(rect)
 }
 
 struct Reader<'p> {
@@ -333,13 +337,7 @@ impl<'p> Reader<'p> {
                     .is_some_and(|kind| kind.as_str() == "Link")
             })
             .filter_map(|annotation| {
-                let [x0, y0, x1, y1] = annotation.get::<[f32; 4]>(keys::RECT)?;
-                let a = transform * Point::new(f64::from(x0), f64::from(y0));
-                let b = transform * Point::new(f64::from(x1), f64::from(y1));
-                let rect =
-                    Rect::from_two_pos(pos2(a.x as f32, a.y as f32), pos2(b.x as f32, b.y as f32));
-                // Numbers that overflow make no place on the page.
-                let rect = rect.is_finite().then(|| rect.intersect(shown))?;
+                let rect = annotation_rect(&annotation, transform)?.intersect(shown);
                 if !rect.is_positive() {
                     return None;
                 }
@@ -409,8 +407,8 @@ pub(crate) fn read_navigation(pdf: &Pdf) -> Navigation {
     let attachments = super::attachments::read_attachments(pdf, &reader.transforms);
     Navigation {
         links,
-        outline,
-        attachments,
+        outline: outline.into(),
+        attachments: attachments.into(),
         destinations: reader.named,
     }
 }

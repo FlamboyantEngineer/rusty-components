@@ -9,16 +9,17 @@ use egui_kittest::{
 
 use rusty_components::{
     Accordion, BooleanField, BooleanVariant, Button, CascaderField, Checkbox, Choice, ChoiceGroup,
-    ColorField, Combobox, ComboboxField, DateTimeField, Decimal, Dialog, Disclosure, Form, Issue,
-    LabelLayout, MaskedTextField, MultiChoiceGroup, MultiDateField, NumberField, PeoplePicker,
-    PeriodField, PinInput, Problem, ProblemList, PropertySection, Radio, RatingField,
-    RelativeDateField, Section, SelectField, Severity, Switch, TagsInput, TextField,
+    ColorField, Combobox, ComboboxField, DateTimeField, Decimal, Dialog, Disclosure, Form,
+    FormBlocker, Issue, LabelLayout, MaskedTextField, MultiChoiceGroup, MultiDateField,
+    NumberField, PeoplePicker, PeriodField, PinInput, Problem, ProblemList, PropertySection, Radio,
+    RatingField, RelativeDateField, Section, SelectField, Severity, Switch, TagsInput, TextField,
     ValidationMode,
 };
 #[cfg(feature = "rich-text")]
 use rusty_components::{RichTextDocument, RichTextEditor};
 
-use super::support::Drive as _;
+use super::drawing::texts;
+use super::support::{Drive as _, page_of, window, window_of};
 
 /// A host of one form: a required name, a code of at least three characters and a read-only
 /// account that is invalid but never blocks.
@@ -37,67 +38,63 @@ struct Host {
 }
 
 fn harness(host: Host) -> Harness<'static, Host> {
-    Harness::new_ui_state(
-        |ui, host: &mut Host| {
-            let mut form = Form::new("profile");
-            if let Some(mode) = host.mode {
-                form = form.validation_mode(mode);
+    page_of(host, |ui, host: &mut Host| {
+        let mut form = Form::new("profile");
+        if let Some(mode) = host.mode {
+            form = form.validation_mode(mode);
+        }
+        let mut chosen = None;
+        let response = form.show(ui, |ui, form| {
+            if host.list {
+                chosen = ProblemList::new().show(ui).action;
             }
-            let mut chosen = None;
-            let response = form.show(ui, |ui, form| {
-                if host.list {
-                    chosen = ProblemList::new().show(ui).action;
-                }
-                let _ = TextField::new("Name", &mut host.name)
-                    .required(true)
-                    .show(ui);
-                let _ = TextField::new("Code", &mut host.code)
-                    .min_length(3)
-                    .show(ui);
-                let _ = TextField::new("Account", &mut host.account)
-                    .required(true)
-                    .read_only(true)
-                    .show(ui);
-                if ui.add(Button::new("Save")).clicked() {
-                    form.submit();
-                }
-                if ui.add(Button::new("Check")).clicked() {
-                    form.validate();
-                }
-            });
-            if chosen.is_some() {
-                host.chosen = chosen;
+            let _ = TextField::new("Name", &mut host.name)
+                .required(true)
+                .show(ui);
+            let _ = TextField::new("Code", &mut host.code)
+                .min_length(3)
+                .show(ui);
+            let _ = TextField::new("Account", &mut host.account)
+                .required(true)
+                .read_only(true)
+                .show(ui);
+            if ui.add(Button::new("Save")).clicked() {
+                form.submit();
             }
-            host.submitted += u32::from(response.submitted);
-            host.blocked += u32::from(response.blocked);
-            host.blockers = response
-                .blockers
-                .iter()
-                .map(|blocker| blocker.label.clone())
-                .collect();
-            host.problems = response
-                .problems
-                .iter()
-                .map(|problem| {
-                    format!(
-                        "{}: {}",
-                        problem.label_of().unwrap_or_default(),
-                        problem.message()
-                    )
-                })
-                .collect();
-        },
-        host,
-    )
+            if ui.add(Button::new("Check")).clicked() {
+                form.validate();
+            }
+        });
+        if chosen.is_some() {
+            host.chosen = chosen;
+        }
+        host.submitted += u32::from(response.submitted);
+        host.blocked += u32::from(response.blocked);
+        host.blockers = labels(&response.blockers);
+        host.problems = response
+            .problems
+            .iter()
+            .map(|problem| {
+                format!(
+                    "{}: {}",
+                    problem.label_of().unwrap_or_default(),
+                    problem.message()
+                )
+            })
+            .collect();
+    })
+}
+
+/// The labels of the fields that block a form.
+fn labels(blockers: &[FormBlocker]) -> Vec<String> {
+    blockers
+        .iter()
+        .map(|blocker| blocker.label.clone())
+        .collect()
 }
 
 fn shows_invalid(harness: &Harness<'_, Host>, label: &str) -> bool {
-    harness
-        .get_by_role_and_label(Role::TextInput, label)
-        .accesskit_node()
-        .data()
-        .invalid()
-        .is_some()
+    harness.is_invalid(Role::TextInput, label)
 }
 
 fn type_into(harness: &mut Harness<'_, Host>, label: &str, text: &str) {
@@ -109,10 +106,7 @@ fn type_into(harness: &mut Harness<'_, Host>, label: &str, text: &str) {
 // first invalid field, focuses it and shows every field's validation.
 #[test]
 fn a_submit_blocks_and_focuses_the_first_invalid_field() {
-    let mut harness = harness(Host {
-        code: "ab".to_owned(),
-        ..Host::default()
-    });
+    let mut harness = harness_with_code("ab");
     assert!(!shows_invalid(&harness, "Name"));
     assert!(!shows_invalid(&harness, "Code"));
     assert_eq!(harness.state().blockers, ["Name", "Code"]);
@@ -141,10 +135,7 @@ fn a_valid_form_submits_and_read_only_fields_never_block() {
 // RC-FORM-1.9: Enter in a text field submits its form.
 #[test]
 fn enter_in_a_text_field_submits() {
-    let mut harness = harness(Host {
-        code: "abc".to_owned(),
-        ..Host::default()
-    });
+    let mut harness = harness_with_code("abc");
     type_into(&mut harness, "Name", "Sam");
     harness.press(Key::Enter).run();
     assert_eq!(harness.state().submitted, 1);
@@ -184,10 +175,7 @@ fn a_check_validates_without_submitting() {
 // validation once edited.
 #[test]
 fn the_form_mode_reaches_its_fields() {
-    let mut harness = harness(Host {
-        mode: Some(ValidationMode::Change),
-        ..Host::default()
-    });
+    let mut harness = harness_with_mode(ValidationMode::Change);
     assert!(!shows_invalid(&harness, "Code"));
     type_into(&mut harness, "Code", "a");
     assert!(shows_invalid(&harness, "Code"));
@@ -242,8 +230,13 @@ struct ListHost {
 }
 
 fn list_harness(problems: Vec<Problem>, actions: bool) -> Harness<'static, ListHost> {
-    Harness::new_ui_state(
-        |ui, host: &mut ListHost| {
+    page_of(
+        ListHost {
+            problems,
+            actions,
+            chosen: Vec::new(),
+        },
+        |ui, host| {
             let response = ProblemList::new()
                 .title("Checks")
                 .problems(&host.problems)
@@ -252,11 +245,6 @@ fn list_harness(problems: Vec<Problem>, actions: bool) -> Harness<'static, ListH
             if let Some(action) = response.action {
                 host.chosen.push(action);
             }
-        },
-        ListHost {
-            problems,
-            actions,
-            chosen: Vec::new(),
         },
     )
 }
@@ -285,32 +273,31 @@ fn the_summary_counts_and_actions_report() {
 
 /// Twenty fields in a form 300 points high, scrolled to its end: the first is required and empty.
 fn long_form(list: bool) -> Harness<'static, (String, Option<f32>)> {
-    Harness::builder()
-        .with_size(egui::vec2(400.0, 400.0))
-        .build_ui_state(
-            move |ui, (first, offset): &mut (String, Option<f32>)| {
-                Form::new("long").show(ui, |ui, form| {
-                    if list {
-                        let _ = ProblemList::new().show(ui);
+    window_of(
+        egui::vec2(400.0, 400.0),
+        (String::new(), Some(5000.0)),
+        move |ui, (first, offset): &mut (String, Option<f32>)| {
+            Form::new("long").show(ui, |ui, form| {
+                if list {
+                    let _ = ProblemList::new().show(ui);
+                }
+                if ui.add(Button::new("Save")).clicked() {
+                    form.submit();
+                }
+                let mut area = egui::ScrollArea::vertical().max_height(300.0);
+                if let Some(offset) = offset.take() {
+                    area = area.vertical_scroll_offset(offset);
+                }
+                area.show(ui, |ui| {
+                    let _ = TextField::new("First", first).required(true).show(ui);
+                    for index in 0..20 {
+                        let _ =
+                            TextField::new(format!("Field {index}"), &mut String::new()).show(ui);
                     }
-                    if ui.add(Button::new("Save")).clicked() {
-                        form.submit();
-                    }
-                    let mut area = egui::ScrollArea::vertical().max_height(300.0);
-                    if let Some(offset) = offset.take() {
-                        area = area.vertical_scroll_offset(offset);
-                    }
-                    area.show(ui, |ui| {
-                        let _ = TextField::new("First", first).required(true).show(ui);
-                        for index in 0..20 {
-                            let _ = TextField::new(format!("Field {index}"), &mut String::new())
-                                .show(ui);
-                        }
-                    });
                 });
-            },
-            (String::new(), Some(5000.0)),
-        )
+            });
+        },
+    )
 }
 
 fn first_in_view(harness: &Harness<'_, (String, Option<f32>)>) -> bool {
@@ -352,7 +339,8 @@ fn a_chosen_problem_scrolls_to_its_field() {
 // RC-FORM-1.10: while a save runs, Enter and the submit button do nothing.
 #[test]
 fn a_pending_form_submits_once() {
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        (String::new(), false, 0),
         |ui, (name, saving, submitted): &mut (String, bool, u32)| {
             let form = Form::new("order").pending(*saving).show(ui, |ui, form| {
                 let _ = TextField::new("Name", name).show(ui);
@@ -365,7 +353,6 @@ fn a_pending_form_submits_once() {
                 *saving = true;
             }
         },
-        (String::new(), false, 0),
     );
     harness.focus(Role::TextInput, "Name").run();
     for _ in 0..3 {
@@ -399,51 +386,50 @@ struct FoldedHost {
 }
 
 fn folded_form(kind: Folded) -> Harness<'static, FoldedHost> {
-    Harness::builder()
-        .with_size(egui::vec2(500.0, 600.0))
-        .build_ui_state(
-            move |ui, host: &mut FoldedHost| {
-                let needed = &mut host.needed;
-                let first = &mut host.first;
-                let form = Form::new("folded").show(ui, |ui, form| {
-                    let _ = TextField::new("First", first).min_length(3).show(ui);
-                    let field = |ui: &mut egui::Ui| {
-                        let _ = TextField::new("Needed", needed).required(true).show(ui);
-                    };
-                    match kind {
-                        Folded::Disclosure => {
-                            Disclosure::new("more", "More").show(ui, field);
-                        }
-                        Folded::Nested => {
-                            Disclosure::new("more", "More").show(ui, |ui| {
-                                Disclosure::new("inner", "Inner").show(ui, field);
-                            });
-                        }
-                        Folded::Accordion => Accordion::new("parts").show(ui, |parts| {
-                            parts.item("a", "More", field);
-                            parts.item("b", "Other", |ui| ui.label("Nothing to fill in"));
-                        }),
-                        Folded::Section => {
-                            Section::new("More")
-                                .collapsible(true)
-                                .default_expanded(false)
-                                .show(ui, |_| {}, field);
-                        }
-                        Folded::PropertySection => {
-                            PropertySection::new("More")
-                                .default_expanded(false)
-                                .show(ui, field);
-                        }
+    window_of(
+        egui::vec2(500.0, 600.0),
+        FoldedHost::default(),
+        move |ui, host| {
+            let needed = &mut host.needed;
+            let first = &mut host.first;
+            let form = Form::new("folded").show(ui, |ui, form| {
+                let _ = TextField::new("First", first).min_length(3).show(ui);
+                let field = |ui: &mut egui::Ui| {
+                    let _ = TextField::new("Needed", needed).required(true).show(ui);
+                };
+                match kind {
+                    Folded::Disclosure => {
+                        Disclosure::new("more", "More").show(ui, field);
                     }
-                    if ui.add(Button::new("Save")).clicked() {
-                        form.submit();
+                    Folded::Nested => {
+                        Disclosure::new("more", "More").show(ui, |ui| {
+                            Disclosure::new("inner", "Inner").show(ui, field);
+                        });
                     }
-                });
-                host.submitted += u32::from(form.submitted);
-                host.blocked += u32::from(form.blocked);
-            },
-            FoldedHost::default(),
-        )
+                    Folded::Accordion => Accordion::new("parts").show(ui, |parts| {
+                        parts.item("a", "More", field);
+                        parts.item("b", "Other", |ui| ui.label("Nothing to fill in"));
+                    }),
+                    Folded::Section => {
+                        Section::new("More")
+                            .collapsible(true)
+                            .default_expanded(false)
+                            .show(ui, |_| {}, field);
+                    }
+                    Folded::PropertySection => {
+                        PropertySection::new("More")
+                            .default_expanded(false)
+                            .show(ui, field);
+                    }
+                }
+                if ui.add(Button::new("Save")).clicked() {
+                    form.submit();
+                }
+            });
+            host.submitted += u32::from(form.submitted);
+            host.blocked += u32::from(form.blocked);
+        },
+    )
 }
 
 const FOLDED: [Folded; 5] = [
@@ -521,42 +507,30 @@ struct Contact {
 }
 
 fn contact_form() -> Harness<'static, Contact> {
-    Harness::new_ui_state(
-        |ui, contact: &mut Contact| {
-            let form = Form::new("contact").show(ui, |ui, form| {
-                let _ = TextField::new("Name", &mut contact.name)
-                    .required(true)
-                    .show(ui);
-                let _ = BooleanField::new("Agree", &mut contact.choice)
-                    .required(true)
-                    .show(ui);
-                let _ = NumberField::new("Level", &mut contact.level).show(ui);
-                if ui.add(Button::new("Add")).clicked() {
-                    form.submit();
-                }
-                if ui.add(Button::new("Reset")).clicked() {
-                    contact.level = Some(Decimal::from(1));
-                    form.reset();
-                }
-            });
-            if form.submitted {
-                contact.saved += 1;
-                contact.name.clear();
-                contact.choice = None;
-                Form::reset(ui.ctx(), form.id);
+    page_of(Contact::default(), |ui, contact| {
+        let form = Form::new("contact").show(ui, |ui, form| {
+            let _ = TextField::new("Name", &mut contact.name)
+                .required(true)
+                .show(ui);
+            let _ = BooleanField::new("Agree", &mut contact.choice)
+                .required(true)
+                .show(ui);
+            let _ = NumberField::new("Level", &mut contact.level).show(ui);
+            if ui.add(Button::new("Add")).clicked() {
+                form.submit();
             }
-        },
-        Contact::default(),
-    )
-}
-
-fn invalid(harness: &Harness<'_, Contact>, role: Role, label: &str) -> bool {
-    harness
-        .get_by_role_and_label(role, label)
-        .accesskit_node()
-        .data()
-        .invalid()
-        .is_some()
+            if ui.add(Button::new("Reset")).clicked() {
+                contact.level = Some(Decimal::from(1));
+                form.reset();
+            }
+        });
+        if form.submitted {
+            contact.saved += 1;
+            contact.name.clear();
+            contact.choice = None;
+            Form::reset(ui.ctx(), form.id);
+        }
+    })
 }
 
 // RC-FORM-1.11: a form started over after a save shows no validation until the next submit.
@@ -565,17 +539,17 @@ fn a_form_started_over_shows_no_errors() {
     let mut harness = contact_form();
     harness.run();
     harness.click(Role::Button, "Add").run();
-    assert!(invalid(&harness, Role::TextInput, "Name"));
+    assert!(harness.is_invalid(Role::TextInput, "Name"));
     harness.state_mut().name = "Ann".to_owned();
     harness.state_mut().choice = Some(true);
     harness.run();
     harness.click(Role::Button, "Add").run();
     assert_eq!(harness.state().saved, 1);
-    assert!(!invalid(&harness, Role::TextInput, "Name"));
-    assert!(!invalid(&harness, Role::CheckBox, "Agree"));
+    assert!(!harness.is_invalid(Role::TextInput, "Name"));
+    assert!(!harness.is_invalid(Role::CheckBox, "Agree"));
     harness.click(Role::Button, "Add").run();
     assert_eq!(harness.state().saved, 1);
-    assert!(invalid(&harness, Role::TextInput, "Name"));
+    assert!(harness.is_invalid(Role::TextInput, "Name"));
 }
 
 // RC-FORM-1.11: text a field could not read goes with the reset.
@@ -597,23 +571,21 @@ fn a_reset_drops_text_a_field_could_not_read() {
 #[test]
 fn fields_in_a_row_stay_level() {
     for wrapped in [false, true] {
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(900.0, 300.0))
-            .build_ui(move |ui| {
-                let fields = |ui: &mut egui::Ui| {
-                    for index in 0..3 {
-                        let _ = TextField::new(format!("Field {index}"), &mut String::new())
-                            .width(150.0)
-                            .show(ui);
-                    }
-                    let _ = NumberField::new("Field 3", &mut None).width(150.0).show(ui);
-                };
-                if wrapped {
-                    ui.horizontal_wrapped(fields);
-                } else {
-                    ui.horizontal(fields);
+        let mut harness = window(egui::vec2(900.0, 300.0), move |ui| {
+            let fields = |ui: &mut egui::Ui| {
+                for index in 0..3 {
+                    let _ = TextField::new(format!("Field {index}"), &mut String::new())
+                        .width(150.0)
+                        .show(ui);
                 }
-            });
+                let _ = NumberField::new("Field 3", &mut None).width(150.0).show(ui);
+            };
+            if wrapped {
+                ui.horizontal_wrapped(fields);
+            } else {
+                ui.horizontal(fields);
+            }
+        });
         harness.run();
         let tops: Vec<f32> = (0..4)
             .map(|index| {
@@ -637,7 +609,8 @@ fn fields_in_a_row_stay_level() {
 #[test]
 fn enter_on_a_checkbox_submits_the_form() {
     type State = ([bool; 2], [Option<bool>; 2], u32);
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        ([false; 2], [Some(false); 2], 0),
         |ui, (plain, fields, submitted): &mut State| {
             let form = Form::new("consent").show(ui, |ui, _| {
                 let [one, two] = plain;
@@ -651,8 +624,12 @@ fn enter_on_a_checkbox_submits_the_form() {
             });
             *submitted += u32::from(form.submitted);
         },
-        ([false; 2], [Some(false); 2], 0),
     );
+    let on = |(plain, fields, _): &State| {
+        let [one, two] = *plain;
+        let [three, four] = fields.map(|field| field == Some(true));
+        [one, two, three, four]
+    };
     for (index, (role, label)) in [
         (Role::CheckBox, "One"),
         (Role::Switch, "Two"),
@@ -666,22 +643,10 @@ fn enter_on_a_checkbox_submits_the_form() {
         harness.press(Key::Enter).run();
         let state = harness.state();
         assert_eq!(state.2, index as u32 + 1, "{label} submits");
-        let on = [
-            state.0[0],
-            state.0[1],
-            state.1[0] == Some(true),
-            state.1[1] == Some(true),
-        ];
-        assert!(!on[index], "{label} keeps its value");
+        assert!(!on(state)[index], "{label} keeps its value");
         harness.press(Key::Space).run();
         let state = harness.state();
-        let on = [
-            state.0[0],
-            state.0[1],
-            state.1[0] == Some(true),
-            state.1[1] == Some(true),
-        ];
-        assert!(on[index], "Space flips {label}");
+        assert!(on(state)[index], "Space flips {label}");
         assert_eq!(state.2, index as u32 + 1);
     }
 }
@@ -691,7 +656,8 @@ fn enter_on_a_checkbox_submits_the_form() {
 #[test]
 fn enter_on_a_choice_submits_the_form() {
     type State = (u8, Option<u8>, Vec<u8>, Option<f64>, u32);
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        State::default(),
         |ui, (plain, one, many, rating, submitted): &mut State| {
             let form = Form::new("choices").show(ui, |ui, _| {
                 ui.add(Radio::new(plain, 1, "Plain"));
@@ -707,7 +673,6 @@ fn enter_on_a_choice_submits_the_form() {
             });
             *submitted += u32::from(form.submitted);
         },
-        State::default(),
     );
     for (index, (role, label)) in [
         (Role::RadioButton, "Plain"),
@@ -762,20 +727,17 @@ fn pressing_a_label_focuses_the_control() {
 // RC-BOOLEAN-FIELD-1.4: pressing the label works the checkbox or switch, unless it is locked.
 #[test]
 fn pressing_a_label_flips_a_checkbox_or_switch() {
-    let mut harness = Harness::new_ui_state(
-        |ui, values: &mut [Option<bool>; 4]| {
-            let [one, two, three, four] = values;
-            let _ = BooleanField::new("One", one)
-                .label_layout(LabelLayout::ControlLabel)
-                .show(ui);
-            let _ = BooleanField::new("Two", two)
-                .variant(BooleanVariant::Switch)
-                .show(ui);
-            let _ = BooleanField::new("Three", three).read_only(true).show(ui);
-            let _ = BooleanField::new("Four", four).enabled(false).show(ui);
-        },
-        [Some(false); 4],
-    );
+    let mut harness = page_of([Some(false); 4], |ui, values: &mut [Option<bool>; 4]| {
+        let [one, two, three, four] = values;
+        let _ = BooleanField::new("One", one)
+            .label_layout(LabelLayout::ControlLabel)
+            .show(ui);
+        let _ = BooleanField::new("Two", two)
+            .variant(BooleanVariant::Switch)
+            .show(ui);
+        let _ = BooleanField::new("Three", three).read_only(true).show(ui);
+        let _ = BooleanField::new("Four", four).enabled(false).show(ui);
+    });
     for label in ["One", "Two", "Three", "Four"] {
         press_label(&mut harness, label);
     }
@@ -924,13 +886,10 @@ fn a_blocked_submit_focuses_inside_date_and_signature_fields() {
 
 /// How often a form around `field` submitted after Tab into it and Enter.
 fn submits_on_enter(field: impl Fn(&mut egui::Ui) + 'static) -> u32 {
-    let mut harness = Harness::new_ui_state(
-        move |ui, submitted: &mut u32| {
-            let response = Form::new("one").show(ui, |ui, _| field(ui));
-            *submitted += u32::from(response.submitted);
-        },
-        0,
-    );
+    let mut harness = page_of(0, move |ui, submitted: &mut u32| {
+        let response = Form::new("one").show(ui, |ui, _| field(ui));
+        *submitted += u32::from(response.submitted);
+    });
     harness.run();
     harness.press(Key::Tab).run();
     harness.press(Key::Enter).run();
@@ -958,14 +917,14 @@ fn enter_in_number_code_and_tags_fields_submits() {
 // RC-FORM-1.9: Enter that adds a typed tag stays with the tags field.
 #[test]
 fn enter_that_adds_a_tag_does_not_submit() {
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        (Vec::new(), 0),
         |ui, (tags, submitted): &mut (Vec<String>, u32)| {
             let response = Form::new("one").show(ui, |ui, _| {
                 let _ = TagsInput::new("Labels", tags).show(ui);
             });
             *submitted += u32::from(response.submitted);
         },
-        (Vec::new(), 0),
     );
     let input = harness.get_by_role_and_label(Role::TextInput, "Labels");
     input.focus();
@@ -990,8 +949,13 @@ struct OverlayHost {
 // a form inside it or to none.
 #[test]
 fn an_overlay_inside_a_form_keeps_its_fields_apart() {
-    let mut harness = Harness::new_ui_state(
-        |ui, host: &mut OverlayHost| {
+    let mut harness = page_of(
+        OverlayHost {
+            name: "Ada".to_owned(),
+            open: true,
+            ..OverlayHost::default()
+        },
+        |ui, host| {
             let response = Form::new("outer").show(ui, |ui, form| {
                 let _ = TextField::new("Name", &mut host.name)
                     .required(true)
@@ -1008,27 +972,14 @@ fn an_overlay_inside_a_form_keeps_its_fields_apart() {
                                     .required(true)
                                     .show(ui);
                             });
-                            host.inner_blockers = inner
-                                .blockers
-                                .iter()
-                                .map(|blocker| blocker.label.clone())
-                                .collect();
+                            host.inner_blockers = labels(&inner.blockers);
                         });
                 if ui.add(Button::new("Save")).clicked() {
                     form.submit();
                 }
             });
             host.submitted += u32::from(response.submitted);
-            host.blockers = response
-                .blockers
-                .iter()
-                .map(|blocker| blocker.label.clone())
-                .collect();
-        },
-        OverlayHost {
-            name: "Ada".to_owned(),
-            open: true,
-            ..OverlayHost::default()
+            host.blockers = labels(&response.blockers);
         },
     );
     harness.run();
@@ -1055,19 +1006,16 @@ fn an_overlay_inside_a_form_keeps_its_fields_apart() {
 /// Submits a form holding the one field `draw` adds: whether it went through, was blocked, and
 /// whether the field's label says it is disabled.
 fn submit_with(draw: fn(&mut egui::Ui)) -> (bool, bool, bool) {
-    let mut harness = Harness::new_ui_state(
-        move |ui, seen: &mut (bool, bool)| {
-            let response = Form::new("form").show(ui, |ui, form| {
-                draw(ui);
-                if ui.add(Button::new("Save")).clicked() {
-                    form.submit();
-                }
-            });
-            seen.0 |= response.submitted;
-            seen.1 |= response.blocked;
-        },
-        (false, false),
-    );
+    let mut harness = page_of((false, false), move |ui, seen: &mut (bool, bool)| {
+        let response = Form::new("form").show(ui, |ui, form| {
+            draw(ui);
+            if ui.add(Button::new("Save")).clicked() {
+                form.submit();
+            }
+        });
+        seen.0 |= response.submitted;
+        seen.1 |= response.blocked;
+    });
     harness.run();
     harness.click(Role::Button, "Save").run();
     let label = harness.query_all_by_label("Field");
@@ -1160,23 +1108,20 @@ fn a_disabled_required_field_of_any_kind_never_blocks() {
 /// The marks and messages of two required, empty fields that keep a draft of their own.
 #[cfg(feature = "rich-text")]
 fn required_drafts() -> Harness<'static, Vec<String>> {
-    Harness::new_ui_state(
-        |ui, blockers: &mut Vec<String>| {
-            let response = Form::new("drafts").show(ui, |ui, form| {
-                let _ = NumberField::new("Amount", &mut None)
-                    .required(true)
-                    .show(ui);
-                let _ = RichTextEditor::new("Notes", &mut RichTextDocument::empty())
-                    .required(true)
-                    .show(ui);
-                if ui.add(Button::new("Save")).clicked() {
-                    form.submit();
-                }
-            });
-            *blockers = response.blockers.into_iter().map(|b| b.label).collect();
-        },
-        Vec::new(),
-    )
+    page_of(Vec::new(), |ui, blockers: &mut Vec<String>| {
+        let response = Form::new("drafts").show(ui, |ui, form| {
+            let _ = NumberField::new("Amount", &mut None)
+                .required(true)
+                .show(ui);
+            let _ = RichTextEditor::new("Notes", &mut RichTextDocument::empty())
+                .required(true)
+                .show(ui);
+            if ui.add(Button::new("Save")).clicked() {
+                form.submit();
+            }
+        });
+        *blockers = labels(&response.blockers);
+    })
 }
 
 // RC-FORM-1.4, RC-FIELD-3.3: an empty required number field and rich text editor say nothing
@@ -1191,10 +1136,7 @@ fn number_and_rich_text_fields_wait_for_the_submit() {
             (Role::SpinButton, "Amount"),
             (Role::MultilineTextInput, "Notes"),
         ]
-        .map(|(role, label)| {
-            let node = harness.get_by_role_and_label(role, label);
-            node.accesskit_node().data().invalid().is_some()
-        })
+        .map(|(role, label)| harness.is_invalid(role, label))
     };
     let messages = |harness: &Harness<'_, Vec<String>>| {
         harness.query_all_by_label("A value is required.").count()
@@ -1210,18 +1152,15 @@ fn number_and_rich_text_fields_wait_for_the_submit() {
 // RC-FORM-1.11: a masked field started over no longer says that a paste was refused.
 #[test]
 fn a_reset_drops_the_refusal_of_a_masked_paste() {
-    let mut harness = Harness::new_ui_state(
-        |ui, value: &mut String| {
-            Form::new("call").show(ui, |ui, form| {
-                let _ = MaskedTextField::new("Phone", value, "(999) 999-9999").show(ui);
-                if ui.add(Button::new("Clear")).clicked() {
-                    value.clear();
-                    form.reset();
-                }
-            });
-        },
-        String::new(),
-    );
+    let mut harness = page_of(String::new(), |ui, value| {
+        Form::new("call").show(ui, |ui, form| {
+            let _ = MaskedTextField::new("Phone", value, "(999) 999-9999").show(ui);
+            if ui.add(Button::new("Clear")).clicked() {
+                value.clear();
+                form.reset();
+            }
+        });
+    });
     harness.focus(Role::TextInput, "Phone").run();
     harness.event(egui::Event::Paste("123456789012345678".to_owned()));
     harness.run();
@@ -1303,16 +1242,14 @@ fn tab_walks_through_a_long_problem_list() {
     let problems: Vec<Problem> = (0..150)
         .map(|n| Problem::new(format!("p{n}"), format!("Row {n} has no amount")))
         .collect();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(400.0, 200.0))
-        .build_ui(|ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                let _ = ProblemList::new()
-                    .problems(&problems)
-                    .actions(true)
-                    .show(ui);
-            });
+    let mut harness = window(egui::vec2(400.0, 200.0), |ui| {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            let _ = ProblemList::new()
+                .problems(&problems)
+                .actions(true)
+                .show(ui);
         });
+    });
     for _ in 0..30 {
         harness.press(egui::Key::Tab).run();
     }
@@ -1328,15 +1265,9 @@ fn a_problems_label_and_message_share_a_baseline() {
     let problems = vec![Problem::new("a", "The title is empty.").label("Title")];
     let harness = list_harness(problems, true);
     let output = harness.output();
-    let galley = output.shapes.iter().find_map(|clipped| {
-        if let egui::Shape::Text(shape) = &clipped.shape
-            && shape.galley.text() == "Title:The title is empty."
-        {
-            Some(shape.galley.clone())
-        } else {
-            None
-        }
-    });
+    let galley = texts(&output.shapes)
+        .find(|shape| shape.galley.text() == "Title:The title is empty.")
+        .map(|shape| shape.galley.clone());
     let galley = galley.expect("one text");
     assert_eq!(galley.job.sections.len(), 2);
     let baselines: Vec<f32> = galley

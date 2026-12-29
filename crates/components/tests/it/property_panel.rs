@@ -13,7 +13,8 @@ use rusty_components::{
     PropertyScope, PropertySection, PropertyStrip, PropertyStripCell, Variant,
 };
 
-use super::support::Drive as _;
+use super::drawing::texts;
+use super::support::{Drive as _, page_of, window, window_of};
 
 /// A host of one panel: a layout section, a typography section with an overridden size in a
 /// group, and a card.
@@ -43,61 +44,56 @@ fn harness(host: Host) -> Harness<'static, Host> {
     } else {
         520.0
     };
-    Harness::builder()
-        .with_size(egui::vec2(width, 900.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                let mut panel = PropertyPanel::new("box")
-                    .label("Box")
-                    .searchable(true)
-                    .query(&mut host.query)
-                    .accordion(host.accordion)
-                    .enabled(!host.disabled);
-                if host.exact {
-                    panel = panel.filter(|text, query| text.split(' ').any(|word| word == query));
-                }
-                let response = panel.show(ui, |ui| {
-                    let _ = PropertySection::new("Layout").show(ui, |ui| {
-                        let _ = PropertyRow::new("Width")
-                            .unit("px")
-                            .show(ui, |ui| input(ui, "Width", &mut host.width));
-                        let _ = PropertyRow::new("Height")
-                            .keywords(["tall"])
-                            .show(ui, |ui| input(ui, "Height", &mut host.height));
+    window_of(egui::vec2(width, 900.0), host, |ui, host: &mut Host| {
+        let mut panel = PropertyPanel::new("box")
+            .label("Box")
+            .searchable(true)
+            .query(&mut host.query)
+            .accordion(host.accordion)
+            .enabled(!host.disabled);
+        if host.exact {
+            panel = panel.filter(|text, query| text.split(' ').any(|word| word == query));
+        }
+        let response = panel.show(ui, |ui| {
+            let _ = PropertySection::new("Layout").show(ui, |ui| {
+                let _ = PropertyRow::new("Width")
+                    .unit("px")
+                    .show(ui, |ui| input(ui, "Width", &mut host.width));
+                let _ = PropertyRow::new("Height")
+                    .keywords(["tall"])
+                    .show(ui, |ui| input(ui, "Height", &mut host.height));
+            });
+            let _ = PropertySection::new("Typography")
+                .actions(|ui| {
+                    if ui
+                        .add(
+                            Button::icon(Glyph::ArrowPath, "Reset typography")
+                                .variant(Variant::Ghost),
+                        )
+                        .clicked()
+                    {
+                        host.actions += 1;
+                    }
+                })
+                .show(ui, |ui| {
+                    PropertyGroup::new().title("Font").show(ui, |ui| {
+                        let size = PropertyRow::new("Size")
+                            .overridden(host.overridden)
+                            .inherited(PropertyInheritance::new("16 px").source("Body"))
+                            .resettable(true)
+                            .show(ui, |ui| input(ui, "Size", &mut host.size));
+                        if size.reset {
+                            host.resets += 1;
+                            host.overridden = false;
+                        }
                     });
-                    let _ = PropertySection::new("Typography")
-                        .actions(|ui| {
-                            if ui
-                                .add(
-                                    Button::icon(Glyph::ArrowPath, "Reset typography")
-                                        .variant(Variant::Ghost),
-                                )
-                                .clicked()
-                            {
-                                host.actions += 1;
-                            }
-                        })
-                        .show(ui, |ui| {
-                            PropertyGroup::new().title("Font").show(ui, |ui| {
-                                let size = PropertyRow::new("Size")
-                                    .overridden(host.overridden)
-                                    .inherited(PropertyInheritance::new("16 px").source("Body"))
-                                    .resettable(true)
-                                    .show(ui, |ui| input(ui, "Size", &mut host.size));
-                                if size.reset {
-                                    host.resets += 1;
-                                    host.overridden = false;
-                                }
-                            });
-                            let _ = PropertyCard::new("Shadow").summary("4 px").show(ui, |ui| {
-                                let _ = PropertyRow::new("Blur").show(ui, |ui| ui.label("4"));
-                            });
-                        });
+                    let _ = PropertyCard::new("Shadow").summary("4 px").show(ui, |ui| {
+                        let _ = PropertyRow::new("Blur").show(ui, |ui| ui.label("4"));
+                    });
                 });
-                host.query_changes += u32::from(response.query_changed);
-            },
-            host,
-        )
+        });
+        host.query_changes += u32::from(response.query_changed);
+    })
 }
 
 fn type_query(harness: &mut Harness<'_, Host>, text: &str) {
@@ -301,22 +297,19 @@ fn rows_share_a_label_column_and_stack_when_narrow() {
 #[test]
 fn a_scope_filters_without_a_panel_and_icon_groups_are_named() {
     // RC-PROPERTY-PANEL-5.4, RC-PROPERTY-PANEL-6.2.
-    let mut harness = Harness::new_ui_state(
-        |ui, query: &mut String| {
-            let _ = PropertyScope::new("scope", query).show(ui, |ui| {
-                PropertyGroup::new().title("Text").show(ui, |ui| {
-                    let _ = PropertyRow::new("Alignment").show(ui, |ui| {
-                        let _ = PropertyIconGroup::new("Alignment")
-                            .button(Button::icon(Glyph::Bars3BottomLeft, "Align start"))
-                            .button(Button::icon(Glyph::Bars3, "Justify"))
-                            .show(ui);
-                    });
-                    let _ = PropertyRow::new("Color").show(ui, |ui| ui.label("Black"));
+    let mut harness = page_of(String::new(), |ui, query| {
+        let _ = PropertyScope::new("scope", query).show(ui, |ui| {
+            PropertyGroup::new().title("Text").show(ui, |ui| {
+                let _ = PropertyRow::new("Alignment").show(ui, |ui| {
+                    let _ = PropertyIconGroup::new("Alignment")
+                        .button(Button::icon(Glyph::Bars3BottomLeft, "Align start"))
+                        .button(Button::icon(Glyph::Bars3, "Justify"))
+                        .show(ui);
                 });
+                let _ = PropertyRow::new("Color").show(ui, |ui| ui.label("Black"));
             });
-        },
-        String::new(),
-    );
+        });
+    });
     assert!(has_any(&harness, Role::Group, "Alignment"));
     assert!(harness.shows(Role::Button, "Justify"));
     *harness.state_mut() = "color".to_owned();
@@ -357,25 +350,20 @@ impl Default for Strip {
 }
 
 fn strip(host: Strip) -> Harness<'static, Strip> {
-    Harness::builder()
-        .with_size(egui::vec2(520.0, 300.0))
-        .build_ui_state(
-            |ui, host: &mut Strip| {
-                let _ = PropertyPanel::new("spacing")
-                    .label("Spacing")
-                    .show(ui, |ui| {
-                        let mut strip = FourSidePropertyStrip::new("Margin", &mut host.values)
-                            .sides(host.sides)
-                            .linked(&mut host.linked)
-                            .errors(host.errors.clone());
-                        if let Some(link) = host.link {
-                            strip = strip.link(link);
-                        }
-                        host.changes += u32::from(strip.show(ui).changed);
-                    });
-            },
-            host,
-        )
+    window_of(egui::vec2(520.0, 300.0), host, |ui, host: &mut Strip| {
+        let _ = PropertyPanel::new("spacing")
+            .label("Spacing")
+            .show(ui, |ui| {
+                let mut strip = FourSidePropertyStrip::new("Margin", &mut host.values)
+                    .sides(host.sides)
+                    .linked(&mut host.linked)
+                    .errors(host.errors.clone());
+                if let Some(link) = host.link {
+                    strip = strip.link(link);
+                }
+                host.changes += u32::from(strip.show(ui).changed);
+            });
+    })
 }
 
 // RC-FOUR-SIDE-1.1, RC-FOUR-SIDE-1.2: a box per side, named by the row and the side; logical
@@ -439,14 +427,7 @@ fn wrong_sides_show_each_message_once() {
         ],
         ..Strip::default()
     });
-    let invalid = |name: &str| {
-        harness
-            .get_by_role_and_label(Role::TextInput, name)
-            .accesskit_node()
-            .data()
-            .invalid()
-            .is_some()
-    };
+    let invalid = |name: &str| harness.is_invalid(Role::TextInput, name);
     assert!(!invalid("Margin top"));
     assert!(invalid("Margin bottom"));
     assert!(invalid("Margin right"));
@@ -461,16 +442,13 @@ fn wrong_sides_show_each_message_once() {
 // RC-PROPERTY-PANEL-5.1: a strip's side names are words a query matches.
 #[test]
 fn side_names_match_a_query() {
-    let harness = Harness::new_ui_state(
-        |ui, values: &mut [String; 4]| {
-            let mut query = "left".to_owned();
-            let _ = PropertyPanel::new("q").query(&mut query).show(ui, |ui| {
-                let _ = FourSidePropertyStrip::new("Margin", values).show(ui);
-                let _ = PropertyRow::new("Width").show(ui, |ui| ui.label("1"));
-            });
-        },
-        Default::default(),
-    );
+    let harness = page_of(Default::default(), |ui, values: &mut [String; 4]| {
+        let mut query = "left".to_owned();
+        let _ = PropertyPanel::new("q").query(&mut query).show(ui, |ui| {
+            let _ = FourSidePropertyStrip::new("Margin", values).show(ui);
+            let _ = PropertyRow::new("Width").show(ui, |ui| ui.label("1"));
+        });
+    });
     assert!(has_any(&harness, Role::Group, "Margin"));
     assert!(!has_any(&harness, Role::Group, "Width"));
 }
@@ -487,26 +465,25 @@ fn stands_in_its_place_from_the_first_frame() {
 /// A panel without a search box, its query `query`, with a hidden section when `hide` is set,
 /// or its own query when `query` is none.
 fn plain_panel(query: Option<&str>, hide: bool) -> Harness<'static, (Option<String>, String)> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(520.0, 900.0))
-        .build_ui_state(
-            move |ui, (query, value): &mut (Option<String>, String)| {
-                let mut panel = PropertyPanel::new("plain").label("Plain");
-                panel = match query {
-                    Some(query) => panel.query(query),
-                    None => panel.searchable(true),
-                };
-                let _ = panel.show(ui, |ui| {
-                    let _ = PropertySection::new("Layout").show(ui, |ui| {
-                        let _ = PropertyRow::new("Width").show(ui, |ui| input(ui, "Width", value));
-                    });
-                    let _ = PropertySection::new("Spacing").hidden(hide).show(ui, |ui| {
-                        let _ = PropertyRow::new("Gap").show(ui, |ui| ui.label("8"));
-                    });
+    let mut harness = window_of(
+        egui::vec2(520.0, 900.0),
+        (query.map(str::to_owned), String::new()),
+        move |ui, (query, value): &mut (Option<String>, String)| {
+            let mut panel = PropertyPanel::new("plain").label("Plain");
+            panel = match query {
+                Some(query) => panel.query(query),
+                None => panel.searchable(true),
+            };
+            let _ = panel.show(ui, |ui| {
+                let _ = PropertySection::new("Layout").show(ui, |ui| {
+                    let _ = PropertyRow::new("Width").show(ui, |ui| input(ui, "Width", value));
                 });
-            },
-            (query.map(str::to_owned), String::new()),
-        );
+                let _ = PropertySection::new("Spacing").hidden(hide).show(ui, |ui| {
+                    let _ = PropertyRow::new("Gap").show(ui, |ui| ui.label("8"));
+                });
+            });
+        },
+    );
     harness.run();
     harness
 }
@@ -547,15 +524,9 @@ fn a_titled_group_is_named_by_its_title() {
     harness.run();
     harness.get_by_role_and_label(Role::Group, "Font");
     let size = harness.rect_of(Role::TextInput, "Size");
-    let heading = harness.output().shapes.iter().find_map(|clipped| {
-        if let egui::Shape::Text(text) = &clipped.shape
-            && text.galley.text() == "FONT"
-        {
-            Some(text.pos.y)
-        } else {
-            None
-        }
-    });
+    let heading = texts(&harness.output().shapes)
+        .find(|text| text.galley.text() == "FONT")
+        .map(|text| text.pos.y);
     assert!(
         heading.is_some_and(|top| top < size.top()),
         "{heading:?} {size:?}"
@@ -619,25 +590,24 @@ fn linked_boxes_draw_a_dashed_border() {
 #[test]
 fn strip_cells_lay_letters_before_their_controls() {
     // A field's text area sits inside its frame: measure from the frame around it.
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(260.0, 200.0))
-        .build_ui_state(
-            |ui, values: &mut [String; 3]| {
-                let [top, right, bottom] = values;
-                PropertyStrip::new().show(ui, |ui| {
-                    for (letter, label, value) in [
-                        ("T", "Top", top),
-                        ("R", "Right", right),
-                        ("B", "Bottom", bottom),
-                    ] {
-                        PropertyStripCell::new(letter, label).show(ui, |ui| {
-                            ui.add(Input::new(value).label(label).width(80.0));
-                        });
-                    }
-                });
-            },
-            [String::new(), String::new(), String::new()],
-        );
+    let mut harness = window_of(
+        egui::vec2(260.0, 200.0),
+        [String::new(), String::new(), String::new()],
+        |ui, values: &mut [String; 3]| {
+            let [top, right, bottom] = values;
+            PropertyStrip::new().show(ui, |ui| {
+                for (letter, label, value) in [
+                    ("T", "Top", top),
+                    ("R", "Right", right),
+                    ("B", "Bottom", bottom),
+                ] {
+                    PropertyStripCell::new(letter, label).show(ui, |ui| {
+                        ui.add(Input::new(value).label(label).width(80.0));
+                    });
+                }
+            });
+        },
+    );
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let frames: Vec<egui::Rect> = super::drawing::painted_rects(&harness.output().shapes)
@@ -770,15 +740,13 @@ fn controls_of_one_name_in_two_cells_stay_apart() {
 // of its own, so the page comes to rest.
 #[test]
 fn strips_with_cells_of_one_name_come_to_rest() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(400.0, 300.0))
-        .build_ui(|ui| {
-            for value in ["1", "1000000"] {
-                PropertyStrip::new().show(ui, |ui| {
-                    PropertyStripCell::new("W", "Width").show(ui, |ui| ui.button(value));
-                });
-            }
-        });
+    let mut harness = window(egui::vec2(400.0, 300.0), |ui| {
+        for value in ["1", "1000000"] {
+            PropertyStrip::new().show(ui, |ui| {
+                PropertyStripCell::new("W", "Width").show(ui, |ui| ui.button(value));
+            });
+        }
+    });
     harness.run_steps(12);
     let output = &harness.output().viewport_output;
     let rest = output[&egui::ViewportId::ROOT].repaint_delay;
@@ -790,20 +758,18 @@ fn strips_with_cells_of_one_name_come_to_rest() {
 #[test]
 fn header_content_and_the_search_box_share_the_line() {
     for (width, one_line) in [(250.0, false), (400.0, true), (800.0, true)] {
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(width, 300.0))
-            .build_ui(|ui| {
-                let room = ui.available_width();
-                let shown = PropertyPanel::new("tools")
-                    .label("Tools")
-                    .searchable(true)
-                    .header(|ui| {
-                        ui.label("Garden tools");
-                    })
-                    .show(ui, |_| {});
-                let used = shown.response.rect.width();
-                assert!(used <= room + 0.5, "{used} in {room}");
-            });
+        let mut harness = window(egui::vec2(width, 300.0), |ui| {
+            let room = ui.available_width();
+            let shown = PropertyPanel::new("tools")
+                .label("Tools")
+                .searchable(true)
+                .header(|ui| {
+                    ui.label("Garden tools");
+                })
+                .show(ui, |_| {});
+            let used = shown.response.rect.width();
+            assert!(used <= room + 0.5, "{used} in {room}");
+        });
         harness.run();
         let text = harness.rect_of_label("Garden tools");
         let search = harness.rect_of(Role::SearchInput, "Filter Tools");

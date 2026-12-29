@@ -2,11 +2,17 @@
 //! harness state stands in for the owner's loader: it answers each search and page at once from
 //! a fixed catalog.
 
-use egui::Role;
+use std::collections::BTreeSet;
+
+use egui::{
+    Role,
+    load::{ImageLoadResult, LoadError},
+};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{AssetPicker, AssetPickerItem, AssetSearchState};
 
-use super::support::{Drive as _, drawn_at_every_width};
+use super::drawing::rects;
+use super::support::{Drive as _, Pictures, drawn_at_every_width, filled, page_of, window};
 
 const PAGE: usize = 4;
 
@@ -92,42 +98,39 @@ fn catalog() -> Vec<AssetPickerItem> {
 }
 
 fn picker(owner: Owner) -> Harness<'static, Owner> {
-    Harness::new_ui_state(
-        |ui, owner: &mut Owner| {
-            if let Some(query) = owner.waiting.take() {
+    page_of(owner, |ui, owner: &mut Owner| {
+        if let Some(query) = owner.waiting.take() {
+            owner.search(&query);
+        }
+        let has_more = owner.has_more();
+        let response = AssetPicker::new("Insert an image")
+            .results(&owner.results)
+            .state(owner.state)
+            .has_more(has_more)
+            .more_failed(owner.more_failed)
+            .search_key(owner.folder.clone())
+            .search_delay(owner.delay)
+            .cancellable(true)
+            .show(ui);
+        if let Some(query) = response.search {
+            owner.searches.push(query.clone());
+            if owner.slow {
+                owner.state = AssetSearchState::Loading;
+                owner.waiting = Some(query);
+                // The host answers on the next pass and wakes the window to show it.
+                ui.ctx().request_repaint();
+            } else {
                 owner.search(&query);
             }
-            let has_more = owner.has_more();
-            let response = AssetPicker::new("Insert an image")
-                .results(&owner.results)
-                .state(owner.state)
-                .has_more(has_more)
-                .more_failed(owner.more_failed)
-                .search_key(owner.folder.clone())
-                .search_delay(owner.delay)
-                .cancellable(true)
-                .show(ui);
-            if let Some(query) = response.search {
-                owner.searches.push(query.clone());
-                if owner.slow {
-                    owner.state = AssetSearchState::Loading;
-                    owner.waiting = Some(query);
-                    // The host answers on the next pass and wakes the window to show it.
-                    ui.ctx().request_repaint();
-                } else {
-                    owner.search(&query);
-                }
-            }
-            if response.load_more {
-                owner.next_page();
-            }
-            if let Some(item) = response.inserted {
-                owner.inserted.push(item);
-            }
-            owner.cancelled += usize::from(response.cancelled);
-        },
-        owner,
-    )
+        }
+        if response.load_more {
+            owner.next_page();
+        }
+        if let Some(item) = response.inserted {
+            owner.inserted.push(item);
+        }
+        owner.cancelled += usize::from(response.cancelled);
+    })
 }
 
 fn owner() -> Owner {
@@ -315,13 +318,8 @@ fn the_chosen_result_takes_the_selected_fill() {
     harness.run();
     harness.click(Role::Row, "Forest trail").run();
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
-    let borders = harness.output().shapes.iter().filter_map(|clipped| {
-        if let egui::Shape::Rect(rect) = &clipped.shape {
-            Some((rect.fill == theme.selected(), rect.stroke.color))
-        } else {
-            None
-        }
-    });
+    let borders = rects(&harness.output().shapes)
+        .map(|rect| (rect.fill == theme.selected(), rect.stroke.color));
     let borders: Vec<_> = borders.collect();
     assert!(borders.iter().any(|(selected, _)| *selected));
     assert!(
@@ -331,55 +329,25 @@ fn the_chosen_result_takes_the_selected_fill() {
     );
 }
 
-/// Counts the thumbnails asked for, by address; each is a small picture at once.
-#[derive(Default)]
-struct Thumbnails(std::sync::Mutex<std::collections::BTreeSet<String>>);
-
-impl Thumbnails {
-    fn asked(&self) -> Vec<String> {
-        self.0
-            .lock()
-            .map(|asked| asked.iter().cloned().collect())
-            .unwrap_or_default()
-    }
-}
-
-impl egui::load::ImageLoader for Thumbnails {
-    fn id(&self) -> &'static str {
-        "asset-picker-test-thumbnails"
-    }
-
-    fn load(
-        &self,
-        _ctx: &egui::Context,
-        uri: &str,
-        _size_hint: egui::load::SizeHint,
-    ) -> egui::load::ImageLoadResult {
-        if !uri.starts_with("lab://") {
-            return Err(egui::load::LoadError::NotSupported);
-        }
-        if let Ok(mut asked) = self.0.lock() {
-            asked.insert(uri.to_owned());
-        }
-        Ok(egui::load::ImagePoll::Ready {
-            image: std::sync::Arc::new(egui::ColorImage::filled([4, 3], egui::Color32::BLUE)),
-        })
-    }
-
-    fn forget(&self, _uri: &str) {}
-
-    fn forget_all(&self) {}
-
-    fn byte_size(&self) -> usize {
-        0
+/// Serves each `lab://` address as a small picture at once.
+fn thumbnail(uri: &str) -> ImageLoadResult {
+    if uri.starts_with("lab://") {
+        Ok(filled([4, 3], egui::Color32::BLUE))
+    } else {
+        Err(LoadError::NotSupported)
     }
 }
 
 #[test]
 fn only_the_results_in_view_draw_their_thumbnails() {
     // RC-ASSET-PICKER-1.5
-    let thumbnails = std::sync::Arc::new(Thumbnails::default());
+    let thumbnails = Pictures::new(thumbnail);
     let loader = std::sync::Arc::clone(&thumbnails);
+    let asked = || {
+        let asked = thumbnails.asked().into_iter();
+        let asked = asked.filter(|uri| uri.starts_with("lab://"));
+        asked.collect::<BTreeSet<_>>()
+    };
     let results: Vec<_> = (0..300)
         .map(|at| {
             AssetPickerItem::new(
@@ -389,19 +357,16 @@ fn only_the_results_in_view_draw_their_thumbnails() {
             )
         })
         .collect();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 480.0))
-        .build_ui(move |ui| {
-            let shared: std::sync::Arc<dyn egui::load::ImageLoader + Send + Sync> = loader.clone();
-            ui.ctx().add_image_loader(shared);
-            let _ = AssetPicker::new("Insert an image")
-                .results(&results)
-                .show(ui);
-        });
+    let mut harness = window(egui::vec2(600.0, 480.0), move |ui| {
+        ui.ctx().add_image_loader(loader.clone());
+        let _ = AssetPicker::new("Insert an image")
+            .results(&results)
+            .show(ui);
+    });
     harness.run_steps(4);
-    let first = thumbnails.asked();
+    let first = asked();
     assert!(
-        first.contains(&"lab://asset/000".to_owned()) && first.len() <= 16,
+        first.contains("lab://asset/000") && first.len() <= 16,
         "{first:?}"
     );
     // Every result keeps its place, name and role, and the rows their height once drawn.
@@ -414,8 +379,8 @@ fn only_the_results_in_view_draw_their_thumbnails() {
     );
     harness.focus(Role::Row, "Picture 000").run_steps(4);
     harness.press(egui::Key::End).run_steps(60);
-    let asked = thumbnails.asked();
-    assert!(asked.contains(&"lab://asset/299".to_owned()), "{asked:?}");
+    let asked = asked();
+    assert!(asked.contains("lab://asset/299"), "{asked:?}");
     let far = end(&harness, "Picture 299");
     let top = end(&harness, "Picture 000");
     assert!(

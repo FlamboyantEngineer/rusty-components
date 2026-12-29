@@ -150,6 +150,37 @@ pub(crate) enum Command {
     Delete,
 }
 
+impl Command {
+    /// Every command, in the order the bar and the menu offer them.
+    const ALL: [Self; 7] = [
+        Self::Copy,
+        Self::Rate(ChatFeedbackRating::Up),
+        Self::Rate(ChatFeedbackRating::Down),
+        Self::Reply,
+        Self::React,
+        Self::Edit,
+        Self::Delete,
+    ];
+
+    /// Its name for the host's menu icons, its own glyph and its label.
+    fn face(self) -> (ChatMessageMenuAction, Glyph, &'static str) {
+        use ChatMessageMenuAction as Action;
+        match self {
+            Self::Copy => (Action::Copy, Glyph::DocumentDuplicate, strings::COPY),
+            Self::Rate(ChatFeedbackRating::Up) => {
+                (Action::Up, Glyph::HandThumbUp, strings::GOOD_RESPONSE)
+            }
+            Self::Rate(ChatFeedbackRating::Down) => {
+                (Action::Down, Glyph::HandThumbDown, strings::BAD_RESPONSE)
+            }
+            Self::Reply => (Action::Reply, Glyph::ArrowUturnLeft, strings::REPLY),
+            Self::React => (Action::React, Glyph::FaceSmile, strings::ADD_REACTION),
+            Self::Edit => (Action::Edit, Glyph::PencilSquare, strings::EDIT),
+            Self::Delete => (Action::Delete, Glyph::Trash, strings::DELETE),
+        }
+    }
+}
+
 /// The commands of one message, offered as an action bar ([`ChatMessageActions::show`] or
 /// [`ChatMessageActions::bar`]) and a context menu on the message ([`ChatMessageActions::menu`],
 /// `ChatMessageActionsMenu`), which share one state (RC-CHAT-MESSAGE-ACTIONS-1). Each command
@@ -263,12 +294,18 @@ impl<'a> ChatMessageActions<'a> {
 
     /// Whether any command shows.
     pub fn has_commands(&self) -> bool {
-        self.copy_text.is_some()
-            || self.ratings
-            || self.reply
-            || self.react
-            || self.edit
-            || self.delete
+        Command::ALL.iter().any(|command| self.offers(*command))
+    }
+
+    fn offers(&self, command: Command) -> bool {
+        match command {
+            Command::Copy => self.copy_text.is_some(),
+            Command::Rate(_) => self.ratings,
+            Command::Reply => self.reply,
+            Command::React => self.react,
+            Command::Edit => self.edit,
+            Command::Delete => self.delete,
+        }
     }
 
     /// Whether one of its overlays is open (`data-open`), to keep the bar shown
@@ -316,13 +353,18 @@ impl<'a> ChatMessageActions<'a> {
                     .size(size)
                     .glyph_color(Some(muted))
             };
+            let own = |command: Command| {
+                let (_, glyph, label) = command.face();
+                button(glyph, label)
+            };
             if self.copy_text.is_some() {
+                let (_, glyph, label) = Command::Copy.face();
                 let (glyph, color) = if copied {
                     (Glyph::Check, theme.tokens.success.color())
                 } else {
-                    (Glyph::DocumentDuplicate, muted)
+                    (glyph, muted)
                 };
-                let response = ui.add(button(glyph, strings::COPY).glyph_color(Some(color)));
+                let response = ui.add(button(glyph, label).glyph_color(Some(color)));
                 if response.clicked() {
                     run = Some((Command::Copy, response.rect));
                 }
@@ -347,10 +389,7 @@ impl<'a> ChatMessageActions<'a> {
             }
             if self.ratings {
                 for rating in [ChatFeedbackRating::Up, ChatFeedbackRating::Down] {
-                    let (glyph, label) = match rating {
-                        ChatFeedbackRating::Up => (Glyph::HandThumbUp, strings::GOOD_RESPONSE),
-                        ChatFeedbackRating::Down => (Glyph::HandThumbDown, strings::BAD_RESPONSE),
-                    };
+                    let (_, glyph, label) = Command::Rate(rating).face();
                     let selected = shown == Some(rating);
                     let color = if selected { theme.accent() } else { muted };
                     let response = ui.add(
@@ -376,15 +415,11 @@ impl<'a> ChatMessageActions<'a> {
                     }
                 }
             }
-            if self.reply
-                && ui
-                    .add(button(Glyph::ArrowUturnLeft, strings::REPLY))
-                    .clicked()
-            {
+            if self.reply && ui.add(own(Command::Reply)).clicked() {
                 run = Some((Command::Reply, Rect::NOTHING));
             }
             if self.react {
-                let response = ui.add(button(Glyph::FaceSmile, strings::ADD_REACTION));
+                let response = ui.add(own(Command::React));
                 popup_node(
                     &ctx,
                     &response,
@@ -394,11 +429,11 @@ impl<'a> ChatMessageActions<'a> {
                     run = Some((Command::React, response.rect));
                 }
             }
-            if self.edit && ui.add(button(Glyph::PencilSquare, strings::EDIT)).clicked() {
+            if self.edit && ui.add(own(Command::Edit)).clicked() {
                 run = Some((Command::Edit, Rect::NOTHING));
             }
             if self.delete {
-                let response = ui.add(button(Glyph::Trash, strings::DELETE));
+                let response = ui.add(own(Command::Delete));
                 popup_node(
                     &ctx,
                     &response,

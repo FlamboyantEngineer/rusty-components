@@ -392,25 +392,24 @@ class CleanBuild(unittest.TestCase):
 
     def test_the_tests_of_saved_state_are_linted_and_run(self):
         self.seed_features()
-        root = Path(__file__).resolve().parents[1] / "crates/components"
-        gated = [stage for stage in self.m.batch("verify") if "full,persistence" in stage]
-        self.assertEqual(len(gated), 1)
-        names = gated[0][gated[0].index("--") + 1:]
-        # A test behind the feature that none of the names selects would run nowhere.
-        for path in [*root.glob("src/**/*.rs"), *root.glob("tests/it/*.rs")]:
-            text = path.read_text(encoding="utf-8")
-            for found in re.finditer(
-                    r'#\[cfg\([^\n]*feature = "persistence"[^\n]*\n(?:#\[test\]\nfn|mod) (\w+)', text):
-                name = found[1] if found[1] != "tests" else path.stem
-                with self.subTest(path=path.name, name=name):
-                    self.assertTrue(any(part in name for part in names))
-        self.assertTrue(any("full,persistence" in stage and "--tests" in stage
+        self.assert_lints_every_feature_natively()
+        # No `--`: a filter by name could leave a test behind the feature out.
+        self.assertTrue(any(
+            {"--workspace", "rusty-components/full,rusty-components/persistence"} <= set(stage)
+            and "--" not in stage for stage in self.m.batch("verify")))
+
+        # Without the feature too: the documented `--features full` leaves it out.
+        self.assertTrue(any("full" in stage and "--tests" in stage
                             for stage in self.m.batch("lint")))
 
     def test_lint_checks_native_screen_reader(self):
         self.seed_features()
-        self.assertTrue(any("rusty-labs" in stage and "a11y" in stage and "--target" not in stage
-                            for stage in self.m.batch("lint")))
+        self.assert_lints_every_feature_natively()
+
+    def assert_lints_every_feature_natively(self):
+        self.assertTrue(any(
+            stage[0] == "clippy" and {"--workspace", "--all-targets", "--all-features"} <= set(stage)
+            and "--target" not in stage for stage in self.m.batch("lint")))
 
     def seed_features(self):
         self.seed(self.root / "crates/components/Cargo.toml",

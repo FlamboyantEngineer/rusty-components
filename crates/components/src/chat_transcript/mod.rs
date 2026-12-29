@@ -15,8 +15,8 @@ use std::collections::HashSet;
 use std::hash::Hash;
 
 use egui::{
-    Align, Frame, Id, Key, Layout, Margin, Modifiers, Rect, Response, Role, Stroke, Ui, UiBuilder,
-    pos2, vec2,
+    Frame, Id, Key, Layout, Margin, Modifiers, Rect, Response, Role, Stroke, Ui, UiBuilder, pos2,
+    vec2,
 };
 use rusty_theme::{Size, Theme};
 
@@ -278,10 +278,7 @@ impl<'a> ChatTranscript<'a> {
 
     /// Names the conversation: a new one starts the transcript over (RC-CHAT-TRANSCRIPT-3.7).
     pub fn conversation(mut self, id: impl Hash) -> Self {
-        use std::hash::Hasher as _;
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        id.hash(&mut hasher);
-        self.conversation = Some(hasher.finish());
+        self.conversation = Some(crate::common::hash_of(id));
         self
     }
 
@@ -495,14 +492,12 @@ impl<'a> ChatTranscript<'a> {
             }
             scroll.show_viewport(ui, |ui, _view| {
                 let origin = ui.max_rect().min.y;
-                let mut builder = UiBuilder::new()
-                    .max_rect(
-                        ui.max_rect()
-                            .shrink2(vec2(PADDING.min(ui.max_rect().width() / 2.0), 0.0)),
-                    )
-                    .layout(Layout::top_down(Align::Min))
-                    .accessibility_role(Role::Feed)
-                    .accessibility_label(label.clone());
+                let mut builder = crate::common::column_in(
+                    ui.max_rect()
+                        .shrink2(vec2(PADDING.min(ui.max_rect().width() / 2.0), 0.0)),
+                )
+                .accessibility_role(Role::Feed)
+                .accessibility_label(label.clone());
                 if self.inert {
                     builder = builder.disabled();
                 }
@@ -1359,11 +1354,10 @@ impl<'a> ChatTranscript<'a> {
             pos2(log.center().x, log.min.y + 8.0 + height / 2.0),
             vec2(last, height),
         );
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .max_rect(Rect::from_min_size(rect.min, vec2(log.width(), height)))
-                .layout(Layout::left_to_right(Align::Center)),
-        );
+        let mut child = ui.new_child(crate::common::row_in(Rect::from_min_size(
+            rect.min,
+            vec2(log.width(), height),
+        )));
         let background = child.painter().add(egui::Shape::Noop);
         child.spacing_mut().item_spacing.x = 8.0;
         child.add_space(12.0);

@@ -324,15 +324,12 @@ impl InsertMenuButton {
                 .show(ui, |menu| {
                     let mut chosen = None;
                     for item in &items {
-                        let mut row = MenuItem::new(item.label.clone()).enabled(
-                            controller.can(&item.command) || controller.is_active(&item.command),
-                        );
-                        if let Some(glyph) = item.glyph {
-                            row = row.glyph(glyph);
-                        }
-                        if let Some(description) = &item.description {
-                            row = row.description(description.clone());
-                        }
+                        let row = MenuItem::new(item.label.clone())
+                            .enabled(
+                                controller.can(&item.command)
+                                    || controller.is_active(&item.command),
+                            )
+                            .details(item.glyph, item.description.as_deref(), None);
                         if menu.add(row).clicked() {
                             chosen = Some(item.command.clone());
                         }

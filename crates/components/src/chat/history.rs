@@ -226,10 +226,12 @@ fn search_field(ui: &mut Ui, theme: &Theme, text: &mut String) -> Response {
     };
     let field = ui.place(input, |ui: &mut Ui| look.show(ui, text).response.response);
     crate::fit::hold_arrows(ui, &field);
-    access::accesskit_node(ui.ctx(), field.id, &mut |node| {
-        node.set_role(Role::SearchInput);
-        node.set_label(strings::CHAT_HISTORY_SEARCH);
-    });
+    access::name_node(
+        ui.ctx(),
+        field.id,
+        Role::SearchInput,
+        strings::CHAT_HISTORY_SEARCH,
+    );
     ui.painter().hline(
         rect.x_range(),
         rect.bottom() - 0.5,

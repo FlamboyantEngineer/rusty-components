@@ -15,7 +15,8 @@ use rusty_components::{
 
 use rusty_theme::Theme;
 
-use super::support::Drive as _;
+use super::drawing::{rects, texts};
+use super::support::{Drive as _, assert_no_focus_frame, key_held, key_up, page_of, window_of};
 
 #[derive(Default)]
 struct Host {
@@ -57,107 +58,111 @@ fn host() -> Host {
 }
 
 fn harness(host: Host) -> Harness<'static, Host> {
-    Harness::builder()
-        .with_size(vec2(600.0, 500.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                ui.add_space(260.0);
-                let options = [
-                    ComposerOption::new("a", "Ask first"),
-                    ComposerOption::new("b", "Auto edit"),
-                ];
-                let sections = [ComposerMenuSection::new(
-                    "s",
-                    "Add",
-                    vec![
-                        ComposerMenuItem::new("hello", "Greeting")
-                            .action(ComposerAction::InsertText("Hello".to_owned())),
-                        ComposerMenuItem::new("files", "Files").action(ComposerAction::AttachFiles),
-                        ComposerMenuItem::new("note", "Reference NOTE-9").action(
-                            ComposerAction::InsertPill(MessageToken::new(
-                                TokenKind::Reference,
-                                "note-9",
-                                "NOTE-9",
-                            )),
-                        ),
-                        ComposerMenuItem::new("plan", "Plan first").selected(false),
-                    ],
-                )];
-                let history = host.history.clone();
-                let people = [
-                    ComposerSuggestion::new("u1", "Ana Lopez"),
-                    ComposerSuggestion::new("u2", "Ben Okafor"),
-                ];
-                let commands = [
-                    ComposerSuggestion::new("c1", "summarize"),
-                    ComposerSuggestion::new("c2", "settings").runs(true),
-                ];
-                let (people, commands): (&[ComposerSuggestion], &[ComposerSuggestion]) =
-                    if host.rich {
-                        (&people, &commands)
-                    } else {
-                        (&[], &[])
-                    };
-                let mut mode = host.mode.clone();
-                let mut toggle = host.toggle;
-                let mut composer = MessageComposer::new("composer")
-                    .value(&mut host.draft)
-                    .pending(host.pending)
-                    .stoppable(host.stoppable)
-                    .allows_pending_submit(host.queues)
-                    .submit_now(host.queues)
-                    .submission(host.submission)
-                    .enabled(host.enabled)
-                    .history(&history)
-                    .mentions(people)
-                    .commands(commands)
-                    .edit_last(host.edit_last)
-                    .accepts_files(!host.refuses_files)
-                    .clipboard_files(|| std::mem::take(&mut host.clipboard))
-                    .start_controls(|ui, controls| {
-                        controls.menu(ui, &sections);
-                        controls.attach(ui);
-                        controls.emoji(ui);
-                    })
-                    .end_controls(|ui, controls| {
-                        controls.select(ui, ComposerSelect::new("Approval", &options, &mut mode));
-                        controls.toggle(
-                            ui,
-                            ComposerToggle::new("Search", &mut toggle)
-                                .glyph(rusty_components::Glyph::GlobeAlt),
-                        );
-                    });
-                if let Some(width) = host.width {
-                    composer = composer.width(width);
-                }
-                if let Some(text) = host.editing.clone() {
-                    composer = composer.edit(1, text);
-                }
-                let out = composer.show(ui);
-                host.mode = mode;
-                host.toggle = toggle;
-                host.tokens
-                    .extend(out.submitted.iter().flat_map(|m| m.tokens.clone()));
-                host.sent.extend(out.submitted.map(|m| m.text));
-                host.ran.extend(out.ran);
-                host.sent_now.extend(out.submitted_now.map(|m| m.text));
-                if let Some(message) = out.saved {
-                    host.saved.push(message.text);
-                    host.editing = None;
-                }
-                if out.cancelled {
-                    host.cancels += 1;
-                    host.editing = None;
-                }
-                host.stops += u32::from(out.stopped);
-                host.edit_lasts += u32::from(out.edit_last);
-                host.attaches += u32::from(out.attach);
-                host.pasted.extend(out.pasted_files);
-                host.menu.extend(out.menu);
-                host.compact = out.compact;
-            },
-            host,
-        )
+    window_of(vec2(600.0, 500.0), host, |ui, host: &mut Host| {
+        ui.add_space(260.0);
+        let options = [
+            ComposerOption::new("a", "Ask first"),
+            ComposerOption::new("b", "Auto edit"),
+        ];
+        let sections = [ComposerMenuSection::new(
+            "s",
+            "Add",
+            vec![
+                ComposerMenuItem::new("hello", "Greeting")
+                    .action(ComposerAction::InsertText("Hello".to_owned())),
+                ComposerMenuItem::new("files", "Files").action(ComposerAction::AttachFiles),
+                ComposerMenuItem::new("note", "Reference NOTE-9").action(
+                    ComposerAction::InsertPill(MessageToken::new(
+                        TokenKind::Reference,
+                        "note-9",
+                        "NOTE-9",
+                    )),
+                ),
+                ComposerMenuItem::new("plan", "Plan first").selected(false),
+            ],
+        )];
+        let history = host.history.clone();
+        let people = [
+            ComposerSuggestion::new("u1", "Ana Lopez"),
+            ComposerSuggestion::new("u2", "Ben Okafor"),
+        ];
+        let commands = [
+            ComposerSuggestion::new("c1", "summarize"),
+            ComposerSuggestion::new("c2", "settings").runs(true),
+        ];
+        let (people, commands): (&[ComposerSuggestion], &[ComposerSuggestion]) = if host.rich {
+            (&people, &commands)
+        } else {
+            (&[], &[])
+        };
+        let mut mode = host.mode.clone();
+        let mut toggle = host.toggle;
+        let mut composer = MessageComposer::new("composer")
+            .value(&mut host.draft)
+            .pending(host.pending)
+            .stoppable(host.stoppable)
+            .allows_pending_submit(host.queues)
+            .submit_now(host.queues)
+            .submission(host.submission)
+            .enabled(host.enabled)
+            .history(&history)
+            .mentions(people)
+            .commands(commands)
+            .edit_last(host.edit_last)
+            .accepts_files(!host.refuses_files)
+            .clipboard_files(|| std::mem::take(&mut host.clipboard))
+            .start_controls(|ui, controls| {
+                controls.menu(ui, &sections);
+                controls.attach(ui);
+                controls.emoji(ui);
+            })
+            .end_controls(|ui, controls| {
+                controls.select(ui, ComposerSelect::new("Approval", &options, &mut mode));
+                controls.toggle(
+                    ui,
+                    ComposerToggle::new("Search", &mut toggle)
+                        .glyph(rusty_components::Glyph::GlobeAlt),
+                );
+            });
+        if let Some(width) = host.width {
+            composer = composer.width(width);
+        }
+        if let Some(text) = host.editing.clone() {
+            composer = composer.edit(1, text);
+        }
+        let out = composer.show(ui);
+        host.mode = mode;
+        host.toggle = toggle;
+        host.tokens
+            .extend(out.submitted.iter().flat_map(|m| m.tokens.clone()));
+        host.sent.extend(out.submitted.map(|m| m.text));
+        host.ran.extend(out.ran);
+        host.sent_now.extend(out.submitted_now.map(|m| m.text));
+        if let Some(message) = out.saved {
+            host.saved.push(message.text);
+            host.editing = None;
+        }
+        if out.cancelled {
+            host.cancels += 1;
+            host.editing = None;
+        }
+        host.stops += u32::from(out.stopped);
+        host.edit_lasts += u32::from(out.edit_last);
+        host.attaches += u32::from(out.attach);
+        host.pasted.extend(out.pasted_files);
+        host.menu.extend(out.menu);
+        host.compact = out.compact;
+    })
+}
+
+/// A composer that completes people and commands.
+fn rich() -> Harness<'static, Host> {
+    let mut harness = harness(Host {
+        rich: true,
+        ..host()
+    });
+    harness.run_steps(2);
+    harness
 }
 
 fn type_message(harness: &mut Harness<'_, Host>, text: &str) {
@@ -468,10 +473,7 @@ fn controls_act_on_the_composer() {
 // closes, so typing follows the pill.
 #[test]
 fn a_menu_pill_keeps_focus() {
-    let mut state = host();
-    state.rich = true;
-    let mut harness = harness(state);
-    harness.run_steps(2);
+    let mut harness = rich();
     harness.click(Role::Button, "Add and more").run_steps(2);
     harness.get_by_label_contains("Reference NOTE-9").click();
     harness.run_steps(4);
@@ -517,10 +519,7 @@ fn compact_row() {
 // Backspace after it removes it whole; `/` completes a command.
 #[test]
 fn mention_and_command_pills() {
-    let mut state = host();
-    state.rich = true;
-    let mut harness = harness(state);
-    harness.run_steps(2);
+    let mut harness = rich();
     type_message(&mut harness, "Ask @be");
     harness.run_steps(2);
     harness.get_by_role_and_label(Role::ListBox, "Suggestions");
@@ -546,21 +545,11 @@ fn mention_and_command_pills() {
 // in order: the pill, then the text.
 #[test]
 fn typing_after_a_choice_follows_the_pill() {
-    let mut state = host();
-    state.rich = true;
-    let mut harness = harness(state);
-    harness.run_steps(2);
+    let mut harness = rich();
     type_message(&mut harness, "Ask @be");
     harness.run_steps(2);
-    for pressed in [true, false] {
-        harness.event(egui::Event::Key {
-            key: Key::Enter,
-            physical_key: None,
-            pressed,
-            repeat: false,
-            modifiers: Modifiers::NONE,
-        });
-    }
+    harness.event(key_held(Key::Enter, Modifiers::NONE, 0));
+    harness.event(key_up(Key::Enter, Modifiers::NONE));
     harness.event(egui::Event::Text("now".to_owned()));
     harness.run_steps(3);
     assert_eq!(harness.state().draft.text, "Ask @Ben Okafor now");
@@ -570,10 +559,7 @@ fn typing_after_a_choice_follows_the_pill() {
 // RC-MESSAGE-COMPOSER-4.6: Ctrl+B wraps the selection in `**`, keeping it selected.
 #[test]
 fn markdown_keys_wrap_the_selection() {
-    let mut state = host();
-    state.rich = true;
-    let mut harness = harness(state);
-    harness.run_steps(2);
+    let mut harness = rich();
     type_message(&mut harness, "bold");
     harness.press_with(Modifiers::COMMAND, Key::A).run_steps(2);
     harness.press_with(Modifiers::COMMAND, Key::B).run_steps(3);
@@ -583,10 +569,7 @@ fn markdown_keys_wrap_the_selection() {
 // RC-MESSAGE-COMPOSER-4.4: a command that runs is reported and leaves nothing in the draft.
 #[test]
 fn a_running_command_inserts_nothing() {
-    let mut state = host();
-    state.rich = true;
-    let mut harness = harness(state);
-    harness.run_steps(2);
+    let mut harness = rich();
     type_message(&mut harness, "Hi /sett");
     harness.run_steps(2);
     harness.get_by_role_and_label(Role::ListBox, "Suggestions");
@@ -672,10 +655,7 @@ fn a_composition_ends_when_focus_leaves() {
 #[test]
 fn undo_restores_a_deleted_pill() {
     for select_all in [true, false] {
-        let mut state = host();
-        state.rich = true;
-        let mut harness = harness(state);
-        harness.run_steps(2);
+        let mut harness = rich();
         type_message(&mut harness, "hi @an");
         harness.run_steps(2);
         harness.press(Key::Enter).run_steps(8);
@@ -710,23 +690,22 @@ fn controlled(
     mode: &str,
     enabled: bool,
 ) -> Harness<'static, (String, bool)> {
-    Harness::builder()
-        .with_size(vec2(600.0, 500.0))
-        .build_ui_state(
-            move |ui, (mode, on): &mut (String, bool)| {
-                ui.add_space(260.0);
-                let mut draft = ComposerMessage::default();
-                let _ = MessageComposer::new("controlled")
-                    .value(&mut draft)
-                    .enabled(enabled)
-                    .end_controls(|ui, controls| {
-                        controls.select(ui, ComposerSelect::new("Approval", &options, mode));
-                        controls.toggle(ui, ComposerToggle::new("Search", on));
-                    })
-                    .show(ui);
-            },
-            (mode.to_owned(), false),
-        )
+    window_of(
+        vec2(600.0, 500.0),
+        (mode.to_owned(), false),
+        move |ui, (mode, on): &mut (String, bool)| {
+            ui.add_space(260.0);
+            let mut draft = ComposerMessage::default();
+            let _ = MessageComposer::new("controlled")
+                .value(&mut draft)
+                .enabled(enabled)
+                .end_controls(|ui, controls| {
+                    controls.select(ui, ComposerSelect::new("Approval", &options, mode));
+                    controls.toggle(ui, ComposerToggle::new("Search", on));
+                })
+                .show(ui);
+        },
+    )
 }
 
 fn approval_options() -> Vec<ComposerOption> {
@@ -827,62 +806,35 @@ fn menu_sections() -> Vec<ComposerMenuSection> {
 }
 
 fn menu_harness(read: Read) -> Harness<'static, Read> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 700.0))
-        .build_ui_state(
-            |ui, read: &mut Read| {
-                ui.add_space(500.0);
-                let sections = menu_sections();
-                let mut draft = ComposerMessage::default();
-                let mut seen = (None, None);
-                let mut composer = MessageComposer::new("menu-composer")
-                    .value(&mut draft)
-                    .enabled(read.enabled)
-                    .start_controls(|ui, controls| {
-                        seen = (Some(controls.compact()), Some(controls.enabled()));
-                        controls.menu(ui, &sections);
-                        // A host's own control, too wide for a narrow row.
-                        ui.add(rusty_components::Button::new(
-                            "A host control with a long label",
-                        ));
-                    });
-                if let Some(width) = read.width {
-                    composer = composer.width(width);
-                }
-                let _ = composer.show(ui);
-                (read.compact, read.controls_enabled) = seen;
-            },
-            read,
-        );
+    let mut harness = window_of(vec2(600.0, 700.0), read, |ui, read: &mut Read| {
+        ui.add_space(500.0);
+        let sections = menu_sections();
+        let mut draft = ComposerMessage::default();
+        let mut seen = (None, None);
+        let mut composer = MessageComposer::new("menu-composer")
+            .value(&mut draft)
+            .enabled(read.enabled)
+            .start_controls(|ui, controls| {
+                seen = (Some(controls.compact()), Some(controls.enabled()));
+                controls.menu(ui, &sections);
+                // A host's own control, too wide for a narrow row.
+                ui.add(rusty_components::Button::new(
+                    "A host control with a long label",
+                ));
+            });
+        if let Some(width) = read.width {
+            composer = composer.width(width);
+        }
+        let _ = composer.show(ui);
+        (read.compact, read.controls_enabled) = seen;
+    });
     harness.run_steps(4);
     harness
 }
 
 /// Whether `text` is painted in the last pass, nested shapes included.
 fn painted(harness: &Harness<'_, Read>, text: &str) -> bool {
-    fn holds(shape: &egui::Shape, text: &str) -> bool {
-        match shape {
-            egui::Shape::Vec(shapes) => shapes.iter().any(|shape| holds(shape, text)),
-            egui::Shape::Text(shape) => shape.galley.text().contains(text),
-            egui::Shape::Noop
-            | egui::Shape::Circle(_)
-            | egui::Shape::Ellipse(_)
-            | egui::Shape::LineSegment { .. }
-            | egui::Shape::Path(_)
-            | egui::Shape::Band(_)
-            | egui::Shape::Rect(_)
-            | egui::Shape::Mesh(_)
-            | egui::Shape::QuadraticBezier(_)
-            | egui::Shape::CubicBezier(_)
-            | egui::Shape::Callback(_)
-            | egui::Shape::Clear(_) => false,
-        }
-    }
-    harness
-        .output()
-        .shapes
-        .iter()
-        .any(|clipped| holds(&clipped.shape, text))
+    texts(&harness.output().shapes).any(|shape| shape.galley.text().contains(text))
 }
 
 fn open_menu(harness: &mut Harness<'_, Read>) {
@@ -972,13 +924,7 @@ fn host_controls_read_compact_and_enabled() {
 /// Holds Enter for `repeats` more key events, a frame each, after a first press.
 fn hold_enter(harness: &mut Harness<'_, Host>, modifiers: Modifiers, repeats: usize) {
     for step in 0..=repeats {
-        harness.event(egui::Event::Key {
-            key: Key::Enter,
-            physical_key: None,
-            pressed: true,
-            repeat: step > 0,
-            modifiers,
-        });
+        harness.event(key_held(Key::Enter, modifiers, step));
         harness.run_steps(2);
     }
 }
@@ -987,22 +933,13 @@ fn hold_enter(harness: &mut Harness<'_, Host>, modifiers: Modifiers, repeats: us
 // send the message, and a held chord sends once.
 #[test]
 fn a_held_enter_never_sends_after_a_completion() {
-    let mut state = host();
-    state.rich = true;
-    let mut harness = harness(state);
-    harness.run_steps(2);
+    let mut harness = rich();
     type_message(&mut harness, "Hi @An");
     harness.run_steps(2);
     hold_enter(&mut harness, Modifiers::NONE, 4);
     assert_eq!(harness.state().draft.text, "Hi @Ana Lopez ");
     assert_eq!(harness.state().sent, Vec::<String>::new());
-    harness.event(egui::Event::Key {
-        key: Key::Enter,
-        physical_key: None,
-        pressed: false,
-        repeat: false,
-        modifiers: Modifiers::NONE,
-    });
+    harness.event(key_up(Key::Enter, Modifiers::NONE));
     hold_enter(&mut harness, Modifiers::NONE, 0);
     assert_eq!(harness.state().sent, ["Hi @Ana Lopez "]);
 }
@@ -1022,13 +959,7 @@ fn a_held_chord_sends_once() {
         harness
             .type_in(Role::MultilineTextInput, "Message", "two")
             .run_steps(2);
-        harness.event(egui::Event::Key {
-            key: Key::Enter,
-            physical_key: None,
-            pressed: true,
-            repeat: true,
-            modifiers,
-        });
+        harness.event(key_held(Key::Enter, modifiers, 1));
         harness.run_steps(2);
         let host = harness.state();
         assert_eq!(host.sent.len() + host.sent_now.len(), 1, "{modifiers:?}");
@@ -1079,21 +1010,20 @@ type Compose = for<'a> fn(MessageComposer<'a>) -> MessageComposer<'a>;
 
 /// A composer near the bottom of the window, set up by `setup`.
 fn composed(setup: Compose) -> Harness<'static, Composed> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 600.0))
-        .build_ui_state(
-            move |ui, composed: &mut Composed| {
-                ui.add_space(400.0);
-                let _ = setup(MessageComposer::new("composed").value(&mut composed.draft)).show(ui);
-                // The host's own buttons say when they are pressed by their painted label.
-                let pressed: Vec<String> = ui.data(|data| {
-                    data.get_temp::<Vec<String>>(egui::Id::unique("composed-pressed"))
-                        .unwrap_or_default()
-                });
-                composed.pressed = pressed;
-            },
-            Composed::default(),
-        );
+    let mut harness = window_of(
+        vec2(600.0, 600.0),
+        Composed::default(),
+        move |ui, composed| {
+            ui.add_space(400.0);
+            let _ = setup(MessageComposer::new("composed").value(&mut composed.draft)).show(ui);
+            // The host's own buttons say when they are pressed by their painted label.
+            let pressed: Vec<String> = ui.data(|data| {
+                data.get_temp::<Vec<String>>(egui::Id::unique("composed-pressed"))
+                    .unwrap_or_default()
+            });
+            composed.pressed = pressed;
+        },
+    );
     harness.run_steps(3);
     harness
 }
@@ -1168,10 +1098,6 @@ fn rc_message_composer_1_5_6_2_attachments_and_controls() {
 
 // RC-MESSAGE-COMPOSER-3.1: the banner draws first, tinted with the accent, in small muted type.
 #[test]
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "egui's shapes: only rectangles are read"
-)]
 fn rc_message_composer_3_1_the_banner() {
     let harness = composed(|composer| {
         composer.banner(|ui| {
@@ -1188,14 +1114,8 @@ fn rc_message_composer_3_1_the_banner() {
     assert_eq!(banner.color, theme.muted());
     assert!((banner.format.font_id.size - theme.tokens.font_size_sm).abs() < 0.01);
     let tint = Theme::mix(theme.surface(), theme.accent(), theme.tokens.tint_subtle);
-    let tinted = harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| match &clipped.shape {
-            egui::Shape::Rect(rect) => (rect.fill == tint).then_some(rect.rect),
-            _ => None,
-        });
+    let tinted =
+        rects(&harness.output().shapes).find_map(|rect| (rect.fill == tint).then_some(rect.rect));
     let tinted = tinted.expect("the banner is tinted with the accent on the surface");
     assert!(tinted.contains_rect(banner.rect));
     assert!(
@@ -1302,31 +1222,30 @@ struct Caption {
 }
 
 fn caption_harness() -> Harness<'static, Caption> {
-    Harness::builder()
-        .with_size(vec2(380.0, 300.0))
-        .build_ui_state(
-            |ui, state: &mut Caption| {
-                let label = if state.long {
-                    "Detailed reasoning with every source checked twice"
-                } else {
-                    "Quick"
-                };
-                let options = [ComposerOption::new("m", label).glyph(Glyph::Sparkles)];
-                let value = &mut state.value;
-                let out = MessageComposer::new("composer")
-                    .label("Message")
-                    .end_controls(|ui, controls| {
-                        let _ = controls.select(ui, ComposerSelect::new("Model", &options, value));
-                    })
-                    .show(ui);
-                state.passes.push(out.compact);
-            },
-            Caption {
-                long: true,
-                value: "m".to_owned(),
-                passes: Vec::new(),
-            },
-        )
+    window_of(
+        vec2(380.0, 300.0),
+        Caption {
+            long: true,
+            value: "m".to_owned(),
+            passes: Vec::new(),
+        },
+        |ui, state| {
+            let label = if state.long {
+                "Detailed reasoning with every source checked twice"
+            } else {
+                "Quick"
+            };
+            let options = [ComposerOption::new("m", label).glyph(Glyph::Sparkles)];
+            let value = &mut state.value;
+            let out = MessageComposer::new("composer")
+                .label("Message")
+                .end_controls(|ui, controls| {
+                    let _ = controls.select(ui, ComposerSelect::new("Model", &options, value));
+                })
+                .show(ui);
+            state.passes.push(out.compact);
+        },
+    )
 }
 
 /// Runs a few passes, then answers whether the row stayed in one mode over the last six.
@@ -1430,17 +1349,14 @@ fn a_message_is_typed_in_the_size_it_is_read_in() {
 // picks nothing.
 #[test]
 fn shift_tab_goes_back_from_open_suggestions() {
-    let mut harness = Harness::new_ui_state(
-        |ui, draft: &mut ComposerMessage| {
-            ui.add(rusty_components::Button::new("Before"));
-            let people = [ComposerSuggestion::new("u1", "Ana Lopez")];
-            let _ = MessageComposer::new("composer")
-                .value(draft)
-                .mentions(&people)
-                .show(ui);
-        },
-        ComposerMessage::default(),
-    );
+    let mut harness = page_of(ComposerMessage::default(), |ui, draft| {
+        ui.add(rusty_components::Button::new("Before"));
+        let people = [ComposerSuggestion::new("u1", "Ana Lopez")];
+        let _ = MessageComposer::new("composer")
+            .value(draft)
+            .mentions(&people)
+            .show(ui);
+    });
     harness.run();
     harness
         .focus(Role::MultilineTextInput, "Message")
@@ -1458,28 +1374,27 @@ fn shift_tab_goes_back_from_open_suggestions() {
 // shows once, a shortcut read among the controls arrives, and a fixed id stands in one place.
 #[test]
 fn the_hosts_controls_run_once_a_pass() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(500.0, 300.0))
-        .build_ui_state(
-            |ui, (runs, hits): &mut (Vec<usize>, u32)| {
-                let mut ran = 0;
-                let _ = MessageComposer::new("once")
-                    .end_controls(|ui, _| {
-                        ran += 1;
-                        let shortcut = |input: &mut egui::InputState| {
-                            input.consume_key(Modifiers::COMMAND, Key::M)
-                        };
-                        *hits += u32::from(ui.input_mut(shortcut));
-                        let budget = ui.button("Budget");
-                        egui::Popup::from_response(&budget)
-                            .open(true)
-                            .show(|ui| ui.button("Apply"));
-                    })
-                    .show(ui);
-                runs.push(ran);
-            },
-            (Vec::new(), 0),
-        );
+    let mut harness = window_of(
+        vec2(500.0, 300.0),
+        (Vec::new(), 0),
+        |ui, (runs, hits): &mut (Vec<usize>, u32)| {
+            let mut ran = 0;
+            let _ = MessageComposer::new("once")
+                .end_controls(|ui, _| {
+                    ran += 1;
+                    let shortcut = |input: &mut egui::InputState| {
+                        input.consume_key(Modifiers::COMMAND, Key::M)
+                    };
+                    *hits += u32::from(ui.input_mut(shortcut));
+                    let budget = ui.button("Budget");
+                    egui::Popup::from_response(&budget)
+                        .open(true)
+                        .show(|ui| ui.button("Apply"));
+                })
+                .show(ui);
+            runs.push(ran);
+        },
+    );
     harness.run_steps(4);
     assert_eq!(harness.query_all_by_label("Apply").count(), 1);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::M);
@@ -1501,29 +1416,28 @@ struct Shortening {
 #[test]
 fn a_hosts_shortening_control_returns_to_full_size() {
     for reports in [true, false] {
-        let mut harness = Harness::builder()
-            .with_size(vec2(700.0, 300.0))
-            .build_ui_state(
-                |ui, state: &mut Shortening| {
-                    let reports = state.reports;
-                    let out = MessageComposer::new("own")
-                        .width(state.width)
-                        .end_controls(move |ui, controls| {
-                            let width = if controls.compact() { 60.0 } else { 220.0 };
-                            ui.allocate_space(vec2(width, 20.0));
-                            if controls.compact() && reports {
-                                controls.left_out(160.0);
-                            }
-                        })
-                        .show(ui);
-                    state.passes.push(out.compact);
-                },
-                Shortening {
-                    width: 200.0,
-                    reports,
-                    passes: Vec::new(),
-                },
-            );
+        let mut harness = window_of(
+            vec2(700.0, 300.0),
+            Shortening {
+                width: 200.0,
+                reports,
+                passes: Vec::new(),
+            },
+            |ui, state| {
+                let reports = state.reports;
+                let out = MessageComposer::new("own")
+                    .width(state.width)
+                    .end_controls(move |ui, controls| {
+                        let width = if controls.compact() { 60.0 } else { 220.0 };
+                        ui.allocate_space(vec2(width, 20.0));
+                        if controls.compact() && reports {
+                            controls.left_out(160.0);
+                        }
+                    })
+                    .show(ui);
+                state.passes.push(out.compact);
+            },
+        );
         for (width, compact) in [(200.0, true), (400.0, false), (150.0, true), (400.0, false)] {
             harness.state_mut().width = width;
             harness.run_steps(4);
@@ -1556,27 +1470,5 @@ fn a_narrow_row_is_compact_from_the_first_frame() {
 fn rc_message_composer_1_1_no_focus_frame() {
     let mut harness = harness(host());
     type_message(&mut harness, "Hello");
-    assert!(
-        harness
-            .get_by_role_and_label(Role::MultilineTextInput, "Message")
-            .is_focused()
-    );
-    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let input = harness.rect_of(Role::MultilineTextInput, "Message");
-    let frames: Vec<_> = crate::drawing::painted_rects(&harness.output().shapes)
-        .into_iter()
-        .filter(|frame| frame.rect.contains_rect(input) && frame.stroke.width > 0.0)
-        .collect();
-    assert!(
-        frames
-            .iter()
-            .any(|frame| frame.stroke.color == theme.tokens.field_border.color()),
-        "the rest border: {frames:?}"
-    );
-    assert!(
-        frames
-            .iter()
-            .all(|frame| frame.stroke.color != theme.focus()),
-        "no focus color or ring: {frames:?}"
-    );
+    assert_no_focus_frame(&harness, "Message");
 }

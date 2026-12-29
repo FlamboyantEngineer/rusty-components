@@ -43,6 +43,14 @@ impl<T> OrderOnce<T> for [T] {
     }
 }
 
+/// `items` in an ordered set or map, put in one by one: what `collect` answers, whose stable sort
+/// is another copy for each element type. Of two equal keys the last value stays, as there.
+pub(crate) fn ordered<T, C: Default + Extend<T>>(items: impl IntoIterator<Item = T>) -> C {
+    let mut ordered = C::default();
+    ordered.extend(items);
+    ordered
+}
+
 /// The positions `0..count` in the order `compare` gives them, ties in their given order.
 pub(crate) fn positions(
     count: usize,

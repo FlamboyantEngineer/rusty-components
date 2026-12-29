@@ -4,7 +4,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, Vec2, vec2};
+use egui::{Rect, Sense, Ui, Vec2, vec2};
 use rusty_theme::{Size, Theme};
 
 use super::search::{PdfMatch, PdfSearchOptions, find_matches, match_from};
@@ -95,14 +95,13 @@ pub(super) struct FindState {
 impl FindState {
     /// Forgets the matches of a closed document.
     pub(super) fn reset(&mut self) {
-        self.matches.clear();
-        self.results = None;
-        self.searched = None;
-        self.searched_pages.clear();
-        self.current = None;
-        self.choosing = false;
-        self.reveal = false;
-        self.pending = false;
+        *self = Self {
+            query: std::mem::take(&mut self.query),
+            options: self.options,
+            written_index: self.written_index,
+            focus: self.focus,
+            ..Self::default()
+        };
     }
 
     /// Starts a new search when the query or the matching options changed; says whether it did.
@@ -214,11 +213,7 @@ impl PdfViewer<'_> {
         let theme = Theme::of(ui);
         let height = Size::Sm.control_height(theme.tokens);
         let (slot, _) = ui.allocate_exact_size(vec2(FIND_ROW_WIDTH, height), Sense::hover());
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .max_rect(slot)
-                .layout(Layout::top_down(Align::Min)),
-        );
+        let mut child = ui.new_child(crate::common::column_in(slot));
         let options: Vec<FindOption> = OPTION_IDS
             .iter()
             .zip([

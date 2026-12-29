@@ -10,7 +10,9 @@ use rusty_components::{
     TagsInput, TextField, Textarea, Theme, UserIdentity, ZoomControl,
 };
 
-use super::{drawing::painted_texts, selection_fill::painted, support::fruits};
+use super::drawing::painted_texts;
+use super::selection_fill::painted;
+use super::support::{fruits, page_of, window_of};
 
 /// Draws the widget 160 px wide, disabled by itself unless told to be enabled.
 type Draw = fn(&mut Ui, bool);
@@ -136,20 +138,19 @@ fn fields() -> Vec<(&'static str, Draw)> {
 
 /// Where three of the field stand in a row that wraps 400 px wide.
 fn places(draw: Draw) -> Vec<Rect> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(400.0, 1200.0))
-        .build_ui_state(
-            move |ui, places: &mut Vec<Rect>| {
-                places.clear();
-                ui.horizontal_wrapped(|ui| {
-                    for _ in 0..3 {
-                        draw(ui, true);
-                        places.push(ui.min_rect());
-                    }
-                });
-            },
-            Vec::new(),
-        );
+    let mut harness = window_of(
+        vec2(400.0, 1200.0),
+        Vec::new(),
+        move |ui, places: &mut Vec<Rect>| {
+            places.clear();
+            ui.horizontal_wrapped(|ui| {
+                for _ in 0..3 {
+                    draw(ui, true);
+                    places.push(ui.min_rect());
+                }
+            });
+        },
+    );
     harness.run_steps(3);
     harness.state().clone()
 }
@@ -365,12 +366,9 @@ fn a_size_sets_the_height() {
         }),
     ];
     let height = |draw: Sized, size: Size| {
-        let mut harness = Harness::new_ui_state(
-            move |ui, height: &mut f32| {
-                *height = ui.vertical(|ui| draw(ui, size)).response.rect.height();
-            },
-            0.0,
-        );
+        let mut harness = page_of(0.0, move |ui, height: &mut f32| {
+            *height = ui.vertical(|ui| draw(ui, size)).response.rect.height();
+        });
         harness.run_steps(3);
         *harness.state()
     };
@@ -389,7 +387,8 @@ fn a_size_sets_the_height() {
 // on their middle.
 #[test]
 fn a_chip_keeps_the_height_of_a_combobox() {
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        (vec!["apple".to_owned()], 0.0),
         |ui, state: &mut (Vec<String>, f32)| {
             let (values, height) = state;
             let shown = ui.vertical(|ui| {
@@ -400,7 +399,6 @@ fn a_chip_keeps_the_height_of_a_combobox() {
             });
             *height = shown.response.rect.height();
         },
-        (vec!["apple".to_owned()], 0.0),
     );
     harness.run_steps(3);
     assert_eq!(harness.state().1, 28.0);

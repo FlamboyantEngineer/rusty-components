@@ -246,12 +246,7 @@ impl ChatList<'_> {
         out.response = response;
         // Narrower than its padding, a panel dragged closed leaves no room, not a negative one.
         let rect = outer.shrink(PADDING.min(outer.size().min_elem() / 2.0));
-        let mut list = ui.new_child(
-            UiBuilder::new()
-                .id_salt(id.with("list"))
-                .max_rect(rect)
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        );
+        let mut list = ui.new_child(crate::common::column_in(rect).id_salt(id.with("list")));
         list.spacing_mut().item_spacing = vec2(0.0, 0.0);
 
         // The header: New chat, then the search field (RC-CHAT-LIST-7, RC-CHAT-LIST-6).
@@ -369,11 +364,7 @@ impl ChatList<'_> {
             .unwrap_or_else(|| strings::CONVERSATIONS.to_owned());
         let body_top = list.cursor().min.y;
         let body = Rect::from_min_max(pos2(rect.min.x, body_top), rect.max);
-        let mut body_ui = list.new_child(
-            UiBuilder::new()
-                .max_rect(body)
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        );
+        let mut body_ui = list.new_child(crate::common::column_in(body));
         let tab_stop = state
             .active
             .clone()

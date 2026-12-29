@@ -12,7 +12,8 @@ use rusty_components::{
     ScatterSeries, Sparkline,
 };
 
-use super::support::{Drive as _, focused_label, names_of, primary};
+use super::drawing::{circles, meshes, paths, rects, segments, texts};
+use super::support::{Drive as _, focused_label, names_of, page_of, primary, window, window_of};
 
 /// What a test keeps of the chart's last response.
 #[derive(Default)]
@@ -36,12 +37,9 @@ fn fruit(orientation: BarOrientation, ui: &mut egui::Ui, seen: &mut Seen) {
 }
 
 fn bar_harness(orientation: BarOrientation) -> Harness<'static, Seen> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(640.0, 420.0))
-        .build_ui_state(
-            move |ui, seen: &mut Seen| fruit(orientation, ui, seen),
-            Seen::default(),
-        );
+    let mut harness = window_of(vec2(640.0, 420.0), Seen::default(), move |ui, seen| {
+        fruit(orientation, ui, seen);
+    });
     harness.run();
     harness
 }
@@ -129,19 +127,9 @@ fn hovered_value_is_active() {
 }
 
 /// The stroke color of the last point a frame painted.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only the named variants act here, and egui adds more"
-)]
 fn last_point_stroke(harness: &Harness<'_>) -> Option<egui::Color32> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| match &clipped.shape {
-            egui::Shape::Circle(circle) => Some(circle.stroke.color),
-            _ => None,
-        })
+    circles(&harness.output().shapes)
+        .map(|circle| circle.stroke.color)
         .next_back()
 }
 
@@ -149,18 +137,16 @@ fn last_point_stroke(harness: &Harness<'_>) -> Option<egui::Color32> {
 // color; leaving it restores the series order.
 #[test]
 fn legend_highlight_draws_the_series_last() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(640.0, 420.0))
-        .build_ui(|ui| {
-            let _ = LineChart::new("levels", "Levels")
-                .series(LineSeries::new("first", "First", [(1.0, 4.0), (2.0, 6.0)]))
-                .series(LineSeries::new(
-                    "second",
-                    "Second",
-                    [(1.0, 5.0), (2.0, 3.0)],
-                ))
-                .show(ui);
-        });
+    let mut harness = window(vec2(640.0, 420.0), |ui| {
+        let _ = LineChart::new("levels", "Levels")
+            .series(LineSeries::new("first", "First", [(1.0, 4.0), (2.0, 6.0)]))
+            .series(LineSeries::new(
+                "second",
+                "Second",
+                [(1.0, 5.0), (2.0, 3.0)],
+            ))
+            .show(ui);
+    });
     harness.run();
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let first = rusty_components::series_color(&theme, 0, None);
@@ -172,21 +158,6 @@ fn legend_highlight_draws_the_series_last() {
     harness.hover_at(egui::pos2(630.0, 410.0));
     harness.run();
     assert_eq!(last_point_stroke(&harness), Some(second), "order restored");
-}
-
-// RC-CHART-1.3: the table view is a prose table named by the chart's title, as wide as the chart.
-#[test]
-fn table_view_is_a_named_prose_table() {
-    let mut harness = bar_harness(BarOrientation::Vertical);
-    harness.click(Role::Button, "Show as table").run();
-    let figure = harness.rect_of(Role::Figure, "Crates sold");
-    let _ = harness.get_by_role_and_label(Role::Table, "Crates sold");
-    let first = harness.rect_of(Role::ColumnHeader, "Category");
-    let last = harness.rect_of(Role::ColumnHeader, "Pears");
-    assert!(
-        (last.max.x - first.min.x - figure.width()).abs() <= 1.0,
-        "the columns span the chart's {figure:?}"
-    );
 }
 
 // RC-CHART-2.1, RC-CHART-2.2: legend toggles hide a series; the last shown one stays.
@@ -219,8 +190,8 @@ fn legend_arrows_move_between_items() {
     assert_eq!(focused_label(&harness).as_deref(), Some("Pears"));
 }
 
-// RC-CHART-1.3, RC-CHART-5.3: the toggle shows a table of every series, its borders whole in the
-// frame, a blank cell for a value that is not finite.
+// RC-CHART-1.3, RC-CHART-5.3: the toggle shows a table of every series, named by the chart's title,
+// as wide as the chart, its borders whole in the frame, a blank cell for a value that is not finite.
 #[test]
 fn table_view_lists_the_values() {
     let mut harness = bar_harness(BarOrientation::Vertical);
@@ -231,6 +202,13 @@ fn table_view_lists_the_values() {
     let _ = harness.get_by_role_and_label(Role::RowHeader, "Q2");
     let _ = harness.get_by_role_and_label(Role::Cell, "55");
     expect_borders_inside_clip(&harness);
+    let figure = harness.rect_of(Role::Figure, "Crates sold");
+    let first = harness.rect_of(Role::ColumnHeader, "Category");
+    let last = harness.rect_of(Role::ColumnHeader, "Pears");
+    assert!(
+        (last.max.x - first.min.x - figure.width()).abs() <= 1.0,
+        "the columns span the chart's {figure:?}"
+    );
     assert_eq!(
         harness.query_all_by_role(Role::Image).count(),
         0,
@@ -259,21 +237,19 @@ fn empty_chart_shows_no_data() {
 // focus or place in the summary.
 #[test]
 fn line_chart_names_dated_points_and_skips_missing_ones() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(640.0, 360.0))
-        .build_ui(|ui| {
-            let _ = LineChart::new("burndown", "Burndown")
-                .series(LineSeries::new(
-                    "remaining",
-                    "Remaining",
-                    [
-                        (date("2026-03-02"), 40.0),
-                        (date("2026-03-03"), f64::NAN),
-                        (date("2026-03-04"), 31.0),
-                    ],
-                ))
-                .show(ui);
-        });
+    let mut harness = window(vec2(640.0, 360.0), |ui| {
+        let _ = LineChart::new("burndown", "Burndown")
+            .series(LineSeries::new(
+                "remaining",
+                "Remaining",
+                [
+                    (date("2026-03-02"), 40.0),
+                    (date("2026-03-03"), f64::NAN),
+                    (date("2026-03-04"), 31.0),
+                ],
+            ))
+            .show(ui);
+    });
     harness.run();
     let figure = harness.get_by_role_and_label(Role::Figure, "Burndown");
     assert_eq!(
@@ -313,19 +289,17 @@ fn points_can_be_left_out() {
             .count()
     };
     let chart = |points: bool| {
-        let mut harness = Harness::builder()
-            .with_size(vec2(640.0, 360.0))
-            .build_ui(move |ui| {
-                let values = [3.0, 4.0, 5.0, f64::NAN, 6.0, f64::NAN, 2.0, 3.0];
-                let _ = LineChart::new("trace", "Trace")
-                    .series(LineSeries::new(
-                        "a",
-                        "Level",
-                        (1..).map(f64::from).zip(values),
-                    ))
-                    .points(points)
-                    .show(ui);
-            });
+        let mut harness = window(vec2(640.0, 360.0), move |ui| {
+            let values = [3.0, 4.0, 5.0, f64::NAN, 6.0, f64::NAN, 2.0, 3.0];
+            let _ = LineChart::new("trace", "Trace")
+                .series(LineSeries::new(
+                    "a",
+                    "Level",
+                    (1..).map(f64::from).zip(values),
+                ))
+                .points(points)
+                .show(ui);
+        });
         harness.run();
         harness
     };
@@ -338,38 +312,11 @@ fn points_can_be_left_out() {
     assert_eq!(circles(&harness), 2, "the focused value shows its point");
 }
 
-// RC-CHART-6.4: the line chart's table has a row per distinct x, blank where a series has none.
-#[test]
-fn line_table_has_a_row_per_x() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(640.0, 360.0))
-        .build_ui(|ui| {
-            let _ = LineChart::new("samples", "Samples")
-                .series(LineSeries::new("a", "First", [(1.0, 3.0), (2.0, 4.0)]))
-                .series(LineSeries::new("b", "Second", [(2.0, 5.0), (4.0, 6.0)]))
-                .default_table_view(true)
-                .show(ui);
-        });
-    harness.run();
-    assert_eq!(harness.get_all_by_role(Role::RowHeader).count(), 3);
-    let _ = harness.get_by_role_and_label(Role::RowHeader, "4");
-    let _ = harness.get_by_role_and_label(Role::Cell, "6");
-}
-
 // RC-CHART-7.1, RC-CHART-4.2: slices are named by label, value and share; the summary names the
 // largest.
 #[test]
 fn donut_slices_are_named_with_their_share() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(400.0, 360.0))
-        .build_ui(|ui| {
-            let _ = DonutChart::new("fruit", "Fruit")
-                .segment(DonutSegment::new("apples", "Apples", 60.0))
-                .segment(DonutSegment::new("pears", "Pears", 45.0))
-                .segment(DonutSegment::new("plums", "Plums", 15.0))
-                .show(ui);
-        });
-    harness.run();
+    let mut harness = donut(false);
     let _ = harness.get_by_role_and_label(Role::Image, "Apples: 60, 50%");
     let figure = harness.get_by_role_and_label(Role::Figure, "Fruit");
     assert_eq!(
@@ -390,15 +337,13 @@ fn donut_slices_are_named_with_their_share() {
 // RC-CHART-7.1: segments whose sum no number holds keep their proportions.
 #[test]
 fn donut_slices_share_a_sum_past_every_number() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(400.0, 360.0))
-        .build_ui(|ui| {
-            let _ = DonutChart::new("huge", "Huge")
-                .segment(DonutSegment::new("a", "Alpha", f64::MAX))
-                .segment(DonutSegment::new("b", "Beta", f64::MAX / 2.0))
-                .segment(DonutSegment::new("c", "Gamma", f64::MAX / 2.0))
-                .show(ui);
-        });
+    let mut harness = window(vec2(400.0, 360.0), |ui| {
+        let _ = DonutChart::new("huge", "Huge")
+            .segment(DonutSegment::new("a", "Alpha", f64::MAX))
+            .segment(DonutSegment::new("b", "Beta", f64::MAX / 2.0))
+            .segment(DonutSegment::new("c", "Gamma", f64::MAX / 2.0))
+            .show(ui);
+    });
     harness.run();
     for (label, share) in [("Alpha", "50%"), ("Beta", "25%"), ("Gamma", "25%")] {
         let slice = harness
@@ -416,23 +361,21 @@ fn donut_slices_share_a_sum_past_every_number() {
 // non-finite ones draw nothing.
 #[test]
 fn scatter_points_are_named_by_their_coordinates() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(640.0, 360.0))
-        .build_ui(|ui| {
-            let _ = ScatterChart::new("measures", "Measures")
-                .series(ScatterSeries::new(
-                    "group",
-                    "Group",
-                    [
-                        ScatterPoint::new(150.0, 48.0),
-                        ScatterPoint::new(170.0, 66.0).label("Tallest"),
-                        ScatterPoint::new(f64::NAN, 50.0),
-                    ],
-                ))
-                .x_label("Height")
-                .y_label("Weight")
-                .show(ui);
-        });
+    let mut harness = window(vec2(640.0, 360.0), |ui| {
+        let _ = ScatterChart::new("measures", "Measures")
+            .series(ScatterSeries::new(
+                "group",
+                "Group",
+                [
+                    ScatterPoint::new(150.0, 48.0),
+                    ScatterPoint::new(170.0, 66.0).label("Tallest"),
+                    ScatterPoint::new(f64::NAN, 50.0),
+                ],
+            ))
+            .x_label("Height")
+            .y_label("Weight")
+            .show(ui);
+    });
     harness.run();
     assert_eq!(harness.get_all_by_role(Role::Image).count(), 2);
     let _ = harness.get_by_role_and_label(Role::Image, "Group: Height 150, Weight 48");
@@ -443,17 +386,15 @@ fn scatter_points_are_named_by_their_coordinates() {
 // an absent day; left and right move a week, up and down a day.
 #[test]
 fn heatmap_days_are_named_and_moved_by_weeks() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(640.0, 360.0))
-        .build_ui(|ui| {
-            let start = date("2026-03-01");
-            let _ = CalendarHeatmap::new("days", "Daily readings")
-                .days((0..20).filter(|day| day % 9 != 8).map(|day| {
-                    let value = if day == 3 { f64::NAN } else { f64::from(day) };
-                    (start.add_days(i64::from(day)), value)
-                }))
-                .show(ui);
-        });
+    let mut harness = window(vec2(640.0, 360.0), |ui| {
+        let start = date("2026-03-01");
+        let _ = CalendarHeatmap::new("days", "Daily readings")
+            .days((0..20).filter(|day| day % 9 != 8).map(|day| {
+                let value = if day == 3 { f64::NAN } else { f64::from(day) };
+                (start.add_days(i64::from(day)), value)
+            }))
+            .show(ui);
+    });
     harness.run();
     let _ = harness.get_by_role_and_label(Role::Image, "Mar 4, 2026: Not recorded");
     let _ = harness.get_by_role_and_label(Role::Image, "Mar 9, 2026: No data");
@@ -538,9 +479,7 @@ fn an_empty_chart_keeps_its_legend() {
         },
     ];
     for chart in charts {
-        let mut harness = Harness::builder()
-            .with_size(vec2(640.0, 420.0))
-            .build_ui(chart);
+        let mut harness = window(vec2(640.0, 420.0), chart);
         harness.run();
         for shown in [false, true] {
             harness.click(Role::Button, "Alpha").run();
@@ -552,16 +491,14 @@ fn an_empty_chart_keeps_its_legend() {
 // RC-CHART-1.3: the table view of a chart whose shown series are empty still lists every series.
 #[test]
 fn the_table_of_an_empty_chart_lists_hidden_series() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(640.0, 420.0))
-        .build_ui(|ui| {
-            let _ = BarChart::new("bar", "Bars")
-                .categories(["Q1"])
-                .series(BarSeries::new("a", "Alpha", [3.0]))
-                .default_hidden(["a"])
-                .default_table_view(true)
-                .show(ui);
-        });
+    let mut harness = window(vec2(640.0, 420.0), |ui| {
+        let _ = BarChart::new("bar", "Bars")
+            .categories(["Q1"])
+            .series(BarSeries::new("a", "Alpha", [3.0]))
+            .default_hidden(["a"])
+            .default_table_view(true)
+            .show(ui);
+    });
     harness.run();
     let _ = harness.get_by_role_and_label(Role::Table, "Bars");
     let _ = harness.get_by_label("3");
@@ -571,13 +508,11 @@ fn the_table_of_an_empty_chart_lists_hidden_series() {
 // keyboard's focus scrolls into view.
 #[test]
 fn a_wide_heatmap_scrolls_to_the_focused_day() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(260.0, 400.0))
-        .build_ui(|ui| {
-            let _ = CalendarHeatmap::new("days", "Daily readings")
-                .days([(date("2025-01-01"), 4.0), (date("2025-12-31"), 5.0)])
-                .show(ui);
-        });
+    let mut harness = window(vec2(260.0, 400.0), |ui| {
+        let _ = CalendarHeatmap::new("days", "Daily readings")
+            .days([(date("2025-01-01"), 4.0), (date("2025-12-31"), 5.0)])
+            .show(ui);
+    });
     harness.run();
     let last = "Dec 31, 2025: 5";
     let room = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(260.0, 400.0));
@@ -601,21 +536,16 @@ fn a_wide_heatmap_scrolls_to_the_focused_day() {
 // dialog's.
 #[test]
 fn escape_closes_the_tooltip_before_the_dialog() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(700.0, 600.0))
-        .build_ui_state(
-            |ui, open: &mut bool| {
-                let _ = Dialog::new("host")
-                    .title("Report")
-                    .show(ui.ctx(), open, |ui, _| {
-                        let _ = BarChart::new("bar", "Bars")
-                            .categories(["Q1", "Q2"])
-                            .series(BarSeries::new("a", "Alpha", [21.0, 42.0]))
-                            .show(ui);
-                    });
-            },
-            true,
-        );
+    let mut harness = window_of(vec2(700.0, 600.0), true, |ui, open: &mut bool| {
+        let _ = Dialog::new("host")
+            .title("Report")
+            .show(ui.ctx(), open, |ui, _| {
+                let _ = BarChart::new("bar", "Bars")
+                    .categories(["Q1", "Q2"])
+                    .series(BarSeries::new("a", "Alpha", [21.0, 42.0]))
+                    .show(ui);
+            });
+    });
     for _ in 0..5 {
         harness.run();
     }
@@ -633,9 +563,9 @@ fn escape_closes_the_tooltip_before_the_dialog() {
 /// Draws six values from `from` on with `chart`, focuses the third, moves on by one and answers
 /// the value with focus before and after.
 fn focus_while_moving_on(chart: fn(&mut egui::Ui, i32)) -> [Option<String>; 2] {
-    let mut harness = Harness::builder()
-        .with_size(vec2(640.0, 420.0))
-        .build_ui_state(move |ui, from: &mut i32| chart(ui, *from), 0);
+    let mut harness = window_of(vec2(640.0, 420.0), 0, move |ui, from: &mut i32| {
+        chart(ui, *from);
+    });
     harness.run();
     harness
         .query_all_by_role(Role::Image)
@@ -694,17 +624,15 @@ fn focus_stays_with_its_value_when_the_first_one_goes() {
 // RC-CHART-4.3: values at one place are told apart, so each can take focus.
 #[test]
 fn values_at_one_place_each_take_focus() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(640.0, 420.0))
-        .build_ui(|ui| {
-            let _ = LineChart::new("line", "Lines")
-                .series(LineSeries::new(
-                    "a",
-                    "Alpha",
-                    [(1.0, 10.0), (1.0, 20.0), (1.0, 30.0), (2.0, 40.0)],
-                ))
-                .show(ui);
-        });
+    let mut harness = window(vec2(640.0, 420.0), |ui| {
+        let _ = LineChart::new("line", "Lines")
+            .series(LineSeries::new(
+                "a",
+                "Alpha",
+                [(1.0, 10.0), (1.0, 20.0), (1.0, 30.0), (2.0, 40.0)],
+            ))
+            .show(ui);
+    });
     harness.run();
     harness.focus(Role::Image, "Alpha, 1: 10").run();
     for name in ["Alpha, 1: 20", "Alpha, 1: 30", "Alpha, 2: 40"] {
@@ -717,16 +645,14 @@ fn values_at_one_place_each_take_focus() {
 #[test]
 fn a_slices_box_holds_its_whole_ring() {
     for (values, wide) in [(&[5.0][..], 1), (&[9.0, 1.0], 1), (&[1.0, 3.0], 1)] {
-        let harness = Harness::builder()
-            .with_size(vec2(500.0, 400.0))
-            .build_ui(move |ui| {
-                let mut donut = DonutChart::new("donut", "Donut");
-                for (place, value) in values.iter().enumerate() {
-                    let label = format!("Slice {place}");
-                    donut = donut.segment(DonutSegment::new(place.to_string(), label, *value));
-                }
-                let _ = donut.show(ui);
-            });
+        let harness = window(vec2(500.0, 400.0), move |ui| {
+            let mut donut = DonutChart::new("donut", "Donut");
+            for (place, value) in values.iter().enumerate() {
+                let label = format!("Slice {place}");
+                donut = donut.segment(DonutSegment::new(place.to_string(), label, *value));
+            }
+            let _ = donut.show(ui);
+        });
         let whole = harness
             .query_all_by_role(Role::Image)
             .filter(|node| {
@@ -741,16 +667,12 @@ fn a_slices_box_holds_its_whole_ring() {
 // RC-CHART-3.3: an axis over a single value names it with its decimals.
 #[test]
 fn an_axis_over_one_value_names_it_whole() {
-    let harness = Harness::builder()
-        .with_size(vec2(640.0, 420.0))
-        .build_ui(|ui| {
-            let _ = LineChart::new("line", "Line")
-                .series(LineSeries::new("a", "Alpha", [(2.5, 4.0)]))
-                .show(ui);
-        });
-    let named = harness.output().shapes.iter().any(
-        |clipped| matches!(&clipped.shape, egui::Shape::Text(text) if text.galley.text() == "2.5"),
-    );
+    let harness = window(vec2(640.0, 420.0), |ui| {
+        let _ = LineChart::new("line", "Line")
+            .series(LineSeries::new("a", "Alpha", [(2.5, 4.0)]))
+            .show(ui);
+    });
+    let named = texts(&harness.output().shapes).any(|text| text.galley.text() == "2.5");
     assert!(named, "the x axis reads 2.5");
 }
 
@@ -788,18 +710,13 @@ fn bars_rise_or_grow_from_their_category_axis() {
     assert!(q1.center().y < q2.center().y && q2.center().y < q3.center().y);
     assert!((q3.width() / q1.width() - 61.0 / 42.0).abs() < 0.02);
 
-    let mut harness = Harness::builder()
-        .with_size(vec2(640.0, 420.0))
-        .build_ui_state(
-            |ui, _: &mut Seen| {
-                let _ = BarChart::new("capped", "Crates sold")
-                    .categories(["Q1", "Q2", "Q3"])
-                    .series(BarSeries::new("apples", "Apples", [42.0, 55.0, 61.0]))
-                    .max_value(50.0)
-                    .show(ui);
-            },
-            Seen::default(),
-        );
+    let mut harness = window_of(vec2(640.0, 420.0), Seen::default(), |ui, _| {
+        let _ = BarChart::new("capped", "Crates sold")
+            .categories(["Q1", "Q2", "Q3"])
+            .series(BarSeries::new("apples", "Apples", [42.0, 55.0, 61.0]))
+            .max_value(50.0)
+            .show(ui);
+    });
     harness.run();
     let capped = bars(&harness, "Apples");
     let [q1, q2, q3] = capped.as_slice() else {
@@ -814,15 +731,13 @@ fn bars_rise_or_grow_from_their_category_axis() {
 }
 
 fn donut(table: bool) -> Harness<'static> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(400.0, 360.0))
-        .build_ui(move |ui| {
-            let _ = DonutChart::new("fruit", "Fruit")
-                .segment(DonutSegment::new("apples", "Apples", 60.0))
-                .segment(DonutSegment::new("pears", "Pears", 45.0))
-                .segment(DonutSegment::new("plums", "Plums", 15.0))
-                .show(ui);
-        });
+    let mut harness = window(vec2(400.0, 360.0), move |ui| {
+        let _ = DonutChart::new("fruit", "Fruit")
+            .segment(DonutSegment::new("apples", "Apples", 60.0))
+            .segment(DonutSegment::new("pears", "Pears", 45.0))
+            .segment(DonutSegment::new("plums", "Plums", 15.0))
+            .show(ui);
+    });
     harness.run();
     if table {
         harness.click(Role::Button, "Show as table").run();
@@ -862,14 +777,12 @@ fn chart_drawing_adds_no_nodes() {
     }
     assert!(bars.query_by_label_contains("Goal").is_none());
 
-    let mut lines = Harness::builder()
-        .with_size(vec2(640.0, 360.0))
-        .build_ui(|ui| {
-            let _ = LineChart::new("samples", "Samples")
-                .series(LineSeries::new("a", "First", [(1.0, 3.0), (2.0, 4.0)]))
-                .series(LineSeries::new("b", "Second", [(2.0, 5.0), (4.0, 6.0)]))
-                .show(ui);
-        });
+    let mut lines = window(vec2(640.0, 360.0), |ui| {
+        let _ = LineChart::new("samples", "Samples")
+            .series(LineSeries::new("a", "First", [(1.0, 3.0), (2.0, 4.0)]))
+            .series(LineSeries::new("b", "Second", [(2.0, 5.0), (4.0, 6.0)]))
+            .show(ui);
+    });
     lines.run();
     assert_eq!(
         lines.get_all_by_role(Role::Image).count(),
@@ -887,34 +800,23 @@ fn chart_drawing_adds_no_nodes() {
 // out, centred under the bottom axis and end-aligned beside the left one, out of the tree.
 #[test]
 fn axes_draw_lines_ticks_and_labels() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(640.0, 420.0))
-        .build_ui(|ui| {
-            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-            let _ = LineChart::new("line", "Line")
-                .series(LineSeries::new(
-                    "a",
-                    "Alpha",
-                    [(0.0, 1.0), (2.0, 6.0), (4.0, 9.0)],
-                ))
-                .show(ui);
-        });
+    let mut harness = window(vec2(640.0, 420.0), |ui| {
+        rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        let _ = LineChart::new("line", "Line")
+            .series(LineSeries::new(
+                "a",
+                "Alpha",
+                [(0.0, 1.0), (2.0, 6.0), (4.0, 9.0)],
+            ))
+            .show(ui);
+    });
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let segments: Vec<[egui::Pos2; 2]> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
-                && stroke.color == theme.border_strong()
-                && (stroke.width - 1.0).abs() < 0.01
-            {
-                Some(*points)
-            } else {
-                None
-            }
+    let segments: Vec<[egui::Pos2; 2]> = segments(&harness.output().shapes)
+        .filter(|(_, stroke)| {
+            stroke.color == theme.border_strong() && (stroke.width - 1.0).abs() < 0.01
         })
+        .map(|(points, _)| *points)
         .collect();
     let length = |[a, b]: [egui::Pos2; 2]| (b - a).length();
     let horizontal = |[a, b]: &[egui::Pos2; 2]| (a.y - b.y).abs() < 0.01;
@@ -986,9 +888,7 @@ fn axes_draw_lines_ticks_and_labels() {
 
 /// The names of a chart's values, and of its picture.
 fn value_names(chart: impl FnMut(&mut egui::Ui)) -> Vec<String> {
-    let harness = Harness::builder()
-        .with_size(vec2(640.0, 420.0))
-        .build_ui(chart);
+    let harness = window(vec2(640.0, 420.0), chart);
     names_of(&harness, Role::Image)
 }
 
@@ -1048,25 +948,20 @@ fn a_sparkline_summary_keeps_the_digits_that_differ() {
 // it moves to into view.
 #[test]
 fn only_the_keyboard_scrolls_to_a_value() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(640.0, 260.0))
-        .build_ui_state(
-            |ui, offset: &mut f32| {
-                *offset = egui::ScrollArea::vertical()
-                    .show(ui, |ui| {
-                        ui.add_space(120.0);
-                        let _ = BarChart::new("bars", "Bars")
-                            .categories(["Q1", "Q2"])
-                            .series(BarSeries::new("a", "Alpha", [50.0, 48.0]))
-                            .show(ui);
-                        ui.add_space(400.0);
-                    })
-                    .state
-                    .clamped_offset()
-                    .y;
-            },
-            0.0,
-        );
+    let mut harness = window_of(vec2(640.0, 260.0), 0.0, |ui, offset: &mut f32| {
+        *offset = egui::ScrollArea::vertical()
+            .show(ui, |ui| {
+                ui.add_space(120.0);
+                let _ = BarChart::new("bars", "Bars")
+                    .categories(["Q1", "Q2"])
+                    .series(BarSeries::new("a", "Alpha", [50.0, 48.0]))
+                    .show(ui);
+                ui.add_space(400.0);
+            })
+            .state
+            .clamped_offset()
+            .y;
+    });
     harness.run_steps(4);
     let bar = harness.rect_of_label("Alpha, Q1: 50");
     assert!(bar.top() < 250.0 && bar.bottom() > 270.0, "{bar:?}");
@@ -1096,40 +991,20 @@ struct Marks {
     dots: Vec<(egui::Pos2, f32, egui::Color32)>,
 }
 
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only lines, meshes and circles are marks here, and egui adds more"
-)]
 fn marks(shapes: &[egui::epaint::ClippedShape]) -> Marks {
-    fn walk(shape: &egui::Shape, marks: &mut Marks) {
-        match shape {
-            egui::Shape::Vec(shapes) => {
-                for shape in shapes {
-                    walk(shape, marks);
-                }
-            }
-            egui::Shape::Path(path) if !path.closed && path.stroke.width > 1.0 => {
-                if let egui::epaint::ColorMode::Solid(color) = path.stroke.color {
-                    marks
-                        .lines
-                        .push((path.points.clone(), path.stroke.width, color));
-                }
-            }
-            egui::Shape::Mesh(mesh) => {
-                if let Some(vertex) = mesh.vertices.first() {
-                    marks.fills.push(vertex.color);
-                }
-            }
-            egui::Shape::Circle(circle) if circle.fill != egui::Color32::TRANSPARENT => {
-                marks.dots.push((circle.center, circle.radius, circle.fill));
-            }
-            _ => {}
+    let mut found = Marks::default();
+    for path in paths(shapes).filter(|path| !path.closed && path.stroke.width > 1.0) {
+        if let egui::epaint::ColorMode::Solid(color) = path.stroke.color {
+            found
+                .lines
+                .push((path.points.clone(), path.stroke.width, color));
         }
     }
-    let mut found = Marks::default();
-    for clipped in shapes {
-        walk(&clipped.shape, &mut found);
-    }
+    found.fills = meshes(shapes)
+        .filter_map(|mesh| Some(mesh.vertices.first()?.color))
+        .collect();
+    let dots = circles(shapes).filter(|dot| dot.fill != egui::Color32::TRANSPARENT);
+    found.dots = dots.map(|dot| (dot.center, dot.radius, dot.fill)).collect();
     found
 }
 
@@ -1138,21 +1013,18 @@ fn marks(shapes: &[egui::epaint::ClippedShape]) -> Marks {
 // dot and a value that is not finite leaves a gap.
 #[test]
 fn rc_chart_12_1_a_sparkline_draws_runs_dots_and_gaps() {
-    let mut harness = Harness::new_ui_state(
-        |ui, area: &mut bool| {
-            let variant = if *area {
-                rusty_components::SparklineVariant::Area
-            } else {
-                rusty_components::SparklineVariant::Line
-            };
-            let _ = ui.add(
-                Sparkline::new([4.0, 18.0, 12.0, f64::NAN, 15.0, f64::NAN, 9.0, 11.0])
-                    .label("Sign-ins")
-                    .variant(variant),
-            );
-        },
-        false,
-    );
+    let mut harness = page_of(false, |ui, area: &mut bool| {
+        let variant = if *area {
+            rusty_components::SparklineVariant::Area
+        } else {
+            rusty_components::SparklineVariant::Line
+        };
+        let _ = ui.add(
+            Sparkline::new([4.0, 18.0, 12.0, f64::NAN, 15.0, f64::NAN, 9.0, 11.0])
+                .label("Sign-ins")
+                .variant(variant),
+        );
+    });
     harness.run();
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let image = harness.rect_of(Role::Image, "Sign-ins");
@@ -1183,61 +1055,25 @@ fn rc_chart_12_1_a_sparkline_draws_runs_dots_and_gaps() {
     );
 }
 
-/// The straight segments one frame painted: their ends and stroke.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only segments are dashes here, and egui adds more"
-)]
-fn segments(shapes: &[egui::epaint::ClippedShape]) -> Vec<([egui::Pos2; 2], egui::Stroke)> {
-    fn walk(shape: &egui::Shape, found: &mut Vec<([egui::Pos2; 2], egui::Stroke)>) {
-        match shape {
-            egui::Shape::Vec(shapes) => {
-                for shape in shapes {
-                    walk(shape, found);
-                }
-            }
-            egui::Shape::LineSegment { points, stroke } => found.push((*points, *stroke)),
-            _ => {}
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in shapes {
-        walk(&clipped.shape, &mut found);
-    }
-    found
-}
-
 /// The filled rectangles one frame painted.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only rectangles are bands here, and egui adds more"
-)]
 fn filled_rects(shapes: &[egui::epaint::ClippedShape]) -> Vec<(egui::Rect, egui::Color32)> {
-    shapes
-        .iter()
-        .filter_map(|clipped| match &clipped.shape {
-            egui::Shape::Rect(rect) => Some((rect.rect, rect.fill)),
-            _ => None,
-        })
-        .collect()
+    rects(shapes).map(|rect| (rect.rect, rect.fill)).collect()
 }
 
 fn referenced(tone: Option<rusty_components::Tone>) -> Harness<'static> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(640.0, 420.0))
-        .build_ui(move |ui| {
-            let mut target = Reference::line("goal", "Target", 40.0);
-            if let Some(tone) = tone {
-                target = target.tone(tone);
-            }
-            let _ = BarChart::new("fruit", "Crates sold")
-                .categories(["Q1", "Q2"])
-                .series(BarSeries::new("apples", "Apples", [42.0, 55.0]))
-                .reference(target)
-                .reference(Reference::band("normal", "Normal", 10.0, 20.0))
-                .reference(Reference::line("far", "Far", 9000.0))
-                .show(ui);
-        });
+    let mut harness = window(vec2(640.0, 420.0), move |ui| {
+        let mut target = Reference::line("goal", "Target", 40.0);
+        if let Some(tone) = tone {
+            target = target.tone(tone);
+        }
+        let _ = BarChart::new("fruit", "Crates sold")
+            .categories(["Q1", "Q2"])
+            .series(BarSeries::new("apples", "Apples", [42.0, 55.0]))
+            .reference(target)
+            .reference(Reference::band("normal", "Normal", 10.0, 20.0))
+            .reference(Reference::line("far", "Far", 9000.0))
+            .show(ui);
+    });
     harness.run();
     harness
 }
@@ -1250,8 +1086,7 @@ fn rc_chart_9_1_references_draw_dashed_lines_and_bands() {
     let harness = referenced(None);
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let shapes = &harness.output().shapes;
-    let dashes: Vec<([egui::Pos2; 2], egui::Stroke)> = segments(shapes)
-        .into_iter()
+    let dashes: Vec<_> = segments(shapes)
         .filter(|(_, stroke)| stroke.color == theme.text() && (stroke.width - 1.5).abs() < 0.01)
         .collect();
     assert!(
@@ -1259,7 +1094,7 @@ fn rc_chart_9_1_references_draw_dashed_lines_and_bands() {
         "dashed across the plot: {}",
         dashes.len()
     );
-    let first = dashes.first().map(|(ends, _)| *ends).unwrap_or_default();
+    let first = dashes.first().map(|(ends, _)| **ends).unwrap_or_default();
     assert!(
         (first[0].distance(first[1]) - 6.0).abs() < 0.01,
         "6 px dashes: {first:?}"
@@ -1297,7 +1132,6 @@ fn rc_chart_9_1_references_draw_dashed_lines_and_bands() {
     let danger = rusty_components::Tone::Danger.color(&theme);
     assert!(
         segments(&toned.output().shapes)
-            .iter()
             .any(|(_, stroke)| stroke.color == danger && (stroke.width - 1.5).abs() < 0.01),
         "in its tone's color"
     );
@@ -1330,15 +1164,13 @@ fn levels_chart(
     series: Vec<LineSeries>,
     configure: fn(LineChart) -> LineChart,
 ) -> Harness<'static> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(640.0, 420.0))
-        .build_ui(move |ui| {
-            let mut chart = LineChart::new("levels", "Levels");
-            for one in series.clone() {
-                chart = chart.series(one);
-            }
-            let _ = configure(chart).show(ui);
-        });
+    let mut harness = window(vec2(640.0, 420.0), move |ui| {
+        let mut chart = LineChart::new("levels", "Levels");
+        for one in series.clone() {
+            chart = chart.series(one);
+        }
+        let _ = configure(chart).show(ui);
+    });
     harness.run();
     harness
 }
@@ -1376,9 +1208,7 @@ fn rc_chart_4_1_series_colors_follow_their_place_and_tone() {
         "the neutral series is dashed, not a line"
     );
     assert!(
-        segments(&harness.output().shapes)
-            .iter()
-            .any(|(_, stroke)| stroke.color == theme.border_strong()),
+        segments(&harness.output().shapes).any(|(_, stroke)| stroke.color == theme.border_strong()),
         "the neutral tone takes the strong border"
     );
     harness.click(Role::Button, "First").run();
@@ -1412,26 +1242,15 @@ fn rc_chart_6_2_lines_points_dashes_and_areas() {
         points.windows(2).all(|pair| pair[0].x < pair[1].x),
         "in x order: {points:?}"
     );
-    let rings: Vec<egui::epaint::CircleShape> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Circle(circle) = &clipped.shape
-                && circle.stroke.color == color
-            {
-                Some(*circle)
-            } else {
-                None
-            }
-        })
+    let rings: Vec<egui::epaint::CircleShape> = circles(&harness.output().shapes)
+        .filter(|circle| circle.stroke.color == color)
+        .copied()
         .collect();
     assert_eq!(rings.len(), 3, "a point per value");
     assert!(rings.iter().all(|ring| ring.fill == theme.canvas()
         && (ring.stroke.width - 2.0).abs() < 0.01
         && (ring.radius + ring.stroke.width / 2.0 - 3.0).abs() < 0.01));
-    let dashes: Vec<([egui::Pos2; 2], egui::Stroke)> = segments(&harness.output().shapes)
-        .into_iter()
+    let dashes: Vec<_> = segments(&harness.output().shapes)
         .filter(|(_, stroke)| {
             stroke.color == theme.border_strong() && (stroke.width - 2.0).abs() < 0.01
         })
@@ -1478,19 +1297,18 @@ fn rc_chart_6_3_a_missing_value_breaks_the_line() {
 // unreadable x in it.
 #[test]
 fn a_lines_active_index_is_the_hosts() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(640.0, 420.0))
-        .build_ui_state(
-            |ui, active: &mut Option<(String, usize)>| {
-                let points = [(3.0, 30.0), (f64::NAN, 5.0), (1.0, 10.0), (2.0, 20.0)];
-                *active = LineChart::new("points", "Points")
-                    .series(LineSeries::new("a", "Alpha", points))
-                    .show(ui)
-                    .active
-                    .map(|value| (value.series, value.index));
-            },
-            None,
-        );
+    let mut harness = window_of(
+        vec2(640.0, 420.0),
+        None,
+        |ui, active: &mut Option<(String, usize)>| {
+            let points = [(3.0, 30.0), (f64::NAN, 5.0), (1.0, 10.0), (2.0, 20.0)];
+            *active = LineChart::new("points", "Points")
+                .series(LineSeries::new("a", "Alpha", points))
+                .show(ui)
+                .active
+                .map(|value| (value.series, value.index));
+        },
+    );
     harness.run();
     for (key, name, index) in [
         (Key::Home, "Alpha, 1: 10", 2),
@@ -1532,22 +1350,23 @@ fn the_category_axis_goes_on_under_the_bars() {
     }
 }
 
-// RC-CHART-6.4: the table's rows stand in the order of x, whichever series has the point.
+// RC-CHART-6.4: the table has a row per distinct x, in the order of x, whichever series has the
+// point.
 #[test]
 fn line_table_orders_its_rows_by_x() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(640.0, 360.0))
-        .build_ui(|ui| {
-            let _ = LineChart::new("samples", "Samples")
-                .series(LineSeries::new("a", "First", [(1.0, 10.0), (3.0, 30.0)]))
-                .series(LineSeries::new("b", "Second", [(2.0, 20.0)]))
-                .default_table_view(true)
-                .show(ui);
-        });
+    let mut harness = window(vec2(640.0, 360.0), |ui| {
+        let _ = LineChart::new("samples", "Samples")
+            .series(LineSeries::new("a", "First", [(1.0, 10.0), (3.0, 30.0)]))
+            .series(LineSeries::new("b", "Second", [(2.0, 20.0), (3.0, 5.0)]))
+            .default_table_view(true)
+            .show(ui);
+    });
     harness.run();
     let headers = super::support::names_of(&harness, Role::RowHeader);
     assert_eq!(headers, ["1", "2", "3"]);
-    let _ = harness.get_by_role_and_label(Role::Cell, "30");
+    for value in ["30", "20", "5"] {
+        let _ = harness.get_by_role_and_label(Role::Cell, value);
+    }
 }
 
 // RC-CHART-6.2: a point is filled with its series color while it is active, with the canvas
@@ -1558,17 +1377,9 @@ fn an_active_point_is_filled() {
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let color = rusty_components::series_color(&theme, 0, None);
     let points = |harness: &Harness<'_>| -> Vec<(egui::Pos2, egui::Color32)> {
-        let shapes = harness.output().shapes.iter();
-        shapes
-            .filter_map(|clipped| {
-                if let egui::Shape::Circle(circle) = &clipped.shape
-                    && circle.stroke.color == color
-                {
-                    Some((circle.center, circle.fill))
-                } else {
-                    None
-                }
-            })
+        circles(&harness.output().shapes)
+            .filter(|circle| circle.stroke.color == color)
+            .map(|circle| (circle.center, circle.fill))
             .collect()
     };
     let rest = points(&harness);
@@ -1593,7 +1404,6 @@ fn reference_labels_stand_at_the_end_and_the_top() {
     });
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let mut lines: Vec<egui::Rect> = segments(&harness.output().shapes)
-        .into_iter()
         .filter(|(_, stroke)| stroke.color == theme.text() && (stroke.width - 1.5).abs() < 0.01)
         .map(|(ends, _)| egui::Rect::from_two_pos(ends[0], ends[1]))
         .collect();
@@ -1650,27 +1460,12 @@ fn donut_slices_match_their_legend_in_every_look() {
         harness.ctx.set_theme(mode);
         harness.run();
         let shapes = &harness.output().shapes;
-        let slices: Vec<egui::Color32> = shapes
-            .iter()
-            .filter_map(|clipped| {
-                if let egui::Shape::Mesh(mesh) = &clipped.shape {
-                    mesh.vertices.first().map(|vertex| vertex.color)
-                } else {
-                    None
-                }
-            })
+        let slices: Vec<egui::Color32> = meshes(shapes)
+            .filter_map(|mesh| mesh.vertices.first().map(|vertex| vertex.color))
             .collect();
-        let swatches: Vec<egui::Color32> = shapes
-            .iter()
-            .filter_map(|clipped| {
-                if let egui::Shape::Rect(rect) = &clipped.shape
-                    && rect.rect.size() == egui::vec2(8.0, 8.0)
-                {
-                    Some(rect.fill)
-                } else {
-                    None
-                }
-            })
+        let swatches: Vec<egui::Color32> = rects(shapes)
+            .filter(|rect| rect.rect.size() == egui::vec2(8.0, 8.0))
+            .map(|rect| rect.fill)
             .collect();
         assert_eq!(slices.len(), 13, "one slice per segment");
         assert_eq!(slices, swatches, "{flavor:?} {mode:?}");

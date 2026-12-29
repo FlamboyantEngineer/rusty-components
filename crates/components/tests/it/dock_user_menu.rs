@@ -9,7 +9,7 @@ use rusty_components::{
     AppearanceMode, DockPane, DockPanel, DockPosition, DockUserAppearance, DockUserMenu, MenuItem,
 };
 
-use super::support::Drive as _;
+use super::support::{Drive as _, window, window_of};
 
 #[derive(Default)]
 struct Person {
@@ -63,10 +63,9 @@ fn sized(
     size: egui::Vec2,
     overlay_below: f32,
 ) -> Harness<'static, Person> {
-    Harness::builder().with_size(size).build_ui_state(
-        move |ui, person: &mut Person| show(ui, person, id, expanded, overlay_below),
-        Person::default(),
-    )
+    window_of(size, Person::default(), move |ui, person| {
+        show(ui, person, id, expanded, overlay_below);
+    })
 }
 
 // RC-DOCK-PANEL-5.1, 5.2: the expanded foot names its button by the person; a press opens the
@@ -233,17 +232,15 @@ fn user_menu_stays_clear_of_the_separator() {
         (DockPosition::Start, "test-user-clear-start"),
         (DockPosition::End, "test-user-clear-end"),
     ] {
-        let mut harness = Harness::builder()
-            .with_size(vec2(900.0, 480.0))
-            .build_ui(move |ui| {
-                DockPanel::new(id, "Navigation")
-                    .position(position)
-                    .pane(DockPane::new("projects", "Projects"))
-                    .user_menu(DockUserMenu::new("Maria Santos", |menu| {
-                        drop(menu.add(MenuItem::new("Logout")));
-                    }))
-                    .show(ui, |pane| pane.content(|ui| drop(ui.label("Projects"))));
-            });
+        let mut harness = window(vec2(900.0, 480.0), move |ui| {
+            DockPanel::new(id, "Navigation")
+                .position(position)
+                .pane(DockPane::new("projects", "Projects"))
+                .user_menu(DockUserMenu::new("Maria Santos", |menu| {
+                    drop(menu.add(MenuItem::new("Logout")));
+                }))
+                .show(ui, |pane| pane.content(|ui| drop(ui.label("Projects"))));
+        });
         harness.run();
         harness.click(Role::Button, "Maria Santos").run();
         let row = harness.rect_of(Role::MenuItem, "Logout");

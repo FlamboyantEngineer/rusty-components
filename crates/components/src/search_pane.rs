@@ -17,7 +17,7 @@ use crate::common::part::slice_part;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::rove::Group;
 use crate::common::{
-    access::{accesskit_node, widget_info},
+    access::{accesskit_node, name_node, widget_info},
     setters,
 };
 use crate::fit::Arrows;
@@ -414,10 +414,12 @@ impl<'a> SearchPane<'a> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.scope_id();
-        accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-            node.set_role(accesskit::Role::Search);
-            node.set_label(strings::SEARCH);
-        });
+        name_node(
+            ui.ctx(),
+            ui.unique_id(),
+            accesskit::Role::Search,
+            strings::SEARCH,
+        );
         ui.spacing_mut().item_spacing.y = PANE_GAP;
         let memory_id = id.with("memory");
         let mut memory: PaneMemory = memory::load(ui.ctx(), memory_id).unwrap_or_default();
@@ -487,11 +489,7 @@ impl<'a> SearchPane<'a> {
                     .id_salt("replace-toggle")
                     .max_rect(Rect::from_min_size(top_left, vec2(height, height))),
             );
-            let glyph = if expanded {
-                Glyph::ChevronDown
-            } else {
-                Glyph::ChevronRight
-            };
+            let glyph = Glyph::disclosure(expanded);
             let toggle = toggle_ui.add(Button::icon(glyph, strings::TOGGLE_REPLACE).size(Size::Sm));
             accesskit_node(ui.ctx(), toggle.id, &mut |node| node.set_expanded(expanded));
             if toggle.clicked() {
@@ -504,13 +502,11 @@ impl<'a> SearchPane<'a> {
         let ready = state == SearchPaneState::Results;
         let current = current_index.and_then(|index| results.get(index));
         let mut bar_ui = ui.new_child(
-            UiBuilder::new()
-                .id_salt("find")
-                .max_rect(Rect::from_min_size(
-                    pos2(bar_left, top_left.y),
-                    vec2(top_left.x + width - bar_left, 10_000.0),
-                ))
-                .layout(Layout::top_down(Align::Min)),
+            crate::common::column_in(Rect::from_min_size(
+                pos2(bar_left, top_left.y),
+                vec2(top_left.x + width - bar_left, 10_000.0),
+            ))
+            .id_salt("find"),
         );
         let mut bar = FindBar::new(&mut *self.query)
             .matches(
@@ -692,16 +688,17 @@ impl ResultList<'_> {
         }
     }
 
+    /// The current result, by its place and its id: a page turned to lasts as long as it does.
+    fn owner(&self) -> (Option<usize>, Option<String>) {
+        let current = self.current_index.and_then(|index| self.results.get(index));
+        (self.current_index, current.map(|result| result.id.clone()))
+    }
+
     /// The first row of the page shown: the current result's page, or the one a Show button
     /// turned to until the current result changes (RC-SEARCH-PANE-3.3).
     fn first(&self, memory: &mut PaneMemory) -> usize {
         let count = self.results.len();
-        let owner = (
-            self.current_index,
-            self.current_index
-                .and_then(|index| self.results.get(index))
-                .map(|result| result.id.clone()),
-        );
+        let owner = self.owner();
         if memory
             .turned
             .as_ref()
@@ -734,12 +731,7 @@ impl ResultList<'_> {
         memory.turned = Some(TurnedPage {
             key: result.id.clone(),
             index,
-            owner: (
-                self.current_index,
-                self.current_index
-                    .and_then(|index| self.results.get(index))
-                    .map(|result| result.id.clone()),
-            ),
+            owner: self.owner(),
         });
         // The new page's first row takes focus from the Show button.
         memory.focus_row = Some(result.id.clone());
@@ -750,15 +742,7 @@ impl ResultList<'_> {
         let count = self.results.len();
         let first = self.first(memory);
         let last = (first + self.size).min(count);
-        if first > 0
-            && ui
-                .add(
-                    Button::new(strings::show_earlier_results(first))
-                        .size(Size::Sm)
-                        .variant(Variant::Ghost),
-                )
-                .clicked()
-        {
+        if first > 0 && turn_button(ui, strings::show_earlier_results(first)) {
             self.turn_to(first.saturating_sub(self.size), memory);
         }
         let max_height = self.max_height.unwrap_or_else(|| ui.available_height());
@@ -768,15 +752,7 @@ impl ResultList<'_> {
             .auto_shrink([false, true])
             .show_revealing(ui, |ui| self.rows(ui, theme, memory, first..last))
             .inner;
-        if last < count
-            && ui
-                .add(
-                    Button::new(strings::show_later_results(count - last))
-                        .size(Size::Sm)
-                        .variant(Variant::Ghost),
-                )
-                .clicked()
-        {
+        if last < count && turn_button(ui, strings::show_later_results(count - last)) {
             self.turn_to(last, memory);
         }
         chosen
@@ -809,10 +785,7 @@ impl ResultList<'_> {
             .unwrap_or(page.start);
         let mut chosen = None;
         let mut move_to = None;
-        let current_key = self
-            .current_index
-            .and_then(|index| self.results.get(index))
-            .map(|result| result.id.clone());
+        let current_key = self.owner().1;
         let scroll_current = current_key.is_some() && memory.shown_current != current_key;
         for index in page.clone() {
             let Some(result) = self.results.get(index) else {
@@ -854,9 +827,7 @@ impl ResultList<'_> {
                 WidgetInfo::labeled(egui::Role::ListBoxOption, true, name)
             });
             accesskit_node(ui.ctx(), row_id, &mut |node| node.set_selected(is_current));
-            if ui
-                .input(|input| input.has_accesskit_action_request(row_id, accesskit::Action::Focus))
-            {
+            if crate::common::access::asked_focus(ui, row_id) {
                 ui.memory_mut(|memory| memory.request_focus(row_id));
             }
             if memory.focus_row.as_deref() == Some(result.id.as_str()) {
@@ -924,6 +895,12 @@ impl ResultList<'_> {
         memory.shown_current = current_key;
         chosen
     }
+}
+
+/// A button that turns to another page of results; answers whether it was pressed.
+fn turn_button(ui: &mut Ui, label: String) -> bool {
+    let button = Button::new(label).size(Size::Sm).variant(Variant::Ghost);
+    ui.add(button).clicked()
 }
 
 /// Lays `text` out on one line in `font` and `color`.

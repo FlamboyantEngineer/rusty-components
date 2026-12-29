@@ -7,8 +7,8 @@ use egui::{Context, Id, Order, Rect, Sense, accesskit::Role, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
 use super::{
-    HEADER_PADDING, ROW_PADDING, Row, RowKey, RowLook, option_row, popup_frame, section_header,
-    text_row, tree::TreeLook, window::RowWindow,
+    HEADER_PADDING, ROW_PADDING, Row, RowKey, RowLook, option_row, section_header, text_row,
+    tree::TreeLook, window::RowWindow,
 };
 use crate::{
     Placement, PlacementAlign, TextMatchQuery,
@@ -119,17 +119,14 @@ impl List<'_, '_> {
         let theme = Theme::of_ctx(ctx);
         let width = self.anchor.width();
         let float = Float {
-            anchor: Some(self.anchor),
-            placement: Placement::BOTTOM.align(PlacementAlign::Start),
-            // `DEFAULT_DROPDOWN_OFFSET`.
-            offset: 4.0,
-            cross_offset: 0.0,
-            flip: true,
-            arrow: false,
             // `min-width: var(--ui-trigger-width)`; wide options wrap within it.
             max_width: width,
             min_width: width,
-            frame: popup_frame(&theme),
+            ..super::field_popup(
+                &theme,
+                self.anchor,
+                Placement::BOTTOM.align(PlacementAlign::Start),
+            )
         };
         let mut pressed = Pressed::default();
         let mut list = self;

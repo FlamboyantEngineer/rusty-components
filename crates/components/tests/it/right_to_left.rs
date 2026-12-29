@@ -20,7 +20,7 @@ use rusty_components::{
     Textarea, Trace, TraceLine, Tree, TreeNode, TreeState, Wizard, WizardStep, ZoomControl,
 };
 
-use super::support::Drive as _;
+use super::support::{Drive as _, window};
 
 pub(super) type Show = fn(&mut Ui);
 
@@ -292,14 +292,11 @@ fn every_widget_shows_in_a_right_to_left_or_bottom_up_layout() {
             Layout::right_to_left(Align::Min),
             Layout::bottom_up(Align::Min),
         ] {
-            let mut harness =
-                Harness::builder()
-                    .with_size(vec2(1000.0, 700.0))
-                    .build_ui(move |ui| {
-                        ui.with_layout(layout, |ui| {
-                            show(ui);
-                        });
-                    });
+            let mut harness = window(vec2(1000.0, 700.0), move |ui| {
+                ui.with_layout(layout, |ui| {
+                    show(ui);
+                });
+            });
             harness.run_steps(6);
             assert_in_window(&harness, &format!("{name} in {layout:?}"));
         }
@@ -309,20 +306,18 @@ fn every_widget_shows_in_a_right_to_left_or_bottom_up_layout() {
 // RC-LAYOUT-3.1: a search field and a button at the end of a toolbar stand side by side at its end.
 #[test]
 fn a_control_hugs_the_end_of_a_right_to_left_row() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(800.0, 200.0))
-        .build_ui(|ui| {
-            ui.horizontal(|ui| {
-                ui.label("Files");
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.add(Button::new("Last"));
-                    SearchField::new("Search", &mut String::new())
-                        .width(120.0)
-                        .show(ui);
-                    ui.add(Button::new("New"));
-                });
+    let mut harness = window(vec2(800.0, 200.0), |ui| {
+        ui.horizontal(|ui| {
+            ui.label("Files");
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.add(Button::new("Last"));
+                SearchField::new("Search", &mut String::new())
+                    .width(120.0)
+                    .show(ui);
+                ui.add(Button::new("New"));
             });
         });
+    });
     harness.run();
     let last = harness.rect_of_label("Last");
     let new = harness.rect_of_label("New");
@@ -373,11 +368,9 @@ fn dialog_and_drawer_slots_take_any_control() {
 
 /// The named parts of what `show` draws in `layout`, from left to right.
 fn parts(show: Show, layout: Layout) -> Vec<String> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(1000.0, 700.0))
-        .build_ui(move |ui| {
-            ui.with_layout(layout, show);
-        });
+    let mut harness = window(vec2(1000.0, 700.0), move |ui| {
+        ui.with_layout(layout, show);
+    });
     harness.run_steps(6);
     let mut parts: Vec<(f32, f32, String)> = harness
         .query_all_by(|node| node.label().is_some() && node.raw_bounds().is_some())

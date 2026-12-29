@@ -221,11 +221,7 @@ impl<'a> ChatSources<'a> {
             text,
             color,
         );
-        let chevron = if *open {
-            Glyph::ChevronDown
-        } else {
-            Glyph::ChevronRight
-        };
+        let chevron = Glyph::disclosure(*open);
         chevron.paint(
             painter,
             Rect::from_center_size(

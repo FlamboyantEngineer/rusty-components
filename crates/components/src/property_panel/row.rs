@@ -11,7 +11,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use super::{Actions, DynOnce, Part, Tally, panel_info, raise_grid, report, scope, space_before};
 use crate::common::memory;
-use crate::common::{access::accesskit_node, setters};
+use crate::common::{access::name_node, setters};
 use crate::{
     Button, Glyph, TextMatch, Variant,
     common::{galley, row_with_trail},
@@ -332,20 +332,13 @@ impl<'a> PropertyRow<'a> {
         };
 
         let label_height = self.draw_label(ui, label_rect, stacked);
-        let label_text = self.label.clone();
-        let mut control_child = ui.new_child(
-            UiBuilder::new()
-                .id_salt(id.with("control"))
-                .max_rect(control_rect)
-                .layout(Layout::top_down(Align::Min)),
-        );
-        accesskit_node(
+        let mut control_child =
+            ui.new_child(crate::common::column_in(control_rect).id_salt(id.with("control")));
+        name_node(
             control_child.ctx(),
             control_child.unique_id(),
-            &mut |node| {
-                node.set_role(accesskit::Role::Group);
-                node.set_label(label_text.as_str());
-            },
+            accesskit::Role::Group,
+            &self.label,
         );
         self.draw_control(&mut control_child, id, disabled, control);
         let control_used = control_child.min_rect();
@@ -358,13 +351,11 @@ impl<'a> PropertyRow<'a> {
         if shows_reset || self.actions.is_some() {
             let trail_x = origin.x + width - trail_width.max(0.0);
             let mut child = ui.new_child(
-                UiBuilder::new()
-                    .id_salt(id.with("actions"))
-                    .max_rect(Rect::from_min_size(
-                        pos2(trail_x, trail_top),
-                        vec2(width, ROW_HEIGHT),
-                    ))
-                    .layout(Layout::left_to_right(Align::Center)),
+                crate::common::row_in(Rect::from_min_size(
+                    pos2(trail_x, trail_top),
+                    vec2(width, ROW_HEIGHT),
+                ))
+                .id_salt(id.with("actions")),
             );
             // `.ui-property-row__actions { gap: 2px }`.
             child.spacing_mut().item_spacing.x = 2.0;
@@ -549,11 +540,10 @@ fn inherited_job(theme: &Theme, inherited: &PropertyInheritance, overridden: boo
 /// Adds `job` as a label at `at`, wrapped to `width`; returns where it ends.
 fn paint_text(ui: &mut Ui, at: egui::Pos2, width: f32, mut job: LayoutJob) -> f32 {
     job.wrap.max_width = width;
-    let mut child = ui.new_child(
-        UiBuilder::new()
-            .max_rect(Rect::from_min_size(at, vec2(width, f32::INFINITY)))
-            .layout(Layout::top_down(Align::Min)),
-    );
+    let mut child = ui.new_child(crate::common::column_in(Rect::from_min_size(
+        at,
+        vec2(width, f32::INFINITY),
+    )));
     child.add(egui::Label::new(job));
     child.min_rect().max.y
 }

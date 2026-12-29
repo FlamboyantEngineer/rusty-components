@@ -721,6 +721,28 @@ fn next_focus(steps: &[EditorStep], heir: Option<usize>) -> FocusTarget {
         .map_or(FocusTarget::Add, |step| FocusTarget::Field(step.id.clone()))
 }
 
+/// Puts `step` at `at` under a new id, with the focus in its field.
+fn insert_step(
+    steps: &mut Vec<EditorStep>,
+    at: usize,
+    mut step: EditorStep,
+    memory: &mut EditorMemory,
+) -> bool {
+    step.id = new_step_id(steps, memory);
+    memory.focus = Some(FocusTarget::Field(step.id.clone()));
+    steps.insert(at, step);
+    true
+}
+
+/// Makes the move, if there is one; returns whether the steps changed.
+fn apply_move(steps: &mut Vec<EditorStep>, change: Option<StepMove>) -> bool {
+    let Some(change) = change else {
+        return false;
+    };
+    *steps = move_step(steps, &change);
+    true
+}
+
 /// Applies a step's action; returns whether the steps changed.
 fn apply_action(
     steps: &mut Vec<EditorStep>,
@@ -732,32 +754,13 @@ fn apply_action(
         return false;
     };
     match asked {
-        StepAction::InsertAbove | StepAction::InsertBelow | StepAction::Duplicate => {
-            let mut step = match asked {
-                StepAction::Duplicate => steps.get(index).cloned().unwrap_or_default(),
-                StepAction::InsertAbove
-                | StepAction::InsertBelow
-                | StepAction::Move(_)
-                | StepAction::Delete
-                | StepAction::Drop(_) => EditorStep::default(),
-            };
-            step.id = new_step_id(steps, memory);
-            memory.focus = Some(FocusTarget::Field(step.id.clone()));
-            let at = if matches!(asked, StepAction::InsertAbove) {
-                index
-            } else {
-                index + 1
-            };
-            steps.insert(at, step);
-            true
+        StepAction::InsertAbove => insert_step(steps, index, EditorStep::default(), memory),
+        StepAction::InsertBelow => insert_step(steps, index + 1, EditorStep::default(), memory),
+        StepAction::Duplicate => {
+            let copy = steps.get(index).cloned().unwrap_or_default();
+            insert_step(steps, index + 1, copy, memory)
         }
-        StepAction::Move(down) => match resolve_step_move(steps, step_id, down) {
-            Some(change) => {
-                *steps = move_step(steps, &change);
-                true
-            }
-            None => false,
-        },
+        StepAction::Move(down) => apply_move(steps, resolve_step_move(steps, step_id, down)),
         StepAction::Delete => {
             steps.remove(index);
             memory.focus = Some(next_focus(
@@ -766,12 +769,6 @@ fn apply_action(
             ));
             true
         }
-        StepAction::Drop(target) => match resolve_step_drop(steps, step_id, &target) {
-            Some(change) => {
-                *steps = move_step(steps, &change);
-                true
-            }
-            None => false,
-        },
+        StepAction::Drop(target) => apply_move(steps, resolve_step_drop(steps, step_id, &target)),
     }
 }

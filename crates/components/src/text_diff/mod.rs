@@ -8,8 +8,8 @@ mod rows;
 use std::{collections::BTreeSet, hash::Hash, sync::Arc};
 
 use egui::{
-    Align, Color32, CornerRadius, FontId, Id, IdSalt, Layout, Rangef, Rect, Response, Sense, Shape,
-    Stroke, Ui, UiBuilder, WidgetInfo,
+    Align, Color32, CornerRadius, FontId, Id, IdSalt, Rangef, Rect, Response, Sense, Shape, Stroke,
+    Ui, WidgetInfo,
     accesskit::Role,
     pos2,
     text::{LayoutJob, TextFormat},
@@ -235,10 +235,7 @@ impl<'a> TextDiff<'a> {
     /// `n` and `p` while focus is inside the diff, outside its line widgets and text inputs
     /// (RC-TEXT-DIFF-2.3).
     fn navigation_keys(ui: &Ui, state: &State, changes: usize) -> Option<usize> {
-        match step_keys(ui, state.rect, &state.widgets)? {
-            Step::Next => next_change(state.current, changes),
-            Step::Previous => previous_change(state.current),
-        }
+        step_keys(ui, state.rect, &state.widgets)?.target(state.current, changes)
     }
 
     /// `.ui-text-diff__header`: the counts and the change navigation (RC-TEXT-DIFF-2.1, 2.2).
@@ -280,18 +277,14 @@ impl<'a> TextDiff<'a> {
             );
             let text = strings::text_diff_summary(counts.added, counts.removed);
             summary.describe(&|| WidgetInfo::labeled(Role::Label, true, &text));
-            let enabled = [
-                state.current.is_some_and(|current| current > 0),
-                next_change(state.current, counts.changes).is_some(),
-            ];
+            let enabled = Step::enabled(state.current, counts.changes);
             let labels = [
                 strings::TEXT_DIFF_PREVIOUS_CHANGE,
                 strings::TEXT_DIFF_NEXT_CHANGE,
             ];
-            match change_navigation(ui, labels, enabled, &mut state.navigation, 0.0, true) {
-                Some(Step::Previous) => *target = previous_change(state.current),
-                Some(Step::Next) => *target = next_change(state.current, counts.changes),
-                None => {}
+            let step = change_navigation(ui, labels, enabled, &mut state.navigation, 0.0, true);
+            if let Some(step) = step {
+                *target = step.target(state.current, counts.changes);
             }
         });
     }
@@ -487,10 +480,7 @@ impl<'a> TextDiff<'a> {
             return;
         };
         let mut child = ui.new_child(
-            UiBuilder::new()
-                .scope_id(id.with(("fold", fold.block)))
-                .max_rect(fold_area(pane, rect))
-                .layout(Layout::left_to_right(Align::Center)),
+            crate::common::row_in(fold_area(pane, rect)).scope_id(id.with(("fold", fold.block))),
         );
         // `.ui-text-diff__expand { min-height: 24px }`.
         let button = child.add(
@@ -628,12 +618,11 @@ impl<'a> TextDiff<'a> {
                 pos2(pane.rect.left() + 12.0, top + 8.0),
                 pos2(pane.rect.right() - 12.0, top + 8.0 + 4096.0),
             );
-            let mut child = ui.new_child(
-                UiBuilder::new()
-                    .id_salt(("widget", index, &line.line.id))
-                    .max_rect(area)
-                    .layout(Layout::top_down(Align::Min)),
-            );
+            let mut child = ui.new_child(crate::common::column_in(area).id_salt((
+                "widget",
+                index,
+                &line.line.id,
+            )));
             draw(&mut child, &line.line);
             let used = child.min_rect();
             if used.height() <= 0.0 {
@@ -711,15 +700,4 @@ fn first_line_of(
         }
         DiffBlock::Unchanged { .. } | DiffBlock::Change { .. } => None,
     })
-}
-
-/// The change Next moves to: the first before any move, none past the last.
-fn next_change(current: Option<usize>, changes: usize) -> Option<usize> {
-    let next = current.map_or(0, |current| current + 1);
-    (next < changes).then_some(next)
-}
-
-/// The change Previous moves to: none before any move or at the first.
-fn previous_change(current: Option<usize>) -> Option<usize> {
-    current.and_then(|current| current.checked_sub(1))
 }

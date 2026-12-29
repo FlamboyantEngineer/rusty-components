@@ -11,9 +11,8 @@ use rusty_components::{
     MessageToken, Size, Submission, TokenKind,
 };
 
-use super::host::lab_time;
-use super::{ChatLab, PLANNER, READER, assistant_people, narrow, text_message};
-use crate::section::{Later, caption, either, either_mut, section};
+use super::{ChatLab, LAB_NOW_TEXT, PLANNER, READER, assistant_people, narrow, text_message};
+use crate::section::{Later, caption, either, either_mut, listed, section};
 
 /// A sample record: its id, label, and what the host shows for it.
 struct Record {
@@ -148,12 +147,12 @@ fn with_references(
 }
 
 /// The reader's accepted message and the planner's answer.
-fn accepted(messages: &mut Vec<ChatMessageData>, sent: ChatOutgoingMessage, now: f64) {
+fn accepted(messages: &mut Vec<ChatMessageData>, sent: ChatOutgoingMessage) {
     let n = messages.len();
     messages.push(ChatMessageData::new(
         format!("records-sent-{n}"),
         Some(READER),
-        lab_time(now),
+        LAB_NOW_TEXT,
         vec![ChatPart::Text(ChatTextPart {
             text: sent.text,
             tokens: sent.tokens,
@@ -163,24 +162,16 @@ fn accepted(messages: &mut Vec<ChatMessageData>, sent: ChatOutgoingMessage, now:
     messages.push(text_message(
         &format!("records-reply-{n}"),
         PLANNER,
-        &lab_time(now + 1.0),
+        LAB_NOW_TEXT,
         "Looking at those now.",
     ));
 }
 
 /// The ids of the references a message carried, for the log.
 fn reference_ids(sent: &ChatOutgoingMessage) -> String {
-    let ids: Vec<&str> = sent
-        .tokens
-        .iter()
-        .filter(|t| t.kind == TokenKind::Reference)
-        .map(|t| t.id.as_str())
-        .collect();
-    if ids.is_empty() {
-        "no references".to_owned()
-    } else {
-        ids.join(", ")
-    }
+    let tokens = sent.tokens.iter();
+    let references = tokens.filter(|t| t.kind == TokenKind::Reference);
+    listed(references.map(|t| &t.id), "no references")
 }
 
 /// A host that accepts each sent message after a moment, or refuses it.
@@ -204,11 +195,7 @@ impl Accepting {
             return Submission::Failed;
         }
         let Some((index, sent)) = self.waiting.take(ui) else {
-            return if self.waiting.is_waiting() {
-                Submission::Pending
-            } else {
-                Submission::Idle
-            };
+            return self.waiting.submission();
         };
         if self.refuses {
             "Not sent: the draft and its references are kept.".clone_into(&mut self.log);
@@ -217,14 +204,9 @@ impl Accepting {
         }
         let second = index == 1;
         self.log = format!("{}: {}", either(&scopes, second), reference_ids(&sent));
-        accepted(either_mut(messages, second), sent, lab_time_now());
+        accepted(either_mut(messages, second), sent);
         Submission::Idle
     }
-}
-
-/// The lab's clock for new messages.
-fn lab_time_now() -> f64 {
-    super::LAB_NOW
 }
 
 /// Record references.

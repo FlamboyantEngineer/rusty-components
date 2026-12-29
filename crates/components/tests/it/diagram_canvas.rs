@@ -16,7 +16,8 @@ use rusty_components::{
     node_links, port_point, route_diagram_edge, spread_parallel_edges,
 };
 
-use super::support::{Drive as _, primary};
+use super::drawing::{circles, rects};
+use super::support::{Drive as _, page_of, primary, window, window_of};
 
 fn rect(x: f32, y: f32, width: f32, height: f32) -> Rect {
     Rect::from_min_size(pos2(x, y), vec2(width, height))
@@ -324,40 +325,39 @@ struct Owner {
 
 fn canvas(editing: bool) -> Harness<'static, Owner> {
     let (nodes, edges) = flow();
-    Harness::builder()
-        .with_size(vec2(700.0, 520.0))
-        .build_ui_state(
-            |ui, owner: &mut Owner| {
-                let response = DiagramCanvas::new("Plant", &mut owner.nodes, &mut owner.edges)
-                    .editing(owner.editing)
-                    .selection(&mut owner.selection)
-                    .view(&mut owner.view)
-                    .viewport(&mut owner.viewport)
-                    .minimap(false)
-                    .palette(vec![DiagramPaletteItem::new("tank", "Tank")])
-                    .show(ui);
-                if let Some(connection) = response.connected {
-                    owner.connected = Some(connection);
-                }
-                if let Some(request) = response.node_add {
-                    owner.added = Some(request);
-                }
+    window_of(
+        vec2(700.0, 520.0),
+        Owner {
+            nodes,
+            edges,
+            selection: BTreeSet::new(),
+            editing,
+            view: DiagramView::Canvas,
+            viewport: DiagramViewport {
+                x: 100.0,
+                y: 120.0,
+                zoom: 100.0,
             },
-            Owner {
-                nodes,
-                edges,
-                selection: BTreeSet::new(),
-                editing,
-                view: DiagramView::Canvas,
-                viewport: DiagramViewport {
-                    x: 100.0,
-                    y: 120.0,
-                    zoom: 100.0,
-                },
-                connected: None,
-                added: None,
-            },
-        )
+            connected: None,
+            added: None,
+        },
+        |ui, owner| {
+            let response = DiagramCanvas::new("Plant", &mut owner.nodes, &mut owner.edges)
+                .editing(owner.editing)
+                .selection(&mut owner.selection)
+                .view(&mut owner.view)
+                .viewport(&mut owner.viewport)
+                .minimap(false)
+                .palette(vec![DiagramPaletteItem::new("tank", "Tank")])
+                .show(ui);
+            if let Some(connection) = response.connected {
+                owner.connected = Some(connection);
+            }
+            if let Some(request) = response.node_add {
+                owner.added = Some(request);
+            }
+        },
+    )
 }
 
 fn focus_node(harness: &mut Harness<'_, Owner>, label: &str) {
@@ -555,16 +555,11 @@ fn rc_diagram_canvas_4_3_dragging_a_node_moves_it_snapped_to_the_grid() {
     let mut harness = canvas(true);
     harness.run();
     let from = harness.rect_of(Role::Group, "Outlet").center();
-    harness.event(Event::PointerMoved(from));
-    harness.run();
-    harness.event(primary(from, true));
-    harness.run();
-    for step in 1..=3 {
-        harness.event(Event::PointerMoved(from + vec2(11.0, 6.0) * step as f32));
-        harness.run();
-    }
-    harness.event(primary(from + vec2(33.0, 18.0), false));
-    harness.run();
+    drag(
+        &mut harness,
+        from,
+        &[1.0, 2.0, 3.0].map(|step| vec2(11.0, 6.0) * step),
+    );
     let outlet = &harness.state().nodes[2];
     assert_eq!(pos2(outlet.x, outlet.y), pos2(230.0, -40.0));
 }
@@ -784,17 +779,9 @@ fn rc_diagram_canvas_6_4_an_outline_entry_says_where_it_is() {
 
 /// The number of dots, circles of radius 1, painted in the last frame.
 fn dots(harness: &Harness<'_, impl Sized>) -> usize {
-    fn count(shape: &egui::Shape) -> usize {
-        if let egui::Shape::Circle(circle) = shape {
-            usize::from(circle.radius <= 1.0)
-        } else if let egui::Shape::Vec(shapes) = shape {
-            shapes.iter().map(count).sum()
-        } else {
-            0
-        }
-    }
-    let shapes = &harness.output().shapes;
-    shapes.iter().map(|clipped| count(&clipped.shape)).sum()
+    circles(&harness.output().shapes)
+        .filter(|circle| circle.radius <= 1.0)
+        .count()
 }
 
 #[test]
@@ -807,18 +794,13 @@ fn rc_diagram_canvas_1_1_draws_only_the_dots_that_show() {
         (f32::NEG_INFINITY, false),
         (f32::NAN, false),
     ] {
-        let mut harness = Harness::builder()
-            .with_size(vec2(400.0, 600.0))
-            .build_ui_state(
-                move |ui, taken: &mut f32| {
-                    let start = ui.cursor().min.y;
-                    let _ = DiagramCanvas::new("Tall", &mut Vec::new(), &mut Vec::new())
-                        .height(height)
-                        .show(ui);
-                    *taken = ui.cursor().min.y - start;
-                },
-                0.0,
-            );
+        let mut harness = window_of(vec2(400.0, 600.0), 0.0, move |ui, taken: &mut f32| {
+            let start = ui.cursor().min.y;
+            let _ = DiagramCanvas::new("Tall", &mut Vec::new(), &mut Vec::new())
+                .height(height)
+                .show(ui);
+            *taken = ui.cursor().min.y - start;
+        });
         harness.run_steps(2);
         let taken = *harness.state();
         assert_eq!(taken > 500.0, tall, "{height}: {taken}");
@@ -827,38 +809,20 @@ fn rc_diagram_canvas_1_1_draws_only_the_dots_that_show() {
     }
 }
 
-// RC-FOCUS-3.1, 3.2
-#[test]
-fn only_the_primary_button_drags_on_the_canvas() {
-    let center = |harness: &Harness<'static, Owner>, role, label: &str| {
-        harness.rect_of(role, label).center()
-    };
-    let drags =
-        |name: &str, editing: bool, spots: &dyn Fn(&Harness<'static, Owner>) -> (Pos2, Pos2)| {
-            super::drags::assert_only_the_primary_button_drags(
-                name,
-                || canvas(editing),
-                spots,
-                |harness| {
-                    let owner = harness.state();
-                    format!(
-                        "{:?} {:?} {:?} {:?}",
-                        owner.viewport,
-                        owner.nodes.iter().map(|n| (n.x, n.y)).collect::<Vec<_>>(),
-                        owner.connected,
-                        owner.added
-                    )
-                },
-            );
-        };
-    drags("background", false, &|_| {
-        (pos2(500.0, 400.0), pos2(540.0, 370.0))
-    });
-    drags("node", true, &|harness| {
+fn center(harness: &Harness<'static, Owner>, role: Role, label: &str) -> Pos2 {
+    harness.rect_of(role, label).center()
+}
+
+/// Where a drag starts and ends.
+type Spots = fn(&Harness<'static, Owner>) -> (Pos2, Pos2);
+
+/// The drags that change a diagram being edited.
+const DRAGS: [(&str, Spots); 3] = [
+    ("node", |harness| {
         let from = center(harness, Role::Group, "Outlet");
         (from, from + vec2(60.0, 40.0))
-    });
-    drags("port", true, &|harness| {
+    }),
+    ("port", |harness| {
         let port = harness
             .get_all_by_role(Role::Button)
             .find(|node| {
@@ -870,10 +834,34 @@ fn only_the_primary_button_drags_on_the_canvas() {
             port.rect().center(),
             center(harness, Role::Group, "Outlet") + vec2(20.0, 12.0),
         )
-    });
-    drags("palette", true, &|harness| {
+    }),
+    ("palette", |harness| {
         (center(harness, Role::Button, "Tank"), pos2(500.0, 400.0))
-    });
+    }),
+];
+
+// RC-FOCUS-3.1, 3.2
+#[test]
+fn only_the_primary_button_drags_on_the_canvas() {
+    let background: Spots = |_| (pos2(500.0, 400.0), pos2(540.0, 370.0));
+    let edits = DRAGS.map(|(name, spots)| (name, true, spots));
+    for (name, editing, spots) in [("background", false, background)].into_iter().chain(edits) {
+        super::drags::assert_only_the_primary_button_drags(
+            name,
+            || canvas(editing),
+            spots,
+            |harness| {
+                let owner = harness.state();
+                format!(
+                    "{:?} {:?} {:?} {:?}",
+                    owner.viewport,
+                    owner.nodes.iter().map(|n| (n.x, n.y)).collect::<Vec<_>>(),
+                    owner.connected,
+                    owner.added
+                )
+            },
+        );
+    }
 }
 
 // RC-FOCUS-3.1: the minimap follows the primary button alone, from its press on.
@@ -882,26 +870,25 @@ fn only_the_primary_button_moves_the_minimap() {
     super::drags::assert_only_the_primary_button_drags(
         "minimap",
         || {
-            Harness::builder()
-                .with_size(vec2(700.0, 520.0))
-                .build_ui_state(
-                    |ui, (viewport, bottom): &mut (DiagramViewport, f32)| {
-                        let (mut nodes, mut edges) = flow();
-                        let shown = DiagramCanvas::new("Plant", &mut nodes, &mut edges)
-                            .viewport(viewport)
-                            .show(ui);
-                        drop(shown);
-                        *bottom = ui.cursor().min.y;
+            window_of(
+                vec2(700.0, 520.0),
+                (
+                    DiagramViewport {
+                        x: 100.0,
+                        y: 120.0,
+                        zoom: 100.0,
                     },
-                    (
-                        DiagramViewport {
-                            x: 100.0,
-                            y: 120.0,
-                            zoom: 100.0,
-                        },
-                        0.0,
-                    ),
-                )
+                    0.0,
+                ),
+                |ui, (viewport, bottom): &mut (DiagramViewport, f32)| {
+                    let (mut nodes, mut edges) = flow();
+                    let shown = DiagramCanvas::new("Plant", &mut nodes, &mut edges)
+                        .viewport(viewport)
+                        .show(ui);
+                    drop(shown);
+                    *bottom = ui.cursor().min.y;
+                },
+            )
         },
         |harness| {
             // The map stands in the canvas's bottom right corner.
@@ -939,18 +926,17 @@ fn rc_diagram_canvas_6_2_moves_removals_and_connections_are_announced() {
 fn rc_diagram_canvas_6_2_a_given_announcer_reads_the_canvas() {
     let announcer = rusty_components::Announcer::new("plant-news");
     let (nodes, edges) = flow();
-    let mut harness = Harness::builder()
-        .with_size(vec2(700.0, 520.0))
-        .build_ui_state(
-            move |ui, (nodes, edges): &mut (Vec<DiagramNode>, Vec<DiagramEdge>)| {
-                let _ = DiagramCanvas::new("Plant", nodes, edges)
-                    .editing(true)
-                    .minimap(false)
-                    .announcer(announcer)
-                    .show(ui);
-            },
-            (nodes, edges),
-        );
+    let mut harness = window_of(
+        vec2(700.0, 520.0),
+        (nodes, edges),
+        move |ui, (nodes, edges): &mut (Vec<DiagramNode>, Vec<DiagramEdge>)| {
+            let _ = DiagramCanvas::new("Plant", nodes, edges)
+                .editing(true)
+                .minimap(false)
+                .announcer(announcer)
+                .show(ui);
+        },
+    );
     harness.run();
     harness.focus(Role::Group, "Filter").run();
     harness.press(Key::ArrowRight).run();
@@ -1003,19 +989,14 @@ fn rc_diagram_canvas_3_3_fit_centres_the_nodes_in_whole_percents() {
         );
     }
 
-    let mut empty = Harness::new_ui_state(
+    let mut empty = page_of(
+        (Vec::new(), Vec::new()),
         |ui, (nodes, edges): &mut (Vec<DiagramNode>, Vec<DiagramEdge>)| {
             let _ = DiagramCanvas::new("Plant", nodes, edges).show(ui);
         },
-        (Vec::new(), Vec::new()),
     );
     empty.run();
-    assert!(
-        empty
-            .get_by_label("Fit to view")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(empty.is_disabled_label("Fit to view"));
 }
 
 #[test]
@@ -1043,13 +1024,8 @@ fn rc_diagram_canvas_4_2_a_shift_drag_on_the_background_selects_what_it_touches(
         harness.run();
     }
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
-    let marquee = harness.output().shapes.iter().any(|clipped| {
-        if let egui::Shape::Rect(shape) = &clipped.shape {
-            shape.fill == theme.selected() && shape.stroke.color == theme.accent()
-        } else {
-            false
-        }
-    });
+    let marquee = rects(&harness.output().shapes)
+        .any(|shape| shape.fill == theme.selected() && shape.stroke.color == theme.accent());
     assert!(marquee, "no marquee drawn while dragging");
     harness.event(button(to, false));
     harness.event(Event::ModifiersChanged(Modifiers::NONE));
@@ -1071,37 +1047,36 @@ struct Bare {
 
 fn held(bare: bool, minimap: bool, default_view: DiagramView) -> Harness<'static, Bare> {
     let (nodes, edges) = flow();
-    let mut harness = Harness::builder()
-        .with_size(vec2(700.0, 520.0))
-        .build_ui_state(
-            move |ui, owner: &mut Bare| {
-                let (mut nodes, mut edges) = (nodes.clone(), edges.clone());
-                let mut states = Vec::new();
-                let mut viewport = owner.viewport.unwrap_or(DiagramViewport {
-                    x: 100.0,
-                    y: 120.0,
-                    zoom: 100.0,
-                });
-                let _ = DiagramCanvas::new("Plant", &mut nodes, &mut edges)
-                    .bare_nodes(owner.plain)
-                    .minimap(owner.minimap)
-                    .default_view(default_view)
-                    .selection(&mut owner.selection)
-                    .viewport(&mut viewport)
-                    .node_content(|ui, node, state| {
-                        states.push((node.label.clone(), state.rect, state.viewport));
-                        ui.label(&node.label);
-                    })
-                    .show(ui);
-                owner.viewport = Some(viewport);
-                owner.states = states;
-            },
-            Bare {
-                plain: bare,
-                minimap,
-                ..Bare::default()
-            },
-        );
+    let mut harness = window_of(
+        vec2(700.0, 520.0),
+        Bare {
+            plain: bare,
+            minimap,
+            ..Bare::default()
+        },
+        move |ui, owner| {
+            let (mut nodes, mut edges) = (nodes.clone(), edges.clone());
+            let mut states = Vec::new();
+            let mut viewport = owner.viewport.unwrap_or(DiagramViewport {
+                x: 100.0,
+                y: 120.0,
+                zoom: 100.0,
+            });
+            let _ = DiagramCanvas::new("Plant", &mut nodes, &mut edges)
+                .bare_nodes(owner.plain)
+                .minimap(owner.minimap)
+                .default_view(default_view)
+                .selection(&mut owner.selection)
+                .viewport(&mut viewport)
+                .node_content(|ui, node, state| {
+                    states.push((node.label.clone(), state.rect, state.viewport));
+                    ui.label(&node.label);
+                })
+                .show(ui);
+            owner.viewport = Some(viewport);
+            owner.states = states;
+        },
+    );
     harness.run();
     harness
 }
@@ -1109,14 +1084,8 @@ fn held(bare: bool, minimap: bool, default_view: DiagramView) -> Harness<'static
 /// The raised boxes of `size` the canvas painted.
 fn node_boxes(harness: &Harness<'_, Bare>, size: egui::Vec2) -> usize {
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter(|clipped| {
-            matches!(&clipped.shape, egui::Shape::Rect(rect)
-                if rect.fill == theme.raised() && (rect.rect.size() - size).length() < 0.5)
-        })
+    rects(&harness.output().shapes)
+        .filter(|rect| rect.fill == theme.raised() && (rect.rect.size() - size).length() < 0.5)
         .count()
 }
 
@@ -1160,18 +1129,7 @@ fn rc_diagram_canvas_3_5_the_minimap_shows_and_moves_the_view() {
     harness.state_mut().selection.insert("b".to_owned());
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let rects: Vec<egui::epaint::RectShape> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape {
-                Some(rect.clone())
-            } else {
-                None
-            }
-        })
-        .collect();
+    let rects: Vec<egui::epaint::RectShape> = rects(&harness.output().shapes).cloned().collect();
     let map = rects
         .iter()
         .find(|rect| {
@@ -1232,10 +1190,7 @@ fn rc_diagram_canvas_3_5_the_minimap_shows_and_moves_the_view() {
 // node is drawn where it is, and no later click connects or adds.
 #[test]
 fn a_drag_let_go_unseen_changes_no_diagram() {
-    let center = |harness: &Harness<'static, Owner>, role, label: &str| {
-        harness.rect_of(role, label).center()
-    };
-    let over = |name: &str, spots: &dyn Fn(&Harness<'static, Owner>) -> (Pos2, Pos2)| {
+    for (name, spots) in DRAGS {
         super::drags::assert_a_drag_let_go_unseen_is_over(
             name,
             || canvas(true),
@@ -1251,27 +1206,7 @@ fn a_drag_let_go_unseen_changes_no_diagram() {
                 )
             },
         );
-    };
-    over("node", &|harness| {
-        let from = center(harness, Role::Group, "Outlet");
-        (from, from + vec2(60.0, 40.0))
-    });
-    over("port", &|harness| {
-        let port = harness
-            .get_all_by_role(Role::Button)
-            .find(|node| {
-                let label = node.accesskit_node().label().unwrap_or_default();
-                label.starts_with("Inlet")
-            })
-            .expect("a port of the inlet");
-        (
-            port.rect().center(),
-            center(harness, Role::Group, "Outlet") + vec2(20.0, 12.0),
-        )
-    });
-    over("palette", &|harness| {
-        (center(harness, Role::Button, "Tank"), pos2(500.0, 400.0))
-    });
+    }
 }
 
 // RC-DIAGRAM-CANVAS-6.1: nodes and edges out of view draw nothing and still have their names.
@@ -1291,16 +1226,14 @@ fn nodes_and_edges_out_of_view_draw_nothing() {
             })
             .collect();
         let mut selection = BTreeSet::new();
-        let mut harness = Harness::builder()
-            .with_size(vec2(600.0, 500.0))
-            .build_ui(move |ui| {
-                let _ = DiagramCanvas::new("Plan", &mut nodes, &mut edges)
-                    .selection(&mut selection)
-                    .default_viewport(DiagramViewport::default())
-                    // The map shows every node.
-                    .minimap(false)
-                    .show(ui);
-            });
+        let mut harness = window(vec2(600.0, 500.0), move |ui| {
+            let _ = DiagramCanvas::new("Plan", &mut nodes, &mut edges)
+                .selection(&mut selection)
+                .default_viewport(DiagramViewport::default())
+                // The map shows every node.
+                .minimap(false)
+                .show(ui);
+        });
         harness.run();
         assert_eq!(
             harness
@@ -1360,16 +1293,14 @@ fn the_outlines_links_wrap_inside_its_frame() {
             DiagramEdge::new("4", "done", "cold").label("cooled"),
         ];
         let mut selection = BTreeSet::new();
-        let mut harness = Harness::builder()
-            .with_size(vec2(width + 16.0, 700.0))
-            .build_ui(move |ui| {
-                let mut view = DiagramView::Outline;
-                let _ = DiagramCanvas::new("Oven", &mut nodes, &mut edges)
-                    .selection(&mut selection)
-                    .view(&mut view)
-                    .editing(editing)
-                    .show(ui);
-            });
+        let mut harness = window(vec2(width + 16.0, 700.0), move |ui| {
+            let mut view = DiagramView::Outline;
+            let _ = DiagramCanvas::new("Oven", &mut nodes, &mut edges)
+                .selection(&mut selection)
+                .view(&mut view)
+                .editing(editing)
+                .show(ui);
+        });
         harness.run();
         // The frame is as wide as the window but for its margin and its own edge.
         let right = width + 8.0;

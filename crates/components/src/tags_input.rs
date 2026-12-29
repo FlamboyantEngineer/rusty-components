@@ -15,7 +15,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::common::memory;
 use crate::common::part::str_part;
 use crate::common::text_edit::{BareText, selected_bytes, set_caret};
-use crate::common::{access::accesskit_node, setters};
+use crate::common::{access::name_node, setters};
 use crate::{
     FieldContext, FieldReport, Issue, SelectionMode, Tone, Validation,
     common::keys::{CommitRule, commit_keys},
@@ -488,11 +488,7 @@ impl<'a> TagsInput<'a> {
 
     /// The restore button in `rect`: a press restores the committed tags. Tells whether it did.
     fn restore(&mut self, ui: &mut Ui, id: Id, rect: Rect, committed: &[String]) -> bool {
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .max_rect(rect)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
+        let mut child = ui.new_child(crate::common::row_in(rect));
         let pressed =
             restore_button(&mut child, id, &self.options.label, self.options.size).clicked();
         if pressed {
@@ -888,10 +884,7 @@ impl<'a> TagsInput<'a> {
             Sense::hover(),
         );
         let label = strings::selected_values(&self.options.label);
-        accesskit_node(ui.ctx(), tags_id, &mut |node| {
-            node.set_role(accesskit::Role::Grid);
-            node.set_label(label.as_str());
-        });
+        name_node(ui.ctx(), tags_id, accesskit::Role::Grid, &label);
 
         memory.input_focused = input_focused;
         memory.editor_focused = editor_focused;
@@ -954,7 +947,8 @@ fn editor_keys(ui: &Ui, memory: &Memory) -> Option<(bool, bool)> {
 
 /// Removes the tags whose keys, their places, a press removed.
 fn remove_tags(value: &mut Vec<String>, removed: &[String]) {
-    let removed: BTreeSet<usize> = removed.iter().filter_map(|key| key.parse().ok()).collect();
+    let places = removed.iter().filter_map(|key| key.parse::<usize>().ok());
+    let removed: BTreeSet<usize> = crate::common::sort::ordered(places);
     let mut index = 0;
     value.retain(|_| {
         let keep = !removed.contains(&index);

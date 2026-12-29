@@ -11,7 +11,7 @@ use std::{
 
 use egui::{
     Color32, CornerRadius, Id, IdSalt, Key, Margin, Modifiers, Rect, Response, Sense, Stroke,
-    StrokeKind, TextWrapMode, Ui, UiBuilder, WidgetInfo, WidgetText, accesskit::Role, pos2, vec2,
+    StrokeKind, TextWrapMode, Ui, WidgetInfo, WidgetText, accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -767,11 +767,7 @@ fn paint_row(
         }
         // The right cell repeats the expand glyph, decoratively.
         if side == TreeCompareSide::Right && !row.children.is_empty() {
-            let glyph = if place.expanded {
-                Glyph::ChevronDown
-            } else {
-                Glyph::ChevronRight
-            };
+            let glyph = Glyph::disclosure(place.expanded);
             let side_len = tokens.icon_size_sm;
             let at = Rect::from_min_size(
                 pos2(x + indent + 4.0, rect.center().y - side_len / 2.0),
@@ -788,11 +784,7 @@ fn paint_row(
             continue;
         }
         if let Some(render) = render.as_mut() {
-            let mut child = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(text_rect)
-                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
-            );
+            let mut child = ui.new_child(crate::common::row_in(text_rect));
             child.set_clip_rect(text_rect.intersect(ui.clip_rect()));
             render(&mut child, row, side);
             continue;

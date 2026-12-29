@@ -15,7 +15,11 @@ use rusty_components::{
     TableSlot, TableState, apply_table_move, column_filter_matches, format_table_csv,
 };
 
-use super::support::{Drive as _, names_of, primary};
+use super::drawing::{painted_rects, painted_text, rects, segments};
+use super::support::{
+    Drive as _, drag, names_down, names_of, page_of, press_at, press_settled, primary, rows_down,
+    window, window_of,
+};
 
 #[derive(Clone)]
 struct Fruit {
@@ -89,61 +93,46 @@ fn desk() -> Desk {
 }
 
 fn table(desk: Desk) -> Harness<'static, Desk> {
-    Harness::builder()
-        .with_size(egui::vec2(700.0, 700.0))
-        .build_ui_state(
-            |ui, desk: &mut Desk| {
-                let columns = columns();
-                let mut table = Table::new("Fruit", &desk.rows, &columns, |row| row.id.clone())
-                    .selection_mode(desk.selection)
-                    .disabled_keys(&["date"])
-                    .filterable(desk.filterable)
-                    .multiple_sort(desk.multiple)
-                    .loading(desk.loading)
-                    .row_actions(true)
-                    .row_controls(44.0);
-                if desk.error {
-                    table = table.error("Could not load.", true);
-                }
-                if let Some(size) = desk.page_size {
-                    table = table.page_size(size);
-                }
-                if let Some(height) = desk.max_height {
-                    table = table.max_height(height);
-                }
-                let pressed = &mut desk.pressed;
-                let response = table.show_with(ui, &mut desk.state, |ui, row, slot| {
-                    if slot == TableSlot::Actions
-                        && ui.button(format!("Open {}", row.name)).clicked()
-                    {
-                        pressed.push(row.id.clone());
-                    }
-                });
-                if let Some(key) = response.row_action {
-                    desk.actions.push(key);
-                }
-                desk.retried |= response.retry;
-                desk.widths_changed += usize::from(response.widths_changed);
-            },
-            desk,
-        )
-}
-
-fn row_top(harness: &Harness<'_, Desk>, name: &str) -> f32 {
-    harness.rect_of(Role::Row, name).min.y
-}
-
-fn order(harness: &Harness<'_, Desk>, names: &[&str]) -> Vec<String> {
-    let mut found: Vec<(f32, String)> = names
-        .iter()
-        .filter(|name| harness.shows(Role::Row, name))
-        .map(|name| (row_top(harness, name), (*name).to_owned()))
-        .collect();
-    found.sort_by(|a, b| a.0.total_cmp(&b.0));
-    found.into_iter().map(|(_, name)| name).collect()
+    window_of(egui::vec2(700.0, 700.0), desk, |ui, desk: &mut Desk| {
+        let columns = columns();
+        let mut table = Table::new("Fruit", &desk.rows, &columns, |row| row.id.clone())
+            .selection_mode(desk.selection)
+            .disabled_keys(&["date"])
+            .filterable(desk.filterable)
+            .multiple_sort(desk.multiple)
+            .loading(desk.loading)
+            .row_actions(true)
+            .row_controls(44.0);
+        if desk.error {
+            table = table.error("Could not load.", true);
+        }
+        if let Some(size) = desk.page_size {
+            table = table.page_size(size);
+        }
+        if let Some(height) = desk.max_height {
+            table = table.max_height(height);
+        }
+        let pressed = &mut desk.pressed;
+        let response = table.show_with(ui, &mut desk.state, |ui, row, slot| {
+            if slot == TableSlot::Actions && ui.button(format!("Open {}", row.name)).clicked() {
+                pressed.push(row.id.clone());
+            }
+        });
+        if let Some(key) = response.row_action {
+            desk.actions.push(key);
+        }
+        desk.retried |= response.retry;
+        desk.widths_changed += usize::from(response.widths_changed);
+    })
 }
 
 const NAMES: [&str; 5] = ["Apple", "Banana", "Cherry", "Date", "Éclair"];
+const PIECES: [&str; 5] = ["Frame", "Plate", "Bolt", "Washer", "Wheel"];
+
+/// Presses `key` alone and lets the focus settle.
+fn press<S>(harness: &mut Harness<'_, S>, key: Key) {
+    press_settled(harness, Modifiers::NONE, key);
+}
 
 fn focused(harness: &Harness<'_, Desk>, role: Role, label: &str) -> bool {
     harness
@@ -163,7 +152,7 @@ fn rows_and_cells_read_their_values() {
     harness.get_by_role_and_label(Role::RowHeader, "Banana");
     harness.get_by_role_and_label(Role::Cell, "Yellow");
     harness.get_by_role_and_label(Role::Cell, "120");
-    assert_eq!(order(&harness, &NAMES), NAMES);
+    assert_eq!(rows_down(&harness, &NAMES), NAMES);
     harness.click_label("Open Cherry").run();
     assert_eq!(harness.state().pressed, vec!["cherry".to_owned()]);
     assert_eq!(harness.state().actions, Vec::<String>::new());
@@ -180,17 +169,17 @@ fn header_presses_cycle_the_sort_with_empty_values_first() {
         vec![SortDescriptor::ascending("weight")]
     );
     assert_eq!(
-        order(&harness, &NAMES),
+        rows_down(&harness, &NAMES),
         ["Date", "Cherry", "Éclair", "Banana", "Apple"]
     );
     harness.click(Role::ColumnHeader, "Weight").run();
     assert_eq!(
-        order(&harness, &NAMES),
+        rows_down(&harness, &NAMES),
         ["Apple", "Banana", "Éclair", "Cherry", "Date"]
     );
     harness.click(Role::ColumnHeader, "Weight").run();
     assert_eq!(harness.state().state.sort, Vec::<SortDescriptor>::new());
-    assert_eq!(order(&harness, &NAMES), NAMES);
+    assert_eq!(rows_down(&harness, &NAMES), NAMES);
 }
 
 #[test]
@@ -204,13 +193,11 @@ fn shift_adds_columns_to_a_multiple_sort() {
     harness.press(Key::Tab).run();
     // From the first row, Up reaches the header row; Right moves past Name's resizer to Color.
     for key in [Key::ArrowUp, Key::ArrowRight, Key::ArrowRight] {
-        harness.press(key).run();
-        harness.run();
+        press(&mut harness, key);
     }
     assert!(focused(&harness, Role::ColumnHeader, "Color"));
     harness.press(Key::Enter).run();
-    harness.press(Key::ArrowRight).run();
-    harness.run();
+    press(&mut harness, Key::ArrowRight);
     assert!(focused(&harness, Role::ColumnHeader, "Weight"));
     harness.press_with(Modifiers::SHIFT, Key::Enter).run();
     harness.press_with(Modifiers::SHIFT, Key::Enter).run();
@@ -222,7 +209,7 @@ fn shift_adds_columns_to_a_multiple_sort() {
         ]
     );
     assert_eq!(
-        order(&harness, &NAMES),
+        rows_down(&harness, &NAMES),
         ["Éclair", "Date", "Apple", "Cherry", "Banana"]
     );
 }
@@ -239,12 +226,17 @@ fn the_search_box_keeps_rows_holding_every_term() {
     harness.get_by_label("Filter rows").type_text("ecl brown");
     harness.run();
     harness.run();
-    assert_eq!(order(&harness, &NAMES), ["Éclair"]);
+    assert_eq!(rows_down(&harness, &NAMES), ["Éclair"]);
     harness.get_by_label("Filter rows").type_text(" zzz");
     harness.run();
     harness.run();
-    assert_eq!(order(&harness, &NAMES), Vec::<String>::new());
+    assert_eq!(rows_down(&harness, &NAMES), Vec::<String>::new());
     harness.get_by_role_and_label(Role::Row, "No results");
+}
+
+fn selected<'h>(harness: &'h Harness<'_, Desk>) -> Vec<&'h str> {
+    let selected = harness.state().state.selected.iter();
+    selected.map(String::as_str).collect()
 }
 
 #[test]
@@ -276,41 +268,19 @@ fn checkboxes_select_rows_and_the_header_selects_every_enabled_row() {
         ]
     );
     harness.click(Role::CheckBox, "Select All").run();
-    let selected: Vec<&str> = harness
-        .state()
-        .state
-        .selected
-        .iter()
-        .map(String::as_str)
-        .collect();
-    assert_eq!(selected, ["apple", "banana", "cherry", "éclair"]);
+    assert_eq!(selected(&harness), ["apple", "banana", "cherry", "éclair"]);
     harness.click(Role::CheckBox, "Select All").run();
     assert_eq!(harness.state().state.selected.len(), 0);
     // Space on a focused checkbox cell toggles its row; a disabled row stays unselected.
     assert!(focused(&harness, Role::CheckBox, "Select All"));
-    harness.press(Key::ArrowDown).run();
-    harness.run();
+    press(&mut harness, Key::ArrowDown);
     harness.press(Key::Space).run();
     for _ in 0..3 {
-        harness.press(Key::ArrowDown).run();
-        harness.run();
+        press(&mut harness, Key::ArrowDown);
     }
     harness.press(Key::Space).run();
-    let selected: Vec<&str> = harness
-        .state()
-        .state
-        .selected
-        .iter()
-        .map(String::as_str)
-        .collect();
-    assert_eq!(selected, ["apple"]);
-    assert_eq!(
-        harness
-            .get_by_role_and_label(Role::Row, "Apple")
-            .accesskit_node()
-            .is_selected(),
-        Some(true)
-    );
+    assert_eq!(selected(&harness), ["apple"]);
+    assert_eq!(harness.is_selected(Role::Row, "Apple"), Some(true));
 }
 
 #[test]
@@ -319,8 +289,7 @@ fn presses_and_enter_report_row_actions() {
     let mut harness = table(desk());
     harness.run();
     harness.click(Role::Cell, "Yellow").run();
-    harness.press(Key::ArrowUp).run();
-    harness.run();
+    press(&mut harness, Key::ArrowUp);
     assert!(focused(&harness, Role::Row, "Apple"));
     harness.press(Key::Enter).run();
     assert_eq!(
@@ -346,8 +315,7 @@ fn arrows_move_between_rows_cells_and_headers() {
         (Modifiers::NONE, Key::Home, Role::Row, "Apple"),
         (Modifiers::NONE, Key::ArrowUp, Role::ColumnHeader, "Name"),
     ] {
-        harness.press_with(modifiers, key).run();
-        harness.run();
+        press_settled(&mut harness, modifiers, key);
         assert!(focused(&harness, role, label), "{label} has focus");
     }
 }
@@ -367,8 +335,7 @@ fn the_keyboard_resizes_a_column_and_escape_cancels() {
         Key::ArrowRight,
         Key::ArrowRight,
     ] {
-        harness.press(key).run();
-        harness.run();
+        press(&mut harness, key);
     }
     let value = |harness: &Harness<'_, Desk>| {
         harness
@@ -382,8 +349,7 @@ fn the_keyboard_resizes_a_column_and_escape_cancels() {
     assert_eq!(harness.state().widths_changed, 1);
     // A resize Escape cancels keeps nothing; the bounds hold.
     for key in [Key::Enter, Key::ArrowLeft, Key::ArrowLeft, Key::Escape] {
-        harness.press(key).run();
-        harness.run();
+        press(&mut harness, key);
     }
     assert_eq!(value(&harness), Some(180.0));
     assert_eq!(harness.state().widths_changed, 1);
@@ -406,7 +372,7 @@ fn notices_replace_the_rows() {
     // The spinner keeps repainting.
     harness.run_steps(3);
     assert!(harness.query_all_by_label("Loading").count() > 0);
-    assert_eq!(order(&harness, &NAMES), Vec::<String>::new());
+    assert_eq!(rows_down(&harness, &NAMES), Vec::<String>::new());
     harness.state_mut().error = true;
     harness.run_steps(3);
     harness.click_label("Retry").run();
@@ -466,9 +432,9 @@ fn pages_show_a_slice_and_a_sort_returns_to_the_first() {
     });
     harness.run();
     assert_eq!(harness.state().state.page, 9, "the page asked for stays");
-    assert_eq!(order(&harness, &NAMES), ["Éclair"]);
+    assert_eq!(rows_down(&harness, &NAMES), ["Éclair"]);
     harness.click_label("Previous page").run();
-    assert_eq!(order(&harness, &NAMES), ["Cherry", "Date"]);
+    assert_eq!(rows_down(&harness, &NAMES), ["Cherry", "Date"]);
     harness.click(Role::ColumnHeader, "Name").run();
     assert_eq!(harness.state().state.page, 1);
 }
@@ -476,16 +442,8 @@ fn pages_show_a_slice_and_a_sort_returns_to_the_first() {
 #[test]
 fn long_tables_draw_only_the_rows_in_view() {
     // RC-TABLE-7.2, RC-TABLE-7.3
-    let rows: Vec<Fruit> = (1..=5000)
-        .map(|n| Fruit {
-            id: format!("f{n}"),
-            name: format!("Item {n}"),
-            color: "Red",
-            weight: Some(n),
-        })
-        .collect();
     let mut harness = table(Desk {
-        rows,
+        rows: many_fruit(5000),
         max_height: Some(300.0),
         ..desk()
     });
@@ -506,25 +464,20 @@ fn long_tables_draw_only_the_rows_in_view() {
 #[test]
 fn a_frameless_empty_grid_fills_the_pane_and_keeps_only_its_header() {
     for limit in [None, Some(48.0_f32), Some(320.0)] {
-        let mut harness = Harness::builder()
-            .with_size(vec2(420.0, 216.0))
-            .build_ui_state(
-                move |ui, pane| {
-                    *pane = ui.available_rect_before_wrap();
-                    let columns = [TableColumn::new("item", "Item", |n: &usize| {
-                        n.to_string().into()
-                    })];
-                    let mut grid = Table::new("Entries", &[], &columns, ToString::to_string)
-                        .empty_text("")
-                        .frameless(true)
-                        .fill_height(true);
-                    if let Some(height) = limit {
-                        grid = grid.max_height(height);
-                    }
-                    let _ = grid.show(ui, &mut TableState::default());
-                },
-                egui::Rect::NOTHING,
-            );
+        let mut harness = window_of(vec2(420.0, 216.0), egui::Rect::NOTHING, move |ui, pane| {
+            *pane = ui.available_rect_before_wrap();
+            let columns = [TableColumn::new("item", "Item", |n: &usize| {
+                n.to_string().into()
+            })];
+            let mut grid = Table::new("Entries", &[], &columns, ToString::to_string)
+                .empty_text("")
+                .frameless(true)
+                .fill_height(true);
+            if let Some(height) = limit {
+                grid = grid.max_height(height);
+            }
+            let _ = grid.show(ui, &mut TableState::default());
+        });
         harness.run();
         let pane = *harness.state();
         let grid = harness.rect_of(Role::Grid, "Entries");
@@ -547,25 +500,20 @@ fn a_frameless_empty_grid_fills_the_pane_and_keeps_only_its_header() {
 #[test]
 fn a_grid_that_fills_the_pane_leaves_room_for_the_pagination() {
     for limit in [None, Some(120.0_f32)] {
-        let mut harness = Harness::builder()
-            .with_size(vec2(420.0, 300.0))
-            .build_ui_state(
-                move |ui, pane| {
-                    *pane = ui.available_rect_before_wrap();
-                    let columns = [TableColumn::new("item", "Item", |n: &usize| {
-                        n.to_string().into()
-                    })];
-                    let rows: Vec<usize> = (0..40).collect();
-                    let mut grid = Table::new("Entries", &rows, &columns, ToString::to_string)
-                        .page_size(20)
-                        .fill_height(true);
-                    if let Some(height) = limit {
-                        grid = grid.max_height(height);
-                    }
-                    let _ = grid.show(ui, &mut TableState::default());
-                },
-                egui::Rect::NOTHING,
-            );
+        let mut harness = window_of(vec2(420.0, 300.0), egui::Rect::NOTHING, move |ui, pane| {
+            *pane = ui.available_rect_before_wrap();
+            let columns = [TableColumn::new("item", "Item", |n: &usize| {
+                n.to_string().into()
+            })];
+            let rows: Vec<usize> = (0..40).collect();
+            let mut grid = Table::new("Entries", &rows, &columns, ToString::to_string)
+                .page_size(20)
+                .fill_height(true);
+            if let Some(height) = limit {
+                grid = grid.max_height(height);
+            }
+            let _ = grid.show(ui, &mut TableState::default());
+        });
         harness.run();
         let pane = *harness.state();
         let grid = harness.rect_of(Role::Grid, "Entries");
@@ -590,28 +538,27 @@ fn a_grid_that_fills_the_pane_leaves_room_for_the_pagination() {
 // RC-TABLE-7.7, RC-TABLE-7.3, RC-TABLE-19.1
 #[test]
 fn a_table_that_scrolls_with_its_page_has_no_vertical_scroll_of_its_own() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(400.0, 300.0))
-        .build_ui_state(
-            |ui, reveal: &mut Option<String>| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.add_space(200.0);
-                    let rows: Vec<usize> = (1..=1000).collect();
-                    let columns = [TableColumn::new("name", "Item", |n: &usize| {
-                        format!("Item {n}").into()
-                    })];
-                    let mut table = Table::new("Entries", &rows, &columns, ToString::to_string)
-                        .sticky_header(true)
-                        .page_scroll(true);
-                    if let Some(key) = reveal.take() {
-                        table = table.reveal(key, None, false);
-                    }
-                    let _ = table.show(ui, &mut TableState::default());
-                    ui.label("After the table");
-                });
-            },
-            None,
-        );
+    let mut harness = window_of(
+        vec2(400.0, 300.0),
+        None,
+        |ui, reveal: &mut Option<String>| {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.add_space(200.0);
+                let rows: Vec<usize> = (1..=1000).collect();
+                let columns = [TableColumn::new("name", "Item", |n: &usize| {
+                    format!("Item {n}").into()
+                })];
+                let mut table = Table::new("Entries", &rows, &columns, ToString::to_string)
+                    .sticky_header(true)
+                    .page_scroll(true);
+                if let Some(key) = reveal.take() {
+                    table = table.reveal(key, None, false);
+                }
+                let _ = table.show(ui, &mut TableState::default());
+                ui.label("After the table");
+            });
+        },
+    );
     harness.run_steps(4);
     let grid = harness.rect_of(Role::Grid, "Entries");
     assert!(grid.height() > 40_000.0, "{grid}");
@@ -652,21 +599,20 @@ fn a_table_that_scrolls_with_its_page_has_no_vertical_scroll_of_its_own() {
 // RC-TABLE-7.6
 #[test]
 fn a_following_table_waits_for_the_reader_to_return_to_the_bottom() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(420.0, 216.0))
-        .build_ui_state(
-            |ui, rows: &mut Vec<usize>| {
-                let columns = [TableColumn::new("item", "Item", |n: &usize| {
-                    format!("Entry {n}").into()
-                })];
-                let _ = Table::new("Entries", rows, &columns, ToString::to_string)
-                    .fill_height(true)
-                    .sticky_header(true)
-                    .stick_to_bottom(true)
-                    .show(ui, &mut TableState::default());
-            },
-            (1..=40).collect(),
-        );
+    let mut harness = window_of(
+        vec2(420.0, 216.0),
+        (1..=40).collect(),
+        |ui, rows: &mut Vec<usize>| {
+            let columns = [TableColumn::new("item", "Item", |n: &usize| {
+                format!("Entry {n}").into()
+            })];
+            let _ = Table::new("Entries", rows, &columns, ToString::to_string)
+                .fill_height(true)
+                .sticky_header(true)
+                .stick_to_bottom(true)
+                .show(ui, &mut TableState::default());
+        },
+    );
     harness.run_steps(4);
     let grid = harness.rect_of(Role::Grid, "Entries");
     let end = |h: &Harness<'_, Vec<usize>>, name| h.rect_of(Role::Row, name).bottom();
@@ -707,17 +653,7 @@ fn dragging_the_resizer_keeps_the_new_width() {
     let mut harness = table(desk());
     harness.run();
     let start = harness.rect_of(Role::Slider, "Resize Name").center();
-    let press = |pressed| primary(start + vec2(if pressed { 0.0 } else { 30.0 }, 0.0), pressed);
-    harness.event(Event::PointerMoved(start));
-    harness.run();
-    harness.event(press(true));
-    harness.run();
-    for step in [10.0, 20.0, 30.0] {
-        harness.event(Event::PointerMoved(start + vec2(step, 0.0)));
-        harness.run();
-    }
-    harness.event(press(false));
-    harness.run();
+    drag(&mut harness, start, start + vec2(30.0, 0.0), 3);
     harness.run();
     assert_eq!(harness.state().state.widths.get("name"), Some(&190.0));
     assert_eq!(harness.state().widths_changed, 1);
@@ -725,35 +661,34 @@ fn dragging_the_resizer_keeps_the_new_width() {
 
 /// A wide table with hideable, reorderable, pinned and grouped columns.
 fn layout_table(state: TableState) -> Harness<'static, (TableState, usize)> {
-    Harness::builder()
-        .with_size(egui::vec2(500.0, 400.0))
-        .build_ui_state(
-            |ui, (state, changes): &mut (TableState, usize)| {
-                let rows = fruit();
-                let columns = vec![
-                    TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
-                        .pin(ColumnPin::Start)
-                        .width(ColumnWidth::Points(120.0)),
-                    TableColumn::new("color", "Color", |row: &Fruit| row.color.into())
-                        .width(ColumnWidth::Points(200.0))
-                        .hideable(true)
-                        .reorderable(true),
-                    TableColumn::new("weight", "Weight", |row: &Fruit| row.weight.into())
-                        .width(ColumnWidth::Points(200.0))
-                        .hideable(true)
-                        .reorderable(true),
-                    TableColumn::new("id", "Code", |row: &Fruit| row.id.as_str().into())
-                        .width(ColumnWidth::Points(200.0))
-                        .reorderable(true),
-                ];
-                let groups = [ColumnGroup::new("look", "Look", &["color", "weight"])];
-                let response = Table::new("Wide fruit", &rows, &columns, |row| row.id.clone())
-                    .column_groups(&groups)
-                    .show(ui, state);
-                *changes += usize::from(response.layout_changed);
-            },
-            (state, 0),
-        )
+    window_of(
+        egui::vec2(500.0, 400.0),
+        (state, 0),
+        |ui, (state, changes): &mut (TableState, usize)| {
+            let rows = fruit();
+            let columns = vec![
+                TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
+                    .pin(ColumnPin::Start)
+                    .width(ColumnWidth::Points(120.0)),
+                TableColumn::new("color", "Color", |row: &Fruit| row.color.into())
+                    .width(ColumnWidth::Points(200.0))
+                    .hideable(true)
+                    .reorderable(true),
+                TableColumn::new("weight", "Weight", |row: &Fruit| row.weight.into())
+                    .width(ColumnWidth::Points(200.0))
+                    .hideable(true)
+                    .reorderable(true),
+                TableColumn::new("id", "Code", |row: &Fruit| row.id.as_str().into())
+                    .width(ColumnWidth::Points(200.0))
+                    .reorderable(true),
+            ];
+            let groups = [ColumnGroup::new("look", "Look", &["color", "weight"])];
+            let response = Table::new("Wide fruit", &rows, &columns, |row| row.id.clone())
+                .column_groups(&groups)
+                .show(ui, state);
+            *changes += usize::from(response.layout_changed);
+        },
+    )
 }
 
 fn header_left(harness: &Harness<'_, (TableState, usize)>, label: &str) -> f32 {
@@ -785,12 +720,10 @@ fn alt_and_the_arrows_move_a_column_within_its_group() {
         harness.press(Key::Tab).run();
     }
     for key in [Key::ArrowUp, Key::ArrowRight] {
-        harness.press(key).run();
-        harness.run();
+        press(&mut harness, key);
     }
     assert!(harness.has_focus(Role::ColumnHeader, "Color"));
-    harness.press_with(Modifiers::ALT, Key::ArrowRight).run();
-    harness.run();
+    press_settled(&mut harness, Modifiers::ALT, Key::ArrowRight);
     assert_eq!(
         harness.state().0.layout.order,
         ["name", "weight", "color", "id"]
@@ -798,8 +731,7 @@ fn alt_and_the_arrows_move_a_column_within_its_group() {
     assert!(header_left(&harness, "Weight") < header_left(&harness, "Color"));
     assert!(harness.has_focus(Role::ColumnHeader, "Color"));
     // The pinned Name column is another group: Weight cannot step past it.
-    harness.press(Key::ArrowLeft).run();
-    harness.run();
+    press(&mut harness, Key::ArrowLeft);
     harness.press_with(Modifiers::ALT, Key::ArrowLeft).run();
     harness.press_with(Modifiers::ALT, Key::ArrowLeft).run();
     assert_eq!(
@@ -816,17 +748,7 @@ fn dragging_a_header_moves_its_column() {
     harness.run();
     let from = harness.rect_of(Role::ColumnHeader, "Color").center();
     let to = harness.rect_of(Role::ColumnHeader, "Code").left_center() + vec2(10.0, 0.0);
-    harness.event(Event::PointerMoved(from));
-    harness.run();
-    harness.event(primary(from, true));
-    harness.run();
-    for step in 1..=4 {
-        let at = from + (to - from) * (step as f32 / 4.0);
-        harness.event(Event::PointerMoved(at));
-        harness.run();
-    }
-    harness.event(primary(to, false));
-    harness.run();
+    drag(&mut harness, from, to, 4);
     assert_eq!(
         harness.state().0.layout.order,
         ["name", "weight", "color", "id"]
@@ -866,34 +788,25 @@ fn pinned_columns_stay_while_the_table_scrolls_and_groups_head_their_runs() {
 }
 
 fn filter_table(state: TableState, owner: bool) -> Harness<'static, (TableState, usize)> {
-    Harness::builder()
-        .with_size(egui::vec2(700.0, 600.0))
-        .build_ui_state(
-            move |ui, (state, changes): &mut (TableState, usize)| {
-                let rows = fruit();
-                let columns = vec![
-                    TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
-                        .filter(ColumnFilter::Text),
-                    TableColumn::new("color", "Color", |row: &Fruit| row.color.into())
-                        .filter(ColumnFilter::Set(Vec::new())),
-                    TableColumn::new("weight", "Weight", |row: &Fruit| row.weight.into())
-                        .filter(ColumnFilter::Number),
-                ];
-                let response = Table::new("Fruit", &rows, &columns, |row| row.id.clone())
-                    .filtered_by_owner(owner)
-                    .show(ui, state);
-                *changes += usize::from(response.filter_changed);
-            },
-            (state, 0),
-        )
-}
-
-fn shown_rows(harness: &Harness<'_, (TableState, usize)>) -> Vec<String> {
-    NAMES
-        .iter()
-        .filter(|name| harness.shows(Role::Row, name))
-        .map(|name| (*name).to_owned())
-        .collect()
+    window_of(
+        egui::vec2(700.0, 600.0),
+        (state, 0),
+        move |ui, (state, changes): &mut (TableState, usize)| {
+            let rows = fruit();
+            let columns = vec![
+                TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
+                    .filter(ColumnFilter::Text),
+                TableColumn::new("color", "Color", |row: &Fruit| row.color.into())
+                    .filter(ColumnFilter::Set(Vec::new())),
+                TableColumn::new("weight", "Weight", |row: &Fruit| row.weight.into())
+                    .filter(ColumnFilter::Number),
+            ];
+            let response = Table::new("Fruit", &rows, &columns, |row| row.id.clone())
+                .filtered_by_owner(owner)
+                .show(ui, state);
+            *changes += usize::from(response.filter_changed);
+        },
+    )
 }
 
 #[test]
@@ -907,7 +820,7 @@ fn a_set_filter_lists_the_column_values_and_keeps_the_ticked_ones() {
         harness.get_by_role_and_label(Role::CheckBox, value);
     }
     harness.click(Role::CheckBox, "Red").run();
-    assert_eq!(shown_rows(&harness), ["Apple", "Cherry"]);
+    assert_eq!(rows_down(&harness, &NAMES), ["Apple", "Cherry"]);
     assert_eq!(
         harness.state().0.filters.get("color"),
         Some(&ColumnFilterValue::Set(vec!["Red".to_owned()]))
@@ -915,8 +828,26 @@ fn a_set_filter_lists_the_column_values_and_keeps_the_ticked_ones() {
     assert_eq!(harness.state().1, 1);
     // Clear filter empties it and every row returns.
     harness.click_label("Clear filter").run();
-    assert_eq!(shown_rows(&harness), NAMES);
+    assert_eq!(rows_down(&harness, &NAMES), NAMES);
     assert!(!harness.state().0.filters.contains_key("color"));
+}
+
+#[test]
+fn a_set_filter_given_options_lists_only_them() {
+    // RC-TABLE-2.8
+    let mut harness = window(vec2(600.0, 500.0), |ui| {
+        let given = vec!["Red".to_owned(), "Green".to_owned()];
+        let columns = [
+            TableColumn::new("color", "Color", |row: &Fruit| row.color.into())
+                .filter(ColumnFilter::Set(given)),
+        ];
+        let rows = fruit();
+        let key = |row: &Fruit| row.id.clone();
+        let _ = Table::new("Fruit", &rows, &columns, key).show(ui, &mut TableState::default());
+    });
+    harness.run();
+    harness.click(Role::Button, "Filter Color").run();
+    assert_eq!(names_of(&harness, Role::CheckBox), ["Red", "Green"]);
 }
 
 #[test]
@@ -927,7 +858,7 @@ fn a_text_filter_keeps_rows_containing_its_text() {
     harness.click(Role::Button, "Filter Name").run();
     harness.focus(Role::TextInput, "Contains").run();
     harness.type_in(Role::TextInput, "Contains", "ECL").run();
-    assert_eq!(shown_rows(&harness), ["Éclair"]);
+    assert_eq!(rows_down(&harness, &NAMES), ["Éclair"]);
 }
 
 #[test]
@@ -943,10 +874,10 @@ fn number_filters_keep_numbers_within_bounds_unless_the_owner_filters() {
     );
     let mut harness = filter_table(state.clone(), false);
     harness.run();
-    assert_eq!(shown_rows(&harness), ["Apple", "Banana"]);
+    assert_eq!(rows_down(&harness, &NAMES), ["Apple", "Banana"]);
     let mut owned = filter_table(state, true);
     owned.run();
-    assert_eq!(shown_rows(&owned), NAMES);
+    assert_eq!(rows_down(&owned, &NAMES), NAMES);
 }
 
 #[test]
@@ -956,16 +887,14 @@ fn the_filter_button_is_reached_with_the_right_arrow_and_keeps_focus() {
     harness.run();
     harness.press(Key::Tab).run();
     for key in [Key::ArrowUp, Key::ArrowRight] {
-        harness.press(key).run();
-        harness.run();
+        press(&mut harness, key);
     }
     let button =
         |harness: &Harness<'_, (TableState, usize)>| harness.has_focus(Role::Button, "Filter Name");
     assert!(button(&harness));
     harness.press(Key::Enter).run();
     harness.get_by_role_and_label(Role::Dialog, "Filter Name");
-    harness.press(Key::Escape).run();
-    harness.run();
+    press(&mut harness, Key::Escape);
     assert!(harness.query_by_role(Role::Dialog).is_none());
     assert!(button(&harness));
     // Enter opens it again rather than sorting.
@@ -1019,43 +948,26 @@ struct Shelf {
 }
 
 fn nested_table(shelf: Shelf) -> Harness<'static, Shelf> {
-    Harness::builder()
-        .with_size(egui::vec2(600.0, 500.0))
-        .build_ui_state(
-            |ui, shelf: &mut Shelf| {
-                let rows = pieces();
-                let columns = vec![
-                    TableColumn::new("name", "Name", |row: &Piece| row.name.into()).sortable(true),
-                    TableColumn::new("count", "Count", |row: &Piece| row.count.into()),
-                ];
-                let response = Table::new("Parts", &rows, &columns, |row| row.id.to_owned())
-                    .child_rows(|row| row.parts.as_slice())
-                    .row_details(|row| row.id == "wheel")
-                    .selection_mode(SelectionMode::Multiple)
-                    .row_actions(true)
-                    .filterable(shelf.filterable)
-                    .show_with(ui, &mut shelf.state, |ui, row, slot| {
-                        if slot == TableSlot::Detail {
-                            ui.label(format!("{} spokes each", row.count * 16));
-                        }
-                    });
-                shelf.expanded_changes += usize::from(response.expanded_changed);
-                shelf.actions.extend(response.row_action);
-            },
-            shelf,
-        )
-}
-
-fn shown_pieces(harness: &Harness<'_, Shelf>) -> Vec<String> {
-    let mut found: Vec<(f32, String)> = ["Frame", "Plate", "Bolt", "Washer", "Wheel"]
-        .into_iter()
-        .filter_map(|name| {
-            let node = harness.query_by_role_and_label(Role::Row, name)?;
-            Some((node.rect().min.y, name.to_owned()))
-        })
-        .collect();
-    found.sort_by(|a, b| a.0.total_cmp(&b.0));
-    found.into_iter().map(|(_, name)| name).collect()
+    window_of(egui::vec2(600.0, 500.0), shelf, |ui, shelf: &mut Shelf| {
+        let rows = pieces();
+        let columns = vec![
+            TableColumn::new("name", "Name", |row: &Piece| row.name.into()).sortable(true),
+            TableColumn::new("count", "Count", |row: &Piece| row.count.into()),
+        ];
+        let response = Table::new("Parts", &rows, &columns, |row| row.id.to_owned())
+            .child_rows(|row| row.parts.as_slice())
+            .row_details(|row| row.id == "wheel")
+            .selection_mode(SelectionMode::Multiple)
+            .row_actions(true)
+            .filterable(shelf.filterable)
+            .show_with(ui, &mut shelf.state, |ui, row, slot| {
+                if slot == TableSlot::Detail {
+                    ui.label(format!("{} spokes each", row.count * 16));
+                }
+            });
+        shelf.expanded_changes += usize::from(response.expanded_changed);
+        shelf.actions.extend(response.row_action);
+    })
 }
 
 #[test]
@@ -1064,9 +976,12 @@ fn nested_rows_show_under_their_expanded_row() {
     let mut harness = nested_table(Shelf::default());
     harness.run();
     harness.get_by_role_and_label(Role::TreeGrid, "Parts");
-    assert_eq!(shown_pieces(&harness), ["Frame", "Wheel"]);
+    assert_eq!(rows_down(&harness, &PIECES), ["Frame", "Wheel"]);
     harness.click(Role::Button, "Expand Frame").run();
-    assert_eq!(shown_pieces(&harness), ["Frame", "Plate", "Bolt", "Wheel"]);
+    assert_eq!(
+        rows_down(&harness, &PIECES),
+        ["Frame", "Plate", "Bolt", "Wheel"]
+    );
     assert!(harness.state().state.expanded.contains("frame"));
     assert_eq!(harness.state().expanded_changes, 1);
     harness.get_by_role_and_label(Role::Button, "Collapse Frame");
@@ -1080,19 +995,18 @@ fn the_arrows_expand_collapse_and_climb_to_the_parent_row() {
     // RC-TABLE-9.1
     let mut harness = nested_table(Shelf::default());
     harness.run();
-    let press = |harness: &mut Harness<'_, Shelf>, key| {
-        harness.press(key).run();
-        harness.run();
-    };
     press(&mut harness, Key::Tab);
     assert!(harness.has_focus(Role::Row, "Frame"));
     press(&mut harness, Key::ArrowRight);
-    assert_eq!(shown_pieces(&harness), ["Frame", "Plate", "Bolt", "Wheel"]);
+    assert_eq!(
+        rows_down(&harness, &PIECES),
+        ["Frame", "Plate", "Bolt", "Wheel"]
+    );
     press(&mut harness, Key::ArrowDown);
     press(&mut harness, Key::ArrowDown);
     press(&mut harness, Key::ArrowRight);
     assert_eq!(
-        shown_pieces(&harness),
+        rows_down(&harness, &PIECES),
         ["Frame", "Plate", "Bolt", "Washer", "Wheel"]
     );
     press(&mut harness, Key::ArrowDown);
@@ -1101,7 +1015,10 @@ fn the_arrows_expand_collapse_and_climb_to_the_parent_row() {
     press(&mut harness, Key::ArrowLeft);
     assert!(harness.has_focus(Role::Row, "Bolt"));
     press(&mut harness, Key::ArrowLeft);
-    assert_eq!(shown_pieces(&harness), ["Frame", "Plate", "Bolt", "Wheel"]);
+    assert_eq!(
+        rows_down(&harness, &PIECES),
+        ["Frame", "Plate", "Bolt", "Wheel"]
+    );
 }
 
 #[test]
@@ -1116,11 +1033,14 @@ fn searching_and_sorting_reach_the_nested_rows() {
         ..Shelf::default()
     });
     harness.run();
-    assert_eq!(shown_pieces(&harness), ["Wheel", "Frame", "Plate", "Bolt"]);
+    assert_eq!(
+        rows_down(&harness, &PIECES),
+        ["Wheel", "Frame", "Plate", "Bolt"]
+    );
     harness.focus_label("Filter rows").run();
     harness.get_by_label("Filter rows").type_text("bolt");
     harness.run();
-    assert_eq!(shown_pieces(&harness), ["Frame", "Bolt"]);
+    assert_eq!(rows_down(&harness, &PIECES), ["Frame", "Bolt"]);
 }
 
 #[test]
@@ -1154,23 +1074,17 @@ struct Bench {
 }
 
 fn reorder_table(bench: Bench) -> Harness<'static, Bench> {
-    Harness::builder()
-        .with_size(egui::vec2(600.0, 500.0))
-        .build_ui_state(
-            |ui, bench: &mut Bench| {
-                let columns = columns();
-                let response =
-                    Table::new("Fruit", &bench.rows, &columns, |row: &Fruit| row.id.clone())
-                        .reorder(bench.trigger)
-                        .can_move(|row| row.id != "cherry")
-                        .show(ui, &mut bench.state);
-                if let Some(moved) = response.row_move {
-                    bench.rows = apply_table_move(&bench.rows, |row| row.id.clone(), &moved);
-                    bench.moves.push(moved);
-                }
-            },
-            bench,
-        )
+    window_of(egui::vec2(600.0, 500.0), bench, |ui, bench: &mut Bench| {
+        let columns = columns();
+        let response = Table::new("Fruit", &bench.rows, &columns, |row: &Fruit| row.id.clone())
+            .reorder(bench.trigger)
+            .can_move(|row| row.id != "cherry")
+            .show(ui, &mut bench.state);
+        if let Some(moved) = response.row_move {
+            bench.rows = apply_table_move(&bench.rows, |row| row.id.clone(), &moved);
+            bench.moves.push(moved);
+        }
+    })
 }
 
 fn bench_order(harness: &Harness<'_, Bench>) -> Vec<String> {
@@ -1182,11 +1096,6 @@ fn bench_order(harness: &Harness<'_, Bench>) -> Vec<String> {
         .collect()
 }
 
-fn press_key(harness: &mut Harness<'_, Bench>, modifiers: Modifiers, key: Key) {
-    harness.press_with(modifiers, key).run();
-    harness.run();
-}
-
 #[test]
 fn alt_and_the_arrows_move_the_focused_row() {
     // RC-TABLE-5.2, RC-TABLE-5.3, RC-TABLE-5.4
@@ -1196,8 +1105,8 @@ fn alt_and_the_arrows_move_the_focused_row() {
         ..Bench::default()
     });
     harness.run();
-    press_key(&mut harness, Modifiers::NONE, Key::Tab);
-    press_key(&mut harness, Modifiers::ALT, Key::ArrowDown);
+    press(&mut harness, Key::Tab);
+    press_settled(&mut harness, Modifiers::ALT, Key::ArrowDown);
     assert_eq!(
         harness.state().moves,
         [TableMove {
@@ -1211,13 +1120,13 @@ fn alt_and_the_arrows_move_the_focused_row() {
         ["banana", "apple", "cherry", "date", "éclair"]
     );
     // Focus follows the moved row; at the top, nothing moves.
-    press_key(&mut harness, Modifiers::ALT, Key::ArrowUp);
-    press_key(&mut harness, Modifiers::ALT, Key::ArrowUp);
+    press_settled(&mut harness, Modifiers::ALT, Key::ArrowUp);
+    press_settled(&mut harness, Modifiers::ALT, Key::ArrowUp);
     assert_eq!(harness.state().moves.len(), 2);
     assert_eq!(bench_order(&harness)[0], "apple");
     // A fixed row keeps its place.
     harness.focus(Role::Row, "Cherry").run();
-    press_key(&mut harness, Modifiers::ALT, Key::ArrowUp);
+    press_settled(&mut harness, Modifiers::ALT, Key::ArrowUp);
     assert_eq!(harness.state().moves.len(), 2);
 }
 
@@ -1230,27 +1139,22 @@ fn the_handle_drags_from_the_keyboard_and_a_sort_suspends_it() {
         ..Bench::default()
     });
     harness.run();
-    assert!(
-        harness
-            .get_by_label("Drag Cherry")
-            .accesskit_node()
-            .is_disabled()
-    );
-    press_key(&mut harness, Modifiers::NONE, Key::Tab);
-    press_key(&mut harness, Modifiers::NONE, Key::ArrowRight);
+    assert!(harness.is_disabled_label("Drag Cherry"));
+    press(&mut harness, Key::Tab);
+    press(&mut harness, Key::ArrowRight);
     assert!(harness.get_by_label("Drag Apple").is_focused());
-    press_key(&mut harness, Modifiers::NONE, Key::Enter);
-    press_key(&mut harness, Modifiers::NONE, Key::ArrowDown);
-    press_key(&mut harness, Modifiers::NONE, Key::Enter);
+    press(&mut harness, Key::Enter);
+    press(&mut harness, Key::ArrowDown);
+    press(&mut harness, Key::Enter);
     assert_eq!(
         bench_order(&harness),
         ["banana", "cherry", "apple", "date", "éclair"]
     );
     // Escape cancels a keyboard drag.
-    press_key(&mut harness, Modifiers::NONE, Key::Enter);
-    press_key(&mut harness, Modifiers::NONE, Key::ArrowDown);
-    press_key(&mut harness, Modifiers::NONE, Key::Escape);
-    press_key(&mut harness, Modifiers::NONE, Key::Enter);
+    press(&mut harness, Key::Enter);
+    press(&mut harness, Key::ArrowDown);
+    press(&mut harness, Key::Escape);
+    press(&mut harness, Key::Enter);
     assert_eq!(harness.state().moves.len(), 1);
     // A sort the table owns hides the handles.
     harness.state_mut().state.sort = vec![SortDescriptor::ascending("name")];
@@ -1269,17 +1173,7 @@ fn dragging_a_row_drops_it_where_the_line_shows() {
     harness.run();
     let from = harness.rect_of(Role::Cell, "Yellow").center();
     let to = harness.rect_of(Role::Row, "Apple").left_top() + vec2(200.0, 4.0);
-    harness.event(Event::PointerMoved(from));
-    harness.run();
-    harness.event(primary(from, true));
-    harness.run();
-    for step in 1..=4 {
-        let at = from + (to - from) * (step as f32 / 4.0);
-        harness.event(Event::PointerMoved(at));
-        harness.run();
-    }
-    harness.event(primary(to, false));
-    harness.run();
+    drag(&mut harness, from, to, 4);
     harness.run();
     assert_eq!(
         bench_order(&harness),
@@ -1385,11 +1279,6 @@ fn focus_cell(harness: &mut Harness<'_, Ledger>, row: &str, at: usize) {
     }
 }
 
-fn press(harness: &mut Harness<'_, Ledger>, key: Key) {
-    harness.press(key).run();
-    harness.run();
-}
-
 fn type_into_editor(harness: &mut Harness<'_, Ledger>, label: &str, text: &str) {
     let editor = harness.get_by_role_and_label(Role::TextInput, label);
     editor.focus();
@@ -1426,26 +1315,14 @@ fn f2_opens_the_default_editor_and_enter_commits() {
     );
 }
 
-fn rename_banana(harness: &mut Harness<'_, Ledger>) {
-    focus_cell(harness, "Banana", 1);
-    press(harness, Key::F2);
-    type_into_editor(harness, "Name", "Plantain");
-    press(harness, Key::Enter);
-}
-
-fn command(harness: &mut Harness<'_, Ledger>, modifiers: Modifiers, key: Key) {
-    harness.press_with(modifiers, key).run();
-    harness.run();
-}
-
 #[test]
 fn control_z_undoes_and_shift_or_y_redoes_through_cells_changed() {
     // RC-TABLE-17.1, RC-TABLE-17.2
     let mut harness = editing_table(fruit());
     harness.run();
-    rename_banana(&mut harness);
+    rename(&mut harness, "Banana", "Plantain");
     assert!(harness.state().history.can_undo());
-    command(&mut harness, Modifiers::COMMAND, Key::Z);
+    press_settled(&mut harness, Modifiers::COMMAND, Key::Z);
     let undone = CellChange {
         row: "banana".to_owned(),
         column: "name".to_owned(),
@@ -1456,12 +1333,12 @@ fn control_z_undoes_and_shift_or_y_redoes_through_cells_changed() {
     harness.get_by_role_and_label(Role::RowHeader, "Banana");
     assert!(!harness.state().history.can_undo());
     assert!(harness.state().history.can_redo());
-    command(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+    press_settled(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
     assert_eq!(harness.state().changes.len(), 3);
     assert_eq!(harness.state().changes[2], harness.state().changes[0]);
     harness.get_by_role_and_label(Role::RowHeader, "Plantain");
-    command(&mut harness, Modifiers::COMMAND, Key::Z);
-    command(&mut harness, Modifiers::COMMAND, Key::Y);
+    press_settled(&mut harness, Modifiers::COMMAND, Key::Z);
+    press_settled(&mut harness, Modifiers::COMMAND, Key::Y);
     assert_eq!(harness.state().changes.len(), 5);
     harness.get_by_role_and_label(Role::RowHeader, "Plantain");
     assert!(harness.state().history.can_undo());
@@ -1473,7 +1350,7 @@ fn an_undo_never_overwrites_a_change_made_since() {
     // RC-TABLE-17.3
     let mut harness = editing_table(fruit());
     harness.run();
-    rename_banana(&mut harness);
+    rename(&mut harness, "Banana", "Plantain");
     // The owner renames the row elsewhere, so the entry no longer applies.
     harness.state_mut().rows[1].name = "Musa".to_owned();
     harness.run();
@@ -1632,36 +1509,31 @@ struct Tally {
 }
 
 fn tally_table(tally: Tally) -> Harness<'static, Tally> {
-    Harness::builder()
-        .with_size(egui::vec2(700.0, 600.0))
-        .build_ui_state(
-            |ui, tally: &mut Tally| {
-                let columns = vec![
-                    TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
-                        .footer(|rows| format!("{} fruit", rows.len())),
-                    TableColumn::new("color", "Color", |row: &Fruit| row.color.into()),
-                    TableColumn::new("weight", "Weight", |row: &Fruit| row.weight.into())
-                        .align(ColumnAlign::End)
-                        .footer(|rows| {
-                            rows.iter()
-                                .filter_map(|row| row.weight)
-                                .sum::<u32>()
-                                .to_string()
-                        }),
-                ];
-                let mut table = Table::new("Fruit", &tally.rows, &columns, |row| row.id.clone())
-                    .selection_mode(SelectionMode::Multiple)
-                    .load_more(true)
-                    .loading_more(tally.loading_more)
-                    .loading_message("Loading more fruit");
-                if let Some(size) = tally.page_size {
-                    table = table.page_size(size);
-                }
-                let response = table.show(ui, &mut tally.state);
-                tally.asks += usize::from(response.load_more);
-            },
-            tally,
-        )
+    window_of(egui::vec2(700.0, 600.0), tally, |ui, tally: &mut Tally| {
+        let columns = vec![
+            TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
+                .footer(|rows| format!("{} fruit", rows.len())),
+            TableColumn::new("color", "Color", |row: &Fruit| row.color.into()),
+            TableColumn::new("weight", "Weight", |row: &Fruit| row.weight.into())
+                .align(ColumnAlign::End)
+                .footer(|rows| {
+                    rows.iter()
+                        .filter_map(|row| row.weight)
+                        .sum::<u32>()
+                        .to_string()
+                }),
+        ];
+        let mut table = Table::new("Fruit", &tally.rows, &columns, |row| row.id.clone())
+            .selection_mode(SelectionMode::Multiple)
+            .load_more(true)
+            .loading_more(tally.loading_more)
+            .loading_message("Loading more fruit");
+        if let Some(size) = tally.page_size {
+            table = table.page_size(size);
+        }
+        let response = table.show(ui, &mut tally.state);
+        tally.asks += usize::from(response.load_more);
+    })
 }
 
 #[test]
@@ -1678,15 +1550,13 @@ fn the_summary_row_sums_every_presented_row_and_takes_focus() {
     harness.get_by_label("398");
     harness.press(Key::Tab).run();
     for _ in 0..3 {
-        harness.press(Key::ArrowDown).run();
-        harness.run();
+        press(&mut harness, Key::ArrowDown);
     }
     assert!(harness.has_focus(Role::Row, "Summary"));
     // Space selects nothing on the summary row.
     harness.press(Key::Space).run();
     assert_eq!(harness.state().state.selected, BTreeSet::new());
-    harness.press(Key::ArrowUp).run();
-    harness.run();
+    press(&mut harness, Key::ArrowUp);
     assert!(harness.has_focus(Role::Row, "Banana"));
 }
 
@@ -1757,41 +1627,32 @@ struct Sorter {
 }
 
 fn grouped_table(sorter: Sorter) -> Harness<'static, Sorter> {
-    Harness::builder()
-        .with_size(egui::vec2(700.0, 600.0))
-        .build_ui_state(
-            |ui, sorter: &mut Sorter| {
-                let columns = vec![
-                    TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into()),
-                    TableColumn::new("color", "Color", |row: &Fruit| row.color.into())
-                        .sortable(true)
-                        .aggregate(Aggregate::Count),
-                    TableColumn::new("weight", "Weight", |row: &Fruit| row.weight.into())
-                        .align(ColumnAlign::End)
-                        .aggregate(Aggregate::Sum),
-                ];
-                let response = Table::new("Fruit", &sorter.rows, &columns, |row| row.id.clone())
-                    .selection_mode(SelectionMode::Multiple)
-                    .group_by(vec![GroupBy::column("color")])
-                    .show(ui, &mut sorter.state);
-                sorter.changes += usize::from(response.groups_changed);
-            },
-            sorter,
-        )
+    window_of(
+        egui::vec2(700.0, 600.0),
+        sorter,
+        |ui, sorter: &mut Sorter| {
+            let columns = vec![
+                TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into()),
+                TableColumn::new("color", "Color", |row: &Fruit| row.color.into())
+                    .sortable(true)
+                    .aggregate(Aggregate::Count),
+                TableColumn::new("weight", "Weight", |row: &Fruit| row.weight.into())
+                    .align(ColumnAlign::End)
+                    .aggregate(Aggregate::Sum),
+            ];
+            let response = Table::new("Fruit", &sorter.rows, &columns, |row| row.id.clone())
+                .selection_mode(SelectionMode::Multiple)
+                .group_by(vec![GroupBy::column("color")])
+                .show(ui, &mut sorter.state);
+            sorter.changes += usize::from(response.groups_changed);
+        },
+    )
 }
 
 fn group_order(harness: &Harness<'_, Sorter>) -> Vec<String> {
-    let mut found: Vec<(f32, String)> = harness
-        .query_all_by_role(Role::Row)
-        .filter_map(|node| {
-            let label = node.accesskit_node().label()?;
-            label
-                .starts_with("Color: ")
-                .then(|| (node.rect().min.y, label))
-        })
-        .collect();
-    found.sort_by(|a, b| a.0.total_cmp(&b.0));
-    found.into_iter().map(|(_, label)| label).collect()
+    let mut found = names_down(harness, Role::Row);
+    found.retain(|name| name.starts_with("Color: "));
+    found
 }
 
 #[test]
@@ -1811,9 +1672,9 @@ fn rows_group_under_header_rows_with_counts_and_aggregates() {
         ]
     );
     // Each group's rows follow it, a level deeper.
-    let red = row_top_of(&harness, "Color: Red 2 items");
-    let apple = row_top_of(&harness, "Apple");
-    let banana = row_top_of(&harness, "Banana");
+    let red = harness.rect_of(Role::Row, "Color: Red 2 items").top();
+    let apple = harness.rect_of(Role::Row, "Apple").top();
+    let banana = harness.rect_of(Role::Row, "Banana").top();
     assert!(red < apple && apple < banana);
     // Weight sums the group's numbers; Brown's empty weight counts nothing.
     harness.get_by_label("188");
@@ -1833,10 +1694,6 @@ fn rows_group_under_header_rows_with_counts_and_aggregates() {
             "Color: Brown 2 items"
         ]
     );
-}
-
-fn row_top_of(harness: &Harness<'_, Sorter>, name: &str) -> f32 {
-    harness.rect_of(Role::Row, name).min.y
 }
 
 #[test]
@@ -1890,35 +1747,34 @@ fn many_fruit(count: u32) -> Vec<Fruit> {
 }
 
 fn pinboard(board: Pinboard) -> Harness<'static, Pinboard> {
-    Harness::builder()
-        .with_size(egui::vec2(700.0, 700.0))
-        .build_ui_state(
-            |ui, board: &mut Pinboard| {
-                let columns = vec![
-                    TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
-                        .sortable(true)
-                        .footer(|rows| format!("{} rows", rows.len())),
-                    TableColumn::new("weight", "Weight", |row: &Fruit| row.weight.into())
-                        .align(ColumnAlign::End),
-                ];
-                let mut table = Table::new("Fruit", &board.rows, &columns, |row| row.id.clone())
-                    .filterable(true)
-                    .sticky_header(true)
-                    .pinned_rows(&board.top, &board.bottom);
-                if let Some(size) = board.page_size {
-                    table = table.page_size(size);
-                }
-                if let Some(height) = board.max_height {
-                    table = table.max_height(height);
-                }
-                if let Some((key, column, focus)) = board.reveal.take() {
-                    table = table.reveal(key, column, focus);
-                }
-                let response = table.show(ui, &mut board.state);
-                board.answers.extend(response.reveal);
-            },
-            board,
-        )
+    window_of(
+        egui::vec2(700.0, 700.0),
+        board,
+        |ui, board: &mut Pinboard| {
+            let columns = vec![
+                TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
+                    .sortable(true)
+                    .footer(|rows| format!("{} rows", rows.len())),
+                TableColumn::new("weight", "Weight", |row: &Fruit| row.weight.into())
+                    .align(ColumnAlign::End),
+            ];
+            let mut table = Table::new("Fruit", &board.rows, &columns, |row| row.id.clone())
+                .filterable(true)
+                .sticky_header(true)
+                .pinned_rows(&board.top, &board.bottom);
+            if let Some(size) = board.page_size {
+                table = table.page_size(size);
+            }
+            if let Some(height) = board.max_height {
+                table = table.max_height(height);
+            }
+            if let Some((key, column, focus)) = board.reveal.take() {
+                table = table.reveal(key, column, focus);
+            }
+            let response = table.show(ui, &mut board.state);
+            board.answers.extend(response.reveal);
+        },
+    )
 }
 
 fn top_of(harness: &Harness<'_, Pinboard>, label: &str) -> f32 {
@@ -2062,37 +1918,36 @@ fn reveal_scrolls_or_focuses_a_row_and_says_why_it_cannot() {
 #[test]
 fn display_text_names_cells_while_values_sort_and_custom_cells_align() {
     // RC-TABLE-1.1, RC-TABLE-1.2
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 400.0))
-        .build_ui_state(
-            |ui, state: &mut TableState| {
-                let rows = fruit();
-                let columns = vec![
-                    TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into()),
-                    TableColumn::new("weight", "Weight", |row: &Fruit| row.weight.into())
-                        .align(ColumnAlign::End)
-                        .sortable(true)
-                        .display(|row: &Fruit| {
-                            row.weight
-                                .map_or_else(String::new, |weight| format!("{weight} g"))
-                        })
-                        .strong(|row: &Fruit| row.id == "apple"),
-                    TableColumn::new("tag", "Tag", |_: &Fruit| CellValue::Empty)
-                        .align(ColumnAlign::End)
-                        .custom(true),
-                ];
-                Table::new("Fruit", &rows, &columns, |row| row.id.clone()).show_with(
-                    ui,
-                    state,
-                    |ui, row, slot| {
-                        if slot == TableSlot::Cell("tag") {
-                            ui.label(format!("#{}", row.id));
-                        }
-                    },
-                );
-            },
-            TableState::default(),
-        );
+    let mut harness = window_of(
+        egui::vec2(600.0, 400.0),
+        TableState::default(),
+        |ui, state| {
+            let rows = fruit();
+            let columns = vec![
+                TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into()),
+                TableColumn::new("weight", "Weight", |row: &Fruit| row.weight.into())
+                    .align(ColumnAlign::End)
+                    .sortable(true)
+                    .display(|row: &Fruit| {
+                        row.weight
+                            .map_or_else(String::new, |weight| format!("{weight} g"))
+                    })
+                    .strong(|row: &Fruit| row.id == "apple"),
+                TableColumn::new("tag", "Tag", |_: &Fruit| CellValue::Empty)
+                    .align(ColumnAlign::End)
+                    .custom(true),
+            ];
+            Table::new("Fruit", &rows, &columns, |row| row.id.clone()).show_with(
+                ui,
+                state,
+                |ui, row, slot| {
+                    if slot == TableSlot::Cell("tag") {
+                        ui.label(format!("#{}", row.id));
+                    }
+                },
+            );
+        },
+    );
     harness.run();
     harness.get_by_role_and_label(Role::Cell, "180 g");
     harness.click(Role::ColumnHeader, "Weight").run();
@@ -2119,33 +1974,31 @@ fn counted_table(
         sort: vec![SortDescriptor::ascending("number")],
         ..TableState::default()
     };
-    let harness = Harness::builder()
-        .with_size(egui::vec2(400.0, 400.0))
-        .build_ui_state(
-            move |ui, (state, rows): &mut (TableState, Vec<u32>)| {
-                let (value_seen, footer_seen) =
-                    (std::rc::Rc::clone(&seen), std::rc::Rc::clone(&seen));
-                let columns = vec![
-                    TableColumn::new("number", "Number", move |row: &u32| {
-                        value_seen.set(value_seen.get() + 1);
-                        CellValue::from(f64::from(*row % 7))
-                    })
-                    .sortable(true)
-                    // A summary that reads every row, as a sum would.
-                    .footer(move |rows: &[&u32]| {
-                        footer_seen.set(footer_seen.get() + rows.len());
-                        rows.len().to_string()
-                    }),
-                ];
-                let mut table =
-                    Table::new("Numbers", rows, &columns, ToString::to_string).max_height(300.0);
-                if let Some(revision) = revision {
-                    table = table.revision(revision);
-                }
-                let _ = table.show(ui, state);
-            },
-            (state, rows),
-        );
+    let harness = window_of(
+        egui::vec2(400.0, 400.0),
+        (state, rows),
+        move |ui, (state, rows): &mut (TableState, Vec<u32>)| {
+            let (value_seen, footer_seen) = (std::rc::Rc::clone(&seen), std::rc::Rc::clone(&seen));
+            let columns = vec![
+                TableColumn::new("number", "Number", move |row: &u32| {
+                    value_seen.set(value_seen.get() + 1);
+                    CellValue::from(f64::from(*row % 7))
+                })
+                .sortable(true)
+                // A summary that reads every row, as a sum would.
+                .footer(move |rows: &[&u32]| {
+                    footer_seen.set(footer_seen.get() + rows.len());
+                    rows.len().to_string()
+                }),
+            ];
+            let mut table =
+                Table::new("Numbers", rows, &columns, ToString::to_string).max_height(300.0);
+            if let Some(revision) = revision {
+                table = table.revision(revision);
+            }
+            let _ = table.show(ui, state);
+        },
+    );
     (harness, calls)
 }
 
@@ -2232,22 +2085,21 @@ fn stands_in_its_place_from_the_first_frame() {
 #[test]
 fn a_table_pages_through_the_largest_row_count() {
     // RC-TABLE-10.1, 10.2
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 400.0))
-        .build_ui_state(
-            |ui, state: &mut TableState| {
-                let rows = fruit();
-                let columns = columns();
-                Table::new("Fruit", &rows, &columns, |row| row.id.clone())
-                    .page_size(1)
-                    .row_count(usize::MAX)
-                    .show(ui, state);
-            },
-            TableState {
-                page: usize::MAX,
-                ..TableState::default()
-            },
-        );
+    let mut harness = window_of(
+        vec2(900.0, 400.0),
+        TableState {
+            page: usize::MAX,
+            ..TableState::default()
+        },
+        |ui, state| {
+            let rows = fruit();
+            let columns = columns();
+            Table::new("Fruit", &rows, &columns, |row| row.id.clone())
+                .page_size(1)
+                .row_count(usize::MAX)
+                .show(ui, state);
+        },
+    );
     harness.run();
     assert_eq!(harness.state().page, usize::MAX);
     let last = rusty_components::format::integer(usize::MAX as u64);
@@ -2258,17 +2110,16 @@ type BuildTable = for<'a> fn(Table<'a, Fruit>) -> Table<'a, Fruit>;
 
 /// A table of the fruit with `build` setting its options, and the rect of what came after it.
 fn built_table(rows: Vec<Fruit>, build: BuildTable) -> Harness<'static, (TableState, egui::Rect)> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(700.0, 700.0))
-        .build_ui_state(
-            move |ui, (state, after): &mut (TableState, egui::Rect)| {
-                let columns = columns();
-                let _ = build(Table::new("Fruit", &rows, &columns, |row| row.id.clone()))
-                    .show(ui, state);
-                *after = ui.label("After").rect;
-            },
-            (TableState::default(), egui::Rect::NOTHING),
-        );
+    let mut harness = window_of(
+        egui::vec2(700.0, 700.0),
+        (TableState::default(), egui::Rect::NOTHING),
+        move |ui, (state, after): &mut (TableState, egui::Rect)| {
+            let columns = columns();
+            let _ =
+                build(Table::new("Fruit", &rows, &columns, |row| row.id.clone())).show(ui, state);
+            *after = ui.label("After").rect;
+        },
+    );
     harness.run();
     harness
 }
@@ -2296,20 +2147,13 @@ fn mark_of(row: &Fruit) -> rusty_components::RowMark {
     }
 }
 
-/// The text the frame painted, with the color each piece was painted in.
-fn painted_text<S>(harness: &Harness<'_, S>) -> Vec<(String, egui::Color32, egui::Pos2)> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Text(text) = &clipped.shape {
-                Some((text.galley.text().to_owned(), text.fallback_color, text.pos))
-            } else {
-                None
-            }
-        })
-        .collect()
+/// The fills painted within `area`.
+fn fills_within<S>(harness: &Harness<'_, S>, area: egui::Rect) -> Vec<egui::epaint::RectShape> {
+    let mut fills = painted_rects(&harness.output().shapes);
+    fills.retain(|fill| {
+        fill.fill != egui::Color32::TRANSPARENT && area.expand(0.5).contains_rect(fill.rect)
+    });
+    fills
 }
 
 // RC-TABLE-1.5: a mark tints the whole row, mutes or strikes its text, or tints its last cell.
@@ -2319,52 +2163,31 @@ fn row_marks_tint_mute_and_strike() {
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let row = |name: &str| harness.rect_of(Role::Row, name);
     let shapes = &harness.output().shapes;
-    let fills_in = |area: egui::Rect| -> Vec<egui::Rect> {
-        shapes
-            .iter()
-            .filter_map(|clipped| {
-                if let egui::Shape::Rect(rect) = &clipped.shape
-                    && rect.fill != egui::Color32::TRANSPARENT
-                    && area.expand(0.5).contains_rect(rect.rect)
-                {
-                    Some(rect.rect)
-                } else {
-                    None
-                }
-            })
-            .collect()
-    };
     let apple = row("Apple");
     assert!(
-        fills_in(apple)
+        fills_within(&harness, apple)
             .iter()
-            .any(|fill| (fill.width() - apple.width()).abs() < 1.0),
+            .any(|fill| (fill.rect.width() - apple.width()).abs() < 1.0),
         "the whole row is tinted"
     );
     let date = row("Date");
     assert!(
-        fills_in(date)
+        fills_within(&harness, date)
             .iter()
-            .any(|fill| fill.width() < date.width() / 2.0 && fill.right() > date.center().x),
+            .any(|fill| fill.rect.width() < date.width() / 2.0
+                && fill.rect.right() > date.center().x),
         "the last cell is tinted"
     );
-    assert_eq!(fills_in(row("Éclair")), Vec::<egui::Rect>::new());
-    let text = painted_text(&harness);
-    let color_of = |word: &str| {
-        text.iter()
-            .find(|(painted, _, _)| painted == word)
-            .map(|(_, color, _)| *color)
-    };
-    assert_eq!(color_of("Banana"), Some(theme.muted()));
-    assert_eq!(color_of("Éclair"), Some(theme.text()));
+    assert_eq!(fills_within(&harness, row("Éclair")), []);
+    let color_of = |word: &str| painted_text(&harness, word).color;
+    assert_eq!(color_of("Banana"), theme.muted());
+    assert_eq!(color_of("Éclair"), theme.text());
     let strikes_in = |area: egui::Rect| {
-        shapes
-            .iter()
-            .filter(|clipped| {
-                matches!(&clipped.shape, egui::Shape::LineSegment { points, .. }
-                    if area.contains(points[0])
-                        && (points[0].y - points[1].y).abs() < 0.01
-                        && (points[0].y - area.center().y).abs() < 2.0)
+        segments(shapes)
+            .filter(|(points, _)| {
+                area.contains(points[0])
+                    && (points[0].y - points[1].y).abs() < 0.01
+                    && (points[0].y - area.center().y).abs() < 2.0
             })
             .count()
     };
@@ -2436,29 +2259,27 @@ fn size_sets_the_row_height() {
 // their cell, as text does.
 #[test]
 fn centred_cells_of_controls_stand_in_the_middle() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(700.0, 300.0))
-        .build_ui(|ui| {
-            let columns = [
-                TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
-                    .width(ColumnWidth::Points(120.0)),
-                TableColumn::new("go", "Go", |_: &Fruit| CellValue::Empty)
-                    .custom(true)
-                    .align(ColumnAlign::Center)
-                    .width(ColumnWidth::Points(300.0)),
-            ];
-            let rows = fruit();
-            let _ = Table::new("Fruit", &rows, &columns, |row| row.id.clone())
-                .row_controls(100.0)
-                .show_with(ui, &mut TableState::default(), |ui, row, slot| {
-                    let verb = if matches!(slot, TableSlot::Actions) {
-                        "Do"
-                    } else {
-                        "Go"
-                    };
-                    let _button = ui.button(format!("{verb} {}", row.id));
-                });
-        });
+    let mut harness = window(vec2(700.0, 300.0), |ui| {
+        let columns = [
+            TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
+                .width(ColumnWidth::Points(120.0)),
+            TableColumn::new("go", "Go", |_: &Fruit| CellValue::Empty)
+                .custom(true)
+                .align(ColumnAlign::Center)
+                .width(ColumnWidth::Points(300.0)),
+        ];
+        let rows = fruit();
+        let _ = Table::new("Fruit", &rows, &columns, |row| row.id.clone())
+            .row_controls(100.0)
+            .show_with(ui, &mut TableState::default(), |ui, row, slot| {
+                let verb = if matches!(slot, TableSlot::Actions) {
+                    "Do"
+                } else {
+                    "Go"
+                };
+                let _button = ui.button(format!("{verb} {}", row.id));
+            });
+    });
     harness.run();
     for verb in ["Go", "Do"] {
         for row in ["apple", "banana"] {
@@ -2480,27 +2301,26 @@ fn an_open_set_filter_lists_its_values_once_a_revision() {
     let calls = std::rc::Rc::new(std::cell::Cell::new(0_usize));
     let seen = std::rc::Rc::clone(&calls);
     let rows: Vec<u32> = (0..500).collect();
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 700.0))
-        .build_ui_state(
-            move |ui, (state, revision): &mut (TableState, u64)| {
-                let seen = std::rc::Rc::clone(&seen);
-                let last = 3 + *revision as u32;
-                let columns = [
-                    TableColumn::new("number", "Number", |row: &u32| f64::from(*row).into()),
-                    TableColumn::new("shelf", "Shelf", move |row: &u32| {
-                        seen.set(seen.get() + 1);
-                        format!("Shelf {}", row % last).into()
-                    })
-                    .filter(ColumnFilter::Set(Vec::new())),
-                ];
-                let _ = Table::new("Numbers", &rows, &columns, ToString::to_string)
-                    .max_height(300.0)
-                    .revision(*revision)
-                    .show(ui, state);
-            },
-            (TableState::default(), 0),
-        );
+    let mut harness = window_of(
+        vec2(600.0, 700.0),
+        (TableState::default(), 0),
+        move |ui, (state, revision): &mut (TableState, u64)| {
+            let seen = std::rc::Rc::clone(&seen);
+            let last = 3 + *revision as u32;
+            let columns = [
+                TableColumn::new("number", "Number", |row: &u32| f64::from(*row).into()),
+                TableColumn::new("shelf", "Shelf", move |row: &u32| {
+                    seen.set(seen.get() + 1);
+                    format!("Shelf {}", row % last).into()
+                })
+                .filter(ColumnFilter::Set(Vec::new())),
+            ];
+            let _ = Table::new("Numbers", &rows, &columns, ToString::to_string)
+                .max_height(300.0)
+                .revision(*revision)
+                .show(ui, state);
+        },
+    );
     harness.run();
     harness.click(Role::Button, "Filter Shelf").run_steps(20);
     let options = |harness: &Harness<'_, (TableState, u64)>| names_of(harness, Role::CheckBox);
@@ -2519,37 +2339,120 @@ fn an_open_set_filter_lists_its_values_once_a_revision() {
 
 #[test]
 fn a_revision_keeps_the_keys_between_idle_passes() {
-    // RC-TABLE-7.4, RC-TABLE-10.1: with pages, an idle pass asks for the keys it draws.
+    // RC-TABLE-7.4, RC-TABLE-10.1: an idle pass asks for the keys it draws, with pages or without.
+    for page_size in [Some(10), None] {
+        assert_an_idle_pass_asks_for_few_keys(page_size);
+    }
+}
+
+fn assert_an_idle_pass_asks_for_few_keys(page_size: Option<usize>) {
     let calls = std::rc::Rc::new(std::cell::Cell::new(0_usize));
     let seen = std::rc::Rc::clone(&calls);
     let rows: Vec<u32> = (0..2_000).collect();
     let columns = [TableColumn::new("number", "Number", |row: &u32| {
         f64::from(*row).into()
     })];
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 700.0))
-        .build_ui_state(
-            move |ui, state: &mut TableState| {
-                let seen = std::rc::Rc::clone(&seen);
-                let key = move |row: &u32| {
-                    seen.set(seen.get() + 1);
-                    row.to_string()
-                };
-                let _ = Table::new("Numbers", &rows, &columns, key)
-                    .selection_mode(SelectionMode::Multiple)
-                    .page_size(10)
-                    .revision(1)
-                    .show(ui, state);
-            },
-            TableState::default(),
-        );
+    let mut harness = window_of(
+        vec2(600.0, 700.0),
+        TableState::default(),
+        move |ui, state| {
+            let seen = std::rc::Rc::clone(&seen);
+            let key = move |row: &u32| {
+                seen.set(seen.get() + 1);
+                row.to_string()
+            };
+            let mut table = Table::new("Numbers", &rows, &columns, key)
+                .selection_mode(SelectionMode::Multiple)
+                .max_height(500.0)
+                .revision(1);
+            if let Some(size) = page_size {
+                table = table.page_size(size);
+            }
+            let _ = table.show(ui, state);
+        },
+    );
     harness.run();
     calls.set(0);
     harness.step();
     assert!(calls.get() < 100, "{} keys were asked for", calls.get());
     // The rows of every page are still there to select.
     harness.click(Role::CheckBox, "Select All").run();
-    assert_eq!(harness.state().selected.len(), 2_000);
+    let selected = harness.state().selected.len();
+    assert_eq!(selected, 2_000, "pages of {page_size:?}");
+}
+
+// RC-TABLE-7.3: without a selection of several rows, details or more rows to load, a pass asks for
+// each row's key once.
+#[test]
+fn a_plain_table_asks_for_each_key_once_a_pass() {
+    let calls = std::rc::Rc::new(std::cell::Cell::new(0_usize));
+    let seen = std::rc::Rc::clone(&calls);
+    let rows: Vec<u32> = (0..200).collect();
+    let mut harness = window(vec2(600.0, 500.0), move |ui| {
+        let columns = [TableColumn::new("number", "Number", |row: &u32| {
+            f64::from(*row).into()
+        })];
+        let key = |row: &u32| {
+            seen.set(seen.get() + 1);
+            row.to_string()
+        };
+        let table = Table::new("Numbers", &rows, &columns, key).max_height(300.0);
+        let _ = table.show(ui, &mut TableState::default());
+    });
+    harness.run();
+    calls.set(0);
+    harness.step();
+    assert_eq!(calls.get(), 200);
+}
+
+// RC-TABLE-7.4: with a revision an idle pass reads only the texts it draws, also where a column's
+// width or the rows' heights follow every row's text; a new revision measures them again.
+#[test]
+fn a_revision_keeps_the_measures_of_the_texts() {
+    let calls = std::rc::Rc::new(std::cell::Cell::new(0_usize));
+    let seen = std::rc::Rc::clone(&calls);
+    let rows: Vec<u32> = (0..1_000).collect();
+    let mut harness = window_of(
+        vec2(600.0, 500.0),
+        (TableState::default(), 0),
+        move |ui, (state, revision): &mut (TableState, u64)| {
+            let words = 1 + *revision as usize;
+            let text = |seen: &std::rc::Rc<std::cell::Cell<usize>>| {
+                let seen = std::rc::Rc::clone(seen);
+                move |row: &u32| {
+                    seen.set(seen.get() + 1);
+                    format!("{row}{}", " more words".repeat(words)).into()
+                }
+            };
+            let columns = [
+                TableColumn::new("whole", "Whole", text(&seen)).width(ColumnWidth::Content),
+                TableColumn::new("wrapped", "Wrapped", text(&seen))
+                    .width(ColumnWidth::Points(100.0))
+                    .wrap(rusty_components::CellWrap::Wrap),
+            ];
+            let _ = Table::new("Numbers", &rows, &columns, ToString::to_string)
+                .max_height(300.0)
+                .revision(*revision)
+                .show(ui, state);
+        },
+    );
+    harness.run();
+    let sizes = |harness: &Harness<'_, (TableState, u64)>| {
+        let column = harness.rect_of(Role::ColumnHeader, "Whole");
+        let mut rows = harness.query_all_by_role(Role::RowHeader);
+        let row = rows.next().map_or(0.0, |cell| cell.rect().height());
+        vec2(column.width(), row)
+    };
+    let before = sizes(&harness);
+    calls.set(0);
+    harness.step();
+    assert!(calls.get() < 200, "{} texts were read", calls.get());
+    assert_eq!(sizes(&harness), before);
+    harness.state_mut().1 = 4;
+    harness.run();
+    let after = sizes(&harness);
+    assert!(after.x > before.x + 50.0, "wider: {before} {after}");
+    assert!(after.y > before.y + 20.0, "taller: {before} {after}");
 }
 
 // RC-FOCUS-3.3: a row, a column or a column's edge let go while the table is not drawn stays where
@@ -2580,12 +2483,7 @@ fn a_drag_let_go_unseen_moves_nothing_in_a_table() {
             (from, egui::pos2(from.x + 200.0, from.y))
         },
         |harness| {
-            let filled = harness
-                .output()
-                .shapes
-                .iter()
-                .filter(|clipped| matches!(clipped.shape, egui::Shape::Rect(_)))
-                .count();
+            let filled = rects(&harness.output().shapes).count();
             format!("{} {filled}", harness.state().1)
         },
     );
@@ -2613,30 +2511,28 @@ fn a_width_dragged_in_a_table_disabled_under_it_is_given_up() {
         enabled: bool,
         reports: usize,
     }
-    let mut harness =
-        Harness::builder()
-            .with_size(egui::vec2(600.0, 400.0))
-            .build_ui_state(
-                |ui, sizing: &mut Sizing| {
-                    ui.add_enabled_ui(sizing.enabled, |ui| {
-                        let rows = fruit();
-                        let columns = [TableColumn::new("name", "Name", |row: &Fruit| {
-                            row.name.as_str().into()
-                        })
-                        .width(ColumnWidth::Points(160.0))
-                        .resizable(true)];
-                        let response =
-                            Table::new("Fruit", &rows, &columns, |row: &Fruit| row.id.clone())
-                                .show(ui, &mut sizing.state);
-                        sizing.reports += usize::from(response.widths_changed);
-                    });
-                },
-                Sizing {
-                    state: TableState::default(),
-                    enabled: true,
-                    reports: 0,
-                },
-            );
+    let mut harness = window_of(
+        egui::vec2(600.0, 400.0),
+        Sizing {
+            state: TableState::default(),
+            enabled: true,
+            reports: 0,
+        },
+        |ui, sizing| {
+            ui.add_enabled_ui(sizing.enabled, |ui| {
+                let rows = fruit();
+                let columns =
+                    [
+                        TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
+                            .width(ColumnWidth::Points(160.0))
+                            .resizable(true),
+                    ];
+                let response = Table::new("Fruit", &rows, &columns, |row: &Fruit| row.id.clone())
+                    .show(ui, &mut sizing.state);
+                sizing.reports += usize::from(response.widths_changed);
+            });
+        },
+    );
     harness.run();
     let from = harness.rect_of(Role::Slider, "Resize Name").center();
     let to = from + egui::vec2(24.0, 0.0);
@@ -2657,31 +2553,22 @@ fn a_width_dragged_in_a_table_disabled_under_it_is_given_up() {
 fn rc_table_2_3_rows_sorted_by_the_owner_keep_their_order() {
     // RC-TABLE-2.3: with `sorted_by_owner` the rows show in the order given; the header still
     // shows the sort.
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(700.0, 700.0))
-        .build_ui_state(
-            |ui, state: &mut TableState| {
-                let rows = fruit();
-                let columns = columns();
-                let _ = Table::new("Fruit", &rows, &columns, |row| row.id.clone())
-                    .sorted_by_owner(true)
-                    .show(ui, state);
-            },
-            TableState {
-                sort: vec![SortDescriptor::descending("name")],
-                ..TableState::default()
-            },
-        );
-    harness.run();
-    let mut rows: Vec<(f32, String)> = NAMES
-        .iter()
-        .map(|name| (harness.rect_of(Role::Row, name).top(), (*name).to_owned()))
-        .collect();
-    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
-    assert_eq!(
-        rows.into_iter().map(|(_, name)| name).collect::<Vec<_>>(),
-        NAMES
+    let mut harness = window_of(
+        egui::vec2(700.0, 700.0),
+        TableState {
+            sort: vec![SortDescriptor::descending("name")],
+            ..TableState::default()
+        },
+        |ui, state| {
+            let rows = fruit();
+            let columns = columns();
+            let _ = Table::new("Fruit", &rows, &columns, |row| row.id.clone())
+                .sorted_by_owner(true)
+                .show(ui, state);
+        },
     );
+    harness.run();
+    assert_eq!(rows_down(&harness, &NAMES), NAMES);
     assert_eq!(
         harness
             .get_by_role_and_label(Role::ColumnHeader, "Name")
@@ -2703,43 +2590,32 @@ fn rc_table_18_3_pinned_rows_act_but_never_move() {
         moves: Vec<TableMove>,
         actions: Vec<String>,
     }
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(700.0, 700.0))
-        .build_ui_state(
-            |ui, pinned: &mut Pinned| {
-                let columns = columns();
-                let response = Table::new("Fruit", &pinned.rows, &columns, |row: &Fruit| {
-                    row.id.clone()
-                })
-                .selection_mode(SelectionMode::Single)
-                .row_actions(true)
-                .reorder(Some(DragTrigger::Handle))
-                .pinned_rows(&["banana"], &[])
-                .show(ui, &mut pinned.state);
-                pinned.actions.extend(response.row_action);
-                if let Some(moved) = response.row_move {
-                    pinned.rows = apply_table_move(&pinned.rows, |row| row.id.clone(), &moved);
-                    pinned.moves.push(moved);
-                }
-            },
-            Pinned {
-                rows: fruit(),
-                ..Pinned::default()
-            },
-        );
+    let mut harness = window_of(
+        egui::vec2(700.0, 700.0),
+        Pinned {
+            rows: fruit(),
+            ..Pinned::default()
+        },
+        |ui, pinned| {
+            let columns = columns();
+            let response = Table::new("Fruit", &pinned.rows, &columns, |row: &Fruit| {
+                row.id.clone()
+            })
+            .selection_mode(SelectionMode::Single)
+            .row_actions(true)
+            .reorder(Some(DragTrigger::Handle))
+            .pinned_rows(&["banana"], &[])
+            .show(ui, &mut pinned.state);
+            pinned.actions.extend(response.row_action);
+            if let Some(moved) = response.row_move {
+                pinned.rows = apply_table_move(&pinned.rows, |row| row.id.clone(), &moved);
+                pinned.moves.push(moved);
+            }
+        },
+    );
     harness.run();
-    assert!(
-        harness
-            .get_by_label("Drag Banana")
-            .accesskit_node()
-            .is_disabled()
-    );
-    assert!(
-        !harness
-            .get_by_label("Drag Apple")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled_label("Drag Banana"));
+    assert!(!harness.is_disabled_label("Drag Apple"));
     harness.click(Role::Cell, "Yellow").run();
     assert_eq!(harness.state().actions, ["banana"], "its row action");
     harness.press(Key::Space).run();
@@ -2748,21 +2624,18 @@ fn rc_table_18_3_pinned_rows_act_but_never_move() {
         BTreeSet::from(["banana".to_owned()]),
         "it selects"
     );
-    harness.press_with(Modifiers::ALT, Key::ArrowDown).run();
-    harness.run();
+    press_settled(&mut harness, Modifiers::ALT, Key::ArrowDown);
     assert_eq!(
         harness.state().moves,
         Vec::<TableMove>::new(),
         "Alt and the arrows leave it"
     );
-    harness.press(Key::ArrowDown).run();
-    harness.run();
+    press(&mut harness, Key::ArrowDown);
     assert!(
         focused_in(&harness, "Apple"),
         "the row under the pinned one"
     );
-    harness.press_with(Modifiers::ALT, Key::ArrowUp).run();
-    harness.run();
+    press_settled(&mut harness, Modifiers::ALT, Key::ArrowUp);
     assert!(
         harness
             .state()
@@ -2811,8 +2684,8 @@ fn undo_before_the_owner_applied_an_edit_reverts_that_edit() {
     rename(&mut harness, "Apple", "Pear");
     harness.state_mut().saves_first = true;
     rename(&mut harness, "Banana", "Plantain");
-    command(&mut harness, Modifiers::COMMAND, Key::Z);
-    command(&mut harness, Modifiers::COMMAND, Key::Z);
+    press_settled(&mut harness, Modifiers::COMMAND, Key::Z);
+    press_settled(&mut harness, Modifiers::COMMAND, Key::Z);
     assert_eq!(
         reported_names(&harness),
         ["Pear", "Plantain", "Banana", "Apple"],
@@ -2823,7 +2696,7 @@ fn undo_before_the_owner_applied_an_edit_reverts_that_edit() {
         harness.state_mut().apply(change);
         harness.run();
     }
-    command(&mut harness, Modifiers::COMMAND, Key::Y);
+    press_settled(&mut harness, Modifiers::COMMAND, Key::Y);
     assert_eq!(
         reported_names(&harness).last().map(String::as_str),
         Some("Pear")
@@ -2832,7 +2705,7 @@ fn undo_before_the_owner_applied_an_edit_reverts_that_edit() {
     harness.state_mut().rows[0].name = "Quince".to_owned();
     harness.run();
     let count = harness.state().changes.len();
-    command(&mut harness, Modifiers::COMMAND, Key::Z);
+    press_settled(&mut harness, Modifiers::COMMAND, Key::Z);
     assert_eq!(harness.state().changes.len(), count);
 }
 
@@ -2845,7 +2718,7 @@ fn undo_never_reports_a_value_the_owner_refused() {
     rename(&mut harness, "Banana", "Bad");
     assert!(!harness.state().history.can_undo());
     rename(&mut harness, "Banana", "Plantain");
-    command(&mut harness, Modifiers::COMMAND, Key::Z);
+    press_settled(&mut harness, Modifiers::COMMAND, Key::Z);
     assert_eq!(reported_names(&harness), ["Bad", "Plantain", "Banana"]);
     harness.get_by_role_and_label(Role::RowHeader, "Banana");
     assert!(!harness.state().history.can_undo());
@@ -2859,14 +2732,11 @@ fn an_infinite_number_reads_the_same_everywhere() {
         TableColumn::new("price", "Price", |row: &f64| (*row).into()).editable(true),
         TableColumn::new("cost", "Cost", |row: &f64| (*row).into()),
     ];
-    let mut harness = Harness::new_ui_state(
-        |ui, state: &mut TableState| {
-            let _ = Table::new("Prices", &rows, &columns, ToString::to_string)
-                .group_by(vec![GroupBy::column("cost")])
-                .show(ui, state);
-        },
-        TableState::default(),
-    );
+    let mut harness = page_of(TableState::default(), |ui, state| {
+        let _ = Table::new("Prices", &rows, &columns, ToString::to_string)
+            .group_by(vec![GroupBy::column("cost")])
+            .show(ui, state);
+    });
     harness.run();
     harness.get_by_label("Cost: Infinity 1 item");
     harness.get_by_label("Cost: -Infinity 1 item");
@@ -2882,44 +2752,46 @@ fn an_infinite_number_reads_the_same_everywhere() {
     assert!(column_filter_matches(&infinite, &filter));
 }
 
+/// Presses the field `label` of the row at `row`.
+fn press_field<S>(harness: &mut Harness<'_, S>, label: &str, row: usize) {
+    let field = harness
+        .query_all_by_role_and_label(Role::TextInput, label)
+        .nth(row);
+    let at = field.expect("a field in the row").rect().center();
+    for pressed in [true, false] {
+        press_at(harness, at, pressed);
+    }
+}
+
 // RC-TABLE-3.3, 11.3: a control in a cell works in every row though it has the same name in each,
 // wherever its column aligns it and in the row's details.
 #[test]
 fn controls_of_one_name_work_in_every_row() {
     for align in [ColumnAlign::Start, ColumnAlign::Center, ColumnAlign::End] {
-        let mut harness = Harness::builder()
-            .with_size(vec2(600.0, 300.0))
-            .build_ui_state(
-                move |ui, notes: &mut [String; 2]| {
-                    let columns = [
-                        TableColumn::new("name", "Name", |row: &usize| row.to_string().into())
-                            .width(ColumnWidth::Points(80.0)),
-                        TableColumn::new("note", "Notes", |_: &usize| CellValue::Empty)
-                            .custom(true)
-                            .align(align),
-                    ];
-                    let _ = Table::new("Orders", &[0_usize, 1], &columns, ToString::to_string)
-                        .show_with(ui, &mut TableState::default(), |ui, row, slot| {
-                            if let TableSlot::Cell(_) = slot
-                                && let Some(note) = notes.get_mut(*row)
-                            {
-                                ui.add(rusty_components::Input::new(note).label("Note"));
-                            }
-                        });
-                },
-                ["a", "b"].map(str::to_owned),
-            );
+        let mut harness = window_of(
+            vec2(600.0, 300.0),
+            ["a", "b"].map(str::to_owned),
+            move |ui, notes: &mut [String; 2]| {
+                let columns = [
+                    TableColumn::new("name", "Name", |row: &usize| row.to_string().into())
+                        .width(ColumnWidth::Points(80.0)),
+                    TableColumn::new("note", "Notes", |_: &usize| CellValue::Empty)
+                        .custom(true)
+                        .align(align),
+                ];
+                let _ = Table::new("Orders", &[0_usize, 1], &columns, ToString::to_string)
+                    .show_with(ui, &mut TableState::default(), |ui, row, slot| {
+                        if let TableSlot::Cell(_) = slot
+                            && let Some(note) = notes.get_mut(*row)
+                        {
+                            ui.add(rusty_components::Input::new(note).label("Note"));
+                        }
+                    });
+            },
+        );
         harness.run();
         for row in 0..2 {
-            let at = harness
-                .query_all_by_role_and_label(Role::TextInput, "Note")
-                .map(|node| node.rect().center())
-                .nth(row)
-                .expect("a field in the row");
-            harness.event(primary(at, true));
-            harness.run();
-            harness.event(primary(at, false));
-            harness.run();
+            press_field(&mut harness, "Note", row);
             harness.press(Key::End).run();
             harness.event(Event::Text("X".to_owned()));
             harness.run();
@@ -2931,47 +2803,38 @@ fn controls_of_one_name_work_in_every_row() {
 // RC-TABLE-3.3: the same for the row's own controls and for two open rows' details.
 #[test]
 fn row_controls_and_details_of_one_name_work_in_every_row() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 500.0))
-        .build_ui_state(
-            move |ui, (state, notes): &mut (TableState, [String; 4])| {
-                let columns = [TableColumn::new("name", "Name", |row: &usize| {
-                    row.to_string().into()
-                })];
-                let _ = Table::new("Orders", &[0_usize, 1], &columns, ToString::to_string)
-                    .row_controls(200.0)
-                    .row_details(|_| true)
-                    .show_with(ui, state, |ui, row, slot| {
-                        let (label, at) = match slot {
-                            TableSlot::Actions => ("Note", *row),
-                            TableSlot::Detail => ("Detail", row + 2),
-                            TableSlot::Cell(_) | TableSlot::Editor(_) => return,
-                        };
-                        if let Some(note) = notes.get_mut(at) {
-                            ui.add(rusty_components::Input::new(note).label(label));
-                        }
-                    });
+    let mut harness = window_of(
+        vec2(600.0, 500.0),
+        (
+            TableState {
+                expanded: ["0", "1"].map(str::to_owned).into(),
+                ..TableState::default()
             },
-            (
-                TableState {
-                    expanded: ["0", "1"].map(str::to_owned).into(),
-                    ..TableState::default()
-                },
-                Default::default(),
-            ),
-        );
+            Default::default(),
+        ),
+        move |ui, (state, notes): &mut (TableState, [String; 4])| {
+            let columns = [TableColumn::new("name", "Name", |row: &usize| {
+                row.to_string().into()
+            })];
+            let _ = Table::new("Orders", &[0_usize, 1], &columns, ToString::to_string)
+                .row_controls(200.0)
+                .row_details(|_| true)
+                .show_with(ui, state, |ui, row, slot| {
+                    let (label, at) = match slot {
+                        TableSlot::Actions => ("Note", *row),
+                        TableSlot::Detail => ("Detail", row + 2),
+                        TableSlot::Cell(_) | TableSlot::Editor(_) => return,
+                    };
+                    if let Some(note) = notes.get_mut(at) {
+                        ui.add(rusty_components::Input::new(note).label(label));
+                    }
+                });
+        },
+    );
     harness.run();
     for label in ["Note", "Detail"] {
         for row in 0..2 {
-            let at = harness
-                .query_all_by_role_and_label(Role::TextInput, label)
-                .map(|node| node.rect().center())
-                .nth(row)
-                .expect("a field in the row");
-            harness.event(primary(at, true));
-            harness.run();
-            harness.event(primary(at, false));
-            harness.run();
+            press_field(&mut harness, label, row);
             harness.event(Event::Text(format!("{row}")));
             harness.run();
         }
@@ -2983,34 +2846,33 @@ fn row_controls_and_details_of_one_name_work_in_every_row() {
 // after a row whose content was narrow.
 #[test]
 fn a_bar_that_fills_a_centred_cell_does_not_grow_into_place() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(500.0, 200.0))
-        .build_ui_state(
-            |ui, widths: &mut Vec<f32>| {
-                let columns = [
-                    TableColumn::new("done", "Done", |_: &usize| CellValue::Empty)
-                        .custom(true)
-                        .align(ColumnAlign::Center),
-                ];
-                let rows = [0_usize, 1];
-                let _ = Table::new("Work", &rows, &columns, ToString::to_string).show_with(
-                    ui,
-                    &mut TableState::default(),
-                    |ui, row, slot| {
-                        if !matches!(slot, TableSlot::Cell(_)) {
-                            return;
-                        }
-                        if *row == 0 {
-                            let _ = ui.label("x");
-                        } else {
-                            let bar = ui.add(rusty_components::ProgressBar::new(0.5));
-                            widths.push(bar.rect.width());
-                        }
-                    },
-                );
-            },
-            Vec::new(),
-        );
+    let mut harness = window_of(
+        vec2(500.0, 200.0),
+        Vec::new(),
+        |ui, widths: &mut Vec<f32>| {
+            let columns = [
+                TableColumn::new("done", "Done", |_: &usize| CellValue::Empty)
+                    .custom(true)
+                    .align(ColumnAlign::Center),
+            ];
+            let rows = [0_usize, 1];
+            let _ = Table::new("Work", &rows, &columns, ToString::to_string).show_with(
+                ui,
+                &mut TableState::default(),
+                |ui, row, slot| {
+                    if !matches!(slot, TableSlot::Cell(_)) {
+                        return;
+                    }
+                    if *row == 0 {
+                        let _ = ui.label("x");
+                    } else {
+                        let bar = ui.add(rusty_components::ProgressBar::new(0.5));
+                        widths.push(bar.rect.width());
+                    }
+                },
+            );
+        },
+    );
     harness.run_steps(2);
     let early = harness.state().last().copied().expect("a bar");
     harness.run_steps(12);
@@ -3024,17 +2886,14 @@ fn a_bar_that_fills_a_centred_cell_does_not_grow_into_place() {
 #[test]
 fn sharing_columns_reach_the_frame_and_do_not_scroll() {
     for width in [700.0_f32, 701.0, 703.0, 705.5, 708.0] {
-        let mut harness = Harness::builder()
-            .with_size(vec2(width, 200.0))
-            .build_ui(|ui| {
-                egui::Frame::NONE.show(ui, |ui| {
-                    let columns = ["A", "B", "C", "D", "E", "F", "G"].map(|name| {
-                        TableColumn::new(name, name, |row: &usize| row.to_string().into())
-                    });
-                    let _ = Table::new("Sums", &[1_usize, 2], &columns, ToString::to_string)
-                        .show(ui, &mut TableState::default());
-                });
+        let mut harness = window(vec2(width, 200.0), |ui| {
+            egui::Frame::NONE.show(ui, |ui| {
+                let columns = ["A", "B", "C", "D", "E", "F", "G"]
+                    .map(|name| TableColumn::new(name, name, |row: &usize| row.to_string().into()));
+                let _ = Table::new("Sums", &[1_usize, 2], &columns, ToString::to_string)
+                    .show(ui, &mut TableState::default());
             });
+        });
         harness.run();
         let edge = |harness: &Harness<'_>, name| {
             harness
@@ -3060,23 +2919,21 @@ fn a_sort_of_the_owners_returns_to_the_first_page() {
         page: 3,
         ..TableState::default()
     };
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 400.0))
-        .build_ui_state(
-            move |ui, (state, turned): &mut (TableState, usize)| {
-                let columns =
-                    [
-                        TableColumn::new("n", "Number", |row: &usize| row.to_string().into())
-                            .sortable(true),
-                    ];
-                let response = Table::new("Orders", &rows, &columns, ToString::to_string)
-                    .sorted_by_owner(true)
-                    .page_size(2)
-                    .show(ui, state);
-                *turned += usize::from(response.page_changed);
-            },
-            (state, 0),
-        );
+    let mut harness = window_of(
+        vec2(600.0, 400.0),
+        (state, 0),
+        move |ui, (state, turned): &mut (TableState, usize)| {
+            let columns = [
+                TableColumn::new("n", "Number", |row: &usize| row.to_string().into())
+                    .sortable(true),
+            ];
+            let response = Table::new("Orders", &rows, &columns, ToString::to_string)
+                .sorted_by_owner(true)
+                .page_size(2)
+                .show(ui, state);
+            *turned += usize::from(response.page_changed);
+        },
+    );
     harness.run();
     harness.click(Role::ColumnHeader, "Number").run();
     assert_eq!(harness.state().0.page, 1);
@@ -3122,8 +2979,8 @@ fn undo_reverts_every_edit_the_owner_still_holds() {
     harness.state_mut().saves_first = true;
     rename(&mut harness, "Apple", "Pear");
     rename(&mut harness, "Banana", "Plantain");
-    command(&mut harness, Modifiers::COMMAND, Key::Z);
-    command(&mut harness, Modifiers::COMMAND, Key::Z);
+    press_settled(&mut harness, Modifiers::COMMAND, Key::Z);
+    press_settled(&mut harness, Modifiers::COMMAND, Key::Z);
     assert_eq!(
         reported_names(&harness),
         ["Pear", "Plantain", "Banana", "Apple"]
@@ -3139,8 +2996,7 @@ fn leaving_the_resizer_keeps_the_width() {
         harness.run();
         harness.press(Key::Tab).run();
         for key in [Key::ArrowUp, Key::ArrowRight, Key::Enter, Key::ArrowRight] {
-            harness.press(key).run();
-            harness.run();
+            press(&mut harness, key);
         }
         assert!(focused(&harness, Role::Slider, "Resize Name"));
         if by_press {
@@ -3167,7 +3023,7 @@ fn a_cleared_history_undoes_nothing() {
     assert!(harness.state().history.can_undo());
     harness.state_mut().history.clear();
     assert!(!harness.state().history.can_undo());
-    command(&mut harness, Modifiers::COMMAND, Key::Z);
+    press_settled(&mut harness, Modifiers::COMMAND, Key::Z);
     assert_eq!(reported_names(&harness), ["Pear"]);
     assert_eq!(harness.state().rows[0].name, "Pear");
 }
@@ -3179,18 +3035,14 @@ fn a_column_wraps_on_its_own() {
         let mut rows = fruit();
         rows.truncate(1);
         rows[0].name = "An apple with a name far longer than its column".to_owned();
-        let mut harness = Harness::new_ui_state(
-            move |ui, state: &mut TableState| {
-                let mut name =
-                    TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
-                        .width(ColumnWidth::Points(120.0));
-                if let Some(own) = own {
-                    name = name.wrap(own);
-                }
-                let _ = Table::new("Fruit", &rows, &[name], |row| row.id.clone()).show(ui, state);
-            },
-            TableState::default(),
-        );
+        let mut harness = page_of(TableState::default(), move |ui, state| {
+            let mut name = TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
+                .width(ColumnWidth::Points(120.0));
+            if let Some(own) = own {
+                name = name.wrap(own);
+            }
+            let _ = Table::new("Fruit", &rows, &[name], |row| row.id.clone()).show(ui, state);
+        });
         harness.run();
         let rows = harness.query_all_by_role(Role::Row);
         rows.map(|row| row.rect().height()).fold(0.0, f32::max)
@@ -3205,21 +3057,19 @@ fn a_column_wraps_on_its_own() {
 #[test]
 fn a_set_filter_of_many_values_folds_and_searches_them() {
     let rows: Vec<u32> = (0..3000).collect();
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 700.0))
-        .build_ui_state(
-            move |ui, state: &mut TableState| {
-                let name = |row: &u32| format!("Shelf {row:04}").into();
-                let columns =
-                    [TableColumn::new("shelf", "Shelf", name)
-                        .filter(ColumnFilter::Set(Vec::new()))];
-                let _ = Table::new("Shelves", &rows, &columns, ToString::to_string)
-                    .max_height(300.0)
-                    .revision(1)
-                    .show(ui, state);
-            },
-            TableState::default(),
-        );
+    let mut harness = window_of(
+        vec2(600.0, 700.0),
+        TableState::default(),
+        move |ui, state| {
+            let name = |row: &u32| format!("Shelf {row:04}").into();
+            let columns =
+                [TableColumn::new("shelf", "Shelf", name).filter(ColumnFilter::Set(Vec::new()))];
+            let _ = Table::new("Shelves", &rows, &columns, ToString::to_string)
+                .max_height(300.0)
+                .revision(1)
+                .show(ui, state);
+        },
+    );
     harness.run();
     harness.click(Role::Button, "Filter Shelf").run_steps(20);
     let options = |harness: &Harness<'_, TableState>| names_of(harness, Role::CheckBox);
@@ -3280,22 +3130,8 @@ fn row_marks_tint_with_the_tones_fill_in_every_look() {
         let tokens = theme.tokens;
         let gold = tokens.warning_fill.color();
         let fills = |name: &str| -> Vec<egui::Color32> {
-            let row = harness.rect_of(Role::Row, name).expand(0.5);
-            harness
-                .output()
-                .shapes
-                .iter()
-                .filter_map(|clipped| {
-                    if let egui::Shape::Rect(rect) = &clipped.shape
-                        && rect.fill != egui::Color32::TRANSPARENT
-                        && row.contains_rect(rect.rect)
-                    {
-                        Some(rect.fill)
-                    } else {
-                        None
-                    }
-                })
-                .collect()
+            let fills = fills_within(&harness, harness.rect_of(Role::Row, name));
+            fills.iter().map(|fill| fill.fill).collect()
         };
         assert_eq!(
             fills("Date"),

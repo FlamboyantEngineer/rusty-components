@@ -8,7 +8,7 @@ use rusty_components::{
     MessageScroller, ScrollerEdge, ScrollerItem, ScrollerMode, ScrollerOpening,
 };
 
-use super::support::Drive as _;
+use super::support::{Drive as _, window, window_of};
 
 /// Each row is this tall, so positions are exact.
 const ROW: f32 = 60.0;
@@ -46,38 +46,33 @@ fn host(count: usize, mode: ScrollerMode, opening: ScrollerOpening) -> Host {
 }
 
 fn harness(host: Host) -> Harness<'static, Host> {
-    Harness::builder()
-        .with_size(vec2(500.0, 400.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                let items: Vec<ScrollerItem> = host
-                    .rows
-                    .iter()
-                    .map(|r| {
-                        ScrollerItem::message(r.id.clone())
-                            .scroll_anchor(r.mine)
-                            .streaming(r.streaming)
-                    })
-                    .collect();
-                let rows = &host.rows;
-                let out = MessageScroller::new("scroller", &items)
-                    .scroll_mode(host.mode)
-                    .default_position(host.opening)
-                    .height(VIEWPORT)
-                    .jump_button(ScrollerEdge::Start, None)
-                    .jump_button(ScrollerEdge::End, None)
-                    .show(ui, |ui, index| {
-                        let row = &rows[index];
-                        let width = ui.available_width();
-                        ui.add_sized(
-                            vec2(width, ROW * row.lines as f32),
-                            egui::Label::new(format!("Row {}", row.id)),
-                        );
-                    });
-                host.jumped.extend(out.jumped);
-            },
-            host,
-        )
+    window_of(vec2(500.0, 400.0), host, |ui, host: &mut Host| {
+        let items: Vec<ScrollerItem> = host
+            .rows
+            .iter()
+            .map(|r| {
+                ScrollerItem::message(r.id.clone())
+                    .scroll_anchor(r.mine)
+                    .streaming(r.streaming)
+            })
+            .collect();
+        let rows = &host.rows;
+        let out = MessageScroller::new("scroller", &items)
+            .scroll_mode(host.mode)
+            .default_position(host.opening)
+            .height(VIEWPORT)
+            .jump_button(ScrollerEdge::Start, None)
+            .jump_button(ScrollerEdge::End, None)
+            .show(ui, |ui, index| {
+                let row = &rows[index];
+                let width = ui.available_width();
+                ui.add_sized(
+                    vec2(width, ROW * row.lines as f32),
+                    egui::Label::new(format!("Row {}", row.id)),
+                );
+            });
+        host.jumped.extend(out.jumped);
+    })
 }
 
 /// The top of a row relative to the viewport's top, or none when it is out of view.
@@ -252,25 +247,23 @@ fn a_focused_viewport_draws_a_ring() {
 // lines) never show a frame past the conversation's new end: each frame is where it settles.
 #[test]
 fn widening_never_shows_a_frame_past_the_end() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(320.0, 400.0))
-        .build_ui(|ui| {
-            let items: Vec<ScrollerItem> = (0..12)
-                .map(|n| ScrollerItem::message(format!("m{n}")))
-                .collect();
-            let _ = MessageScroller::new("scroller", &items)
-                .scroll_mode(ScrollerMode::Follow)
-                .height(VIEWPORT)
-                .show(ui, |ui, index| {
-                    // A paragraph whose lines are 20 px tall and 300 px of text wide in all.
-                    let width = ui.available_width();
-                    let lines = (3000.0 / width).ceil();
-                    ui.add_sized(
-                        vec2(width, 20.0 * lines),
-                        egui::Label::new(format!("Row m{index}")),
-                    );
-                });
-        });
+    let mut harness = window(vec2(320.0, 400.0), |ui| {
+        let items: Vec<ScrollerItem> = (0..12)
+            .map(|n| ScrollerItem::message(format!("m{n}")))
+            .collect();
+        let _ = MessageScroller::new("scroller", &items)
+            .scroll_mode(ScrollerMode::Follow)
+            .height(VIEWPORT)
+            .show(ui, |ui, index| {
+                // A paragraph whose lines are 20 px tall and 300 px of text wide in all.
+                let width = ui.available_width();
+                let lines = (3000.0 / width).ceil();
+                ui.add_sized(
+                    vec2(width, 20.0 * lines),
+                    egui::Label::new(format!("Row m{index}")),
+                );
+            });
+    });
     harness.run_steps(6);
     let last = |harness: &Harness<'_>| harness.rect_of_label("Row m11");
     for frame in 1..=20_u8 {

@@ -3,12 +3,12 @@
 
 use std::fmt;
 
-use egui::{Align, Id, IdSalt, Layout, Response, Sense, Stroke, Ui, UiBuilder, WidgetInfo, vec2};
+use egui::{Align, Id, IdSalt, Response, Sense, Stroke, Ui, UiBuilder, WidgetInfo, vec2};
 use rusty_theme::{Theme, Weight};
 
 use crate::common::memory;
 use crate::common::{
-    access::{accesskit_node, widget_info},
+    access::{accesskit_node, name_node, widget_info},
     column, setters,
 };
 use crate::{
@@ -69,12 +69,9 @@ type Check<'a> = Box<dyn FnMut(&WizardStep, bool) -> WizardCheck + 'a>;
 /// The finish: called with whether it starts this frame.
 type Finish<'a> = Box<dyn FnMut(bool) -> WizardCheck + 'a>;
 
-/// The Next or Finish under way.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Attempt {
-    step: String,
-    finishing: bool,
-}
+/// What a step failed with: its message, if it gave one.
+#[derive(Clone, Debug)]
+struct Failure(Option<String>);
 
 /// What a wizard keeps between frames.
 #[derive(Clone, Debug, Default)]
@@ -86,11 +83,12 @@ struct WizardMemory {
     /// The steps' ids last frame: the workflow.
     workflow: Vec<String>,
     skipped: Vec<String>,
-    /// The failed step and its message.
-    failure: Option<(String, Option<String>)>,
-    /// The step the workflow finished on.
-    finished: Option<String>,
-    attempt: Option<Attempt>,
+    /// The shown step failed.
+    failure: Option<Failure>,
+    /// The workflow finished on the shown step.
+    finished: bool,
+    /// The shown step's check (`false`) or the finish (`true`) under way.
+    attempt: Option<bool>,
     /// The step whose heading takes focus once shown.
     focus: Option<String>,
     /// Where the step's form was last frame: what holds the focus there goes with the step.
@@ -238,16 +236,15 @@ impl<'a> Wizard<'a> {
         let id = ui.make_persistent_id(self.id_salt);
         let mut memory: WizardMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         let steps = self.steps;
-        let workflow: Vec<String> = steps.iter().map(|step| step.id.clone()).collect();
         let mut aborted = false;
         // RC-WIZARD-2.5, RC-WIZARD-2.6: a replaced workflow drops its marks and its attempt.
-        if memory.workflow != workflow {
+        if !memory.workflow.iter().eq(steps.iter().map(|step| &step.id)) {
             aborted |= memory.attempt.is_some();
             memory = WizardMemory {
                 current: memory.current,
                 shown: memory.shown,
                 form: memory.form,
-                workflow,
+                workflow: steps.iter().map(|step| step.id.clone()).collect(),
                 ..WizardMemory::default()
             };
         }
@@ -271,7 +268,7 @@ impl<'a> Wizard<'a> {
                 aborted = true;
             }
             memory.failure = None;
-            memory.finished = None;
+            memory.finished = false;
             // The new heading takes the focus that goes with the old step, whoever shows the new
             // one (RC-WIZARD-3.1).
             if crate::focus::inside(ui, memory.form) {
@@ -287,34 +284,26 @@ impl<'a> Wizard<'a> {
         let mut finished_now = false;
 
         // A check or finish still running answers again.
-        if let Some(attempt) = memory.attempt.clone()
+        if let Some(finishing) = memory.attempt
             && let Some(step) = steps.get(index)
         {
-            let outcome = if attempt.finishing {
-                self.finish
-                    .as_mut()
-                    .map_or(WizardCheck::Pass, |finish| finish(false))
+            let outcome = if finishing {
+                self.answer_finish(false)
             } else {
-                self.validate
-                    .as_mut()
-                    .map_or(WizardCheck::Pass, |validate| validate(step, false))
+                self.check(step, false)
             };
             self.settle(
                 &mut memory,
                 index,
                 outcome,
-                attempt.finishing,
+                finishing,
                 &mut moved,
                 &mut finished_now,
             );
         }
         let pending = memory.attempt.is_some();
-        let finished = memory.finished.is_some() && memory.finished == shown;
-        let failed = memory
-            .failure
-            .as_ref()
-            .filter(|(step, _)| Some(step) == shown.as_ref())
-            .map(|(_, message)| message.clone());
+        let finished = memory.finished;
+        let failed = memory.failure.clone();
 
         let mut cancelled = false;
         let mut inner = None;
@@ -331,10 +320,7 @@ impl<'a> Wizard<'a> {
         let response = column(ui, width, |ui| {
             ui.scope_builder(UiBuilder::new().id_salt(id), |ui| {
                 if let Some(label) = &label {
-                    accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                        node.set_role(egui::accesskit::Role::Group);
-                        node.set_label(label.clone());
-                    });
+                    name_node(ui.ctx(), ui.unique_id(), egui::Role::Group, label);
                 }
                 let items: Vec<Step> = steps
                     .iter()
@@ -395,10 +381,7 @@ impl<'a> Wizard<'a> {
                             if pending {
                                 ui.multiply_opacity(0.7);
                             }
-                            accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                                node.set_role(egui::accesskit::Role::Group);
-                                node.set_label(step.label.clone());
-                            });
+                            name_node(ui.ctx(), ui.unique_id(), egui::Role::Group, &step.label);
                             let take = memory.focus.as_deref() == Some(step.id.as_str());
                             if take {
                                 memory.focus = None;
@@ -411,7 +394,7 @@ impl<'a> Wizard<'a> {
                         if used < 64.0 {
                             ui.add_space(64.0 - used);
                         }
-                        if let Some(Some(message)) = &failed {
+                        if let Some(Failure(Some(message))) = &failed {
                             let _ = InlineError::new(message.clone()).show(ui);
                         }
                         let last = index + 1 >= steps.len();
@@ -460,14 +443,9 @@ impl<'a> Wizard<'a> {
         memory.focus = None;
 
         // The moves the reader made this frame.
-        if pending || finished {
-            submitted &= !pending && !finished;
-        }
+        submitted &= !(pending || finished);
         if submitted && let Some(step) = steps.get(index) {
-            let outcome = self
-                .validate
-                .as_mut()
-                .map_or(WizardCheck::Pass, |validate| validate(step, true));
+            let outcome = self.check(step, true);
             self.settle(
                 &mut memory,
                 index,
@@ -500,7 +478,7 @@ impl<'a> Wizard<'a> {
         if let Some(target) = moved.clone() {
             memory.failure = None;
             // RC-WIZARD-2.7: a step shown again leaves the finished workflow.
-            memory.finished = None;
+            memory.finished = false;
             memory.focus = Some(target.clone());
             match self.current {
                 Some(held) => held.clone_from(&target),
@@ -527,6 +505,20 @@ impl<'a> Wizard<'a> {
         }
     }
 
+    /// What the caller's check answers for `step`; it passes without one.
+    fn check(&mut self, step: &WizardStep, starts: bool) -> WizardCheck {
+        self.validate
+            .as_mut()
+            .map_or(WizardCheck::Pass, |validate| validate(step, starts))
+    }
+
+    /// What the caller's finish answers; it passes without one.
+    fn answer_finish(&mut self, starts: bool) -> WizardCheck {
+        self.finish
+            .as_mut()
+            .map_or(WizardCheck::Pass, |finish| finish(starts))
+    }
+
     /// Acts on a check's or the finish's answer for the step at `index`.
     fn settle(
         &mut self,
@@ -542,23 +534,20 @@ impl<'a> Wizard<'a> {
         };
         let fail = |memory: &mut WizardMemory, message: Option<String>| {
             memory.attempt = None;
-            memory.failure = Some((step.id.clone(), message));
+            memory.failure = Some(Failure(message));
         };
         match outcome {
             WizardCheck::Pending => {
                 // The last attempt's failure is over (RC-WIZARD-2.3).
                 memory.failure = None;
-                memory.attempt = Some(Attempt {
-                    step: step.id.clone(),
-                    finishing,
-                });
+                memory.attempt = Some(finishing);
             }
             WizardCheck::Stay if finishing => memory.attempt = None,
             WizardCheck::Stay => fail(memory, None),
             WizardCheck::Fail(message) => fail(memory, Some(message)),
             WizardCheck::Pass if finishing => {
                 memory.attempt = None;
-                memory.finished = Some(step.id.clone());
+                memory.finished = true;
                 *finished = true;
             }
             WizardCheck::Pass => {
@@ -569,10 +558,7 @@ impl<'a> Wizard<'a> {
                 if let Some(next) = self.steps.get(index + 1) {
                     *moved = Some(next.id.clone());
                 } else {
-                    let outcome = self
-                        .finish
-                        .as_mut()
-                        .map_or(WizardCheck::Pass, |finish| finish(true));
+                    let outcome = self.answer_finish(true);
                     self.settle(memory, index, outcome, true, moved, finished);
                 }
             }
@@ -701,26 +687,22 @@ fn vertical_layout(
     let origin = ui.cursor().min;
     let total = ui.available_width();
     let mut left = ui.new_child(
-        UiBuilder::new()
-            .id_salt(id.with("steps"))
-            .max_rect(egui::Rect::from_min_size(
-                origin,
-                vec2(column, f32::INFINITY),
-            ))
-            .layout(Layout::top_down(Align::Min)),
+        crate::common::column_in(egui::Rect::from_min_size(
+            origin,
+            vec2(column, f32::INFINITY),
+        ))
+        .id_salt(id.with("steps")),
     );
     steps(&mut left);
     let used = left.min_rect();
     crate::common::keep_size(ui, width_id, last, used.width(), "a wizard's steps");
     let x = origin.x + column + 16.0;
     let mut right = ui.new_child(
-        UiBuilder::new()
-            .id_salt(id.with("form"))
-            .max_rect(egui::Rect::from_min_size(
-                egui::pos2(x + 1.0 + 24.0, origin.y),
-                vec2((origin.x + total - x - 25.0).max(0.0), f32::INFINITY),
-            ))
-            .layout(Layout::top_down(Align::Min)),
+        crate::common::column_in(egui::Rect::from_min_size(
+            egui::pos2(x + 1.0 + 24.0, origin.y),
+            vec2((origin.x + total - x - 25.0).max(0.0), f32::INFINITY),
+        ))
+        .id_salt(id.with("form")),
     );
     right.set_width(right.available_width());
     form(&mut right);

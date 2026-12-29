@@ -12,7 +12,7 @@ use rusty_components::{
     ToolCallVariant,
 };
 
-use super::support::{Drive as _, copied_texts};
+use super::support::{Drive as _, copied_texts, window, window_of};
 
 struct Host {
     call: ToolCallData,
@@ -56,30 +56,32 @@ fn asking() -> ToolCallData {
 }
 
 fn harness(host: Host) -> Harness<'static, Host> {
-    Harness::builder()
-        .with_size(egui::vec2(640.0, 700.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let call = host.call.clone();
-                let response = ChatToolCall::new(&call)
-                    .variant(host.variant)
-                    .approvable(true)
-                    .deniable(true)
-                    .always_allowable(true)
-                    .show(ui);
-                if response.approved {
-                    host.approved += 1;
-                }
-                if let Some(denial) = response.denied {
-                    host.denied.push(denial.reason);
-                }
-                if response.always_allowed {
-                    host.always += 1;
-                }
-            },
-            host,
-        )
+    window_of(egui::vec2(640.0, 700.0), host, |ui, host: &mut Host| {
+        rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        let call = host.call.clone();
+        let response = ChatToolCall::new(&call)
+            .variant(host.variant)
+            .approvable(true)
+            .deniable(true)
+            .always_allowable(true)
+            .show(ui);
+        if response.approved {
+            host.approved += 1;
+        }
+        if let Some(denial) = response.denied {
+            host.denied.push(denial.reason);
+        }
+        if response.always_allowed {
+            host.always += 1;
+        }
+    })
+}
+
+/// A card of `call`, settled.
+fn shown(call: ToolCallData) -> Harness<'static, Host> {
+    let mut harness = harness(host(call));
+    harness.run_steps(2);
+    harness
 }
 
 // RC-CHAT-TOOL-CALL-1.1 to RC-CHAT-TOOL-CALL-1.4, RC-CHAT-TOOL-CALL-2.1, RC-CHAT-TOOL-CALL-3.1: the trigger reads the
@@ -87,8 +89,7 @@ fn harness(host: Host) -> Harness<'static, Host> {
 // and opens to its arguments and result as indented JSON.
 #[test]
 fn opens_to_its_arguments_and_result() {
-    let mut harness = harness(host(search()));
-    harness.run_steps(2);
+    let mut harness = shown(search());
     let name = "Search recipes Done 1.2 seconds";
     assert_eq!(harness.is_expanded(Role::Button, name), Some(false));
     assert!(!harness.shows_label("Arguments"));
@@ -110,8 +111,7 @@ fn shows_the_error_and_no_details() {
         target: Some("notes.txt".to_owned()),
         ..ToolCallData::new("c3", "read_file")
     };
-    let mut harness = harness(host(failed));
-    harness.run_steps(2);
+    let mut harness = shown(failed);
     let name = "Read file notes.txt Failed";
     assert_eq!(harness.is_expanded(Role::Button, name), Some(false));
     assert!(!harness.shows_label("No such file"));
@@ -124,8 +124,7 @@ fn shows_the_error_and_no_details() {
 // Approve and Always allow; once decided the group shows the decision.
 #[test]
 fn approves_and_shows_the_decision() {
-    let mut harness = harness(host(asking()));
-    harness.run_steps(2);
+    let mut harness = shown(asking());
     assert_eq!(
         harness.is_expanded(Role::Button, "Set oven temperature Needs approval"),
         Some(true)
@@ -153,8 +152,7 @@ fn approves_and_shows_the_decision() {
 // closes it without denying.
 #[test]
 fn denies_with_a_reason() {
-    let mut harness = harness(host(asking()));
-    harness.run_steps(2);
+    let mut harness = shown(asking());
     harness.click(Role::Button, "Deny").run_steps(3);
     harness.click(Role::Button, "Cancel").run_steps(3);
     assert_eq!(harness.state().denied, Vec::<Option<String>>::new());
@@ -171,8 +169,7 @@ fn denies_with_a_reason() {
 // Deny.
 #[test]
 fn keys_approve_and_move_to_deny() {
-    let mut harness = harness(host(asking()));
-    harness.run_steps(2);
+    let mut harness = shown(asking());
     harness
         .focus(Role::Button, "Set oven temperature Needs approval")
         .run_steps(2);
@@ -219,8 +216,7 @@ fn approve_keys_follow_the_platform() {
 // RC-CHAT-TOOL-CALL-2.2: the copy buttons copy the arguments and the result as shown.
 #[test]
 fn copy_buttons_copy_what_they_show() {
-    let mut harness = harness(host(search()));
-    harness.run_steps(2);
+    let mut harness = shown(search());
     harness
         .click(Role::Button, "Search recipes Done 1.2 seconds")
         .run_steps(2);
@@ -237,17 +233,15 @@ fn copy_buttons_copy_what_they_show() {
 // RC-CHAT-TOOL-CALL-2.3: a custom body takes the place of the arguments and the result.
 #[test]
 fn a_custom_body_replaces_the_details() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(640.0, 500.0))
-        .build_ui(|ui| {
-            let call = search();
-            let _ = ChatToolCall::new(&call)
-                .default_expanded(true)
-                .body(|ui| {
-                    ui.label("Three loaves found");
-                })
-                .show(ui);
-        });
+    let mut harness = window(egui::vec2(640.0, 500.0), |ui| {
+        let call = search();
+        let _ = ChatToolCall::new(&call)
+            .default_expanded(true)
+            .body(|ui| {
+                ui.label("Three loaves found");
+            })
+            .show(ui);
+    });
     harness.run_steps(2);
     harness.get_by_label("Three loaves found");
     assert!(!harness.shows_label("Arguments"));
@@ -284,8 +278,7 @@ fn asks_without_approval_data() {
         approval: None,
         ..asking()
     };
-    let mut harness = harness(host(call));
-    harness.run_steps(2);
+    let mut harness = shown(call);
     harness.get_by_role_and_label(Role::Button, "Deny");
     harness.click(Role::Button, "Approve").run_steps(2);
     assert_eq!(harness.state().approved, 1);
@@ -296,23 +289,21 @@ fn asks_without_approval_data() {
 #[test]
 fn the_approval_buttons_take_one_row() {
     for in_message in [false, true] {
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(640.0, 900.0))
-            .build_ui(move |ui| {
-                let call = asking();
-                let card = |ui: &mut egui::Ui| {
-                    let _ = ChatToolCall::new(&call)
-                        .approvable(true)
-                        .deniable(true)
-                        .show(ui);
-                    ui.label("After the call");
-                };
-                if in_message {
-                    let _ = rusty_components::ChatMessage::new("m").show(ui, card);
-                } else {
-                    card(ui);
-                }
-            });
+        let mut harness = window(egui::vec2(640.0, 900.0), move |ui| {
+            let call = asking();
+            let card = |ui: &mut egui::Ui| {
+                let _ = ChatToolCall::new(&call)
+                    .approvable(true)
+                    .deniable(true)
+                    .show(ui);
+                ui.label("After the call");
+            };
+            if in_message {
+                let _ = rusty_components::ChatMessage::new("m").show(ui, card);
+            } else {
+                card(ui);
+            }
+        });
         harness.run_steps(3);
         let approve = harness.rect_of(Role::Button, "Approve");
         let after = harness.rect_of_label("After the call");
@@ -324,23 +315,16 @@ fn the_approval_buttons_take_one_row() {
 // RC-CHAT-TOOL-CALL-4.3: Escape goes to Deny, and from Deny on to what is around the card.
 #[test]
 fn escape_on_deny_goes_on_to_the_dialog() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(640.0, 700.0))
-        .build_ui_state(
-            |ui, open: &mut bool| {
-                rusty_components::Dialog::new("d").title("Kitchen").show(
-                    ui.ctx(),
-                    open,
-                    |ui, _| {
-                        let _ = ChatToolCall::new(&asking())
-                            .approvable(true)
-                            .deniable(true)
-                            .show(ui);
-                    },
-                );
-            },
-            true,
-        );
+    let mut harness = window_of(egui::vec2(640.0, 700.0), true, |ui, open: &mut bool| {
+        rusty_components::Dialog::new("d")
+            .title("Kitchen")
+            .show(ui.ctx(), open, |ui, _| {
+                let _ = ChatToolCall::new(&asking())
+                    .approvable(true)
+                    .deniable(true)
+                    .show(ui);
+            });
+    });
     harness.run_steps(6);
     harness.focus(Role::Button, "Approve").run_steps(2);
     harness.press(Key::Escape).run_steps(3);
@@ -400,8 +384,7 @@ fn every_status_reads_its_word() {
             status,
             ..ToolCallData::new("c", "search_recipes")
         };
-        let mut harness = harness(host(call));
-        harness.run_steps(2);
+        let harness = shown(call);
         let name = format!("Search recipes {word}");
         let trigger = harness.get_by_role_and_label(Role::Button, &name);
         assert_eq!(
@@ -415,11 +398,10 @@ fn every_status_reads_its_word() {
 // RC-CHAT-TOOL-CALL-1.4: a duration takes the unit of its rounded value.
 #[test]
 fn a_duration_near_a_minute_reads_as_one() {
-    let mut harness = harness(host(ToolCallData {
+    let harness = shown(ToolCallData {
         duration_ms: Some(59_950),
         ..search()
-    }));
-    harness.run_steps(2);
+    });
     assert!(harness.shows(Role::Button, "Search recipes Done 1 minute"));
 }
 

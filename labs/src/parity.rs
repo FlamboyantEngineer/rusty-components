@@ -16,6 +16,7 @@ use rusty_components::{
 use crate::chart_labs::{
     QUARTERS, WEEKS, build_minutes, burndown, checks, crates, date, quarter, test_results,
 };
+use crate::section::at_width;
 
 /// Every case the tool compares, in `tools/pixel-parity/cases.json` order.
 pub const CASES: &[&str] = &[
@@ -78,18 +79,6 @@ pub fn show(ui: &mut Ui, id: &str) {
         id if id.starts_with("chart-") => charts(ui, id),
         _ => display(ui, id),
     }
-}
-
-/// A column `width` pixels wide, as the ui-components case's `<div style={{ width }}>`.
-fn width(ui: &mut Ui, width: f32, content: impl FnOnce(&mut Ui)) {
-    let _ = ui.allocate_ui_with_layout(
-        egui::vec2(width, 0.0),
-        egui::Layout::top_down(egui::Align::Min),
-        |ui| {
-            ui.set_width(width);
-            content(ui);
-        },
-    );
 }
 
 fn cluster(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
@@ -238,7 +227,7 @@ fn choices(ui: &mut Ui, id: &str) {
                 ],
             ));
         }
-        _ => width(ui, 320.0, |ui| {
+        _ => at_width(ui, 320.0, |ui| {
             stack(ui, |ui| {
                 ui.add(ProgressBar::new(0.4).label("Uploading"));
                 ui.add(ProgressBar::new(1.0).label("Complete"));
@@ -312,7 +301,7 @@ fn display(ui: &mut Ui, id: &str) {
                     .show(ui);
             }
         }),
-        "card" => width(ui, 320.0, |ui| {
+        "card" => at_width(ui, 320.0, |ui| {
             let _ = Card::new("card")
                 .title("Orchard plan")
                 .description("Updated today")
@@ -334,14 +323,14 @@ fn display(ui: &mut Ui, id: &str) {
             ui.add(Shortcut::new(["Ctrl", "Shift", "P"]));
             ui.add(Shortcut::new(["Esc"]));
         }),
-        "separator" => width(ui, 320.0, |ui| {
+        "separator" => at_width(ui, 320.0, |ui| {
             stack(ui, |ui| {
                 ui.label("Above");
                 ui.add(Separator::horizontal());
                 ui.label("Below");
             });
         }),
-        "empty-state" => width(ui, 400.0, |ui| {
+        "empty-state" => at_width(ui, 400.0, |ui| {
             let _ = EmptyState::new("No files yet")
                 .description("Upload a file to see it here.")
                 .glyph(Glyph::Document)
@@ -372,7 +361,7 @@ fn display(ui: &mut Ui, id: &str) {
 fn charts(ui: &mut Ui, id: &str) {
     let week = [4.0, 9.0, 7.0, 12.0, 18.0, 11.0, 15.0];
     match id {
-        "chart-bar" | "chart-table" => width(ui, 480.0, |ui| {
+        "chart-bar" | "chart-table" => at_width(ui, 480.0, |ui| {
             let [apples, pears, plums] = crates();
             let _ = BarChart::new(id, "Crates sold")
                 .categories(QUARTERS)
@@ -383,7 +372,7 @@ fn charts(ui: &mut Ui, id: &str) {
                 .default_table_view(id == "chart-table")
                 .show(ui);
         }),
-        "chart-bar-stacked" => width(ui, 480.0, |ui| {
+        "chart-bar-stacked" => at_width(ui, 480.0, |ui| {
             let [passed, failed, skipped] = checks();
             let _ = BarChart::new(id, "Checks per week")
                 .categories(WEEKS)
@@ -396,24 +385,24 @@ fn charts(ui: &mut Ui, id: &str) {
                 .series(skipped)
                 .show(ui);
         }),
-        "chart-line" => width(ui, 480.0, |ui| {
+        "chart-line" => at_width(ui, 480.0, |ui| {
             let [remaining, ideal] = burndown();
             let _ = LineChart::new(id, "Sprint burndown")
                 .series(remaining)
                 .series(ideal)
                 .show(ui);
         }),
-        "chart-line-area" => width(ui, 480.0, |ui| {
+        "chart-line-area" => at_width(ui, 480.0, |ui| {
             let _ = LineChart::new(id, "Build minutes")
                 .series(build_minutes())
                 .variant(LineVariant::Area)
                 .height(180.0)
                 .show(ui);
         }),
-        "chart-donut" => width(ui, 480.0, |ui| {
+        "chart-donut" => at_width(ui, 480.0, |ui| {
             let _ = test_results(id).show(ui);
         }),
-        "chart-scatter" => width(ui, 480.0, |ui| {
+        "chart-scatter" => at_width(ui, 480.0, |ui| {
             let east = [(12.0, 3.1), (18.0, 4.2), (25.0, 4.8), (31.0, 5.6)];
             let west = [(14.0, 3.3), (22.0, 3.6), (28.0, 5.1), (35.0, 4.9)];
             let _ = ScatterChart::new(id, "Rainfall and yield")
@@ -430,7 +419,7 @@ fn charts(ui: &mut Ui, id: &str) {
                 .y_label("Yield (t)")
                 .show(ui);
         }),
-        "chart-heatmap" => width(ui, 480.0, |ui| {
+        "chart-heatmap" => at_width(ui, 480.0, |ui| {
             let _ = CalendarHeatmap::new(id, "Daily sign-ins")
                 .days(quarter("2028-01-01", 91, 3))
                 .start(date("2028-01-01"))

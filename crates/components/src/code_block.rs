@@ -543,92 +543,51 @@ impl<'a> CodeBlock<'a> {
         let text = str_part(self.code, line.range.clone());
         let colors = TokenColors::in_block(theme);
         let plain = colors.format(None, font, line_height);
+        let muted = TextFormat {
+            color: theme.muted(),
+            ..plain.clone()
+        };
         let mut job = LayoutJob::default();
         job.wrap.max_width = wrap_width;
         // Pieces of the line, each with its format, before the query's marks split them.
-        let mut pieces: Vec<(Range<usize>, TextFormat)> = Vec::new();
-        match line.command {
-            Some(true) => {
-                if line.prompted {
-                    let muted = TextFormat {
-                        color: theme.muted(),
-                        ..plain.clone()
-                    };
-                    job.append(&format!("{} ", self.prompt), 0.0, muted);
-                    let start = line.range.start + self.prompt.len();
-                    let start =
-                        (start + usize::from(text.len() > self.prompt.len())).min(line.range.end);
-                    pieces.push((start..line.range.end, plain.clone()));
-                } else {
-                    pieces.push((line.range.clone(), plain.clone()));
-                }
+        let pieces = match (line.command, tokens) {
+            (Some(true), _) if line.prompted => {
+                job.append(&format!("{} ", self.prompt), 0.0, muted);
+                let start = (self.prompt.len() + 1).min(text.len());
+                vec![(start..text.len(), plain)]
             }
-            Some(false) => pieces.push((
-                line.range.clone(),
-                TextFormat {
-                    color: theme.muted(),
-                    ..plain.clone()
-                },
-            )),
-            None => match tokens {
-                Some(tokens) => {
-                    // Tokens are in order: from the first that reaches the line to the first past it.
-                    let first = tokens.partition_point(|token| token.range.end <= line.range.start);
-                    let runs = slice_part(tokens, first..)
-                        .iter()
-                        .take_while(|token| token.range.start < line.range.end)
-                        .map(|token| {
-                            let format = colors.format(token.kind.as_deref(), font, line_height);
-                            (token.range.clone(), format)
-                        });
-                    let start = line.range.start;
-                    let cut = crate::text_runs::pieces(text, start, runs, &plain);
-                    pieces.extend(
-                        cut.into_iter().map(|(range, format)| {
-                            (start + range.start..start + range.end, format)
-                        }),
-                    );
-                }
-                None => pieces.push((line.range.clone(), plain.clone())),
-            },
-        }
-        let hits: Vec<(Range<usize>, usize)> = query
-            .map(|query| {
-                query
-                    .ranges(text)
-                    .into_iter()
-                    .map(|hit| {
-                        (
-                            hit.range.start + line.range.start..hit.range.end + line.range.start,
-                            hit.term,
-                        )
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+            (Some(false), _) => vec![(0..text.len(), muted)],
+            (None, Some(tokens)) => {
+                // Tokens are in order: from the first that reaches the line to the first past it.
+                let first = tokens.partition_point(|token| token.range.end <= line.range.start);
+                let runs = slice_part(tokens, first..)
+                    .iter()
+                    .take_while(|token| token.range.start < line.range.end)
+                    .map(|token| {
+                        let format = colors.format(token.kind.as_deref(), font, line_height);
+                        (token.range.clone(), format)
+                    });
+                crate::text_runs::pieces(text, line.range.start, runs, &plain)
+            }
+            (Some(true), _) | (None, None) => vec![(0..text.len(), plain)],
+        };
+        let hits = query.map(|query| query.ranges(text)).unwrap_or_default();
         for (range, format) in pieces {
-            let mut at = range.start;
-            for (hit, term) in &hits {
-                let start = hit.start.max(at);
-                let end = hit.end.min(range.end);
-                if start >= end {
-                    continue;
-                }
-                job.append(str_part(self.code, at..start), 0.0, format.clone());
-                job.append(
-                    str_part(self.code, start..end),
-                    0.0,
+            let part = str_part(text, range.clone());
+            let marks = hits.iter().map(|hit| {
+                let background = mark_color(theme, hit.term);
+                let format = format.clone();
+                (
+                    hit.range.clone(),
                     TextFormat {
-                        background: mark_color(theme, *term),
-                        ..format.clone()
+                        background,
+                        ..format
                     },
-                );
-                at = end;
+                )
+            });
+            for (cut, format) in crate::text_runs::pieces(part, range.start, marks, &format) {
+                job.append(str_part(part, cut), 0.0, format);
             }
-            job.append(str_part(self.code, at..range.end), 0.0, format);
-        }
-        if job.sections.is_empty() {
-            job.append("", 0.0, plain);
         }
         job
     }

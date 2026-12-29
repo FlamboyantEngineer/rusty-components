@@ -8,6 +8,56 @@ use egui::{
 use egui_kittest::Harness;
 use rusty_components::Glyph;
 
+/// Every shape painted, in painting order, those inside a list of shapes in the list's place.
+pub(crate) fn flat(shapes: &[ClippedShape]) -> impl DoubleEndedIterator<Item = &Shape> {
+    fn walk<'s>(shape: &'s Shape, found: &mut Vec<&'s Shape>) {
+        if let Shape::Vec(shapes) = shape {
+            for shape in shapes {
+                walk(shape, found);
+            }
+        } else {
+            found.push(shape);
+        }
+    }
+    let mut found = Vec::new();
+    for clipped in shapes {
+        walk(&clipped.shape, &mut found);
+    }
+    found.into_iter()
+}
+
+/// Readers of the painted shapes of one kind, in the order of `flat`.
+macro_rules! readers {
+    ($($reader:ident: $kind:ident($shape:ty);)*) => {$(
+        pub(crate) fn $reader(shapes: &[ClippedShape]) -> impl DoubleEndedIterator<Item = &$shape> {
+            flat(shapes).filter_map(|shape| {
+                if let Shape::$kind(shape) = shape { Some(shape) } else { None }
+            })
+        }
+    )*};
+}
+
+readers! {
+    rects: Rect(RectShape);
+    texts: Text(egui::epaint::TextShape);
+    circles: Circle(egui::epaint::CircleShape);
+    paths: Path(egui::epaint::PathShape);
+    meshes: Mesh(std::sync::Arc<egui::Mesh>);
+}
+
+/// The straight lines painted, in the order of `flat`: their ends and stroke.
+pub(crate) fn segments(
+    shapes: &[ClippedShape],
+) -> impl DoubleEndedIterator<Item = (&[Pos2; 2], &egui::Stroke)> {
+    flat(shapes).filter_map(|shape| {
+        if let Shape::LineSegment { points, stroke } = shape {
+            Some((points, stroke))
+        } else {
+            None
+        }
+    })
+}
+
 /// The points of every shape but text painted in `color`, moved so that their box starts at
 /// the origin: one glyph drawn anywhere gives the same points.
 pub(crate) fn outline(shapes: &[ClippedShape], color: Color32) -> Vec<Pos2> {
@@ -179,56 +229,27 @@ pub(crate) fn painted_text<S>(harness: &Harness<'_, S>, text: &str) -> Painted {
 
 /// The fill and stroke of the last rectangle painted exactly over `rect`.
 pub(crate) fn frame_over(shapes: &[ClippedShape], rect: Rect) -> Option<(Color32, egui::Stroke)> {
-    shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let Shape::Rect(frame) = &clipped.shape
-                && frame.rect == rect
-            {
-                Some((frame.fill, frame.stroke))
-            } else {
-                None
-            }
-        })
+    rects(shapes)
+        .filter(|frame| frame.rect == rect)
+        .map(|frame| (frame.fill, frame.stroke))
         .next_back()
 }
 
 /// The stroked rectangles painted in `color`: their outer box and stroke width.
 pub(crate) fn rings_in(shapes: &[ClippedShape], color: Color32) -> Vec<(Rect, f32)> {
-    shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let Shape::Rect(ring) = &clipped.shape
-                && ring.stroke.color == color
-                && ring.stroke.width > 0.0
-            {
-                Some((ring.rect, ring.stroke.width))
-            } else {
-                None
-            }
-        })
+    rects(shapes)
+        .filter(|ring| ring.stroke.color == color && ring.stroke.width > 0.0)
+        .map(|ring| (ring.rect, ring.stroke.width))
         .collect()
 }
 
 /// Every stroked rectangle painted, in any color, also those inside a list of shapes.
 #[cfg(feature = "conversation")]
 pub(crate) fn outlines(shapes: &[ClippedShape]) -> Vec<Rect> {
-    fn walk(shape: &Shape, out: &mut Vec<Rect>) {
-        if let Shape::Vec(inner) = shape {
-            for shape in inner {
-                walk(shape, out);
-            }
-        } else if let Shape::Rect(rect) = shape
-            && rect.stroke.width > 0.0
-        {
-            out.push(rect.rect);
-        }
-    }
-    let mut out = Vec::new();
-    for clipped in shapes {
-        walk(&clipped.shape, &mut out);
-    }
-    out
+    rects(shapes)
+        .filter(|rect| rect.stroke.width > 0.0)
+        .map(|rect| rect.rect)
+        .collect()
 }
 
 /// Where the first run of `text` was painted in the last frame.
@@ -242,63 +263,57 @@ pub(crate) fn assert_painted<S>(harness: &Harness<'_, S>, text: &str) -> Rect {
 
 /// Every rectangle painted, in painting order, inside shape lists too.
 pub(crate) fn painted_rects(shapes: &[ClippedShape]) -> Vec<RectShape> {
-    fn walk(shape: &Shape, found: &mut Vec<RectShape>) {
-        if let Shape::Rect(rect) = shape {
-            found.push(rect.clone());
-        } else if let Shape::Vec(shapes) = shape {
-            for shape in shapes {
-                walk(shape, found);
-            }
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in shapes {
-        walk(&clipped.shape, &mut found);
-    }
-    found
+    rects(shapes).cloned().collect()
 }
 
 /// The boxes of the rectangles filled with `color` in the last frame.
 pub(crate) fn fills_in<S>(harness: &Harness<'_, S>, color: Color32) -> Vec<Rect> {
-    let shapes = harness.output().shapes.iter();
-    shapes
-        .filter_map(|clipped| {
-            if let Shape::Rect(rect) = &clipped.shape
-                && rect.fill == color
-            {
-                Some(rect.rect)
-            } else {
-                None
-            }
-        })
+    rects(&harness.output().shapes)
+        .filter(|rect| rect.fill == color)
+        .map(|rect| rect.rect)
         .collect()
 }
 
 /// The center and radius of the circles filled with `color` in the last frame.
 pub(crate) fn circles_in<S>(harness: &Harness<'_, S>, color: Color32) -> Vec<(Pos2, f32)> {
-    let shapes = harness.output().shapes.iter();
-    shapes
-        .filter_map(|clipped| {
-            if let Shape::Circle(circle) = &clipped.shape
-                && circle.fill == color
-            {
-                Some((circle.center, circle.radius))
-            } else {
-                None
-            }
-        })
+    circles(&harness.output().shapes)
+        .filter(|circle| circle.fill == color)
+        .map(|circle| (circle.center, circle.radius))
         .collect()
 }
 
 /// The ends of the one-pixel lines painted in `color`.
 pub(crate) fn dash_ends_in<S>(harness: &Harness<'_, S>, color: Color32) -> Vec<Pos2> {
-    let mut ends = Vec::new();
+    segments(&harness.output().shapes)
+        .filter(|(_, stroke)| stroke.color == color)
+        .flat_map(|(ends, _)| *ends)
+        .collect()
+}
+
+/// The parts of the painted `text` drawn on a background, its marks, each with that color.
+pub(crate) fn marks_in<S>(harness: &Harness<'_, S>, text: &str) -> Vec<(String, Color32)> {
+    let mut marks = Vec::new();
     for clipped in &harness.output().shapes {
-        if let Shape::LineSegment { points, stroke } = &clipped.shape
-            && stroke.color == color
+        if let Shape::Text(shape) = &clipped.shape
+            && shape.galley.text() == text
         {
-            ends.extend(points);
+            for section in &shape.galley.job.sections {
+                let color = section.format.background;
+                let part = text.get(section.byte_range.start.0..section.byte_range.end.0);
+                if let Some(part) = part.filter(|_| color != Color32::TRANSPARENT) {
+                    marks.push((part.to_owned(), color));
+                }
+            }
         }
     }
-    ends
+    marks
+}
+
+/// The smallest filled rectangle painted around `at`.
+#[cfg(feature = "conversation")]
+pub(crate) fn fill_around<S>(harness: &Harness<'_, S>, at: Pos2) -> Option<(Rect, Color32)> {
+    rects(&harness.output().shapes)
+        .filter(|rect| rect.fill.a() > 0 && rect.rect.contains(at))
+        .map(|rect| (rect.rect, rect.fill))
+        .min_by(|a, b| a.0.area().total_cmp(&b.0.area()))
 }

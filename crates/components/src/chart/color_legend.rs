@@ -1,5 +1,6 @@
 //! A read-only key to a host's numeric colors (RC-CHART-19).
 
+use crate::common::sort::OrderOnce as _;
 use crate::{common::access, layout::length_or};
 use egui::{
     Color32, Mesh, Painter, Pos2, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2,
@@ -42,7 +43,7 @@ fn sorted<T>(pairs: impl IntoIterator<Item = (f32, T)>) -> Vec<(f32, T)> {
         .filter(|(position, _)| position.is_finite())
         .map(|(position, value)| (position.clamp(0.0, 1.0).abs(), value))
         .collect();
-    values.sort_by(|a, b| a.0.total_cmp(&b.0));
+    values.order_by(|a, b| a.0.total_cmp(&b.0));
     values.dedup_by(|a, b| a.0.total_cmp(&b.0).is_eq());
     values
 }

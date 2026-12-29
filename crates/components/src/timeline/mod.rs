@@ -608,12 +608,7 @@ impl<'a> Timeline<'a> {
         // beside the names.
         let mut change = None;
         let mut selection_changed = false;
-        let mut body_ui = ui.new_child(
-            UiBuilder::new()
-                .id_salt(id.with("body"))
-                .max_rect(body)
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        );
+        let mut body_ui = ui.new_child(crate::common::column_in(body).id_salt(id.with("body")));
         let scroll = egui::ScrollArea::both()
             .id_salt(scroll_id)
             .auto_shrink([false, false])
@@ -629,8 +624,8 @@ impl<'a> Timeline<'a> {
                 let from = view.min.x - origin.x;
                 let [major_cells, minor_cells] =
                     [Tier::Major, Tier::Minor].map(|tier| cells_in(tier, from, view.width()));
-                let major_starts: BTreeSet<i64> =
-                    major_cells.iter().map(|cell| cell.start.days()).collect();
+                let starts = major_cells.iter().map(|cell| cell.start.days());
+                let major_starts: BTreeSet<i64> = crate::common::sort::ordered(starts);
                 let grid = minor_cells.iter().map(|cell| {
                     let strong = major_starts.contains(&cell.start.days()) || cell.start < first;
                     (origin.x + cell.x + 0.5, if strong { border } else { soft })
@@ -864,8 +859,7 @@ impl<'a> Timeline<'a> {
             Stroke::new(1.0, border),
         );
         painter.rect_stroke(frame, radius, Stroke::new(1.0, border), StrokeKind::Inside);
-        let label = self.label.clone();
-        response.describe(&|| WidgetInfo::labeled(Role::Group, true, &label));
+        response.describe(&|| WidgetInfo::labeled(Role::Group, true, &self.label));
         members.join(&response);
         crate::common::memory::put_state(ui.ctx(), id, memory);
         TimelineResponse {
@@ -1099,11 +1093,8 @@ fn describe(
         TimelineItemKind::Milestone => strings::timeline_milestone(&days.0.medium()),
         TimelineItemKind::Bar => strings::timeline_dates(&days.0.medium(), &days.1.medium()),
     });
-    if let Some(progress) = item.shown_progress() {
-        parts.push(strings::timeline_progress(&format!(
-            "{:.0}%",
-            progress * 100.0
-        )));
+    if let Some(progress) = table::progress_text(item) {
+        parts.push(strings::timeline_progress(&progress));
     }
     if !before.is_empty() {
         parts.push(strings::timeline_depends_on(&before.join(", ")));

@@ -46,8 +46,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
-      - name: System libraries
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libwayland-dev
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-mutants@27.1.0

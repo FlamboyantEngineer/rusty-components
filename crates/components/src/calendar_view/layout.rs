@@ -173,10 +173,18 @@ pub(crate) struct Segment {
     pub after: bool,
 }
 
-/// The columns of a run of days an event covers, and whether it goes on past either end.
-fn week_span(placed: &Placed, days: &[Date]) -> (usize, usize, bool, bool) {
+/// The bar of an event over a run of days, on the first lane.
+fn segment(placed: &Placed, days: &[Date]) -> Segment {
+    let mut segment = Segment {
+        placed: *placed,
+        column: 0,
+        span: 0,
+        lane: 0,
+        before: false,
+        after: false,
+    };
     let (Some(&first), Some(&last)) = (days.first(), days.last()) else {
-        return (0, 0, false, false);
+        return segment;
     };
     let before = placed.start_day < first;
     let after = placed.end_day > last;
@@ -194,7 +202,9 @@ fn week_span(placed: &Placed, days: &[Date]) -> (usize, usize, bool, bool) {
             .position(|day| *day == placed.end_day)
             .unwrap_or(days.len() - 1)
     };
-    (column, end + 1 - column, before, after)
+    (segment.column, segment.span) = (column, end + 1 - column);
+    (segment.before, segment.after) = (before, after);
+    segment
 }
 
 /// The events of a run of days as bars packed into lanes: each takes the first lane free across
@@ -220,29 +230,24 @@ pub(crate) fn layout_week(
     let segments = shown
         .into_iter()
         .map(|item| {
-            let (column, span, before, after) = week_span(item, days);
+            let mut segment = segment(item, days);
+            let columns = segment.column..segment.column + segment.span;
             let free = lanes
                 .iter()
-                .position(|lane| (column..column + span).all(|at| !flag(lane, at)));
+                .position(|lane| columns.clone().all(|at| !flag(lane, at)));
             let lane = free.unwrap_or_else(|| {
                 lanes.push(vec![false; days.len()]);
                 lanes.len() - 1
             });
             for taken in lanes
                 .get_mut(lane)
-                .and_then(|lane| lane.get_mut(column..column + span))
+                .and_then(|lane| lane.get_mut(columns))
                 .unwrap_or_default()
             {
                 *taken = true;
             }
-            Segment {
-                placed: *item,
-                column,
-                span,
-                lane,
-                before,
-                after,
-            }
+            segment.lane = lane;
+            segment
         })
         .collect();
     (segments, lanes.len())
@@ -254,15 +259,7 @@ pub(crate) fn preview_segment(days: &[Date], placed: &Placed, spans_only: bool) 
     if (spans_only && !placed.span) || placed.start_day > last || placed.end_day < first {
         return None;
     }
-    let (column, span, before, after) = week_span(placed, days);
-    Some(Segment {
-        placed: *placed,
-        column,
-        span,
-        lane: 0,
-        before,
-        after,
-    })
+    Some(segment(placed, days))
 }
 
 /// The segments covering a column.

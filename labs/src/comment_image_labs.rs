@@ -4,11 +4,12 @@
 
 use egui::Ui;
 use rusty_components::{
-    Checkbox, CommentAuthor, CommentComposer, CommentComposerImagesResponse, CommentFormat,
-    CommentImageData, CommentImageSize, CommentThread, ImageUpload, ImageUploadStatus,
-    ReplyOptions, ThreadComment, ThreadComposerKey, pending_image_source, serialize_comment_image,
+    Checkbox, CommentComposer, CommentComposerImagesResponse, CommentFormat, CommentImageData,
+    CommentImageSize, CommentThread, ImageUpload, ImageUploadStatus, ReplyOptions, ThreadComment,
+    ThreadComposerKey, pending_image_source, serialize_comment_image,
 };
 
+use crate::conversation_labs::{NOW, person};
 use crate::{
     collection_labs::install_lab_images,
     section::{caption, section},
@@ -175,10 +176,6 @@ pub fn composer_images(ui: &mut Ui, state: &mut ImageLabState) {
     );
 }
 
-fn author(name: &str) -> CommentAuthor {
-    CommentAuthor::new(name)
-}
-
 /// The comment thread lab's image section.
 pub fn thread_images(ui: &mut Ui, state: &mut ImageLabState) {
     install_lab_images(ui.ctx());
@@ -192,7 +189,7 @@ pub fn thread_images(ui: &mut Ui, state: &mut ImageLabState) {
             let mut comments = vec![
                 ThreadComment::new(
                     "i1",
-                    author("Ana Lopez"),
+                    person("Ana Lopez"),
                     format!(
                         "Three takes on the hills:\n{} {} {}\nWhich one reads best?",
                         token("scene:0", "First take", None),
@@ -203,7 +200,7 @@ pub fn thread_images(ui: &mut Ui, state: &mut ImageLabState) {
                 .time("2025-12-15T09:00:00Z"),
                 ThreadComment::new(
                     "i2",
-                    author("Ben Okafor"),
+                    person("Ben Okafor"),
                     format!(
                         "The second, marked {} here. A close-up:\n{}\nAnd the full frame:\n{}",
                         token("badge:2", "Marker", None),
@@ -214,7 +211,7 @@ pub fn thread_images(ui: &mut Ui, state: &mut ImageLabState) {
                 .time("2025-12-15T09:30:00Z"),
                 ThreadComment::new(
                     "i3",
-                    author("Chloe Martin"),
+                    person("Chloe Martin"),
                     format!(
                         "**Agreed.** Notes:\n\n- warmer sky\n- {} for scale\n\n{}",
                         token("badge:1", "Scale badge", None),
@@ -232,7 +229,7 @@ pub fn thread_images(ui: &mut Ui, state: &mut ImageLabState) {
             let uploads = state.uploads();
             let mut thread = CommentThread::new("lab-images-thread", &comments)
                 .quote("The hills at dawn")
-                .now(1_765_800_000.0)
+                .now(NOW)
                 .images(&resolve)
                 .uploads(&uploads)
                 .reply(ReplyOptions::default())
@@ -252,7 +249,7 @@ pub fn thread_images(ui: &mut Ui, state: &mut ImageLabState) {
                 let id = format!("r{}", state.replies.len());
                 state
                     .replies
-                    .push(ThreadComment::new(id, author("You"), text).editable(true, true));
+                    .push(ThreadComment::new(id, person("You"), text).editable(true, true));
             }
             if let Some((id, text)) = shown.edited
                 && let Some(reply) = state.replies.iter_mut().find(|r| r.id == id)

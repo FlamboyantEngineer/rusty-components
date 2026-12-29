@@ -10,7 +10,7 @@ use rusty_components::{
 
 use super::agent::{ScriptedAgent, answer_script};
 use super::{
-    ChatLab, LAB_NOW, PLANNER, READER, assistant_people, reasoning_part, text_message, tool_part,
+    ChatLab, LAB_NOW, PLANNER, READER, assistant_people, reasoning_part, text_message, tool_call,
 };
 use crate::section::{caption, cycled, section};
 
@@ -65,16 +65,14 @@ fn display_messages() -> Vec<ChatMessageData> {
         snippet: Some("The gardens open at nine every day except Monday.".to_owned()),
         ..ChatSource::new("Castle gardens opening hours").url("https://example.com/castle/gardens")
     };
-    let ChatPart::ToolCall(mut search) = tool_part(
+    let mut search = tool_call(
         "display-4-search",
         "search_places",
         Some("Searched cafes near the castle"),
         None,
         ChatToolKind::Search,
         ToolCallStatus::Succeeded,
-    ) else {
-        unreachable!("tool_part makes a tool call")
-    };
+    );
     search.call.args = Some(r#"{"near":"Castle square","type":"cafe"}"#.to_owned());
     search.call.result = Some(r#"{"count":3}"#.to_owned());
     let sources = |source: ChatSource| {
@@ -260,7 +258,7 @@ fn long_message(index: usize) -> ChatMessageData {
     for call in 0..3 + index % 4 {
         let (name, kind) = *cycled(&LONG_TOOLS, index + call);
         let failed = (index + call).is_multiple_of(11);
-        let ChatPart::ToolCall(mut part) = tool_part(
+        let mut part = tool_call(
             &format!("long-{index}-call-{call}"),
             name,
             None,
@@ -271,9 +269,7 @@ fn long_message(index: usize) -> ChatMessageData {
             } else {
                 ToolCallStatus::Succeeded
             },
-        ) else {
-            unreachable!("tool_part makes a tool call")
-        };
+        );
         part.call.error = failed.then(|| "The page did not answer.".to_owned());
         part.call.duration_ms = Some(300 + ((index * 37 + call * 91) % 4000) as u64);
         part.call.args = Some(format!(

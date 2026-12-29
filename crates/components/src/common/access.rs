@@ -69,6 +69,19 @@ pub fn accesskit_node(ctx: &Context, id: Id, write: &mut dyn FnMut(&mut accesski
     ctx.accesskit_node_builder(id, |node| write(node));
 }
 
+/// Gives the node `id` its role and its accessible name.
+pub(crate) fn name_node(ctx: &Context, id: Id, role: accesskit::Role, label: &str) {
+    accesskit_node(ctx, id, &mut |node| {
+        node.set_role(role);
+        node.set_label(label);
+    });
+}
+
+/// Describes the node `id`.
+pub(crate) fn describe_node(ctx: &Context, id: Id, description: &str) {
+    accesskit_node(ctx, id, &mut |node| node.set_description(description));
+}
+
 /// `aria-level`, which counts from 1, on a node, where accesskit counts from 0.
 pub(crate) fn set_level(node: &mut accesskit::Node, level: usize) {
     node.set_level(level.saturating_sub(1));
@@ -136,6 +149,11 @@ pub(crate) fn asked_open(ctx: &Context, id: Id) -> Option<bool> {
     asked
 }
 
+/// Whether assistive technology asks for the focus on `id` this frame. Leaves the request.
+pub(crate) fn asked_focus(ui: &Ui, id: Id) -> bool {
+    ui.input(|input| input.has_accesskit_action_request(id, accesskit::Action::Focus))
+}
+
 /// The nodes a `Ui` adds from here on, to put into the node of the container they belong to
 /// (RC-FOCUS-2.3). egui hangs a widget's node under the `Ui` that drew it, so a group, a table or
 /// a list that is a widget of its own would stand empty beside its members.
@@ -199,7 +217,7 @@ impl Members {
 /// node around it (RC-FOCUS-2.5).
 pub(crate) fn nest(ui: &Ui, pairs: &[(Id, Id)]) {
     let moved: std::collections::BTreeSet<accesskit::NodeId> =
-        pairs.iter().map(|(item, _)| item.accesskit_id()).collect();
+        super::sort::ordered(pairs.iter().map(|(item, _)| item.accesskit_id()));
     if moved.is_empty() {
         return;
     }

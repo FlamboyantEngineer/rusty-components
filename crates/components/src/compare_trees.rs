@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::diff::{DiffKind, diff_sequences};
+use crate::diff::{DiffKind, diff_ranges, hunk_items};
 
 /// A node of a compared hierarchy.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -213,9 +213,14 @@ fn align<'a>(
             .map(|node| node.id.as_str())
             .collect::<Vec<_>>()
     };
-    diff_sequences(&ids(left), &ids(right))
+    let (left, right) = (ids(left), ids(right));
+    diff_ranges(&left, &right)
         .into_iter()
-        .flat_map(|hunk| hunk.items.into_iter().map(move |id| (hunk.kind, id)))
+        .flat_map(|hunk| {
+            let kind = hunk.0;
+            let ids = hunk_items(hunk, &left, &right).iter();
+            ids.map(move |id| (kind, *id))
+        })
         .collect()
 }
 

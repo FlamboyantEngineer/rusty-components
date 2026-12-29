@@ -9,7 +9,7 @@ use rusty_components::{
     SelectionMode, Size, Switch, Tone, Variant,
 };
 
-use crate::section::{log, row, section};
+use crate::section::{listed, log, row, section};
 
 /// What the list labs keep between frames.
 #[derive(Debug)]
@@ -253,8 +253,8 @@ pub fn list_view(ui: &mut Ui, state: &mut ListState) {
                 .divided(true)
                 .show(ui, &entries, &mut state.checked, |_, _| ());
             if response.selection_changed {
-                let keys: Vec<&str> = state.checked.iter().map(String::as_str).collect();
-                log(ui, format!("list view: selected {}", keys.join(", ")));
+                let keys = listed(&state.checked, "");
+                log(ui, format!("list view: selected {keys}"));
             }
         },
     );

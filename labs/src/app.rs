@@ -528,13 +528,14 @@ mod tests {
         use egui_kittest::kittest::Queryable as _;
 
         for flavor in Flavor::ALL {
+            let mut harness = labs(Lab::Link, vec2(360.0, 500.0));
+            if let Some(app) = harness.state_mut() {
+                app.options.flavor = flavor;
+            }
+            rusty_components::theme::set_flavor(&harness.ctx, flavor);
             for width in (360..=1100_u16).step_by(20) {
                 let window = vec2(f32::from(width), 500.0);
-                let mut harness = labs(Lab::Link, window);
-                if let Some(app) = harness.state_mut() {
-                    app.options.flavor = flavor;
-                }
-                rusty_components::theme::set_flavor(&harness.ctx, flavor);
+                harness.set_size(window);
                 harness.run_steps(4);
                 let parts: Vec<(&str, egui::Rect)> = vec![
                     (
@@ -714,8 +715,8 @@ mod tests {
     fn every_lab_opens_at_the_top_of_its_page() {
         use egui_kittest::Harness;
 
-        let mut scrolled = Vec::new();
-        for &lab in Lab::ALL {
+        /// `lab` and how far down its page opens, unless at the top.
+        fn scrolled(lab: Lab) -> Option<(&'static str, f32)> {
             let mut harness = Harness::builder()
                 .with_size(vec2(1280.0, 800.0))
                 // Some samples hold bare egui controls, which have no name.
@@ -735,14 +736,26 @@ mod tests {
                 .state()
                 .as_ref()
                 .map_or(0.0, |app| app.outline.offset);
-            if offset != 0.0 {
-                scrolled.push((lab.id(), offset));
-            }
             // No sample of the chat lab opens with the keyboard in its composer.
             if lab == Lab::Chat {
                 assert_eq!(harness.ctx.memory(egui::Memory::focused), None);
             }
+            (offset != 0.0).then(|| (lab.id(), offset))
         }
+
+        let threads = std::thread::available_parallelism().map_or(1, usize::from);
+        let found = std::sync::Mutex::new(Vec::new());
+        std::thread::scope(|scope| {
+            for first in 0..threads {
+                let part = Lab::ALL.iter().skip(first).step_by(threads);
+                let found = &found;
+                scope.spawn(move || {
+                    let scrolled = part.filter_map(|&lab| scrolled(lab)).collect::<Vec<_>>();
+                    found.lock().expect("no lab panics").extend(scrolled);
+                });
+            }
+        });
+        let scrolled = found.into_inner().expect("no lab panics");
         assert!(scrolled.is_empty(), "{scrolled:#?}");
     }
 

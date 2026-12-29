@@ -6,7 +6,7 @@ use crate::common::{
     setters,
 };
 use egui::{
-    Align2, Area, Id, Margin, Order, Rect, Response, Sense, Stroke, Ui, UiBuilder,
+    Area, Id, Margin, Order, Rect, Response, Sense, Ui,
     accesskit::{Live, Role},
     vec2,
 };
@@ -95,80 +95,72 @@ impl egui::Widget for LoadingCard {
         // `.ui-loading-card`: min(100%, 400px) wide, padding 16px, 8 px gaps.
         let width = ui.available_width().min(CARD_WIDTH);
         let small = theme.font(tokens.font_size_sm, Weight::Regular);
-        let inner = egui::Frame::new()
-            .fill(theme.raised())
-            .stroke(Stroke::new(1.0, theme.border()))
-            .corner_radius(rusty_theme::radius(tokens.radius))
-            .shadow(rusty_theme::shadow(&theme))
-            .inner_margin(Margin::same(16))
-            .show(ui, |ui| {
-                // `box-sizing: border-box`: the 16 px padding and the 1 px border are inside the
-                // width.
-                ui.set_width((width - 34.0).max(0.0));
-                ui.spacing_mut().item_spacing.y = 8.0;
-                // The rows are as tall as their text, not as a control.
-                ui.spacing_mut().interact_size.y = 0.0;
+        let corner = rusty_theme::radius(tokens.radius);
+        let inner = crate::common::raised_frame(&theme, corner, Margin::same(16)).show(ui, |ui| {
+            // `box-sizing: border-box`: the 16 px padding and the 1 px border are inside the
+            // width.
+            ui.set_width((width - 34.0).max(0.0));
+            ui.spacing_mut().item_spacing.y = 8.0;
+            // The rows are as tall as their text, not as a control.
+            ui.spacing_mut().interact_size.y = 0.0;
+            ui.horizontal(|ui| {
+                ui.label(
+                    crate::common::rich(
+                        &theme,
+                        &self.label,
+                        theme.font(tokens.font_size, Weight::Strong),
+                    )
+                    .color(theme.text()),
+                );
+                if let Some(value) = self.progress {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            crate::common::rich(
+                                &theme,
+                                format!("{}%", (value * 100.0).round()),
+                                small.clone(),
+                            )
+                            .color(theme.muted()),
+                        );
+                    });
+                }
+            });
+            let bar = match self.progress {
+                Some(value) => ProgressBar::new(value),
+                None => ProgressBar::indeterminate(),
+            };
+            let name = self
+                .progress_label
+                .clone()
+                .unwrap_or_else(|| self.label.clone());
+            // `showValueLabel={false}`: the overlay's label already says what is loading.
+            let bar = ui.add(bar.size(Size::Md).show_value(false));
+            info_labeled(&bar, Role::ProgressIndicator, true, &name);
+            if let Some(description) = &self.description {
+                crate::common::muted_text(ui, description, tokens.font_size);
+            }
+            let step = self.step_text();
+            if self.hint.is_some() || step.is_some() {
                 ui.horizontal(|ui| {
-                    ui.label(
-                        crate::common::rich(
-                            &theme,
-                            &self.label,
-                            theme.font(tokens.font_size, Weight::Strong),
-                        )
-                        .color(theme.text()),
-                    );
-                    if let Some(value) = self.progress {
+                    if let Some(hint) = &self.hint {
+                        let reserve = if step.is_some() { 64.0 } else { 0.0 };
+                        let room = (ui.available_width() - reserve).max(0.0);
+                        let line = ui.fonts_mut(|fonts| fonts.row_height(&small));
+                        ui.allocate_ui(vec2(room, line), |ui| {
+                            crate::common::text_cut(ui, hint, small.clone(), theme.muted());
+                        });
+                    }
+                    if let Some(step) = &step {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.label(
-                                crate::common::rich(
-                                    &theme,
-                                    format!("{}%", (value * 100.0).round()),
-                                    small.clone(),
-                                )
-                                .color(theme.muted()),
+                                crate::common::rich(&theme, step, small.clone())
+                                    .color(theme.muted()),
                             );
                         });
                     }
                 });
-                let bar = match self.progress {
-                    Some(value) => ProgressBar::new(value),
-                    None => ProgressBar::indeterminate(),
-                };
-                let name = self
-                    .progress_label
-                    .clone()
-                    .unwrap_or_else(|| self.label.clone());
-                // `showValueLabel={false}`: the overlay's label already says what is loading.
-                let bar = ui.add(bar.size(Size::Md).show_value(false));
-                info_labeled(&bar, Role::ProgressIndicator, true, &name);
-                if let Some(description) = &self.description {
-                    crate::common::muted_text(ui, description, tokens.font_size);
-                }
-                let step = self.step_text();
-                if self.hint.is_some() || step.is_some() {
-                    ui.horizontal(|ui| {
-                        if let Some(hint) = &self.hint {
-                            let reserve = if step.is_some() { 64.0 } else { 0.0 };
-                            let room = (ui.available_width() - reserve).max(0.0);
-                            let line = ui.fonts_mut(|fonts| fonts.row_height(&small));
-                            ui.allocate_ui(vec2(room, line), |ui| {
-                                crate::common::text_cut(ui, hint, small.clone(), theme.muted());
-                            });
-                        }
-                        if let Some(step) = &step {
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    ui.label(
-                                        crate::common::rich(&theme, step, small.clone())
-                                            .color(theme.muted()),
-                                    );
-                                },
-                            );
-                        }
-                    });
-                }
-            });
+            }
+        });
         let response = inner.response;
         // A polite status whose label and description are the announcement (RC-LOADING-1.4).
         let announcement = match &self.description {
@@ -218,13 +210,11 @@ pub fn loading_overlay(
     let size = card_size(ui, id, rect.width());
     let at = Rect::from_center_size(rect.center(), size);
     let mut child = ui.new_child(
-        UiBuilder::new()
-            .id_salt(id.with("card"))
-            .max_rect(Rect::from_min_size(
-                at.min,
-                vec2((rect.width() - 32.0).clamp(0.0, CARD_WIDTH), rect.height()),
-            ))
-            .layout(egui::Layout::top_down(egui::Align::Min)),
+        crate::common::column_in(Rect::from_min_size(
+            at.min,
+            vec2((rect.width() - 32.0).clamp(0.0, CARD_WIDTH), rect.height()),
+        ))
+        .id_salt(id.with("card")),
     );
     child.set_opacity(opacity);
     let response = child.add(card.clone());
@@ -309,8 +299,7 @@ impl LoadingRegion {
         if let Some(since) = since
             && !blocking
         {
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_secs_f64(since + delay - now));
+            crate::common::repaint_after_seconds(ui.ctx(), since + delay - now);
         }
         let theme = Theme::of(ui);
         // `.ui-loading-overlay { transition: opacity var(--ref-duration) }`.
@@ -346,9 +335,7 @@ impl LoadingRegion {
                 let area = Area::new(id.with("fullscreen"))
                     .order(Order::Foreground)
                     .fixed_pos(screen.min)
-                    .pivot(Align2::LEFT_TOP)
-                    .constrain(false)
-                    .interactable(true);
+                    .constrain(false);
                 super::trap_focus(ui.ctx(), area.layer());
                 // The whole window shows blurred under it, whatever is painted later this pass.
                 super::backdrop::blur_below(

@@ -218,7 +218,7 @@ impl Bar {
             let mut controls = Vec::new();
             let widgets = viewport.this_pass.widgets.get_layer(self.layer);
             for (index, widget) in widgets.enumerate() {
-                if !widget.enabled || !widget.sense.is_focusable() {
+                if !super::reveal::takes_focus(widget) {
                     continue;
                 }
                 if index < self.start {

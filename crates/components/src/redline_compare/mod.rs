@@ -17,7 +17,11 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
-use crate::common::{access::accesskit_node, setters};
+use crate::common::{
+    access::{accesskit_node, name_node},
+    setters,
+};
+use crate::diff::DiffKind;
 use crate::{
     Button, Glyph, Variant,
     common::{focus_visible, memory::memo, paint_focus_inset},
@@ -30,7 +34,7 @@ use crate::{
     safe_url::{DEFAULT_URL_SCHEMES, is_openable_url},
     strings,
 };
-use text::{RedlineSide, RedlineWords, WordChange, redline_words, side_block};
+use text::{RedlineSide, RedlineWords, redline_words, side_block};
 
 /// How a redline compare lays its rows out (`layout`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -206,20 +210,14 @@ impl<'a> RedlineCompare<'a> {
             .corner_radius(rusty_theme::radius(tokens.radius))
             .show(ui, |ui| {
                 // RC-REDLINE-COMPARE-4.1: the root is a group holding its parts.
-                accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                    node.set_role(Role::Group);
-                    node.set_label(label.clone());
-                });
+                name_node(ui.ctx(), ui.unique_id(), Role::Group, &label);
                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                 ui.set_width(ui.available_width());
                 let index = state
                     .current
                     .as_deref()
                     .and_then(|current| changes.iter().position(|key| *key == current));
-                let can_move = [
-                    index.is_some_and(|index| index > 0),
-                    index.map_or(!changes.is_empty(), |index| index + 1 < changes.len()),
-                ];
+                let can_move = Step::enabled(index, changes.len());
                 if let Some(pressed) = Self::header(
                     ui,
                     &theme,
@@ -229,17 +227,10 @@ impl<'a> RedlineCompare<'a> {
                 ) {
                     step = Some(pressed);
                 }
-                if let Some(step) = step {
-                    let target = match (step, index) {
-                        (Step::Next, None) => changes.first(),
-                        (Step::Next, Some(index)) => changes.get(index + 1),
-                        (Step::Previous, Some(index)) if index > 0 => changes.get(index - 1),
-                        (Step::Previous, _) => None,
-                    };
-                    if let Some(target) = target {
-                        state.current = Some((*target).to_owned());
-                        state.focus = Some((*target).to_owned());
-                    }
+                let target = step.and_then(|step| step.target(index, changes.len()));
+                if let Some(target) = target.and_then(|at| changes.get(at)) {
+                    state.current = Some((*target).to_owned());
+                    state.focus = Some((*target).to_owned());
                 }
                 if self.layout == RedlineCompareLayout::Split {
                     self.columns(ui, &theme);
@@ -525,10 +516,8 @@ impl<'a> RedlineCompare<'a> {
             Sense::hover()
         };
         let mut child = ui.new_child(
-            UiBuilder::new()
+            crate::common::column_in(Rect::from_min_size(pos2(left, top), vec2(width, 100_000.0)))
                 .scope_id(context.row_id)
-                .max_rect(Rect::from_min_size(pos2(left, top), vec2(width, 100_000.0)))
-                .layout(Layout::top_down(Align::Min))
                 .sense(sense)
                 .accessibility_role(Role::ListItem)
                 .accessibility_label(label),
@@ -550,7 +539,7 @@ impl<'a> RedlineCompare<'a> {
         for (index, (side, &(x0, x1))) in sides.iter().zip(&ranges).enumerate() {
             match side_block(row, *side) {
                 Some(block) => {
-                    let words = redline_words(row, *side);
+                    let words = redline_words(row, block, *side);
                     let link_id = context.row_id.with(("cell", index));
                     let height = paint_block(
                         &mut child,
@@ -892,17 +881,17 @@ fn block_job(
             }
             // `.ui-redline-compare__mark[data-mark='link'] { color: var(--ref-accent-ink) }`,
             // except on a changed word's tint.
-            if link.is_some() && word.change == WordChange::Equal {
+            if link.is_some() && word.change == DiffKind::Equal {
                 format.color = theme.accent_ink();
                 format.underline = Stroke::new(1.0, theme.accent_ink());
             }
             match word.change {
-                WordChange::Equal => {}
-                WordChange::Added => {
+                DiffKind::Equal => {}
+                DiffKind::Insert => {
                     format.background = theme.tint(tokens.success.color(), tokens.tint);
                     format.underline = Stroke::new(1.0, tokens.success.color());
                 }
-                WordChange::Removed => {
+                DiffKind::Delete => {
                     format.background = theme.tint(tokens.danger.color(), tokens.tint);
                     format.strikethrough = Stroke::new(1.0, tokens.danger.color());
                 }

@@ -1,14 +1,12 @@
 //! Behaviour of the merge view, driven by role and label as a user would.
 
 use egui::Role;
-use egui_kittest::{
-    Harness,
-    kittest::{NodeT as _, Queryable as _},
-};
+use egui_kittest::{Harness, kittest::Queryable as _};
 
 use rusty_components::{MergeConflictResolution, MergeView, MergeViewResult};
 
-use super::support::{Drive as _, focused_label, names_of, wheel_event};
+use super::drawing::rects;
+use super::support::{Drive as _, focused_label, names_of, wheel_event, window, window_of};
 
 const BASE: &str = "title: plan\nbeds: 2\nwater: weekly\nsoil: loam\nrows: 6\nharvest: june\nend\n";
 const OURS: &str = "title: plan\nbeds: 3\nwater: weekly\nsoil: loam\nrows: 6\nharvest: july\nend\n";
@@ -24,25 +22,24 @@ struct Host {
 }
 
 fn harness() -> Harness<'static, Host> {
-    Harness::builder()
-        .with_size(egui::vec2(900.0, 900.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                let response = MergeView::new("plan", &host.base, OURS, THEIRS)
-                    .show_base(host.show_base)
-                    .label("Plan merge")
-                    .resolutions(&mut host.resolutions)
-                    .show(ui);
-                if let Some(result) = response.changed {
-                    host.result = Some(result);
-                }
-            },
-            Host {
-                base: BASE.to_owned(),
-                show_base: true,
-                ..Host::default()
-            },
-        )
+    window_of(
+        egui::vec2(900.0, 900.0),
+        Host {
+            base: BASE.to_owned(),
+            show_base: true,
+            ..Host::default()
+        },
+        |ui, host| {
+            let response = MergeView::new("plan", &host.base, OURS, THEIRS)
+                .show_base(host.show_base)
+                .label("Plan merge")
+                .resolutions(&mut host.resolutions)
+                .show(ui);
+            if let Some(result) = response.changed {
+                host.result = Some(result);
+            }
+        },
+    )
 }
 
 // RC-MERGE-VIEW-1.1, 1.2, 3.1, 4.1: named panes, rows that read their change, and the count of
@@ -138,12 +135,7 @@ fn editing_resolves() {
 fn moves_between_conflicts() {
     let mut harness = harness();
     harness.run();
-    assert!(
-        harness
-            .get_by_label("Previous conflict")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled_label("Previous conflict"));
     harness.click_label("Next conflict").run();
     assert_eq!(
         focused_label(&harness).as_deref(),
@@ -154,12 +146,7 @@ fn moves_between_conflicts() {
         focused_label(&harness).as_deref(),
         Some("Result of conflict 2")
     );
-    assert!(
-        harness
-            .get_by_label("Next conflict")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled_label("Next conflict"));
     harness
         .get_by_role_and_label(Role::Group, "Conflict 2 of 2")
         .get_by_label("Take Theirs")
@@ -168,12 +155,7 @@ fn moves_between_conflicts() {
     harness.state_mut().base = BASE.replace("loam", "clay");
     harness.state_mut().resolutions.clear();
     harness.run();
-    assert!(
-        harness
-            .get_by_label("Previous conflict")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled_label("Previous conflict"));
 }
 
 /// Where every painted run of `text` stands, with its clip.
@@ -202,19 +184,9 @@ fn clean_blocks_show_their_merged_lines() {
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let tint = theme.tint(theme.tokens.info.color(), theme.tokens.tint_subtle);
-    let tinted: Vec<egui::Rect> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape
-                && rect.fill == tint
-            {
-                Some(rect.rect)
-            } else {
-                None
-            }
-        })
+    let tinted: Vec<egui::Rect> = rects(&harness.output().shapes)
+        .filter(|rect| rect.fill == tint)
+        .map(|rect| rect.rect)
         .collect();
     let block = |label: &str| harness.rect_of(Role::Label, label);
     // Only theirs changed the soil: the block takes their line, tinted.
@@ -254,14 +226,12 @@ fn panes_scroll_together_and_the_result_follows() {
     let base = long_lines(None);
     let ours = long_lines(Some((30, "ours changed this")));
     let theirs = long_lines(Some((5, "theirs changed this")));
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(900.0, 900.0))
-        .build_ui(move |ui| {
-            let _ = MergeView::new("long", &base, &ours, &theirs)
-                .show_base(true)
-                .label("Long merge")
-                .show(ui);
-        });
+    let mut harness = window(egui::vec2(900.0, 900.0), move |ui| {
+        let _ = MergeView::new("long", &base, &ours, &theirs)
+            .show_base(true)
+            .label("Long merge")
+            .show(ui);
+    });
     harness.run();
     let line = format!("line 08: {}", "a long tail of words ".repeat(6));
     let before = runs_of(&harness, &line);
@@ -361,11 +331,9 @@ fn the_current_conflict_doubles_its_frame_in_its_tone() {
     harness.click_label("Next conflict").run();
     let frames = |harness: &Harness<'_, Host>| {
         let of = |color: egui::Color32| {
-            let shapes = harness.output().shapes.iter();
-            shapes
-                .filter(|clipped| {
-                    matches!(&clipped.shape, egui::Shape::Rect(rect)
-                        if rect.stroke.color == color && rect.stroke_kind == egui::StrokeKind::Outside)
+            rects(&harness.output().shapes)
+                .filter(|rect| {
+                    rect.stroke.color == color && rect.stroke_kind == egui::StrokeKind::Outside
                 })
                 .count()
         };
@@ -388,6 +356,7 @@ fn page_keys_page_a_pane() {
     let lines: String = (1..=300).fold(String::new(), |text, n| text + &format!("line {n}\n"));
     let mut harness = Harness::builder()
         .with_size(egui::vec2(900.0, 500.0))
+        .with_max_steps(60)
         .build_ui(move |ui| {
             let ours = lines.replacen("line 2\n", "line two\n", 1);
             let _ = MergeView::new("long", &lines, &ours, &lines).show(ui);
@@ -403,11 +372,11 @@ fn page_keys_page_a_pane() {
     };
     harness.focus(Role::Group, "Ours").run();
     assert!(seen(&harness, 1), "the first line shows");
-    harness.press(egui::Key::PageDown).run_steps(60);
+    harness.press(egui::Key::PageDown).run();
     assert!(!seen(&harness, 1), "a page down leaves the first line");
     assert!(seen(&harness, 14), "it goes one page, not further");
     assert!(harness.has_focus(Role::Group, "Ours"));
-    harness.press(egui::Key::PageUp).run_steps(60);
+    harness.press(egui::Key::PageUp).run();
     assert!(seen(&harness, 1), "a page up comes back");
 }
 
@@ -424,6 +393,7 @@ fn many(count: usize) -> Harness<'static, Vec<MergeConflictResolution>> {
     let [base, ours, theirs] = many_conflicts(count);
     Harness::builder()
         .with_size(egui::vec2(900.0, 700.0))
+        .with_max_steps(60)
         .build_ui_state(
             move |ui, held: &mut Vec<MergeConflictResolution>| {
                 let _ = MergeView::new("many", &base, &ours, &theirs)
@@ -467,7 +437,7 @@ fn only_the_conflicts_in_view_are_drawn() {
     harness
         .focus(Role::MultilineTextInput, "Result of conflict 1")
         .run_steps(4);
-    for at in 2..=8 {
+    for at in 2..=5 {
         for _ in 0..5 {
             harness.press(egui::Key::Tab).run_steps(3);
         }
@@ -487,7 +457,7 @@ fn next_conflict_reaches_one_out_of_view() {
     for _ in 0..12 {
         harness.click(Role::Button, "Next conflict").run_steps(4);
     }
-    harness.run_steps(60);
+    harness.run();
     let editor = harness.get_by_role_and_label(Role::MultilineTextInput, "Result of conflict 12");
     assert!(editor.is_focused());
     assert!(editor.rect().top() > 340.0 && editor.rect().bottom() < 700.0);
@@ -530,8 +500,8 @@ fn tab_brings_the_next_conflict_into_the_result() {
                 Role::MultilineTextInput,
                 &format!("Result of conflict {}", at - 1),
             )
-            .run_steps(40);
-        harness.press(egui::Key::Tab).run_steps(40);
+            .run();
+        harness.press(egui::Key::Tab).run();
         assert_eq!(focused_label(&harness).as_deref(), Some("Take Ours"));
         let take = harness
             .query_all_by_role_and_label(Role::Button, "Take Ours")

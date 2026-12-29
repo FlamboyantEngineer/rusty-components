@@ -8,7 +8,7 @@ mod stack;
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 
-use egui::{Align, Galley, IdSalt, Layout, Pos2, Rect, Response, Sense, Ui, UiBuilder, pos2, vec2};
+use egui::{Galley, IdSalt, Pos2, Rect, Response, Sense, Ui, pos2, vec2};
 use rusty_theme::Theme;
 
 use crate::common::memory;
@@ -106,22 +106,8 @@ impl AnnotationTargets {
         galley: &Galley,
         chars: Range<usize>,
     ) {
-        let mut start = 0;
-        for row in &galley.rows {
-            let count = row.char_count_including_newline().0;
-            let glyphs = row.char_count_excluding_newline().0;
-            let from = chars.start.max(start) - start;
-            let to = chars.end.min(start + glyphs).saturating_sub(start);
-            if from < to {
-                let x0 = row.x_offset(egui::epaint::text::CharIndex(from));
-                let x1 = row.x_offset(egui::epaint::text::CharIndex(to));
-                let rect = Rect::from_min_max(
-                    galley_pos + vec2(row.pos.x + x0, row.min_y()),
-                    galley_pos + vec2(row.pos.x + x1, row.max_y()),
-                );
-                self.mark(ui, target, rect);
-            }
-            start += count;
+        for rect in crate::token_text::row_rects(galley, &chars) {
+            self.mark(ui, target, rect.translate(galley_pos.to_vec2()));
         }
     }
 }
@@ -291,12 +277,8 @@ impl<'a> AnnotationLayer<'a> {
         };
         let content_rect =
             Rect::from_min_size(top_left, vec2(content_width, ui.available_height()));
-        let mut content_ui = ui.new_child(
-            UiBuilder::new()
-                .id_salt("annotation-content")
-                .max_rect(content_rect)
-                .layout(Layout::top_down(Align::Min)),
-        );
+        let mut content_ui =
+            ui.new_child(crate::common::column_in(content_rect).id_salt("annotation-content"));
         content_ui.set_width(content_width);
         let inner = content(&mut content_ui, &mut targets);
         let content_height = content_ui.min_rect().height();

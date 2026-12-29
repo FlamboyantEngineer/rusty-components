@@ -541,7 +541,7 @@ fn draw_block(ui: &mut Ui, context: &mut Context<'_, '_>, block: &MarkdownBlock,
             let node = text.unwrap_or_else(|| response.clone());
             // The label is built only when the accessibility tree asks for it.
             node.describe(&|| {
-                let label = restore_pill_text(markdown_plain_text(children), &context.pills);
+                let label = words(children, &context.pills);
                 WidgetInfo::labeled(Role::Heading, true, label)
             });
             let level = usize::from(*level);
@@ -569,8 +569,7 @@ fn draw_block(ui: &mut Ui, context: &mut Context<'_, '_>, block: &MarkdownBlock,
                 Role::Paragraph
             };
             text.unwrap_or(response).describe(&|| {
-                let label = restore_pill_text(markdown_plain_text(children), &context.pills)
-                    .replace('\n', " ");
+                let label = words(children, &context.pills).replace('\n', " ");
                 WidgetInfo::labeled(role, true, label)
             });
         }
@@ -581,13 +580,11 @@ fn draw_block(ui: &mut Ui, context: &mut Context<'_, '_>, block: &MarkdownBlock,
             let left = ui.max_rect().left();
             let width = ui.available_width();
             let mut child = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(Rect::from_min_size(
-                        pos2(left + 15.0, top),
-                        vec2((width - 15.0).max(16.0), 1.0e5),
-                    ))
-                    .layout(Layout::top_down(Align::Min))
-                    .accessibility_role(Role::Blockquote),
+                crate::common::column_in(Rect::from_min_size(
+                    pos2(left + 15.0, top),
+                    vec2((width - 15.0).max(16.0), 1.0e5),
+                ))
+                .accessibility_role(Role::Blockquote),
             );
             child.spacing_mut().item_spacing = vec2(0.0, 0.0);
             child.style_mut().visuals.override_text_color = Some(theme.muted());
@@ -675,9 +672,7 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
     let width = ui.available_width();
     let top = ui.cursor().min.y;
     let mut list_ui = ui.new_child(
-        UiBuilder::new()
-            .max_rect(Rect::from_min_size(pos2(left, top), vec2(width, 1.0e5)))
-            .layout(Layout::top_down(Align::Min))
+        crate::common::column_in(Rect::from_min_size(pos2(left, top), vec2(width, 1.0e5)))
             .accessibility_role(Role::List),
     );
     list_ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
@@ -691,13 +686,11 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
         };
         let item_top = list_ui.cursor().min.y;
         let mut item_ui = list_ui.new_child(
-            UiBuilder::new()
-                .max_rect(Rect::from_min_size(
-                    pos2(left + gutter, item_top),
-                    vec2((width - gutter).max(16.0), 1.0e5),
-                ))
-                .layout(Layout::top_down(Align::Min))
-                .accessibility_role(Role::ListItem),
+            crate::common::column_in(Rect::from_min_size(
+                pos2(left + gutter, item_top),
+                vec2((width - gutter).max(16.0), 1.0e5),
+            ))
+            .accessibility_role(Role::ListItem),
         );
         item_ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         let line = context.size * context.line;
@@ -707,18 +700,16 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
             let label = match blocks.first() {
                 Some(MarkdownBlock::Paragraph(children)) => {
                     blocks = slice_part(blocks, 1..);
-                    restore_pill_text(markdown_plain_text(children), &context.pills)
-                        .replace('\n', " ")
+                    words(children, &context.pills).replace('\n', " ")
                 }
                 _ => String::new(),
             };
             context.stops += 1;
             let mut shown = checked;
-            let mut row = item_ui.new_child(
-                UiBuilder::new()
-                    .max_rect(Rect::from_min_size(pos2(left, item_top), vec2(width, line)))
-                    .layout(Layout::left_to_right(Align::Center)),
-            );
+            let mut row = item_ui.new_child(crate::common::row_in(Rect::from_min_size(
+                pos2(left, item_top),
+                vec2(width, line),
+            )));
             let response = row.add(Checkbox::new(&mut shown, label));
             accesskit_node(
                 row.ctx(),
@@ -788,7 +779,7 @@ fn draw_table(ui: &mut Ui, context: &mut Context<'_, '_>, table: &MarkdownTable)
             Some(MarkdownAlign::End) => ColumnAlign::End,
             Some(MarkdownAlign::Start) | None => ColumnAlign::Start,
         };
-        ProseColumn::new(restore_pill_text(markdown_plain_text(cell), &context.pills)).align(align)
+        ProseColumn::new(words(cell, &context.pills)).align(align)
     });
     let rows = table.rows.iter().map(|_| ProseRow::default());
     let prose = ProseTable::new(columns).rows(rows);
@@ -811,7 +802,7 @@ fn draw_table(ui: &mut Ui, context: &mut Context<'_, '_>, table: &MarkdownTable)
             let headings: Vec<_> = table
                 .header
                 .iter()
-                .map(|cell| restore_pill_text(markdown_plain_text(cell), &context.pills))
+                .map(|cell| words(cell, &context.pills))
                 .collect();
             WidgetInfo::labeled(Role::Group, true, headings.join(", "))
         });
@@ -897,8 +888,7 @@ impl TableCells for MarkdownCells<'_, '_, '_> {
     }
 
     fn plain(&self, at: CellAt) -> String {
-        restore_pill_text(markdown_plain_text(self.nodes(at)), &self.context.pills)
-            .replace('\n', " ")
+        words(self.nodes(at), &self.context.pills).replace('\n', " ")
     }
 
     fn job(&self, ui: &Ui, at: CellAt, strong: bool, wrap: f32) -> LayoutJob {
@@ -1177,6 +1167,11 @@ fn draw_text_piece(
     }
 }
 
+/// The words of `nodes`, their pills as the reader sees them.
+fn words(nodes: &[MarkdownInline], pills: &[(String, TokenKind)]) -> String {
+    restore_pill_text(markdown_plain_text(nodes), pills).into_owned()
+}
+
 /// Text with its token markers written back as the pills' text.
 fn restore_pill_text<'t>(
     text: impl Into<Cow<'t, str>>,
@@ -1382,30 +1377,21 @@ fn layout_inlines(
             MarkdownInline::LineBreak => {
                 run.append("\n", format(style, false));
             }
-            MarkdownInline::Emphasis(children) => stack.push((
-                children.iter(),
-                InlineStyle {
-                    italic: true,
-                    ..style
-                },
-                false,
-            )),
-            MarkdownInline::Strong(children) => stack.push((
-                children.iter(),
-                InlineStyle {
-                    strong: true,
-                    ..style
-                },
-                false,
-            )),
-            MarkdownInline::Strikethrough(children) => stack.push((
-                children.iter(),
-                InlineStyle {
-                    strike: true,
-                    ..style
-                },
-                false,
-            )),
+            MarkdownInline::Emphasis(children) => {
+                let mut inner = style;
+                inner.italic = true;
+                stack.push((children.iter(), inner, false));
+            }
+            MarkdownInline::Strong(children) => {
+                let mut inner = style;
+                inner.strong = true;
+                stack.push((children.iter(), inner, false));
+            }
+            MarkdownInline::Strikethrough(children) => {
+                let mut inner = style;
+                inner.strike = true;
+                stack.push((children.iter(), inner, false));
+            }
             MarkdownInline::Link {
                 href,
                 title,

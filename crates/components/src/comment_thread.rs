@@ -806,14 +806,10 @@ impl<'a> CommentThread<'a> {
         let mut trailing_height = 0.0;
         if trailing {
             let start = (top.x + full - trailing_width).max(top.x);
-            let mut child = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(Rect::from_min_size(
-                        pos2(start, top.y),
-                        vec2(top.x + full - start, row_height),
-                    ))
-                    .layout(Layout::left_to_right(Align::Center)),
-            );
+            let mut child = ui.new_child(crate::common::row_in(Rect::from_min_size(
+                pos2(start, top.y),
+                vec2(top.x + full - start, row_height),
+            )));
             child.spacing_mut().item_spacing = vec2(8.0, 0.0);
             if self.resolved {
                 self.status_chip(&mut child, id);
@@ -824,16 +820,13 @@ impl<'a> CommentThread<'a> {
                 } else {
                     (strings::RESOLVE, Glyph::Check)
                 };
-                let mut button = Button::new(text)
-                    .start_glyph(glyph)
-                    .variant(Variant::Ghost)
-                    .size(Size::Sm)
-                    .pending(self.resolve_pending);
-                if self.resolve_icon_only {
-                    button = Button::icon(glyph, text)
-                        .size(Size::Sm)
-                        .pending(self.resolve_pending);
+                let button = if self.resolve_icon_only {
+                    Button::icon(glyph, text)
+                } else {
+                    Button::new(text).start_glyph(glyph).variant(Variant::Ghost)
                 }
+                .size(Size::Sm)
+                .pending(self.resolve_pending);
                 // One id for both, so Resolve keeps its focus as it turns into Reopen.
                 let place = UiBuilder::new().scope_id(id.with("resolve"));
                 let button = child.scope_builder(place, |ui| ui.add(button)).inner;
@@ -1033,16 +1026,14 @@ impl<'a> CommentThread<'a> {
                         }
                     }
                     // A revealed reply takes focus, programmatically only.
-                    if memory.focus_reply.as_deref() == Some(comment.id.as_str()) {
-                        let item_id = id.with(("item", &comment.id));
+                    let item_id = id.with(("item", &comment.id));
+                    let revealed = memory.focus_reply.as_deref() == Some(comment.id.as_str());
+                    if revealed || ui.memory(|m| m.has_focus(item_id)) {
                         let response = ui.interact(rect, item_id, Sense::FOCUSABLE);
-                        response.request_focus();
-                        response.scroll_to_me(None);
-                        memory.focus_reply = None;
-                    } else {
-                        let item_id = id.with(("item", &comment.id));
-                        if ui.memory(|m| m.has_focus(item_id)) {
-                            ui.interact(rect, item_id, Sense::FOCUSABLE);
+                        if revealed {
+                            response.request_focus();
+                            response.scroll_to_me(None);
+                            memory.focus_reply = None;
                         }
                     }
                 }
@@ -1075,14 +1066,14 @@ impl<'a> CommentThread<'a> {
             InlineError::new(error).show(ui);
         }
 
+        let open = !self.resolved
+            && !self.read_only
+            && self
+                .reply
+                .as_ref()
+                .is_none_or(|reply| !reply.only_when_selected || self.selected);
         // The host's composer (RC-COMMENT-THREAD-1.21).
         if let Some(composer) = self.composer.take() {
-            let open = !self.resolved
-                && !self.read_only
-                && self
-                    .reply
-                    .as_ref()
-                    .is_none_or(|reply| !reply.only_when_selected || self.selected);
             if open {
                 composer_divider(ui, &theme);
                 composer(ui);
@@ -1091,51 +1082,47 @@ impl<'a> CommentThread<'a> {
         }
 
         // The composer (RC-COMMENT-THREAD-1.2, 1.9, 1.18).
-        if let Some(reply) = self.reply.clone() {
-            let shown_here = !reply.only_when_selected || self.selected;
-            let open = !self.resolved && !self.read_only && shown_here;
-            if open {
-                composer_divider(ui, &theme);
-                let new_thread = self.comments.is_empty();
-                let label = reply.label.clone().unwrap_or_else(|| {
-                    if new_thread {
-                        strings::ADD_COMMENT
-                    } else {
-                        strings::REPLY
-                    }
-                    .to_owned()
-                });
-                let submit = reply.submit_label.clone().unwrap_or_else(|| {
-                    if new_thread {
-                        strings::COMMENT
-                    } else {
-                        strings::REPLY
-                    }
-                    .to_owned()
-                });
-                let mut composer = CommentComposer::new(id.with("reply"))
-                    .label(label)
-                    .submit_label(submit)
-                    .submission(reply.submission)
-                    .persist(reply.persist)
-                    .actions_on_focus(reply.actions_on_focus)
-                    .min_rows(reply.min_rows.unwrap_or(2));
-                if let Some(placeholder) = reply.placeholder {
-                    composer = composer.placeholder(placeholder);
+        if open && let Some(reply) = self.reply.clone() {
+            composer_divider(ui, &theme);
+            let new_thread = self.comments.is_empty();
+            let label = reply.label.clone().unwrap_or_else(|| {
+                if new_thread {
+                    strings::ADD_COMMENT
+                } else {
+                    strings::REPLY
                 }
-                if let Some(search) = self.mentions.as_mut() {
-                    composer = composer.mentions(&mut **search);
+                .to_owned()
+            });
+            let submit = reply.submit_label.clone().unwrap_or_else(|| {
+                if new_thread {
+                    strings::COMMENT
+                } else {
+                    strings::REPLY
                 }
-                composer = composer_images(
-                    composer,
-                    (self.images, self.uploads),
-                    &mut self.insert,
-                    &ThreadComposerKey::Reply,
-                );
-                let shown = composer.show(ui);
-                out.replied = shown.submitted;
-                take_image_events(out, ThreadComposerKey::Reply, shown.images);
+                .to_owned()
+            });
+            let mut composer = CommentComposer::new(id.with("reply"))
+                .label(label)
+                .submit_label(submit)
+                .submission(reply.submission)
+                .persist(reply.persist)
+                .actions_on_focus(reply.actions_on_focus)
+                .min_rows(reply.min_rows.unwrap_or(2));
+            if let Some(placeholder) = reply.placeholder {
+                composer = composer.placeholder(placeholder);
             }
+            if let Some(search) = self.mentions.as_mut() {
+                composer = composer.mentions(&mut **search);
+            }
+            composer = composer_images(
+                composer,
+                (self.images, self.uploads),
+                &mut self.insert,
+                &ThreadComposerKey::Reply,
+            );
+            let shown = composer.show(ui);
+            out.replied = shown.submitted;
+            take_image_events(out, ThreadComposerKey::Reply, shown.images);
         }
     }
 
@@ -1245,11 +1232,7 @@ impl<'a> CommentThread<'a> {
                     ),
                     vec2(size, size),
                 );
-                let mut child = ui.new_child(
-                    UiBuilder::new()
-                        .max_rect(rect)
-                        .layout(Layout::left_to_right(Align::Center)),
-                );
+                let mut child = ui.new_child(crate::common::row_in(rect));
                 let trigger = Button::icon(Glyph::EllipsisHorizontal, strings::COMMENT_ACTIONS)
                     .size(Size::Sm);
                 let mut chosen = None;

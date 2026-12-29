@@ -8,7 +8,7 @@ use crate::common::access::accesskit_node;
 use crate::{
     Button, EmojiPicker, Glyph, Menu, MenuItem, Placement, PlacementAlign, Variant,
     common::setters,
-    menu::{Trigger, show_menu_closing},
+    menu::{Trigger, entry_note, show_menu_closing},
     strings,
 };
 
@@ -398,7 +398,7 @@ impl ComposerControls<'_> {
                 chosen
             },
         )
-        .and_then(|inner| inner.inner);
+        .flatten();
         if let Some((event, action)) = chosen {
             if !matches!(event, ComposerMenuEvent::Toggled(..)) {
                 Popup::close_id(ui.ctx(), popup_id);
@@ -503,23 +503,15 @@ impl ComposerControls<'_> {
             |menu| {
                 let mut picked = None;
                 for option in options {
-                    let mut item = MenuItem::new(option.label.clone())
+                    let note = entry_note(
+                        option.enabled,
+                        option.description.as_deref(),
+                        option.disabled_reason.as_deref(),
+                    );
+                    let item = MenuItem::new(option.label.clone())
                         .checked(option.id == current_id)
-                        .enabled(option.enabled);
-                    if let Some(glyph) = option.glyph {
-                        item = item.glyph(glyph);
-                    }
-                    let note = if option.enabled {
-                        option.description.as_ref()
-                    } else {
-                        option
-                            .disabled_reason
-                            .as_ref()
-                            .or(option.description.as_ref())
-                    };
-                    if let Some(note) = note {
-                        item = item.description(note.clone());
-                    }
+                        .enabled(option.enabled)
+                        .details(option.glyph, note, None);
                     if menu.add(item).clicked() && option.enabled {
                         picked = Some(option.id.clone());
                     }
@@ -527,7 +519,7 @@ impl ComposerControls<'_> {
                 picked
             },
         )
-        .and_then(|inner| inner.inner);
+        .flatten();
         if let Some(id) = picked
             && id != current.id
         {
@@ -662,21 +654,14 @@ fn menu_item(
     menu: &mut Menu<'_>,
     item: &ComposerMenuItem,
 ) -> Option<(ComposerMenuEvent, ComposerAction)> {
-    let mut row = MenuItem::new(item.label.clone()).enabled(item.enabled);
-    if let Some(glyph) = item.glyph {
-        row = row.glyph(glyph);
-    }
-    let note = if item.enabled {
-        item.description.as_ref()
-    } else {
-        item.disabled_reason.as_ref().or(item.description.as_ref())
-    };
-    if let Some(note) = note {
-        row = row.description(note.clone());
-    }
-    if let Some(shortcut) = &item.shortcut {
-        row = row.shortcut(shortcut.clone());
-    }
+    let note = entry_note(
+        item.enabled,
+        item.description.as_deref(),
+        item.disabled_reason.as_deref(),
+    );
+    let mut row = MenuItem::new(item.label.clone())
+        .enabled(item.enabled)
+        .details(item.glyph, note, item.shortcut.as_deref());
     if let Some(selected) = item.selected {
         row = row.checked(selected);
     }

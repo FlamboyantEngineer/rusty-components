@@ -323,12 +323,8 @@ impl<'a> CommandPalette<'a> {
                 );
                 focus.draws_in(ui);
                 crate::overlay::describe(ui, Role::Dialog, &label);
-                let mut child = ui.new_child(
-                    UiBuilder::new()
-                        .id_salt(id.with("panel-ui"))
-                        .max_rect(panel)
-                        .layout(egui::Layout::top_down(egui::Align::Min)),
-                );
+                let mut child =
+                    ui.new_child(crate::common::column_in(panel).id_salt(id.with("panel-ui")));
                 let frame = crate::overlay::panel_frame(&theme, Margin::ZERO);
                 let drawn = frame
                     .show(&mut child, |ui| {
@@ -603,19 +599,15 @@ impl RowsView<'_> {
             FontId::default(),
             Color32::PLACEHOLDER,
         );
-        let mut item = MenuItem::new(label)
+        let item = MenuItem::new(label)
             .tone(command.tone)
             .enabled(command.enabled)
-            .highlighted(lit);
-        if let Some(glyph) = command.glyph {
-            item = item.glyph(glyph);
-        }
-        if let Some(description) = &command.description {
-            item = item.description(description.clone());
-        }
-        if let Some(shortcut) = &command.shortcut {
-            item = item.shortcut(shortcut.clone());
-        }
+            .highlighted(lit)
+            .details(
+                command.glyph,
+                command.description.as_deref(),
+                command.shortcut.as_deref(),
+            );
         // By its place among all rows, not among those drawn, so that scrolling keeps its focus.
         let row_id = self.id.with(("command", place, &command.id));
         let scope = UiBuilder::new().scope_id(row_id);

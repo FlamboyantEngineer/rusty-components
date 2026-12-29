@@ -259,15 +259,10 @@ impl Steps {
             let marker = Rect::from_center_size(pos2(center, top.y + 12.0), Vec2::splat(20.0));
             if index + 1 < self.items.len() {
                 // top: 12px; inset-inline-start: 50% + 13px; width: 100% - 26px.
-                let color = if status == StepStatus::Complete {
-                    theme.accent()
-                } else {
-                    theme.border_strong()
-                };
                 ui.painter().hline(
                     center + 13.0..=center + column - 13.0,
                     top.y + 12.0,
-                    Stroke::new(1.0, color),
+                    connector(status, &theme),
                 );
             }
             let text_rect = Rect::from_min_max(
@@ -351,13 +346,8 @@ impl Steps {
             y = step_rect.max.y.max(marker.max.y + 2.0) + 4.0;
             if index + 1 < self.items.len() {
                 // A 16 px connector under the marker's centre (margin-inline-start: 12px).
-                let color = if status == StepStatus::Complete {
-                    theme.accent()
-                } else {
-                    theme.border_strong()
-                };
                 ui.painter()
-                    .vline(left + 12.0, y..=y + 16.0, Stroke::new(1.0, color));
+                    .vline(left + 12.0, y..=y + 16.0, connector(status, &theme));
                 y += 20.0;
             }
         }
@@ -424,23 +414,25 @@ impl Steps {
         let id = ui.scope_id().with(("step", index));
         let sense = crate::common::click_sense(can_press && enabled);
         let response = crate::common::press::once(ui.interact(step_rect, id, sense));
-        let mut name = step.label.clone();
-        if let Some(words) = status.words() {
-            name = format!("{name} {words}");
-        }
-        if step.optional {
-            name.push_str(" Optional");
-        }
-        if !step.description.is_empty() {
-            name = format!("{name} {}", step.description);
-        }
         let role = if can_press {
             Role::Button
         } else {
             Role::ListItem
         };
         // Only a button can be unavailable: a step to come is no control (RC-STEPS-3.3).
-        crate::common::access::info_labeled(&response, role, !can_press || enabled, &name);
+        crate::common::access::widget_info(&response, &|| {
+            let mut name = step.label.clone();
+            if let Some(words) = status.words() {
+                name = format!("{name} {words}");
+            }
+            if step.optional {
+                name.push_str(" Optional");
+            }
+            if !step.description.is_empty() {
+                name = format!("{name} {}", step.description);
+            }
+            egui::WidgetInfo::labeled(role, !can_press || enabled, name)
+        });
         let current_step = current == Some(index);
         if current_step {
             crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
@@ -545,4 +537,14 @@ impl Steps {
         }
         (step_rect, response.clicked())
     }
+}
+
+/// The line from a step of `status` to the next.
+fn connector(status: StepStatus, theme: &Theme) -> Stroke {
+    let color = if status == StepStatus::Complete {
+        theme.accent()
+    } else {
+        theme.border_strong()
+    };
+    Stroke::new(1.0, color)
 }

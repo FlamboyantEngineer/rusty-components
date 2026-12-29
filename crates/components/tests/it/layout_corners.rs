@@ -15,7 +15,8 @@ use rusty_components::{
     Section, SectionHeader, SplitTabs, SplitTabsNode, SplitView, Tabs, ToolbarRow,
 };
 
-use super::support::{Drive as _, primary};
+use super::drawing::texts;
+use super::support::{Drive as _, hold, page_of, primary, window, window_of};
 
 /// Where the text `words` shows this frame, cut by its clip rectangle; `None` where it is not
 /// painted or wholly cut away.
@@ -54,21 +55,16 @@ fn scrolled(
     offset: f32,
     mut content: impl FnMut(&mut Ui, &mut usize) + 'static,
 ) -> Harness<'static, usize> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(400.0, 300.0))
-        .build_ui_state(
-            move |ui, presses: &mut usize| {
-                ui.add_space(100.0);
-                egui::ScrollArea::vertical()
-                    .max_height(80.0)
-                    .vertical_scroll_offset(offset)
-                    .show(ui, |ui| {
-                        content(ui, presses);
-                        ui.add_space(400.0);
-                    });
-            },
-            0,
-        );
+    let mut harness = window_of(vec2(400.0, 300.0), 0, move |ui, presses: &mut usize| {
+        ui.add_space(100.0);
+        egui::ScrollArea::vertical()
+            .max_height(80.0)
+            .vertical_scroll_offset(offset)
+            .show(ui, |ui| {
+                content(ui, presses);
+                ui.add_space(400.0);
+            });
+    });
     harness.run_steps(8);
     harness
 }
@@ -120,19 +116,18 @@ fn carousel_thumbnails_stay_inside_the_scroll_area() {
 
 /// An action row `width` wide with a lead that cuts its text to its room.
 fn led_row(width: f32, title: &'static str) -> Harness<'static, String> {
-    Harness::builder()
-        .with_size(vec2(width, 100.0))
-        .build_ui_state(
-            move |ui, label: &mut String| {
-                let actions = [RowAction::new("a", label.as_str())];
-                let _: ActionRowResponse = ActionRow::new("row")
-                    .overflow(ActionOverflow::Menu)
-                    .show_with_lead(ui, &actions, |ui| {
-                        ui.add(Label::new(title).truncate(true));
-                    });
-            },
-            "Alpha".to_owned(),
-        )
+    window_of(
+        vec2(width, 100.0),
+        "Alpha".to_owned(),
+        move |ui, label: &mut String| {
+            let actions = [RowAction::new("a", label.as_str())];
+            let _: ActionRowResponse = ActionRow::new("row")
+                .overflow(ActionOverflow::Menu)
+                .show_with_lead(ui, &actions, |ui| {
+                    ui.add(Label::new(title).truncate(true));
+                });
+        },
+    )
 }
 
 // RC-ACTION-ROW-2.1, RC-ACTION-ROW-2.5, RC-LAYOUT-4.1: a lead that cuts its own text shows it in
@@ -170,20 +165,17 @@ fn an_action_row_makes_room_for_a_longer_label() {
 // keeps its state when its title changes.
 #[test]
 fn sections_of_one_title_keep_apart() {
-    let mut harness = Harness::new_ui_state(
-        |ui, title: &mut &'static str| {
-            for body in ["First body", "Second body"] {
-                let _ = Section::new(*title).collapsible(true).show(
-                    ui,
-                    |_| {},
-                    |ui| {
-                        ui.label(body);
-                    },
-                );
-            }
-        },
-        "Details",
-    );
+    let mut harness = page_of("Details", |ui, title: &mut &'static str| {
+        for body in ["First body", "Second body"] {
+            let _ = Section::new(*title).collapsible(true).show(
+                ui,
+                |_| {},
+                |ui| {
+                    ui.label(body);
+                },
+            );
+        }
+    });
     harness.run();
     let first = harness
         .get_all_by_role_and_label(Role::Button, "Details")
@@ -201,18 +193,13 @@ fn sections_of_one_title_keep_apart() {
 // RC-SECTION-HEADER-1.6: actions that dropped below the title come back beside it once they fit.
 #[test]
 fn a_section_headers_actions_come_back_beside_the_title() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(404.0, 200.0))
-        .build_ui_state(
-            |ui, count: &mut usize| {
-                SectionHeader::new("Files").show(ui, |ui| {
-                    for n in 1..=*count {
-                        ui.add(Button::new(format!("Action {n}")));
-                    }
-                });
-            },
-            1_usize,
-        );
+    let mut harness = window_of(vec2(404.0, 200.0), 1_usize, |ui, count: &mut usize| {
+        SectionHeader::new("Files").show(ui, |ui| {
+            for n in 1..=*count {
+                ui.add(Button::new(format!("Action {n}")));
+            }
+        });
+    });
     harness.run();
     let beside = harness.rect_of_label("Action 1");
     let title = harness.rect_of_label("Files");
@@ -229,24 +216,23 @@ fn a_section_headers_actions_come_back_beside_the_title() {
 // their own.
 #[test]
 fn rail_links_of_one_label_keep_apart() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(400.0, 500.0))
-        .build_ui_state(
-            |ui, pressed: &mut Vec<String>| {
-                let _ = NavigationRail::new("rail", "Main", &mut false).show(ui, |rail| {
-                    for group in ["Water", "Soil"] {
-                        rail.group(group, None, |rail| {
-                            for nth in 1..=2 {
-                                if rail.item(RailItem::new("Overview")).clicked() {
-                                    pressed.push(format!("{group} {nth}"));
-                                }
+    let mut harness = window_of(
+        vec2(400.0, 500.0),
+        Vec::new(),
+        |ui, pressed: &mut Vec<String>| {
+            let _ = NavigationRail::new("rail", "Main", &mut false).show(ui, |rail| {
+                for group in ["Water", "Soil"] {
+                    rail.group(group, None, |rail| {
+                        for nth in 1..=2 {
+                            if rail.item(RailItem::new("Overview")).clicked() {
+                                pressed.push(format!("{group} {nth}"));
                             }
-                        });
-                    }
-                });
-            },
-            Vec::new(),
-        );
+                        }
+                    });
+                }
+            });
+        },
+    );
     harness.run();
     for group in ["Water", "Soil"] {
         harness.click(Role::Button, group).run();
@@ -265,11 +251,9 @@ fn rail_links_of_one_label_keep_apart() {
 // RC-BUTTON-1.4: the rail's collapse button shows its name in one tooltip.
 #[test]
 fn the_rails_collapse_button_has_one_tooltip() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(400.0, 300.0))
-        .build_ui(|ui| {
-            let _ = NavigationRail::new("rail", "Main", &mut false).show(ui, |_| {});
-        });
+    let mut harness = window(vec2(400.0, 300.0), |ui| {
+        let _ = NavigationRail::new("rail", "Main", &mut false).show(ui, |_| {});
+    });
     harness.run();
     harness
         .get_by_role_and_label(Role::Button, "Collapse navigation")
@@ -279,55 +263,37 @@ fn the_rails_collapse_button_has_one_tooltip() {
         .output()
         .shapes
         .iter()
-        .filter(|clipped| holds_text(&clipped.shape, "Collapse navigation"))
+        .filter(|clipped| holds_text(clipped, "Collapse navigation"))
         .count();
     assert_eq!(tooltips, 1);
 }
 
 /// Whether `shape` paints the text `words`.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "egui's shapes: only the named ones hold text, and epaint adds more"
-)]
-fn holds_text(shape: &Shape, words: &str) -> bool {
-    match shape {
-        Shape::Text(text) => text.galley.text() == words,
-        Shape::Vec(shapes) => shapes.iter().any(|shape| holds_text(shape, words)),
-        _ => false,
-    }
+fn holds_text(shape: &egui::epaint::ClippedShape, words: &str) -> bool {
+    texts(std::slice::from_ref(shape)).any(|text| text.galley.text() == words)
 }
 
 // RC-FOCUS-1.4, RC-SPLIT-1.2: a held Enter collapses the pane once, whatever its repeats.
 #[test]
 fn a_held_enter_toggles_a_pane_once() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(400.0, 200.0))
-        .build_ui_state(
-            |ui, collapsed: &mut Vec<bool>| {
-                let out = SplitView::new("split")
-                    .pane(Pane::percent("a").collapsible(true))
-                    .pane(Pane::percent("b"))
-                    .show(ui, |ui, pane| {
-                        ui.label(pane);
-                    });
-                collapsed.push(out.state.is_collapsed("a"));
-            },
-            Vec::new(),
-        );
+    let mut harness = window_of(
+        vec2(400.0, 200.0),
+        Vec::new(),
+        |ui, collapsed: &mut Vec<bool>| {
+            let out = SplitView::new("split")
+                .pane(Pane::percent("a").collapsible(true))
+                .pane(Pane::percent("b"))
+                .show(ui, |ui, pane| {
+                    ui.label(pane);
+                });
+            collapsed.push(out.state.is_collapsed("a"));
+        },
+    );
     harness.run();
     harness.get_by_role(Role::Splitter).focus();
     harness.run();
     harness.state_mut().clear();
-    for repeat in [false, true, true, true, true] {
-        harness.event(Event::Key {
-            key: Key::Enter,
-            physical_key: None,
-            pressed: true,
-            repeat,
-            modifiers: Modifiers::NONE,
-        });
-        harness.run_steps(1);
-    }
+    hold(&mut harness, Modifiers::NONE, Key::Enter, |_| ());
     assert_eq!(*harness.state(), [true; 5]);
 }
 
@@ -341,11 +307,9 @@ fn a_long_marker_wraps_in_its_room() {
         (MarkerVariant::Border, 1.0),
         (MarkerVariant::Default, 1.0),
     ] {
-        let mut harness = Harness::builder()
-            .with_size(vec2(216.0, 200.0))
-            .build_ui(move |ui| {
-                ui.add(Marker::new(text).variant(variant));
-            });
+        let mut harness = window(vec2(216.0, 200.0), move |ui| {
+            ui.add(Marker::new(text).variant(variant));
+        });
         harness.run();
         let node = harness.get_by_role_and_label(Role::Label, text);
         let marker = node.rect();
@@ -373,20 +337,15 @@ fn zoomed() -> TSTransform {
 fn canvas<S: Default + 'static>(
     mut content: impl FnMut(&mut Ui, &mut S) + 'static,
 ) -> Harness<'static, S> {
-    Harness::builder()
-        .with_size(vec2(900.0, 600.0))
-        .build_ui_state(
-            move |ui, state: &mut S| {
-                let view = ui.available_rect_before_wrap();
-                let mut scene = zoomed().inverse() * view;
-                Scene::new()
-                    .zoom_range(0.1..=4.0)
-                    .sense(Sense::hover())
-                    .max_inner_size(vec2(480.0, 380.0))
-                    .show(ui, &mut scene, |ui| content(ui, state));
-            },
-            S::default(),
-        )
+    window_of(vec2(900.0, 600.0), S::default(), move |ui, state| {
+        let view = ui.available_rect_before_wrap();
+        let mut scene = zoomed().inverse() * view;
+        Scene::new()
+            .zoom_range(0.1..=4.0)
+            .sense(Sense::hover())
+            .max_inner_size(vec2(480.0, 380.0))
+            .show(ui, &mut scene, |ui| content(ui, state));
+    })
 }
 
 /// Drags the pointer over the screen from `from` to `to` in steps.
@@ -527,15 +486,14 @@ fn a_tab_on_a_zoomed_canvas_changes_views_under_the_pointer() {
 /// Checks that a row whose trailing controls change width in each of ten frames lays each of those
 /// frames out once.
 fn assert_one_layout_a_frame(name: &str, mut show: impl FnMut(&mut Ui, &str) + 'static) {
-    let mut harness = Harness::builder()
-        .with_size(vec2(500.0, 200.0))
-        .build_ui_state(
-            move |ui, (words, layouts): &mut (String, usize)| {
-                *layouts += 1;
-                show(ui, words);
-            },
-            ("x".to_owned(), 0),
-        );
+    let mut harness = window_of(
+        vec2(500.0, 200.0),
+        ("x".to_owned(), 0),
+        move |ui, (words, layouts): &mut (String, usize)| {
+            *layouts += 1;
+            show(ui, words);
+        },
+    );
     harness.run();
     harness.state_mut().1 = 0;
     for _ in 0..10 {

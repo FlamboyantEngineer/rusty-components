@@ -8,7 +8,7 @@ use egui_kittest::{
 };
 use rusty_components::{Completion, CompletionList};
 
-use super::support::{Drive as _, names_of};
+use super::support::{Drive as _, names_of, page_of, window};
 
 #[derive(Default)]
 struct Shown {
@@ -20,30 +20,27 @@ struct Shown {
 }
 
 fn harness(shown: Shown) -> Harness<'static, Shown> {
-    Harness::new_ui_state(
-        |ui, shown: &mut Shown| {
-            ui.label("Anchor");
-            let anchor = Rect::from_min_size(pos2(20.0, 20.0), vec2(1.0, 18.0));
-            let items: Vec<&Completion> = shown.items.iter().collect();
-            let mut list = CompletionList::new(ui.make_persistent_id("list"), anchor, &items)
-                .active(shown.active);
-            if let Some(empty) = shown.empty {
-                list = list.empty_state(empty);
+    page_of(shown, |ui, shown: &mut Shown| {
+        ui.label("Anchor");
+        let anchor = Rect::from_min_size(pos2(20.0, 20.0), vec2(1.0, 18.0));
+        let items: Vec<&Completion> = shown.items.iter().collect();
+        let mut list =
+            CompletionList::new(ui.make_persistent_id("list"), anchor, &items).active(shown.active);
+        if let Some(empty) = shown.empty {
+            list = list.empty_state(empty);
+        }
+        if let Some(footer) = shown.footer {
+            list = list.footer(footer);
+        }
+        if let Some(response) = list.show(ui.ctx()) {
+            if let Some(index) = response.hovered {
+                shown.active = Some(index);
             }
-            if let Some(footer) = shown.footer {
-                list = list.footer(footer);
+            if let Some(index) = response.action {
+                shown.pressed.push(index);
             }
-            if let Some(response) = list.show(ui.ctx()) {
-                if let Some(index) = response.hovered {
-                    shown.active = Some(index);
-                }
-                if let Some(index) = response.action {
-                    shown.pressed.push(index);
-                }
-            }
-        },
-        shown,
-    )
+        }
+    })
 }
 
 fn sample() -> Vec<Completion> {
@@ -139,15 +136,13 @@ fn pointer_activates_and_presses() {
 /// not to.
 fn anchored(anchor: Rect, flip: bool) -> Harness<'static> {
     let items = sample();
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 400.0))
-        .build_ui(move |ui| {
-            let _before = ui.button("Before");
-            let shown: Vec<&Completion> = items.iter().collect();
-            let _ = CompletionList::new(egui::Id::unique("anchored"), anchor, &shown)
-                .flip(flip)
-                .show(ui.ctx());
-        });
+    let mut harness = window(vec2(600.0, 400.0), move |ui| {
+        let _before = ui.button("Before");
+        let shown: Vec<&Completion> = items.iter().collect();
+        let _ = CompletionList::new(egui::Id::unique("anchored"), anchor, &shown)
+            .flip(flip)
+            .show(ui.ctx());
+    });
     harness.run_steps(3);
     harness
 }
@@ -214,13 +209,11 @@ fn a_completion_list_is_as_wide_as_its_options() {
     let width = |label: String| {
         let items = [Completion::new(label)];
         let anchor = Rect::from_min_size(pos2(40.0, 30.0), vec2(1.0, 18.0));
-        let mut harness = Harness::builder()
-            .with_size(vec2(900.0, 400.0))
-            .build_ui(move |ui| {
-                let shown: Vec<&Completion> = items.iter().collect();
-                let id = egui::Id::unique("widths");
-                let _ = CompletionList::new(id, anchor, &shown).show(ui.ctx());
-            });
+        let mut harness = window(vec2(900.0, 400.0), move |ui| {
+            let shown: Vec<&Completion> = items.iter().collect();
+            let id = egui::Id::unique("widths");
+            let _ = CompletionList::new(id, anchor, &shown).show(ui.ctx());
+        });
         harness.run_steps(3);
         // The panel's 4 px padding and 1 px border stand on both sides of an option.
         options_box(&harness).width()

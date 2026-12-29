@@ -216,7 +216,19 @@ fn rows(marks: &[Mark<'_>]) -> Vec<Vec<usize>> {
 
 fn step(marks: &[Mark<'_>], current: usize, nav: Nav, ui: &Ui) -> Option<usize> {
     let pressed = |key| ui.input(|input| input.key_pressed(key) && !input.modifiers.any());
-    if nav == Nav::Calendar {
+    // At rest there is nothing to look for among the values, which can be thousands.
+    let keys = [
+        Key::ArrowUp,
+        Key::ArrowDown,
+        Key::ArrowLeft,
+        Key::ArrowRight,
+        Key::Home,
+        Key::End,
+    ];
+    if !keys.into_iter().any(pressed) {
+        return None;
+    }
+    let Nav::Series { swap } = nav else {
         // By day, not by place among the marks: a long calendar leaves days out of view out.
         let day = marks.get(current)?.index;
         let last = marks.last()?.index;
@@ -236,9 +248,6 @@ fn step(marks: &[Mark<'_>], current: usize, nav: Nav, ui: &Ui) -> Option<usize> 
             return None;
         };
         return marks.binary_search_by_key(&to, |mark| mark.index).ok();
-    }
-    let Nav::Series { swap } = nav else {
-        return None;
     };
     let (next, previous, next_row, previous_row) = if swap {
         (

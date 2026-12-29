@@ -11,8 +11,8 @@ use rusty_components::{
 };
 
 use super::assistive::{ask, reach};
-use super::drawing::{painted_rects, painted_texts};
-use super::support::Drive as _;
+use super::drawing::{painted_rects, painted_texts, segments};
+use super::support::{Drive as _, page_of};
 
 /// One field's value and what the field reported.
 #[derive(Default)]
@@ -34,18 +34,18 @@ fn harness<'a>(
     value: Option<Decimal>,
     field: impl Fn(&mut Option<Decimal>) -> NumberField<'_> + 'a,
 ) -> Harness<'a, One> {
-    Harness::new_ui_state(
-        move |ui, one: &mut One| {
+    page_of(
+        One {
+            value,
+            ..One::default()
+        },
+        move |ui, one| {
             let edit = field(&mut one.value).show(ui);
             one.commits += u32::from(edit.committed);
             one.changes += u32::from(edit.response.changed());
             one.status = edit.validation.status;
             one.message.clone_from(&edit.validation.message);
             one.dirty = edit.dirty;
-        },
-        One {
-            value,
-            ..One::default()
         },
     )
 }
@@ -154,13 +154,10 @@ fn escape_discards_the_draft() {
 #[test]
 fn a_typed_number_is_known_before_it_is_read() {
     type State = (Option<Decimal>, Option<Option<Decimal>>);
-    let mut harness = Harness::new_ui_state(
-        |ui, (value, typed): &mut State| {
-            let edit = NumberField::new("Level", value).max(100).show(ui);
-            *typed = edit.typed.ok();
-        },
-        (Some(d("42")), None),
-    );
+    let mut harness = page_of((Some(d("42")), None), |ui, (value, typed): &mut State| {
+        let edit = NumberField::new("Level", value).max(100).show(ui);
+        *typed = edit.typed.ok();
+    });
     harness.run();
     assert_eq!(harness.state().1, Some(Some(d("42"))));
     typed(&mut harness, "Level", "7");
@@ -336,16 +333,16 @@ struct Two {
 // RC-NUMBER-FIELD-1.2: each field keeps its own draft across frames.
 #[test]
 fn two_fields_keep_their_own_drafts() {
-    let mut harness = Harness::new_ui_state(
-        |ui, two: &mut Two| {
+    let mut harness = page_of(
+        Two {
+            values: [Some(d("1")), Some(d("2"))],
+            commits: 0,
+        },
+        |ui, two| {
             for (index, value) in two.values.iter_mut().enumerate() {
                 let edit = NumberField::new(format!("Level {}", index + 1), value).show(ui);
                 two.commits += u32::from(edit.committed);
             }
-        },
-        Two {
-            values: [Some(d("1")), Some(d("2"))],
-            commits: 0,
         },
     );
     typed(&mut harness, "Level 1", "11");
@@ -383,7 +380,8 @@ fn read_only_refuses_edits() {
 // before the field acts on the number typed; leaving then commits nothing more.
 #[test]
 fn a_button_above_the_field_reads_the_typed_number() {
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        (Some(d("1")), Vec::new(), 0),
         |ui, (value, saved, commits): &mut (Option<Decimal>, Vec<Option<Decimal>>, u32)| {
             if ui.add(rusty_components::Button::new("Save")).clicked() {
                 saved.push(*value);
@@ -393,7 +391,6 @@ fn a_button_above_the_field_reads_the_typed_number() {
                 .show(ui);
             *commits += u32::from(edit.committed);
         },
-        (Some(d("1")), Vec::new(), 0),
     );
     typed(&mut harness, "Amount", "57");
     harness.click(Role::Button, "Save").run();
@@ -419,7 +416,8 @@ fn a_number_set_without_focus_commits() {
 // closes the dialog around the field.
 #[test]
 fn escape_without_a_draft_closes_the_dialog() {
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        (true, Some(d("5"))),
         |ui, (open, value): &mut (bool, Option<Decimal>)| {
             let _ = rusty_components::Dialog::new("settings")
                 .title("Settings")
@@ -427,7 +425,6 @@ fn escape_without_a_draft_closes_the_dialog() {
                     let _ = NumberField::new("Level", value).show(ui);
                 });
         },
-        (true, Some(d("5"))),
     );
     harness.run();
     typed(&mut harness, "Level", "7");
@@ -668,20 +665,11 @@ fn the_number_frame_and_its_stepper() {
                 && fills.contains(&(increase, theme.surface())),
             "{size:?}: the buttons are on the surface fill"
         );
-        let borders: Vec<f32> = harness
-            .output()
-            .shapes
-            .iter()
-            .filter_map(|clipped| {
-                if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
-                    && stroke.color == theme.border()
-                    && (points[0].x - points[1].x).abs() < 0.01
-                {
-                    Some(points[0].x)
-                } else {
-                    None
-                }
+        let borders: Vec<f32> = segments(&harness.output().shapes)
+            .filter(|(points, stroke)| {
+                stroke.color == theme.border() && (points[0].x - points[1].x).abs() < 0.01
             })
+            .map(|(points, _)| points[0].x)
             .collect();
         assert_eq!(
             borders,
@@ -1038,37 +1026,14 @@ fn assistive_technology_steps_the_number() {
         (Some(text.to_owned()), reach)
     };
     assert_eq!(level(&harness), shows("250", 250.0));
-    ask(
-        &mut harness,
-        Role::SpinButton,
-        "Level",
-        Action::Increment,
-        None,
-    );
-    assert_eq!(level(&harness), shows("260", 260.0));
-    ask(
-        &mut harness,
-        Role::SpinButton,
-        "Level",
-        Action::Decrement,
-        None,
-    );
-    ask(
-        &mut harness,
-        Role::SpinButton,
-        "Level",
-        Action::Decrement,
-        None,
-    );
-    assert_eq!(level(&harness), shows("240", 240.0));
-    ask(
-        &mut harness,
-        Role::SpinButton,
-        "Level",
-        Action::SetValue,
-        Some(1503.0),
-    );
-    assert_eq!(level(&harness), shows("1,500", 1500.0));
+    let mut act = |action, value| {
+        ask(&mut harness, Role::SpinButton, "Level", action, value);
+        level(&harness)
+    };
+    assert_eq!(act(Action::Increment, None), shows("260", 260.0));
+    act(Action::Decrement, None);
+    assert_eq!(act(Action::Decrement, None), shows("240", 240.0));
+    assert_eq!(act(Action::SetValue, Some(1503.0)), shows("1,500", 1500.0));
     assert_eq!(harness.state().value, Some(Decimal::from(1500)));
     assert_eq!(harness.state().commits, 4);
 }

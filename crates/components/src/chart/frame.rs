@@ -125,7 +125,7 @@ pub(crate) struct Table {
 
 /// What a chart hands its frame.
 pub(crate) struct Parts<'a> {
-    pub summary: String,
+    pub summary: &'a dyn Fn() -> String,
     pub empty: bool,
     pub legend: Option<Vec<LegendItem>>,
     pub table: &'a dyn Fn() -> Table,
@@ -143,13 +143,15 @@ pub(crate) fn show(
 ) -> ChartResponse {
     let theme = Theme::of(ui);
     // A chart with nothing drawn is summarised by its empty state (RC-CHART-4.5).
-    let summary = options.summary.clone().unwrap_or_else(|| {
-        if parts.empty {
-            "No data".to_owned()
-        } else {
-            parts.summary.clone()
-        }
-    });
+    let summary = || {
+        options.summary.clone().unwrap_or_else(|| {
+            if parts.empty {
+                "No data".to_owned()
+            } else {
+                (parts.summary)()
+            }
+        })
+    };
     let before = (memory.hidden.clone(), memory.table);
     let mut active = None;
     let members = access::Members::of(ui);
@@ -159,7 +161,7 @@ pub(crate) fn show(
         if options.show_summary {
             ui.add(
                 egui::Label::new(
-                    egui::RichText::new(&summary)
+                    egui::RichText::new(summary())
                         .color(theme.muted())
                         .font(theme.font(theme.tokens.font_size_md, Weight::Regular))
                         .line_height(Some(theme.line_height(theme.tokens.font_size_md))),
@@ -185,7 +187,7 @@ pub(crate) fn show(
     access::widget_info(&figure, &|| WidgetInfo::labeled(Role::Figure, true, label));
     members.join(&figure);
     access::accesskit_node(ui.ctx(), id, &mut |node| {
-        node.set_description(summary.clone());
+        node.set_description(summary());
     });
     let hidden_changed = before.0 != memory.hidden;
     let view_changed = before.1 != memory.table;

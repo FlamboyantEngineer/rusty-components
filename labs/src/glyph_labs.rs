@@ -298,10 +298,6 @@ fn drawn(ui: &mut Ui) {
     );
 }
 
-#[expect(
-    clippy::expect_used,
-    reason = "encoding a constant three-pixel image in memory cannot fail"
-)]
 fn custom(ui: &mut Ui) {
     const PEAK: Glyph = Glyph::outline("peak", "M3 19 L12 4 L21 19 Z M8 11 L12 14 L16 11");
     // A small three-color sample encoded once, with the same colors in either theme.
@@ -312,16 +308,7 @@ fn custom(ui: &mut Ui) {
         let pixels = [theme.accent(), theme.on_fill(), theme.text()]
             .map(|color| color.to_srgba_unmultiplied())
             .concat();
-        let mut png = Vec::new();
-        image::ImageEncoder::write_image(
-            image::codecs::png::PngEncoder::new(&mut png),
-            &pixels,
-            3,
-            1,
-            image::ExtendedColorType::Rgba8,
-        )
-        .expect("sample swatch");
-        png
+        crate::file_labs::png(&pixels, 3, 1)
     });
     let swatch = Glyph::image("bytes://swatch.png", bytes);
     section(

@@ -182,26 +182,14 @@ impl PdfViewer<'_> {
     /// The links over a page: each a link the keyboard reaches and the pointer clicks, named by
     /// its address or the page it goes to (RC-PDF-VIEWER-2.4). Only the links in view are there,
     /// with the one before and after each, and after the focused one, for Tab to go on to.
-    pub(super) fn page_links(
-        ui: &Ui,
-        inner: &mut Inner,
-        index: usize,
-        page: Rect,
-        scale: f32,
-        out: &mut Report,
-    ) {
+    pub(super) fn page_links(ui: &Ui, inner: &mut Inner, on: PdfPageViewport, out: &mut Report) {
+        let index = on.page;
         let Some(links) = inner.navigation.links.get(index) else {
             return;
         };
         let mut followed = None;
         let id = |at: usize| ui.scope_id().with(("pdf-link", index, at));
-        let place = |link: &PageLink| {
-            let shown = inner.turned(index, link.rect);
-            Rect::from_min_max(
-                page.min + shown.min.to_vec2() * scale,
-                page.min + shown.max.to_vec2() * scale,
-            )
-        };
+        let place = |link: &PageLink| on.rect_to_screen(inner.turned(index, link.rect));
         let focus = ui.memory(egui::Memory::focused);
         let there: Vec<bool> = links
             .iter()

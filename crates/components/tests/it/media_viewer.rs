@@ -1,10 +1,8 @@
 //! Behaviour of the media viewer, driven by role and label as a user would.
 
-use std::sync::Arc;
-
 use egui::{
-    ColorImage, Context, Key, Role,
-    load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint},
+    Key, Role,
+    load::{ImageLoadResult, ImagePoll, LoadError},
     vec2,
 };
 use egui_kittest::{
@@ -14,7 +12,8 @@ use egui_kittest::{
 
 use rusty_components::{MediaItem, MediaStatus, MediaViewer, MediaViewerResponse};
 
-use super::support::{Drive as _, TestImages, focused_label};
+use super::drawing::rects;
+use super::support::{Drive as _, Pictures, filled, focused_label, test_images, window_of};
 
 struct Host {
     items: Vec<MediaItem>,
@@ -36,35 +35,34 @@ fn items() -> Vec<MediaItem> {
 }
 
 fn harness(items: Vec<MediaItem>) -> Harness<'static, Host> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 700.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                ui.ctx().add_image_loader(Arc::new(TestImages));
-                let response = MediaViewer::new("viewer", &host.items)
-                    .selected(&mut host.selected)
-                    .show_zoom_reset(true)
-                    .host_downloads(true)
-                    .show(ui.ctx(), &mut host.open);
-                host.status = response.status;
-                if response != MediaViewerResponse::default()
-                    && response
-                        != (MediaViewerResponse {
-                            status: response.status,
-                            ..MediaViewerResponse::default()
-                        })
-                {
-                    host.events.push(response);
-                }
-            },
-            Host {
-                items,
-                open: true,
-                selected: String::new(),
-                events: Vec::new(),
-                status: MediaStatus::Loading,
-            },
-        );
+    let mut harness = window_of(
+        vec2(900.0, 700.0),
+        Host {
+            items,
+            open: true,
+            selected: String::new(),
+            events: Vec::new(),
+            status: MediaStatus::Loading,
+        },
+        |ui, host| {
+            ui.ctx().add_image_loader(Pictures::new(test_images));
+            let response = MediaViewer::new("viewer", &host.items)
+                .selected(&mut host.selected)
+                .show_zoom_reset(true)
+                .host_downloads(true)
+                .show(ui.ctx(), &mut host.open);
+            host.status = response.status;
+            if response != MediaViewerResponse::default()
+                && response
+                    != (MediaViewerResponse {
+                        status: response.status,
+                        ..MediaViewerResponse::default()
+                    })
+            {
+                host.events.push(response);
+            }
+        },
+    );
     harness.run();
     harness
 }
@@ -301,38 +299,20 @@ fn the_stage_draws_no_border() {
         .expect("the stage has focus")
         .rect();
     let border = rusty_components::Theme::of_ctx(&harness.ctx).border();
-    let outlined = harness.output().shapes.iter().any(|shape| {
-        matches!(&shape.shape, egui::Shape::Rect(rect)
-            if rect.stroke.color == border && (rect.rect.min - stage.min).length() < 1.5
-                && (rect.rect.max - stage.max).length() < 1.5)
+    let outlined = rects(&harness.output().shapes).any(|rect| {
+        rect.stroke.color == border
+            && (rect.rect.min - stage.min).length() < 1.5
+            && (rect.rect.max - stage.max).length() < 1.5
     });
     assert!(!outlined, "a border around the stage at {stage:?}");
 }
 
 /// Serves `slow://` addresses as still loading and `ready://wide` like `test://400x200`.
-struct SlowImages;
-
-impl ImageLoader for SlowImages {
-    fn id(&self) -> &'static str {
-        "media-test-slow-images"
-    }
-
-    fn load(&self, _ctx: &Context, uri: &str, _size_hint: SizeHint) -> ImageLoadResult {
-        match uri {
-            "ready://wide" => Ok(ImagePoll::Ready {
-                image: Arc::new(ColorImage::filled([400, 200], egui::Color32::GREEN)),
-            }),
-            other if other.starts_with("slow://") => Ok(ImagePoll::Pending { size: None }),
-            _ => Err(LoadError::NotSupported),
-        }
-    }
-
-    fn forget(&self, _uri: &str) {}
-
-    fn forget_all(&self) {}
-
-    fn byte_size(&self) -> usize {
-        0
+fn slow_images(uri: &str) -> ImageLoadResult {
+    match uri {
+        "ready://wide" => Ok(filled([400, 200], egui::Color32::GREEN)),
+        other if other.starts_with("slow://") => Ok(ImagePoll::Pending { size: None }),
+        _ => Err(LoadError::NotSupported),
     }
 }
 
@@ -344,26 +324,25 @@ struct Held {
 }
 
 fn held(zoom: f64) -> Harness<'static, Held> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 700.0))
-        .build_ui_state(
-            |ui, host: &mut Held| {
-                ui.ctx().add_image_loader(Arc::new(TestImages));
-                ui.ctx().add_image_loader(Arc::new(SlowImages));
-                let mut open = true;
-                let response = MediaViewer::new("viewer", &host.items)
-                    .selected(&mut host.selected)
-                    .zoom(&mut host.zoom)
-                    .show(ui.ctx(), &mut open);
-                host.asked.extend(response.zoom_requested);
-            },
-            Held {
-                items: items(),
-                selected: String::new(),
-                zoom,
-                asked: Vec::new(),
-            },
-        );
+    let mut harness = window_of(
+        vec2(900.0, 700.0),
+        Held {
+            items: items(),
+            selected: String::new(),
+            zoom,
+            asked: Vec::new(),
+        },
+        |ui, host| {
+            ui.ctx().add_image_loader(Pictures::new(test_images));
+            ui.ctx().add_image_loader(Pictures::new(slow_images));
+            let mut open = true;
+            let response = MediaViewer::new("viewer", &host.items)
+                .selected(&mut host.selected)
+                .zoom(&mut host.zoom)
+                .show(ui.ctx(), &mut open);
+            host.asked.extend(response.zoom_requested);
+        },
+    );
     harness.run();
     harness
 }
@@ -411,7 +390,7 @@ fn rc_media_viewer_2_7_a_refresh_keeps_the_view() {
         .collect();
     let before = harness.rect_of(Role::Image, "wide.png");
     assert!(before.height() > before.width(), "turned: {before:?}");
-    harness.ctx.add_image_loader(Arc::new(SlowImages));
+    harness.ctx.add_image_loader(Pictures::new(slow_images));
     if let Some(item) = harness.state_mut().items.first_mut() {
         item.src = "slow://wide".to_owned();
     }
@@ -441,29 +420,28 @@ fn rc_media_viewer_2_7_a_refresh_keeps_the_view() {
 #[test]
 fn rc_media_viewer_3_2_no_preview() {
     for draws in [false, true] {
-        let mut harness = Harness::builder()
-            .with_size(vec2(900.0, 700.0))
-            .build_ui_state(
-                move |ui, host: &mut Host| {
-                    let mut render = |ui: &mut egui::Ui, item: &MediaItem| {
-                        if draws {
-                            ui.label(format!("Pages of {}", item.name));
-                        }
-                        draws
-                    };
-                    let _ = MediaViewer::new("viewer", &host.items)
-                        .selected(&mut host.selected)
-                        .render_item(&mut render)
-                        .show(ui.ctx(), &mut host.open);
-                },
-                Host {
-                    items: items(),
-                    open: true,
-                    selected: "notes".to_owned(),
-                    events: Vec::new(),
-                    status: MediaStatus::Loading,
-                },
-            );
+        let mut harness = window_of(
+            vec2(900.0, 700.0),
+            Host {
+                items: items(),
+                open: true,
+                selected: "notes".to_owned(),
+                events: Vec::new(),
+                status: MediaStatus::Loading,
+            },
+            move |ui, host| {
+                let mut render = |ui: &mut egui::Ui, item: &MediaItem| {
+                    if draws {
+                        ui.label(format!("Pages of {}", item.name));
+                    }
+                    draws
+                };
+                let _ = MediaViewer::new("viewer", &host.items)
+                    .selected(&mut host.selected)
+                    .render_item(&mut render)
+                    .show(ui.ctx(), &mut host.open);
+            },
+        );
         harness.run();
         harness.run();
         let message = harness.query_by_label("No preview is available for this file.");
@@ -534,58 +512,50 @@ struct Files {
 }
 
 fn files(files: Files) -> Harness<'static, Files> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 700.0))
-        .build_ui_state(
-            |ui, files: &mut Files| {
-                let items = ["a", "b", "c"].map(|id| {
-                    MediaItem::new(id, format!("{id}.pdf"), "").media_type("application/pdf")
-                });
-                let (tab, list) = (&mut files.tab, files.list);
-                let mut render = |ui: &mut egui::Ui, _: &MediaItem| {
-                    if list {
-                        let rows: Vec<_> = (0..40)
-                            .map(|at| {
-                                rusty_components::ListViewEntry::Item(
-                                    rusty_components::ListViewItem::new(
-                                        format!("row{at}"),
-                                        format!("Row {at}"),
-                                    ),
-                                )
-                            })
-                            .collect();
-                        rusty_components::ListView::new("rows").label("Rows").show(
-                            ui,
-                            &rows,
-                            &mut std::collections::BTreeSet::default(),
-                            |_, _| {},
-                        );
-                    } else {
-                        let tabs = ["x", "y", "z"].map(|tab| (tab.to_owned(), tab.to_owned()));
-                        let _ = rusty_components::Tabs::new(tab, tabs).show(ui);
-                    }
-                    true
-                };
-                let mut open = true;
-                let _ = MediaViewer::new("viewer", &items)
-                    .selected(&mut files.shown)
-                    .render_item(&mut render)
-                    .show(ui.ctx(), &mut open);
-                if files.above {
-                    let choice = &mut files.choice;
-                    let _ = rusty_components::Dialog::new("above").title("Rename").show(
-                        ui.ctx(),
-                        &mut open,
-                        |ui, _| {
-                            let kinds = ["p", "q"].map(|kind| (kind.to_owned(), kind.to_owned()));
-                            ui.add(rusty_components::SegmentedChoice::new(choice, kinds));
-                            ui.add(rusty_components::Button::new("Plain"));
-                        },
-                    );
-                }
-            },
-            files,
-        );
+    let mut harness = window_of(vec2(900.0, 700.0), files, |ui, files: &mut Files| {
+        let items = ["a", "b", "c"]
+            .map(|id| MediaItem::new(id, format!("{id}.pdf"), "").media_type("application/pdf"));
+        let (tab, list) = (&mut files.tab, files.list);
+        let mut render = |ui: &mut egui::Ui, _: &MediaItem| {
+            if list {
+                let rows: Vec<_> = (0..40)
+                    .map(|at| {
+                        rusty_components::ListViewEntry::Item(rusty_components::ListViewItem::new(
+                            format!("row{at}"),
+                            format!("Row {at}"),
+                        ))
+                    })
+                    .collect();
+                rusty_components::ListView::new("rows").label("Rows").show(
+                    ui,
+                    &rows,
+                    &mut std::collections::BTreeSet::default(),
+                    |_, _| {},
+                );
+            } else {
+                let tabs = ["x", "y", "z"].map(|tab| (tab.to_owned(), tab.to_owned()));
+                let _ = rusty_components::Tabs::new(tab, tabs).show(ui);
+            }
+            true
+        };
+        let mut open = true;
+        let _ = MediaViewer::new("viewer", &items)
+            .selected(&mut files.shown)
+            .render_item(&mut render)
+            .show(ui.ctx(), &mut open);
+        if files.above {
+            let choice = &mut files.choice;
+            let _ = rusty_components::Dialog::new("above").title("Rename").show(
+                ui.ctx(),
+                &mut open,
+                |ui, _| {
+                    let kinds = ["p", "q"].map(|kind| (kind.to_owned(), kind.to_owned()));
+                    ui.add(rusty_components::SegmentedChoice::new(choice, kinds));
+                    ui.add(rusty_components::Button::new("Plain"));
+                },
+            );
+        }
+    });
     harness.run_steps(12);
     harness
 }

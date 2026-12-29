@@ -202,7 +202,9 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   return for them, are unchanged while the number holds. The table then keeps the rows' searched, filtered
   and sorted order, and the summary row's texts, between passes and works them out again only when
   the revision, the row count, the columns, the query, the column filters, the sort or the pinned
-  rows change; without a revision it works them out on every pass. Either way it presents the same
+  rows change; the widths of `Content` columns and the heights of wrapped rows are kept too, while
+  the page's rows, the fonts and the columns' widths stay the same. Without a revision it works them
+  out on every pass. Either way it presents the same
   rows in the same order.
 - **7.5** `frameless(true)` keeps the canvas, row heights and dividers. It removes the outer stroke
   and rounded corners, giving the columns the full width. `fill_height(true)` gives the grid the

@@ -9,7 +9,7 @@ use rusty_components::{
     MessageToken, PasteAnswer, TokenKind, TriggerAnswer,
 };
 
-use super::support::Drive as _;
+use super::support::{Drive as _, window_of};
 
 const INPUT: &str = "lab-composer";
 
@@ -45,47 +45,42 @@ fn answer(paste: &ComposerPaste) -> PasteAnswer {
 }
 
 fn harness() -> Harness<'static, Host> {
-    Harness::builder()
-        .with_size(vec2(600.0, 500.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                ui.add_space(260.0);
-                if std::mem::take(&mut host.focus_from_outside) {
-                    ui.memory_mut(|m| m.request_focus(Id::NULL.with(INPUT)));
-                }
-                let loading = host.loading;
-                let mut pastes = Vec::new();
-                let out = MessageComposer::new("composer")
-                    .value(&mut host.draft)
-                    .input_id(Id::NULL.with(INPUT))
-                    .on_paste(|paste| {
-                        pastes.push(paste.clone());
-                        answer(paste)
-                    })
-                    .trigger(
-                        ComposerTrigger::new("places", '%', |query| {
-                            if loading {
-                                return TriggerAnswer::Loading;
-                            }
-                            let query = query.to_lowercase();
-                            TriggerAnswer::Ready(
-                                PLACES
-                                    .iter()
-                                    .filter(|(_, label)| label.to_lowercase().contains(&query))
-                                    .map(|(id, label)| ComposerSuggestion::new(*id, *label))
-                                    .collect(),
-                            )
-                        })
-                        .label("Neighbourhoods"),
+    window_of(vec2(600.0, 500.0), Host::default(), |ui, host| {
+        ui.add_space(260.0);
+        if std::mem::take(&mut host.focus_from_outside) {
+            ui.memory_mut(|m| m.request_focus(Id::NULL.with(INPUT)));
+        }
+        let loading = host.loading;
+        let mut pastes = Vec::new();
+        let out = MessageComposer::new("composer")
+            .value(&mut host.draft)
+            .input_id(Id::NULL.with(INPUT))
+            .on_paste(|paste| {
+                pastes.push(paste.clone());
+                answer(paste)
+            })
+            .trigger(
+                ComposerTrigger::new("places", '%', |query| {
+                    if loading {
+                        return TriggerAnswer::Loading;
+                    }
+                    let query = query.to_lowercase();
+                    TriggerAnswer::Ready(
+                        PLACES
+                            .iter()
+                            .filter(|(_, label)| label.to_lowercase().contains(&query))
+                            .map(|(id, label)| ComposerSuggestion::new(*id, *label))
+                            .collect(),
                     )
-                    .show(ui);
-                host.pastes.extend(pastes);
-                if let Some(range) = out.selection_changed {
-                    host.selection = Some(range);
-                }
-            },
-            Host::default(),
-        )
+                })
+                .label("Neighbourhoods"),
+            )
+            .show(ui);
+        host.pastes.extend(pastes);
+        if let Some(range) = out.selection_changed {
+            host.selection = Some(range);
+        }
+    })
 }
 
 fn focus(harness: &mut Harness<'_, Host>) {

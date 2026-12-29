@@ -14,7 +14,7 @@ use rusty_components::{
     ChatQuestionStatus, QuestionRequest, QuestionSelection,
 };
 
-use super::support::Drive as _;
+use super::support::{Drive as _, page_of, window, window_of};
 
 struct Host {
     data: ChatQuestionData,
@@ -47,31 +47,37 @@ fn loaves() -> ChatQuestionData {
 }
 
 fn harness(data: ChatQuestionData, answerable: bool) -> Harness<'static, Host> {
-    Harness::builder()
-        .with_size(egui::vec2(700.0, 800.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let data = host.data.clone();
-                let response = ChatQuestion::new(&data)
-                    .answerable(host.answerable)
-                    .dismissible(host.dismissible)
-                    .request(host.request.clone())
-                    .show(ui);
-                host.submitted.extend(response.submitted);
-                if response.dismissed {
-                    host.dismissed += 1;
-                }
-            },
-            Host {
-                data,
-                answerable,
-                request: QuestionRequest::Idle,
-                submitted: Vec::new(),
-                dismissed: 0,
-                dismissible: true,
-            },
-        )
+    window_of(
+        egui::vec2(700.0, 800.0),
+        Host {
+            data,
+            answerable,
+            request: QuestionRequest::Idle,
+            submitted: Vec::new(),
+            dismissed: 0,
+            dismissible: true,
+        },
+        |ui, host| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let data = host.data.clone();
+            let response = ChatQuestion::new(&data)
+                .answerable(host.answerable)
+                .dismissible(host.dismissible)
+                .request(host.request.clone())
+                .show(ui);
+            host.submitted.extend(response.submitted);
+            if response.dismissed {
+                host.dismissed += 1;
+            }
+        },
+    )
+}
+
+/// A card the reader may answer, settled.
+fn shown(data: ChatQuestionData) -> Harness<'static, Host> {
+    let mut harness = harness(data, true);
+    harness.run_steps(3);
+    harness
 }
 
 fn chosen(harness: &Harness<'_, Host>, role: Role, label: &str) -> Option<Toggled> {
@@ -80,8 +86,7 @@ fn chosen(harness: &Harness<'_, Host>, role: Role, label: &str) -> Option<Toggle
 
 #[test]
 fn rc_chat_question_1_5_pressing_the_label_selects_its_row() {
-    let mut harness = harness(loaves(), true);
-    harness.run_steps(3);
+    let mut harness = shown(loaves());
     let row = harness.rect_of(Role::RadioButton, "Spelt");
     // Press on the word itself, well away from both the centre and the mark.
     let pos = row.left_center() + egui::vec2(20.0, 0.0);
@@ -107,8 +112,7 @@ fn rc_chat_question_1_5_pressing_the_label_selects_its_row() {
 // one answer per question.
 #[test]
 fn answers_question_by_question() {
-    let mut harness = harness(loaves(), true);
-    harness.run_steps(3);
+    let mut harness = shown(loaves());
     harness.get_by_role_and_label(Role::Group, "2 questions: Which loaf?");
     harness.get_by_role_and_label(Role::Tab, "Bread");
     harness.get_by_role_and_label(Role::Tab, "Question 2");
@@ -150,8 +154,7 @@ fn answers_question_by_question() {
 // Other's field follows once chosen and takes the reader's words.
 #[test]
 fn walks_radios_and_answers_other() {
-    let mut harness = harness(loaves(), true);
-    harness.run_steps(3);
+    let mut harness = shown(loaves());
     harness.focus(Role::RadioButton, "Rye").run_steps(2);
     harness.press(Key::ArrowDown).run_steps(3);
     assert_eq!(
@@ -207,8 +210,7 @@ fn sums_up_answers() {
         option_ids: vec!["rye".to_owned()],
         other_text: None,
     }];
-    let mut harness = harness(data, true);
-    harness.run_steps(3);
+    let mut harness = shown(data);
     harness.get_by_role_and_label(Role::ListItem, "Rye");
     harness.get_by_label("No answer");
     harness.state_mut().data.status = ChatQuestionStatus::Dismissed;
@@ -238,8 +240,7 @@ fn type_answer(harness: &mut Harness<'_, Host>, name: &str, text: &str) {
 fn enter_goes_on_from_an_answer_field() {
     let mut data = loaves();
     data.questions.swap(0, 1);
-    let mut harness = harness(data, true);
-    harness.run_steps(3);
+    let mut harness = shown(data);
     let when = "When should it be ready?";
     harness.focus(Role::TextInput, when).run_steps(2);
     harness.press(Key::Enter).run_steps(3);
@@ -299,8 +300,7 @@ fn an_option_is_described_without_its_markup() {
     data.questions[0].options[0] = ChatQuestionOption::new("rye", "Rye").description(
         "Dense crumb, *tangy* flavour.\n\n> Keeps **well**\n\n- [Caraway](https://a.example)\n- Salt\n\n| Crust | Hours |\n| --- | --- |\n| Dark | 2 |\n\n```\nbake()\n```",
     );
-    let mut harness = harness(data, true);
-    harness.run_steps(3);
+    let harness = shown(data);
     assert_eq!(
         harness
             .get_by_role_and_label(Role::RadioButton, "Rye")
@@ -316,16 +316,14 @@ fn an_option_is_described_without_its_markup() {
 fn the_card_starts_at_the_top_of_a_row() {
     let data = loaves();
     let card = |row: bool| {
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(700.0, 800.0))
-            .build_ui(|ui| {
-                let show = |ui: &mut egui::Ui| drop(ChatQuestion::new(&data).show(ui));
-                if row {
-                    ui.horizontal(show);
-                } else {
-                    show(ui);
-                }
-            });
+        let mut harness = window(egui::vec2(700.0, 800.0), |ui| {
+            let show = |ui: &mut egui::Ui| drop(ChatQuestion::new(&data).show(ui));
+            if row {
+                ui.horizontal(show);
+            } else {
+                show(ui);
+            }
+        });
         harness.run_steps(3);
         harness.rect_of(Role::Group, "2 questions: Which loaf?")
     };
@@ -336,8 +334,7 @@ fn the_card_starts_at_the_top_of_a_row() {
 // actions are unavailable and the answers read-only.
 #[test]
 fn a_pending_request_holds_the_card() {
-    let mut harness = harness(loaves(), true);
-    harness.run_steps(3);
+    let mut harness = shown(loaves());
     harness.click(Role::RadioButton, "Rye").run_steps(3);
     harness.click(Role::Button, "Next").run_steps(3);
     harness
@@ -404,8 +401,7 @@ fn toppings() -> ChatQuestionItem {
 // the title, each a Tab stop; a press or Space toggles one.
 #[test]
 fn rc_chat_question_1_3_multiple_choice_is_checkboxes() {
-    let mut harness = harness(one_question(toppings()), true);
-    harness.run_steps(3);
+    let mut harness = shown(one_question(toppings()));
     harness.get_by_role_and_label(Role::Group, "Which toppings?");
     assert_eq!(harness.query_all_by_role(Role::RadioButton).count(), 0);
     harness.click(Role::CheckBox, "Seeds").run_steps(3);
@@ -444,8 +440,7 @@ fn rc_chat_question_1_4_free_text_is_one_field() {
         options: vec![ChatQuestionOption::new("ignored", "Ignored")],
         ..ChatQuestionItem::new("note", "Any note?", QuestionSelection::None)
     };
-    let mut harness = harness(one_question(item), true);
-    harness.run_steps(3);
+    let harness = shown(one_question(item));
     let field = harness.get_by_role_and_label(Role::TextInput, "Any note?");
     assert!(field.accesskit_node().is_required(), "required");
     assert!(field.rect().width() <= 360.0 + 0.01, "{:?}", field.rect());
@@ -476,8 +471,7 @@ fn previewed() -> ChatQuestionData {
 // it is narrow.
 #[test]
 fn rc_chat_question_1_6_previews_follow_focus_and_width() {
-    let mut harness = harness(previewed(), true);
-    harness.run_steps(3);
+    let mut harness = shown(previewed());
     assert!(
         !harness.shows_label("Preview of Rich"),
         "nothing to preview yet"
@@ -501,15 +495,14 @@ fn rc_chat_question_1_6_previews_follow_focus_and_width() {
     harness.press(Key::ArrowUp).run_steps(3);
     assert!(!harness.shows_label("Preview of Rich"), "Plain has none");
 
-    let mut narrow = Harness::builder()
-        .with_size(egui::vec2(420.0, 800.0))
-        .build_ui_state(
-            |ui, data: &mut ChatQuestionData| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let _ = ChatQuestion::new(data).answerable(true).show(ui);
-            },
-            previewed(),
-        );
+    let mut narrow = window_of(
+        egui::vec2(420.0, 800.0),
+        previewed(),
+        |ui, data: &mut ChatQuestionData| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let _ = ChatQuestion::new(data).answerable(true).show(ui);
+        },
+    );
     narrow.run_steps(3);
     narrow.click(Role::RadioButton, "Rich").run_steps(3);
     let preview = narrow.rect_of_label("Preview of Rich");
@@ -524,8 +517,7 @@ fn rc_chat_question_1_6_previews_follow_focus_and_width() {
 // `dismissed`; without it there is none.
 #[test]
 fn rc_chat_question_2_3_dismiss_ends_the_actions() {
-    let mut harness = harness(one_question(toppings()), true);
-    harness.run_steps(3);
+    let mut harness = shown(one_question(toppings()));
     let submit = harness.rect_of(Role::Button, "Submit");
     let dismiss = harness.rect_of(Role::Button, "Dismiss");
     assert!(
@@ -555,8 +547,7 @@ fn rc_chat_question_2_3_dismiss_ends_the_actions() {
 // card.
 #[test]
 fn rc_chat_question_2_6_focus_moves_to_the_settled_card() {
-    let mut harness = harness(one_question(toppings()), true);
-    harness.run_steps(3);
+    let mut harness = shown(one_question(toppings()));
     harness.focus(Role::CheckBox, "Seeds").run_steps(2);
     harness.state_mut().data.status = ChatQuestionStatus::Answered;
     harness.run_steps(4);
@@ -570,8 +561,7 @@ fn rc_chat_question_2_6_focus_moves_to_the_settled_card() {
 // keep each draft; the first question has no Back, and Back focuses the chosen radio.
 #[test]
 fn the_tabs_keep_the_drafts() {
-    let mut harness = harness(loaves(), true);
-    harness.run_steps(3);
+    let mut harness = shown(loaves());
     assert!(!harness.shows(Role::Button, "Back"));
     harness.click(Role::RadioButton, "Rye").run_steps(3);
     harness.focus(Role::Tab, "Bread").run_steps(2);
@@ -607,8 +597,7 @@ fn the_tabs_keep_the_drafts() {
 // the focus but sends nothing while a question has no answer.
 #[test]
 fn submit_waits_for_every_answer() {
-    let mut harness = harness(one_question(toppings()), true);
-    harness.run_steps(3);
+    let mut harness = shown(one_question(toppings()));
     let first = toppings().question;
     harness.get_by_role_and_label(Role::Group, &format!("Question: {first}"));
     assert!(harness.is_disabled(Role::Button, "Submit"));
@@ -671,7 +660,8 @@ fn a_description_is_smaller_than_its_label() {
 #[test]
 fn a_skipped_question_has_its_status() {
     use rusty_components::{Answers, Question, QuestionStatus, Questionnaire};
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        (Answers::default(), None),
         |ui, (answers, status): &mut (Answers, Option<QuestionStatus>)| {
             let questions = [Question::input("one", "One"), Question::input("two", "Two")];
             let _ = Questionnaire::new("survey", &questions, answers)
@@ -679,7 +669,6 @@ fn a_skipped_question_has_its_status() {
                 .show(ui);
             *status = Some(Questionnaire::status(ui, "survey", &questions[0], answers));
         },
-        (Answers::default(), None),
     );
     harness.run();
     assert_eq!(harness.state().1, Some(QuestionStatus::Unanswered));
@@ -690,8 +679,7 @@ fn a_skipped_question_has_its_status() {
 // RC-CHAT-QUESTION-2.6: focus that a pressed button took with it lands on the settled card too.
 #[test]
 fn a_settled_card_takes_the_focus_nothing_holds() {
-    let mut harness = harness(one_question(toppings()), true);
-    harness.run_steps(3);
+    let mut harness = shown(one_question(toppings()));
     harness.focus(Role::CheckBox, "Seeds").run_steps(2);
     harness.ctx.memory_mut(|memory| {
         if let Some(focused) = memory.focused() {
@@ -710,9 +698,9 @@ fn a_settled_card_takes_the_focus_nothing_holds() {
 fn a_question_card_is_at_most_640_wide() {
     for (room, expected) in [(500.0, 500.0), (1200.0, 640.0)] {
         let data = loaves();
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(room + 16.0, 800.0))
-            .build_ui(move |ui| drop(ChatQuestion::new(&data).show(ui)));
+        let mut harness = window(egui::vec2(room + 16.0, 800.0), move |ui| {
+            drop(ChatQuestion::new(&data).show(ui));
+        });
         harness.run_steps(3);
         let card = harness
             .rect_of(Role::Group, "2 questions: Which loaf?")
@@ -730,8 +718,7 @@ fn titles_stay_one_step_above_the_text() {
     if let Some(first) = data.questions.first_mut() {
         first.question = long.to_owned();
     }
-    let mut harness = harness(data, true);
-    harness.run_steps(3);
+    let harness = shown(data);
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let row = |size: f32| {
         let font = theme.font(size, rusty_theme::Weight::Strong);

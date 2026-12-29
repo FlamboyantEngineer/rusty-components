@@ -179,18 +179,17 @@ impl<'a> StateMachineGraph<'a> {
             })
             .collect();
 
-        let roles: HashMap<&str, (bool, bool, bool)> = self
+        let marks: HashMap<&str, StateMarks> = self
             .states
             .iter()
             .map(|state| {
-                (
-                    state.id.as_str(),
-                    (
-                        Some(state.id.as_str()) == initial.as_deref(),
-                        Some(state.id.as_str()) == self.current.as_deref(),
-                        state.is_final,
-                    ),
-                )
+                let key = state.id.as_str();
+                let marks = StateMarks {
+                    initial: Some(key) == initial.as_deref(),
+                    current: Some(key) == self.current.as_deref(),
+                    last: state.is_final,
+                };
+                (key, marks)
             })
             .collect();
         let orientation = self.orientation;
@@ -201,24 +200,13 @@ impl<'a> StateMachineGraph<'a> {
             .bare_nodes(true)
             .default_view(self.default_view)
             .node_content(|ui, node, node_state| {
-                let (is_initial, is_current, is_final) = node
+                let marks = node
                     .id
                     .strip_prefix(STATE_PREFIX)
-                    .and_then(|key| roles.get(key))
+                    .and_then(|key| marks.get(key))
                     .copied()
                     .unwrap_or_default();
-                paint_state(
-                    ui,
-                    &theme,
-                    node,
-                    node_state,
-                    StateMarks {
-                        initial: is_initial,
-                        current: is_current,
-                        last: is_final,
-                    },
-                    orientation,
-                );
+                paint_state(ui, &theme, node, node_state, marks, orientation);
             });
         if let Some(view) = self.view {
             canvas = canvas.view(view);
@@ -329,7 +317,7 @@ fn placed(
 }
 
 /// What a state's box shows.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct StateMarks {
     initial: bool,
     current: bool,

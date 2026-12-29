@@ -13,10 +13,10 @@ const at = async (page, x, y, keys) => {
 
 export const height = 1500;
 
-export default async function interact(page, lab) {
+export default async function interact(page, lab, flavor) {
   if (lab !== 'number-field') return;
   // Where the inputs sit: shadcn/ui's taller controls and looser field spacing move them down.
-  const y = page.url().includes('flavor=shadcn')
+  const y = flavor === 'shadcn'
     ? { level1: 337, level2: 474, gain: 712 }
     : { level1: 321, level2: 432, gain: 643 };
   await at(page, 160, y.level2, ['Control+A', '6005', 'Tab']);

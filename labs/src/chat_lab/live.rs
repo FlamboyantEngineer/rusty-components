@@ -4,8 +4,8 @@
 
 use egui::Ui;
 use rusty_components::{
-    ChatConversation, ChatFile, ChatList, ChatMessageData, ChatModelPicker, ChatOutgoingMessage,
-    ChatPart, ChatResponse, ChatTextPart, Glyph, ScrollMode, TokenKind,
+    ChatConversation, ChatFile, ChatList, ChatMessageData, ChatOutgoingMessage, ChatPart,
+    ChatResponse, ChatTextPart, Glyph, ScrollMode, TokenKind,
 };
 
 use super::agent::{ScriptedAgent, answer_script};
@@ -14,12 +14,10 @@ use super::planner::planner_script;
 use super::presets::{assistant_chat, planner_commands, record_header};
 use super::{
     ChatLab, LAB_NOW, PLANNER, READER, ana, assistant_people, ben, cells, log_line, mia, planner,
-    reader, text_message,
+    reader, text_message, written_text,
 };
-use crate::conversation_labs::{
-    LAB_EFFORT_INFO, LAB_MORE_MODELS_INFO, chat_lab_models, lab_efforts,
-};
-use crate::section::{caption, section};
+use crate::conversation_labs::{chat_lab_models, lab_efforts, lab_picker};
+use crate::section::{caption, listed, section};
 
 /// A conversation of the agent app.
 #[derive(Debug)]
@@ -111,26 +109,9 @@ fn agent_conversations() -> Vec<AgentConversation> {
     ]
 }
 
-/// The text of a message's text parts.
+/// The text of a message, when it has some.
 fn message_text(message: &ChatMessageData) -> Option<String> {
-    let text: String = message
-        .parts
-        .iter()
-        .filter_map(|part| match part {
-            ChatPart::Text(text) => Some(text.text.as_str()),
-            ChatPart::Reasoning(_)
-            | ChatPart::ToolCall(_)
-            | ChatPart::Question(_)
-            | ChatPart::Plan(_)
-            | ChatPart::Compaction(_)
-            | ChatPart::Sources(_)
-            | ChatPart::Files(_)
-            | ChatPart::Code(_)
-            | ChatPart::Diff(_)
-            | ChatPart::Custom(_) => None,
-        })
-        .collect();
-    (!text.is_empty()).then_some(text)
+    Some(written_text(message)).filter(|text| !text.is_empty())
 }
 
 fn list_row(conversation: &AgentConversation) -> ChatConversation {
@@ -264,14 +245,7 @@ pub(crate) fn assistant_live(ui: &mut Ui, lab: &mut ChatLab) {
                 .unwrap_or_default();
             caption(
                 ui,
-                &format!(
-                    "Always allowed: {}",
-                    if allowed.is_empty() {
-                        "nothing".to_owned()
-                    } else {
-                        allowed.join(", ")
-                    }
-                ),
+                &format!("Always allowed: {}", listed(allowed, "nothing")),
             );
             log_line(ui, "Host callbacks", &state.log);
         },
@@ -472,14 +446,8 @@ pub(crate) fn everything(ui: &mut Ui, lab: &mut ChatLab) {
                 .commands(&commands)
                 .placeholder("Message the team, or type / for the trip planner")
                 .composer_end_controls(|ui, controls| {
-                    let _ = controls.model_picker(
-                        ui,
-                        ChatModelPicker::new("lab-everything-picker", &models)
-                            .efforts(&efforts)
-                            .default_model("balanced")
-                            .effort_info(LAB_EFFORT_INFO)
-                            .more_models_info(LAB_MORE_MODELS_INFO),
-                    );
+                    let _ = controls
+                        .model_picker(ui, lab_picker("lab-everything-picker", &models, &efforts));
                 })
                 .show(ui);
             let time = ui.input(|input| input.time);

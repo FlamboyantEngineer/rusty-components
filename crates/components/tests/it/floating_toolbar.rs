@@ -8,7 +8,7 @@ use egui_kittest::{
 
 use rusty_components::{Button, FloatingToolbar, Glyph, Input, ToggleButton};
 
-use super::support::Drive as _;
+use super::support::{Drive as _, window, window_of};
 
 struct Host {
     text: String,
@@ -34,30 +34,25 @@ fn host() -> Host {
 }
 
 fn harness() -> Harness<'static, Host> {
-    Harness::builder()
-        .with_size(vec2(600.0, 500.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                ui.add(Input::new(&mut host.text).label("Notes").id_salt("notes"));
-                // The visible part of a scroller holding the target, from y 100 to 400.
-                let clip = Rect::from_min_max(pos2(0.0, 100.0), pos2(600.0, 400.0));
-                let target = Rect::from_min_size(pos2(120.0, host.top), vec2(80.0, 18.0));
-                let response = FloatingToolbar::new("format", "Format")
-                    .open(host.open)
-                    .target(Some(target))
-                    .clip(clip)
-                    .show(ui, |ui| {
-                        ui.add(ToggleButton::icon(&mut host.bold, Glyph::Bold, "Bold"));
-                    });
-                if response.close {
-                    host.open = false;
-                    host.closes += 1;
-                }
-                host.entered += u32::from(response.focus_entered);
-                host.left += u32::from(response.focus_left);
-            },
-            host(),
-        )
+    window_of(vec2(600.0, 500.0), host(), |ui, host: &mut Host| {
+        ui.add(Input::new(&mut host.text).label("Notes").id_salt("notes"));
+        // The visible part of a scroller holding the target, from y 100 to 400.
+        let clip = Rect::from_min_max(pos2(0.0, 100.0), pos2(600.0, 400.0));
+        let target = Rect::from_min_size(pos2(120.0, host.top), vec2(80.0, 18.0));
+        let response = FloatingToolbar::new("format", "Format")
+            .open(host.open)
+            .target(Some(target))
+            .clip(clip)
+            .show(ui, |ui| {
+                ui.add(ToggleButton::icon(&mut host.bold, Glyph::Bold, "Bold"));
+            });
+        if response.close {
+            host.open = false;
+            host.closes += 1;
+        }
+        host.entered += u32::from(response.focus_entered);
+        host.left += u32::from(response.focus_left);
+    })
 }
 
 fn toolbar_shown(harness: &Harness<'_, Host>) -> bool {
@@ -126,20 +121,18 @@ fn escape_inside_closes() {
 // controls.
 #[test]
 fn a_floating_toolbar_is_one_tab_stop() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 500.0))
-        .build_ui(|ui| {
-            ui.add(Button::new("Before"));
-            let target = Rect::from_min_size(pos2(120.0, 200.0), vec2(80.0, 18.0));
-            FloatingToolbar::new("format", "Format")
-                .open(true)
-                .target(Some(target))
-                .show(ui, |ui| {
-                    for name in ["Bold", "Italic", "Code"] {
-                        ui.add(Button::new(name));
-                    }
-                });
-        });
+    let mut harness = window(vec2(600.0, 500.0), |ui| {
+        ui.add(Button::new("Before"));
+        let target = Rect::from_min_size(pos2(120.0, 200.0), vec2(80.0, 18.0));
+        FloatingToolbar::new("format", "Format")
+            .open(true)
+            .target(Some(target))
+            .show(ui, |ui| {
+                for name in ["Bold", "Italic", "Code"] {
+                    ui.add(Button::new(name));
+                }
+            });
+    });
     harness.run();
     let mut focus_after = |key| {
         harness.press(key).run();

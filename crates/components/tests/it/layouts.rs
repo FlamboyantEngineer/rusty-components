@@ -11,8 +11,8 @@ use rusty_components::{
     ResizeHandle, SplitState, SplitView,
 };
 
-use super::drawing::fills_in;
-use super::support::Drive as _;
+use super::drawing::{fills_in, rects, segments};
+use super::support::{Drive as _, drag, page_of, window, window_of};
 
 /// Asserts two lengths match to a hundredth of a pixel.
 fn expect_near(actual: f32, expected: f32) {
@@ -25,21 +25,20 @@ fn expect_near(actual: f32, expected: f32) {
 // RC-LAYOUT-1.4: a fit grid makes as many columns at least the minimum wide as fit, down to one.
 #[test]
 fn fit_grid_counts_the_columns_that_fit() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(500.0, 200.0))
-        .build_ui_state(
-            |ui, counts: &mut Vec<usize>| {
-                counts.clear();
-                for min in [160.0, 100.0, 900.0] {
-                    Grid::new(Columns::Fit(min))
-                        .space(rusty_components::Space::Xxl)
-                        .show(ui, |grid| {
-                            counts.push(grid.columns());
-                        });
-                }
-            },
-            Vec::new(),
-        );
+    let mut harness = window_of(
+        vec2(500.0, 200.0),
+        Vec::new(),
+        |ui, counts: &mut Vec<usize>| {
+            counts.clear();
+            for min in [160.0, 100.0, 900.0] {
+                Grid::new(Columns::Fit(min))
+                    .space(rusty_components::Space::Xxl)
+                    .show(ui, |grid| {
+                        counts.push(grid.columns());
+                    });
+            }
+        },
+    );
     harness.run();
     // The harness's content is 500 px less its 8 px margins: 484 px, with 16 px gaps.
     assert_eq!(harness.state(), &vec![2, 4, 1]);
@@ -49,18 +48,15 @@ fn fit_grid_counts_the_columns_that_fit() {
 // bounds.
 #[test]
 fn resize_handle_steps_with_keys() {
-    let mut harness = Harness::new_ui_state(
-        |ui, value: &mut f32| {
-            let _ = ui.add(
-                ResizeHandle::new(value, Orientation::Horizontal)
-                    .range(100.0..=300.0)
-                    .extent(200.0)
-                    .length(40.0)
-                    .label("Resize the box"),
-            );
-        },
-        200.0,
-    );
+    let mut harness = page_of(200.0, |ui, value: &mut f32| {
+        let _ = ui.add(
+            ResizeHandle::new(value, Orientation::Horizontal)
+                .range(100.0..=300.0)
+                .extent(200.0)
+                .length(40.0)
+                .label("Resize the box"),
+        );
+    });
     harness.focus(Role::Splitter, "Resize the box").run();
     harness.press(Key::ArrowRight).run();
     expect_near(*harness.state(), 210.0);
@@ -75,25 +71,16 @@ fn resize_handle_steps_with_keys() {
 // RC-SPLIT-1.3: a drag moves the handle by its travel.
 #[test]
 fn resize_handle_follows_a_drag() {
-    let mut harness = Harness::new_ui_state(
-        |ui, value: &mut f32| {
-            let _ = ui.add(
-                ResizeHandle::new(value, Orientation::Horizontal)
-                    .range(0.0..=500.0)
-                    .length(40.0)
-                    .label("Resize the box"),
-            );
-        },
-        200.0,
-    );
+    let mut harness = page_of(200.0, |ui, value: &mut f32| {
+        let _ = ui.add(
+            ResizeHandle::new(value, Orientation::Horizontal)
+                .range(0.0..=500.0)
+                .length(40.0)
+                .label("Resize the box"),
+        );
+    });
     let center = harness.rect_of_label("Resize the box").center();
-    harness.hover_at(center);
-    harness.drag_at(center);
-    harness.run();
-    harness.hover_at(center + vec2(30.0, 0.0));
-    harness.run();
-    harness.drop_at(center + vec2(30.0, 0.0));
-    harness.run();
+    drag(&mut harness, center, center + vec2(30.0, 0.0), 1);
     expect_near(*harness.state(), 230.0);
 }
 
@@ -116,9 +103,7 @@ fn three_panes(ui: &mut egui::Ui, state: &mut SplitState) {
 // RC-SPLIT-2.2, 2.3: percent panes share 100 and a separator between them moves both.
 #[test]
 fn split_view_resizes_percent_panes_with_keys() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(800.0, 300.0))
-        .build_ui_state(three_panes, SplitState::default());
+    let mut harness = window_of(vec2(800.0, 300.0), SplitState::default(), three_panes);
     harness.run();
     assert_eq!(harness.state().size_of("nav"), Some(30.0));
     assert_eq!(harness.state().size_of("main"), Some(70.0));
@@ -136,9 +121,7 @@ fn split_view_resizes_percent_panes_with_keys() {
 // size before.
 #[test]
 fn split_view_collapses_and_reopens_with_enter() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(800.0, 300.0))
-        .build_ui_state(three_panes, SplitState::default());
+    let mut harness = window_of(vec2(800.0, 300.0), SplitState::default(), three_panes);
     harness.run();
     harness.focus(Role::Splitter, "Resize nav and main").run();
     harness.press(Key::Enter).run();
@@ -154,9 +137,7 @@ fn split_view_collapses_and_reopens_with_enter() {
 // moving toward the end shrinks a pane after the separator.
 #[test]
 fn split_view_resizes_a_pixel_pane() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(800.0, 300.0))
-        .build_ui_state(three_panes, SplitState::default());
+    let mut harness = window_of(vec2(800.0, 300.0), SplitState::default(), three_panes);
     harness.run();
     harness.focus(Role::Splitter, "Resize main and side").run();
     harness.press(Key::ArrowLeft).run();
@@ -194,16 +175,19 @@ fn show_dock(panel: DockPanel<'_>, ui: &mut egui::Ui, dock: &mut Dock) {
     dock.overlay = response.overlay;
 }
 
+/// The panel `make` builds, in a window `width` wide.
+fn docked(width: f32, make: impl Fn() -> DockPanel<'static> + 'static) -> Harness<'static, Dock> {
+    let mut harness = window_of(vec2(width, 400.0), Dock::default(), move |ui, dock| {
+        show_dock(make(), ui, dock);
+    });
+    harness.run();
+    harness
+}
+
 // RC-DOCK-PANEL-1.2, 2.1: tabs select panes; the selected pane shows.
 #[test]
 fn dock_panel_tabs_select_panes() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 400.0))
-        .build_ui_state(
-            |ui, state: &mut Dock| show_dock(dock("test-tabs", DockPosition::End), ui, state),
-            Dock::default(),
-        );
-    harness.run();
+    let mut harness = docked(900.0, || dock("test-tabs", DockPosition::End));
     assert_eq!(harness.state().shown.as_deref(), Some("properties"));
     harness.click(Role::Tab, "Comments").run();
     assert_eq!(harness.state().shown.as_deref(), Some("comments"));
@@ -217,13 +201,7 @@ fn dock_panel_tabs_select_panes() {
 // pane and expands it.
 #[test]
 fn dock_panel_collapses_and_launchers_expand_it() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 400.0))
-        .build_ui_state(
-            |ui, state: &mut Dock| show_dock(dock("test-collapse", DockPosition::Start), ui, state),
-            Dock::default(),
-        );
-    harness.run();
+    let mut harness = docked(900.0, || dock("test-collapse", DockPosition::Start));
     harness.click(Role::Button, "Collapse Details").run();
     assert_eq!(
         harness.state().state.as_ref().map(|s| s.expanded),
@@ -244,13 +222,7 @@ fn dock_panel_collapses_and_launchers_expand_it() {
 // RC-DOCK-PANEL-3.1, 3.2: the separator steps 10 px toward the main content and stays in bounds.
 #[test]
 fn dock_panel_separator_resizes_with_keys() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 400.0))
-        .build_ui_state(
-            |ui, state: &mut Dock| show_dock(dock("test-size", DockPosition::End), ui, state),
-            Dock::default(),
-        );
-    harness.run();
+    let mut harness = docked(900.0, || dock("test-size", DockPosition::End));
     harness.focus(Role::Splitter, "Resize Details").run();
     // At the end edge, Left moves toward the main content and grows the panel.
     harness.press(Key::ArrowLeft).run();
@@ -262,27 +234,11 @@ fn dock_panel_separator_resizes_with_keys() {
 // RC-DOCK-PANEL-3.3: a drag on the collapsed separator expands the panel in the same gesture.
 #[test]
 fn dock_panel_drag_on_the_rail_expands_it() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 400.0))
-        .build_ui_state(
-            |ui, state: &mut Dock| {
-                show_dock(
-                    dock("test-drag", DockPosition::Start).default_expanded(false),
-                    ui,
-                    state,
-                );
-            },
-            Dock::default(),
-        );
-    harness.run();
+    let mut harness = docked(900.0, || {
+        dock("test-drag", DockPosition::Start).default_expanded(false)
+    });
     let handle = harness.rect_of_label("Resize Details").center();
-    harness.hover_at(handle);
-    harness.drag_at(handle);
-    harness.run();
-    harness.hover_at(handle + vec2(40.0, 0.0));
-    harness.run();
-    harness.drop_at(handle + vec2(40.0, 0.0));
-    harness.run();
+    drag(&mut harness, handle, handle + vec2(40.0, 0.0), 1);
     let state = harness
         .state()
         .state
@@ -296,19 +252,9 @@ fn dock_panel_drag_on_the_rail_expands_it() {
 // RC-DOCK-PANEL-4.1: in a narrow frame a launcher opens its pane in a drawer; Escape closes it.
 #[test]
 fn dock_panel_opens_a_drawer_in_a_narrow_frame() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(500.0, 400.0))
-        .build_ui_state(
-            |ui, state: &mut Dock| {
-                show_dock(
-                    dock("test-drawer", DockPosition::End).overlay_below(600.0),
-                    ui,
-                    state,
-                );
-            },
-            Dock::default(),
-        );
-    harness.run();
+    let mut harness = docked(500.0, || {
+        dock("test-drawer", DockPosition::End).overlay_below(600.0)
+    });
     assert!(harness.state().overlay);
     assert!(harness.state().shown.is_none());
     harness.click(Role::Button, "Comments").run();
@@ -322,19 +268,9 @@ fn dock_panel_opens_a_drawer_in_a_narrow_frame() {
 // button closes it.
 #[test]
 fn dock_drawer_is_a_named_dialog_closed_by_its_button() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(500.0, 400.0))
-        .build_ui_state(
-            |ui, state: &mut Dock| {
-                show_dock(
-                    dock("test-drawer-dialog", DockPosition::Start).overlay_below(600.0),
-                    ui,
-                    state,
-                );
-            },
-            Dock::default(),
-        );
-    harness.run();
+    let mut harness = docked(500.0, || {
+        dock("test-drawer-dialog", DockPosition::Start).overlay_below(600.0)
+    });
     harness.click(Role::Button, "Comments").run();
     assert!(harness.shows(Role::Dialog, "Comments"));
     harness.click(Role::Button, "Close").run_steps(30);
@@ -346,19 +282,9 @@ fn dock_drawer_is_a_named_dialog_closed_by_its_button() {
 // keeps its expanded state.
 #[test]
 fn dock_panel_is_collapsed_by_a_small_frame() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(500.0, 400.0))
-        .build_ui_state(
-            |ui, state: &mut Dock| {
-                show_dock(
-                    dock("test-forced", DockPosition::End).collapse_below(600.0),
-                    ui,
-                    state,
-                );
-            },
-            Dock::default(),
-        );
-    harness.run();
+    let mut harness = docked(500.0, || {
+        dock("test-forced", DockPosition::End).collapse_below(600.0)
+    });
     assert!(harness.state().shown.is_none());
     assert_eq!(
         harness.state().state.as_ref().map(|s| s.expanded),
@@ -371,13 +297,7 @@ fn dock_panel_is_collapsed_by_a_small_frame() {
 // RC-DOCK-PANEL-2.6: a host's commands select and reveal panes.
 #[test]
 fn dock_panel_follows_commands() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 400.0))
-        .build_ui_state(
-            |ui, state: &mut Dock| show_dock(dock("test-commands", DockPosition::End), ui, state),
-            Dock::default(),
-        );
-    harness.run();
+    let mut harness = docked(900.0, || dock("test-commands", DockPosition::End));
     let id = DockPanel::id_of("test-commands");
     DockPanel::close(&harness.ctx, id);
     harness.run();
@@ -394,28 +314,22 @@ fn dock_panel_follows_commands() {
 // RC-DOCK-PANEL-1.2: a strip of more tabs than fit scrolls the selected tab into view.
 #[test]
 fn dock_panel_strip_reveals_the_selected_tab() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 400.0))
-        .build_ui_state(
-            |ui, state: &mut Dock| {
-                let mut panel = DockPanel::new("test-many", "Details").position(DockPosition::End);
-                for name in [
-                    "Properties",
-                    "Comments",
-                    "History",
-                    "Outline",
-                    "Search",
-                    "Versions",
-                    "Shared",
-                    "Notes",
-                ] {
-                    panel = panel.pane(DockPane::new(name.to_lowercase(), name));
-                }
-                show_dock(panel, ui, state);
-            },
-            Dock::default(),
-        );
-    harness.run();
+    let mut harness = docked(900.0, || {
+        let mut panel = DockPanel::new("test-many", "Details").position(DockPosition::End);
+        for name in [
+            "Properties",
+            "Comments",
+            "History",
+            "Outline",
+            "Search",
+            "Versions",
+            "Shared",
+            "Notes",
+        ] {
+            panel = panel.pane(DockPane::new(name.to_lowercase(), name));
+        }
+        panel
+    });
     let last = harness.rect_of(Role::Tab, "Notes");
     assert!(last.right() > 900.0, "the strip overflows: {last:?}");
     harness.focus(Role::Tab, "Properties").run();
@@ -436,26 +350,21 @@ struct RowRects {
 // end of the first row.
 #[test]
 fn toolbar_row_wraps_what_does_not_fit() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(320.0, 200.0))
-        .build_ui_state(
-            |ui, rects: &mut RowRects| {
-                rects.leading.clear();
-                rusty_components::ToolbarRow::new("wrap").show(ui, |row| {
-                    row.leading(|ui| {
-                        for name in ["Bold", "Italic", "Underline", "Strike", "Code", "Link"] {
-                            rects
-                                .leading
-                                .push(ui.add(rusty_components::Button::new(name)).rect);
-                        }
-                    });
-                    row.trailing(|ui| {
-                        rects.trailing = Some(ui.add(rusty_components::Button::new("Done")).rect);
-                    });
-                });
-            },
-            RowRects::default(),
-        );
+    let mut harness = window_of(vec2(320.0, 200.0), RowRects::default(), |ui, rects| {
+        rects.leading.clear();
+        rusty_components::ToolbarRow::new("wrap").show(ui, |row| {
+            row.leading(|ui| {
+                for name in ["Bold", "Italic", "Underline", "Strike", "Code", "Link"] {
+                    rects
+                        .leading
+                        .push(ui.add(rusty_components::Button::new(name)).rect);
+                }
+            });
+            row.trailing(|ui| {
+                rects.trailing = Some(ui.add(rusty_components::Button::new("Done")).rect);
+            });
+        });
+    });
     harness.run();
     let rects = harness.state();
     let trailing = rects.trailing.expect("the trailing group draws");
@@ -499,18 +408,14 @@ fn scrolling_row(ui: &mut egui::Ui, buttons: bool) {
 // controls; show_scroll_buttons(false) leaves them out.
 #[test]
 fn toolbar_row_scrolls_and_pages() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(360.0, 120.0))
-        .build_ui(|ui| scrolling_row(ui, true));
+    let mut harness = window(vec2(360.0, 120.0), |ui| scrolling_row(ui, true));
     harness.run();
     assert!(!harness.shows_label("Scroll backward"));
     harness.click(Role::Button, "Scroll forward").run();
     harness.get_by_role_and_label(Role::Button, "Scroll backward");
     harness.get_by_role_and_label(Role::Button, "Done");
 
-    let mut plain = Harness::builder()
-        .with_size(vec2(360.0, 120.0))
-        .build_ui(|ui| scrolling_row(ui, false));
+    let mut plain = window(vec2(360.0, 120.0), |ui| scrolling_row(ui, false));
     plain.run();
     assert!(!plain.shows_label("Scroll forward"));
 }
@@ -519,31 +424,30 @@ fn toolbar_row_scrolls_and_pages() {
 // others in a "more" menu whose entry reports the chosen tool.
 #[test]
 fn toolbar_row_moves_tools_into_a_more_menu() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(320.0, 300.0))
-        .build_ui_state(
-            |ui, chosen: &mut Option<String>| {
-                let items: Vec<rusty_components::ToolbarItem> = (1..=8)
-                    .map(|index| {
-                        rusty_components::ToolbarItem::new(
-                            format!("tool-{index}"),
-                            format!("Tool {index}"),
-                        )
-                        .priority(i32::from(index == 8))
-                    })
-                    .collect();
-                rusty_components::ToolbarRow::new("menu")
-                    .overflow(rusty_components::ToolbarOverflow::Menu)
-                    .show(ui, |row| {
-                        if let Some(id) = row.items(&items, |ui, item| {
-                            let _ = ui.add(rusty_components::Button::new(item.label.as_str()));
-                        }) {
-                            *chosen = Some(id);
-                        }
-                    });
-            },
-            None,
-        );
+    let mut harness = window_of(
+        vec2(320.0, 300.0),
+        None,
+        |ui, chosen: &mut Option<String>| {
+            let items: Vec<rusty_components::ToolbarItem> = (1..=8)
+                .map(|index| {
+                    rusty_components::ToolbarItem::new(
+                        format!("tool-{index}"),
+                        format!("Tool {index}"),
+                    )
+                    .priority(i32::from(index == 8))
+                })
+                .collect();
+            rusty_components::ToolbarRow::new("menu")
+                .overflow(rusty_components::ToolbarOverflow::Menu)
+                .show(ui, |row| {
+                    if let Some(id) = row.items(&items, |ui, item| {
+                        let _ = ui.add(rusty_components::Button::new(item.label.as_str()));
+                    }) {
+                        *chosen = Some(id);
+                    }
+                });
+        },
+    );
     harness.run();
     // The priority tool stays although it comes last.
     harness.get_by_role_and_label(Role::Button, "Tool 8");
@@ -559,31 +463,30 @@ fn toolbar_row_moves_tools_into_a_more_menu() {
 // so a short child sits as high as `align-items: center` puts it.
 #[test]
 fn cluster_centres_children_on_the_tallest() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(300.0, 120.0))
-        .build_ui_state(
-            |ui, rects: &mut Vec<egui::Rect>| {
-                rects.clear();
-                // The parent's spacing, recorded as a zero-height rect after the children.
-                let gap = ui.spacing().item_spacing.y;
-                let _ = rusty_components::Cluster::new().show(ui, |ui| {
-                    for height in [10.0, 40.0, 16.0] {
-                        rects.push(
-                            ui.allocate_exact_size(vec2(20.0, height), egui::Sense::hover())
-                                .0,
-                        );
-                    }
-                });
-                let _ = rusty_components::Cluster::new().show(ui, |ui| {
+    let mut harness = window_of(
+        vec2(300.0, 120.0),
+        Vec::new(),
+        |ui, rects: &mut Vec<egui::Rect>| {
+            rects.clear();
+            // The parent's spacing, recorded as a zero-height rect after the children.
+            let gap = ui.spacing().item_spacing.y;
+            let _ = rusty_components::Cluster::new().show(ui, |ui| {
+                for height in [10.0, 40.0, 16.0] {
                     rects.push(
-                        ui.allocate_exact_size(vec2(20.0, 12.0), egui::Sense::hover())
+                        ui.allocate_exact_size(vec2(20.0, height), egui::Sense::hover())
                             .0,
                     );
-                });
-                rects.push(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(0.0, gap)));
-            },
-            Vec::new(),
-        );
+                }
+            });
+            let _ = rusty_components::Cluster::new().show(ui, |ui| {
+                rects.push(
+                    ui.allocate_exact_size(vec2(20.0, 12.0), egui::Sense::hover())
+                        .0,
+                );
+            });
+            rects.push(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(0.0, gap)));
+        },
+    );
     harness.run();
     let rects = harness.state().clone();
     expect_near(rects[0].center().y, rects[1].center().y);
@@ -607,29 +510,24 @@ struct DockChanges {
 // size change, and the end of a key step on the separator.
 #[test]
 fn dock_panel_keys_and_reported_changes() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 400.0))
-        .build_ui_state(
-            |ui, seen: &mut DockChanges| {
-                let mut shown = None;
-                let response = DockPanel::new("test-changes", "Details")
-                    .pane(DockPane::new("properties", "Properties"))
-                    .pane(DockPane::new("history", "History").disabled(true))
-                    .pane(DockPane::new("comments", "Comments"))
-                    .show(ui, |pane: DockPaneUi<'_>| {
-                        shown = Some(pane.id().to_owned());
-                        pane.content(|ui| {
-                            ui.label("Pane content");
-                        });
-                    });
-                seen.shown = shown;
-                seen.selection += u32::from(response.selection_changed);
-                seen.expanded += u32::from(response.expanded_changed);
-                seen.size += u32::from(response.size_changed);
-                seen.size_end += u32::from(response.size_changed_end);
-            },
-            DockChanges::default(),
-        );
+    let mut harness = window_of(vec2(900.0, 400.0), DockChanges::default(), |ui, seen| {
+        let mut shown = None;
+        let response = DockPanel::new("test-changes", "Details")
+            .pane(DockPane::new("properties", "Properties"))
+            .pane(DockPane::new("history", "History").disabled(true))
+            .pane(DockPane::new("comments", "Comments"))
+            .show(ui, |pane: DockPaneUi<'_>| {
+                shown = Some(pane.id().to_owned());
+                pane.content(|ui| {
+                    ui.label("Pane content");
+                });
+            });
+        seen.shown = shown;
+        seen.selection += u32::from(response.selection_changed);
+        seen.expanded += u32::from(response.expanded_changed);
+        seen.size += u32::from(response.size_changed);
+        seen.size_end += u32::from(response.size_changed_end);
+    });
     harness.run();
     harness.focus(Role::Tab, "Properties").run();
     harness.press(Key::ArrowRight).run();
@@ -702,17 +600,14 @@ fn resize_handle_sizes_and_grip() {
         (Size::Md, 10.0, vec2(2.0, 40.0)),
         (Size::Lg, 14.0, vec2(4.0, 56.0)),
     ] {
-        let mut harness = Harness::new_ui_state(
-            move |ui, value: &mut f32| {
-                let _ = ui.add(
-                    ResizeHandle::new(value, Orientation::Horizontal)
-                        .size(size)
-                        .length(100.0)
-                        .label("Resize the list"),
-                );
-            },
-            40.0,
-        );
+        let mut harness = page_of(40.0, move |ui, value: &mut f32| {
+            let _ = ui.add(
+                ResizeHandle::new(value, Orientation::Horizontal)
+                    .size(size)
+                    .length(100.0)
+                    .label("Resize the list"),
+            );
+        });
         harness.run();
         let handle = harness.get_by_role_and_label(Role::Splitter, "Resize the list");
         let rect = handle.rect();
@@ -750,22 +645,17 @@ type Panes = Vec<(String, egui::Rect)>;
 // and calls the caller once per pane with a `Ui` clipped to that pane.
 #[test]
 fn split_view_calls_each_pane_once_clipped_to_it() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(800.0, 300.0))
-        .build_ui_state(
-            |ui, panes: &mut Panes| {
-                panes.clear();
-                let _ = SplitView::new("three")
-                    .pane(Pane::percent("nav").default_size(30.0))
-                    .pane(Pane::percent("main"))
-                    .pane(Pane::pixel("side").default_size(200.0))
-                    .show(ui, |ui, pane| {
-                        panes.push((pane.to_owned(), ui.clip_rect()));
-                        ui.label(pane);
-                    });
-            },
-            Panes::new(),
-        );
+    let mut harness = window_of(vec2(800.0, 300.0), Panes::new(), |ui, panes| {
+        panes.clear();
+        let _ = SplitView::new("three")
+            .pane(Pane::percent("nav").default_size(30.0))
+            .pane(Pane::percent("main"))
+            .pane(Pane::pixel("side").default_size(200.0))
+            .show(ui, |ui, pane| {
+                panes.push((pane.to_owned(), ui.clip_rect()));
+                ui.label(pane);
+            });
+    });
     harness.run();
     let panes = harness.state().clone();
     let ids: Vec<&str> = panes.iter().map(|(id, _)| id.as_str()).collect();
@@ -790,31 +680,26 @@ fn split_view_calls_each_pane_once_clipped_to_it() {
     );
     // The border is the split's own 1 px line round all of it.
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
-    let outer = harness.output().shapes.iter().any(|clipped| {
-        if let egui::Shape::Rect(rect) = &clipped.shape {
-            (rect.stroke.width - 1.0).abs() < f32::EPSILON
-                && rect.stroke.color == theme.border()
-                && rect.rect.width() > 700.0
-        } else {
-            false
-        }
+    let outer = rects(&harness.output().shapes).any(|rect| {
+        (rect.stroke.width - 1.0).abs() < f32::EPSILON
+            && rect.stroke.color == theme.border()
+            && rect.rect.width() > 700.0
     });
     assert!(outer, "no 1 px border round the split");
 }
 
 /// The clip rect of each of `fixed_split`'s two tracks in an 800 by 400 window.
 fn tracks(orientation: Orientation, ratio: rusty_components::Ratio) -> Vec<egui::Rect> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(800.0, 400.0))
-        .build_ui_state(
-            move |ui, tracks: &mut Vec<egui::Rect>| {
-                tracks.clear();
-                rusty_components::fixed_split(ui, orientation, ratio, 0.0, |ui, _| {
-                    tracks.push(ui.clip_rect());
-                });
-            },
-            Vec::new(),
-        );
+    let mut harness = window_of(
+        vec2(800.0, 400.0),
+        Vec::new(),
+        move |ui, tracks: &mut Vec<egui::Rect>| {
+            tracks.clear();
+            rusty_components::fixed_split(ui, orientation, ratio, 0.0, |ui, _| {
+                tracks.push(ui.clip_rect());
+            });
+        },
+    );
     harness.run();
     assert!(
         harness
@@ -859,21 +744,16 @@ struct Placed {
 }
 
 fn placed(position: DockPosition) -> Harness<'static, Placed> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 400.0))
-        .build_ui_state(
-            move |ui, placed: &mut Placed| {
-                placed.frame = Some(ui.available_rect_before_wrap());
-                let response = dock("test-placed", position).show(ui, |pane| {
-                    pane.content(|ui| {
-                        ui.label("Pane content");
-                    });
-                });
-                placed.panel = Some(response.rect);
-                placed.main = Some(response.main(ui, |ui| ui.max_rect()));
-            },
-            Placed::default(),
-        );
+    let mut harness = window_of(vec2(900.0, 400.0), Placed::default(), move |ui, placed| {
+        placed.frame = Some(ui.available_rect_before_wrap());
+        let response = dock("test-placed", position).show(ui, |pane| {
+            pane.content(|ui| {
+                ui.label("Pane content");
+            });
+        });
+        placed.panel = Some(response.rect);
+        placed.main = Some(response.main(ui, |ui| ui.max_rect()));
+    });
     harness.run();
     harness
 }
@@ -911,13 +791,8 @@ fn dock_panel_takes_its_edge_and_leaves_the_rest() {
             "{position:?}: the main content overlaps the panel"
         );
         let surface = rusty_components::Theme::of_ctx(&harness.ctx).surface();
-        let drawn = harness.output().shapes.iter().any(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape {
-                rect.fill == surface && rect.rect == panel
-            } else {
-                false
-            }
-        });
+        let drawn =
+            rects(&harness.output().shapes).any(|rect| rect.fill == surface && rect.rect == panel);
         assert!(drawn, "{position:?}: the panel is not on the surface");
     }
 }
@@ -935,28 +810,23 @@ struct PaneParts {
 // at its bottom, padded 8 px under a line, and its content between them, padded 8 px.
 #[test]
 fn dock_pane_lays_out_actions_footer_and_content() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 400.0))
-        .build_ui_state(
-            |ui, parts: &mut PaneParts| {
-                let response = dock("test-parts", DockPosition::End).show(ui, |mut pane| {
-                    pane.actions(|ui| {
-                        parts.actions = Some(ui.max_rect());
-                        ui.add(rusty_components::Button::new("Refresh"));
-                    });
-                    pane.footer(|ui| {
-                        parts.footer = Some(ui.max_rect());
-                        ui.label("Footer note");
-                    });
-                    pane.content(|ui| {
-                        parts.content = Some(ui.max_rect());
-                        ui.label("Pane content");
-                    });
-                });
-                parts.panel = Some(response.rect);
-            },
-            PaneParts::default(),
-        );
+    let mut harness = window_of(vec2(900.0, 400.0), PaneParts::default(), |ui, parts| {
+        let response = dock("test-parts", DockPosition::End).show(ui, |mut pane| {
+            pane.actions(|ui| {
+                parts.actions = Some(ui.max_rect());
+                ui.add(rusty_components::Button::new("Refresh"));
+            });
+            pane.footer(|ui| {
+                parts.footer = Some(ui.max_rect());
+                ui.label("Footer note");
+            });
+            pane.content(|ui| {
+                parts.content = Some(ui.max_rect());
+                ui.label("Pane content");
+            });
+        });
+        parts.panel = Some(response.rect);
+    });
     harness.run();
     let parts = harness.state();
     let actions = parts.actions.unwrap_or(egui::Rect::NOTHING);
@@ -980,31 +850,11 @@ fn dock_pane_lays_out_actions_footer_and_content() {
         "content {content:?} in {panel:?}"
     );
     let border = rusty_components::Theme::of_ctx(&harness.ctx).border();
-    let lines: Vec<f32> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| match &clipped.shape {
-            egui::Shape::LineSegment { points, stroke }
-                if stroke.color == border && (points[0].y - points[1].y).abs() < 0.01 =>
-            {
-                Some(points[0].y)
-            }
-            egui::Shape::Noop
-            | egui::Shape::Vec(_)
-            | egui::Shape::Circle(_)
-            | egui::Shape::Ellipse(_)
-            | egui::Shape::LineSegment { .. }
-            | egui::Shape::Path(_)
-            | egui::Shape::Band(_)
-            | egui::Shape::Rect(_)
-            | egui::Shape::Text(_)
-            | egui::Shape::Mesh(_)
-            | egui::Shape::QuadraticBezier(_)
-            | egui::Shape::CubicBezier(_)
-            | egui::Shape::Callback(_)
-            | egui::Shape::Clear(_) => None,
+    let lines: Vec<f32> = segments(&harness.output().shapes)
+        .filter(|(points, stroke)| {
+            stroke.color == border && (points[0].y - points[1].y).abs() < 0.01
         })
+        .map(|(points, _)| points[0].y)
         .collect();
     assert!(
         lines
@@ -1025,54 +875,36 @@ fn filled_in(
     shapes: &[egui::epaint::ClippedShape],
     color: egui::Color32,
 ) -> Vec<egui::epaint::RectShape> {
-    fn walk(shape: &egui::Shape, color: egui::Color32, found: &mut Vec<egui::epaint::RectShape>) {
-        if let egui::Shape::Vec(shapes) = shape {
-            for shape in shapes {
-                walk(shape, color, found);
-            }
-        } else if let egui::Shape::Rect(rect) = shape
-            && rect.fill == color
-        {
-            found.push(rect.clone());
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in shapes {
-        walk(&clipped.shape, color, &mut found);
-    }
-    found
+    rects(shapes)
+        .filter(|rect| rect.fill == color)
+        .cloned()
+        .collect()
 }
 
 fn toolbar_harness(surface: bool) -> Harness<'static, RowRects> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 120.0))
-        .build_ui_state(
-            move |ui, rects: &mut RowRects| {
-                rects.leading.clear();
-                rusty_components::ToolbarRow::new("tools")
-                    .surface(surface)
-                    .show(ui, |row| {
-                        row.leading(|ui| {
-                            for name in ["Bold", "Italic"] {
-                                rects
-                                    .leading
-                                    .push(ui.add(rusty_components::Button::new(name)).rect);
-                            }
-                        });
-                        row.separator();
-                        row.leading(|ui| {
-                            rects
-                                .leading
-                                .push(ui.add(rusty_components::Button::new("Link")).rect);
-                        });
-                        row.trailing(|ui| {
-                            rects.trailing =
-                                Some(ui.add(rusty_components::Button::new("Done")).rect);
-                        });
-                    });
-            },
-            RowRects::default(),
-        );
+    let mut harness = window_of(vec2(600.0, 120.0), RowRects::default(), move |ui, rects| {
+        rects.leading.clear();
+        rusty_components::ToolbarRow::new("tools")
+            .surface(surface)
+            .show(ui, |row| {
+                row.leading(|ui| {
+                    for name in ["Bold", "Italic"] {
+                        rects
+                            .leading
+                            .push(ui.add(rusty_components::Button::new(name)).rect);
+                    }
+                });
+                row.separator();
+                row.leading(|ui| {
+                    rects
+                        .leading
+                        .push(ui.add(rusty_components::Button::new("Link")).rect);
+                });
+                row.trailing(|ui| {
+                    rects.trailing = Some(ui.add(rusty_components::Button::new("Done")).rect);
+                });
+            });
+    });
     harness.run();
     harness.run();
     harness
@@ -1129,17 +961,15 @@ fn toolbar_rows_space_separate_and_frame_their_groups() {
 // RC-LAYOUT-2.2: a status bar is always on the surface, `xs` apart, in muted small text.
 #[test]
 fn status_bars_are_muted_small_text_on_the_surface() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 80.0))
-        .build_ui(|ui| {
-            rusty_components::StatusBar::new("status").show(ui, |bar| {
-                bar.leading(|ui| {
-                    ui.label("Ready");
-                    ui.label("12 items");
-                });
-                bar.trailing(|ui| drop(ui.label("Saved")));
+    let mut harness = window(vec2(600.0, 80.0), |ui| {
+        rusty_components::StatusBar::new("status").show(ui, |bar| {
+            bar.leading(|ui| {
+                ui.label("Ready");
+                ui.label("12 items");
             });
+            bar.trailing(|ui| drop(ui.label("Saved")));
         });
+    });
     harness.run();
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
@@ -1192,33 +1022,24 @@ fn a_saved_dock_panel_starts_without_its_drawer() {
 // changes the value by its travel in the host's own unit.
 #[test]
 fn a_reversed_handle_sizes_the_pane_after_it_in_percent() {
-    let mut harness = Harness::new_ui_state(
-        |ui, share: &mut f32| {
-            ui.add_space(100.0);
-            let _ = ui.add(
-                ResizeHandle::new(share, Orientation::Horizontal)
-                    .range(10.0..=90.0)
-                    .units_per_pixel(0.25)
-                    .reversed(true)
-                    .length(40.0)
-                    .label("Resize the share"),
-            );
-        },
-        40.0,
-    );
+    let mut harness = page_of(40.0, |ui, share: &mut f32| {
+        ui.add_space(100.0);
+        let _ = ui.add(
+            ResizeHandle::new(share, Orientation::Horizontal)
+                .range(10.0..=90.0)
+                .units_per_pixel(0.25)
+                .reversed(true)
+                .length(40.0)
+                .label("Resize the share"),
+        );
+    });
     let handle = harness.get_by_label("Resize the share");
     let center = handle.rect().center();
     handle.focus();
     harness.run();
     harness.press(Key::ArrowLeft).run();
     expect_near(*harness.state(), 45.0);
-    harness.hover_at(center);
-    harness.drag_at(center);
-    harness.run();
-    harness.hover_at(center + vec2(20.0, 0.0));
-    harness.run();
-    harness.drop_at(center + vec2(20.0, 0.0));
-    harness.run();
+    drag(&mut harness, center, center + vec2(20.0, 0.0), 1);
     expect_near(*harness.state(), 40.0);
 }
 
@@ -1226,29 +1047,13 @@ fn a_reversed_handle_sizes_the_pane_after_it_in_percent() {
 // the panel as it is.
 #[test]
 fn a_collapsed_panel_that_does_not_resize_ignores_a_drag() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 400.0))
-        .build_ui_state(
-            |ui, state: &mut Dock| {
-                show_dock(
-                    dock("test-still", DockPosition::Start)
-                        .default_expanded(false)
-                        .resizable_while_collapsed(false),
-                    ui,
-                    state,
-                );
-            },
-            Dock::default(),
-        );
-    harness.run();
+    let mut harness = docked(900.0, || {
+        dock("test-still", DockPosition::Start)
+            .default_expanded(false)
+            .resizable_while_collapsed(false)
+    });
     let handle = harness.rect_of_label("Resize Details").center();
-    harness.hover_at(handle);
-    harness.drag_at(handle);
-    harness.run();
-    harness.hover_at(handle + vec2(40.0, 0.0));
-    harness.run();
-    harness.drop_at(handle + vec2(40.0, 0.0));
-    harness.run();
+    drag(&mut harness, handle, handle + vec2(40.0, 0.0), 1);
     let expanded = harness.state().state.as_ref().map(|state| state.expanded);
     assert_eq!(expanded, Some(false));
 }
@@ -1274,9 +1079,9 @@ fn tools_row(ui: &mut egui::Ui, overflow: rusty_components::ToolbarOverflow, cou
 // RC-LAYOUT-2.5: a tool that still shows keeps the focus when an earlier one goes to the more menu.
 #[test]
 fn a_tool_keeps_focus_while_the_toolbar_narrows() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(650.0, 200.0))
-        .build_ui(|ui| tools_row(ui, rusty_components::ToolbarOverflow::Menu, 6));
+    let mut harness = window(vec2(650.0, 200.0), |ui| {
+        tools_row(ui, rusty_components::ToolbarOverflow::Menu, 6);
+    });
     harness.run();
     harness.focus(Role::Button, "Tool 2").run();
     assert!(harness.has_focus(Role::Button, "Tool 2"));
@@ -1294,18 +1099,13 @@ fn a_tool_keeps_focus_while_the_toolbar_narrows() {
 fn a_more_menu_leaves_the_toolbar_its_height() {
     use rusty_components::ToolbarOverflow;
     let heights = [ToolbarOverflow::Menu, ToolbarOverflow::Scroll].map(|overflow| {
-        let mut harness = Harness::builder()
-            .with_size(vec2(360.0, 200.0))
-            .build_ui_state(
-                move |ui, height: &mut f32| {
-                    *height = ui
-                        .scope(|ui| tools_row(ui, overflow, 6))
-                        .response
-                        .rect
-                        .height();
-                },
-                0.0,
-            );
+        let mut harness = window_of(vec2(360.0, 200.0), 0.0, move |ui, height: &mut f32| {
+            *height = ui
+                .scope(|ui| tools_row(ui, overflow, 6))
+                .response
+                .rect
+                .height();
+        });
         harness.run();
         let middle = |label: &str| harness.rect_of(Role::Button, label).center().y;
         assert!(
@@ -1325,23 +1125,21 @@ fn a_more_menu_leaves_the_toolbar_its_height() {
 #[test]
 fn an_overflow_list_is_centred_in_a_row() {
     for tall in [20.0, 44.0] {
-        let mut harness = Harness::builder()
-            .with_size(vec2(400.0, 200.0))
-            .build_ui(move |ui| {
-                ui.horizontal(|ui| {
-                    let _ = ui.add(rusty_components::Button::new("Before"));
-                    let _ = rusty_components::OverflowList::new("list").show(
-                        ui,
-                        &["One", "Two"],
-                        |item| *item,
-                        |ui, item, _| {
-                            let size = vec2(50.0, tall);
-                            let _ = ui.add_sized(size, egui::Button::new(*item));
-                        },
-                        |_, _| {},
-                    );
-                });
+        let mut harness = window(vec2(400.0, 200.0), move |ui| {
+            ui.horizontal(|ui| {
+                let _ = ui.add(rusty_components::Button::new("Before"));
+                let _ = rusty_components::OverflowList::new("list").show(
+                    ui,
+                    &["One", "Two"],
+                    |item| *item,
+                    |ui, item, _| {
+                        let size = vec2(50.0, tall);
+                        let _ = ui.add_sized(size, egui::Button::new(*item));
+                    },
+                    |_, _| {},
+                );
             });
+        });
         harness.run();
         let middle = |label: &str| harness.rect_of(Role::Button, label).center().y;
         assert!((middle("One") - middle("Two")).abs() < 1.0, "{tall} tall");
@@ -1355,25 +1153,24 @@ fn an_overflow_list_is_centred_in_a_row() {
 // disabled one and activate none; Enter opens the pane of the one they reached.
 #[test]
 fn the_keys_move_along_the_launchers() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 400.0))
-        .build_ui_state(
-            |ui, state: &mut Option<DockState>| {
-                let shown = DockPanel::new("test-launchers", "Details")
-                    .position(DockPosition::End)
-                    .pane(DockPane::new("properties", "Properties"))
-                    .pane(DockPane::new("history", "History").disabled(true))
-                    .pane(DockPane::new("comments", "Comments"))
-                    .pane(DockPane::new("links", "Links"))
-                    .show(ui, |pane: DockPaneUi<'_>| {
-                        pane.content(|ui| {
-                            ui.label("Pane content");
-                        });
+    let mut harness = window_of(
+        vec2(900.0, 400.0),
+        None,
+        |ui, state: &mut Option<DockState>| {
+            let shown = DockPanel::new("test-launchers", "Details")
+                .position(DockPosition::End)
+                .pane(DockPane::new("properties", "Properties"))
+                .pane(DockPane::new("history", "History").disabled(true))
+                .pane(DockPane::new("comments", "Comments"))
+                .pane(DockPane::new("links", "Links"))
+                .show(ui, |pane: DockPaneUi<'_>| {
+                    pane.content(|ui| {
+                        ui.label("Pane content");
                     });
-                *state = Some(shown.state);
-            },
-            None,
-        );
+                });
+            *state = Some(shown.state);
+        },
+    );
     harness.run();
     harness.click(Role::Button, "Collapse Details").run();
     harness.focus(Role::Button, "Properties").run();
@@ -1400,16 +1197,13 @@ fn the_keys_move_along_the_launchers() {
 // has it focused, and the accent while it is dragged.
 #[test]
 fn a_focused_or_dragged_handle_shows_it() {
-    let mut harness = Harness::new_ui_state(
-        |ui, value: &mut f32| {
-            let _ = ui.add(
-                ResizeHandle::new(value, Orientation::Horizontal)
-                    .length(100.0)
-                    .label("Resize the list"),
-            );
-        },
-        40.0,
-    );
+    let mut harness = page_of(40.0, |ui, value: &mut f32| {
+        let _ = ui.add(
+            ResizeHandle::new(value, Orientation::Horizontal)
+                .length(100.0)
+                .label("Resize the list"),
+        );
+    });
     harness.run();
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let handle = harness.rect_of(Role::Splitter, "Resize the list");

@@ -3,8 +3,8 @@
 
 use egui::Ui;
 use rusty_components::{
-    Avatar, Button, Chat, ChatConversation, ChatHeader, ChatMessageData, ChatModelPicker,
-    ChatPreset, ChatResponse, ComposerSuggestion, DockPane, DockPanel, Glyph, Size, ToolCallStatus,
+    Avatar, Button, Chat, ChatConversation, ChatHeader, ChatMessageData, ChatPreset, ChatResponse,
+    ComposerSuggestion, DockPane, DockPanel, Glyph, Size, ToolCallStatus,
 };
 
 use super::host::PeopleHost;
@@ -12,9 +12,7 @@ use super::{
     ChatLab, LAB_NOW, PLANNER, READER, ana, assistant_people, ben, cells, log_line, mia, planner,
     reader, reasoning_part, text_message, tool_part,
 };
-use crate::conversation_labs::{
-    LAB_EFFORT_INFO, LAB_MORE_MODELS_INFO, chat_lab_models, lab_efforts,
-};
+use crate::conversation_labs::{chat_lab_models, lab_efforts, lab_picker};
 use crate::section::section;
 
 const ANA_REPLIES: [&str; 3] = [
@@ -267,14 +265,7 @@ pub(crate) fn assistant_chat<'a>(
         .commands(commands)
         .placeholder("Ask the planner, or type / for a command")
         .composer_end_controls(move |ui, controls| {
-            let _ = controls.model_picker(
-                ui,
-                ChatModelPicker::new(picker, models)
-                    .efforts(efforts)
-                    .default_model("balanced")
-                    .effort_info(LAB_EFFORT_INFO)
-                    .more_models_info(LAB_MORE_MODELS_INFO),
-            );
+            let _ = controls.model_picker(ui, lab_picker(picker, models, efforts));
         })
 }
 

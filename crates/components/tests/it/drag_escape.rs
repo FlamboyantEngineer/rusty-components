@@ -16,7 +16,7 @@ use rusty_components::{
     Timeline, TimelineItem, TimelineRow, TimelineScale,
 };
 
-use super::support::{Drive as _, focused_label, primary};
+use super::support::{Drive as _, focused_label, primary, window, window_of};
 
 /// What happens to a drag before the button is let go.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -35,15 +35,10 @@ fn moves(
 ) -> usize {
     let enabled = Rc::new(Cell::new(true));
     let shown = Rc::clone(&enabled);
-    let mut harness = Harness::builder()
-        .with_size(vec2(800.0, 500.0))
-        .build_ui_state(
-            move |ui, count: &mut usize| {
-                let moved = ui.add_enabled_ui(shown.get(), &mut show).inner;
-                *count += usize::from(moved);
-            },
-            0,
-        );
+    let mut harness = window_of(vec2(800.0, 500.0), 0, move |ui, count: &mut usize| {
+        let moved = ui.add_enabled_ui(shown.get(), &mut show).inner;
+        *count += usize::from(moved);
+    });
     drag(&mut harness, meanwhile, &enabled, ends);
     *harness.state()
 }
@@ -102,22 +97,17 @@ fn in_dialog<'a>(
 ) -> (Harness<'a, usize>, Rc<Cell<bool>>) {
     let open = Rc::new(Cell::new(true));
     let shared = Rc::clone(&open);
-    let harness = Harness::builder()
-        .with_size(vec2(1000.0, 800.0))
-        .build_ui_state(
-            move |ui, count: &mut usize| {
-                let mut open = shared.get();
-                let _ = Dialog::new("host").title("Host").size(DialogSize::Xl).show(
-                    ui.ctx(),
-                    &mut open,
-                    |ui, _| {
-                        *count += usize::from(show(ui));
-                    },
-                );
-                shared.set(open);
+    let harness = window_of(vec2(1000.0, 800.0), 0, move |ui, count: &mut usize| {
+        let mut open = shared.get();
+        let _ = Dialog::new("host").title("Host").size(DialogSize::Xl).show(
+            ui.ctx(),
+            &mut open,
+            |ui, _| {
+                *count += usize::from(show(ui));
             },
-            0,
         );
+        shared.set(open);
+    });
     (harness, open)
 }
 
@@ -640,9 +630,7 @@ fn escape_ends_a_keyboard_edit_and_no_dialog() {
 /// [`Harness::run`] fails when a page never comes to rest. Gives the frames of the last hold.
 fn frames_while_held(show: impl FnMut(&mut Ui) + 'static, from: &str, to: Option<&str>) -> u64 {
     let mut show = show;
-    let mut harness = Harness::builder()
-        .with_size(vec2(800.0, 500.0))
-        .build_ui(move |ui| show(ui));
+    let mut harness = window(vec2(800.0, 500.0), move |ui| show(ui));
     harness.run();
     let start = harness.rect_of_label(from).center();
     let end = to.map_or(start + vec2(0.0, 40.0), |to| {

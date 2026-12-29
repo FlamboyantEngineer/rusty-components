@@ -9,9 +9,8 @@ const positions = {
 
 export const height = 2800;
 
-export default async function interact(page, lab) {
+export default async function interact(page, lab, flavor) {
   if (lab !== 'expression-field') return;
-  const flavor = page.url().includes('flavor=shadcn') ? 'shadcn' : 'reference';
   const { area } = positions[flavor];
   await page.mouse.click(...area);
   await page.waitForTimeout(200);

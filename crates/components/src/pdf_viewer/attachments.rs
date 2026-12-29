@@ -6,19 +6,19 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use egui::{
-    Align, Context, CursorIcon, Id, Layout, Margin, Rect, Sense, Ui, UiBuilder, pos2, vec2,
-};
+use egui::{Context, CursorIcon, Id, Margin, Rect, Sense, Ui, UiBuilder, vec2};
 use hayro::hayro_syntax::Pdf;
 use hayro::hayro_syntax::object::dict::keys;
 use hayro::hayro_syntax::object::{Array, Dict, Name, ObjectIdentifier, Stream};
-use hayro::kurbo::{Affine, Point};
+use hayro::kurbo::Affine;
 use rusty_theme::{Size, Theme};
 
 use super::engine::Engine;
-use super::navigation::text_string;
+use super::links::PdfPageViewport;
+use super::navigation::{annotation_rect, text_string};
 use super::{Inner, PdfViewer, strings};
 use crate::common::access::Describe as _;
+use crate::common::sort::OrderOnce as _;
 use crate::feedback::{EmptyState, InlineError};
 use crate::list_row::{List, ListRow};
 use crate::zoom_control::{DEFAULT_ZOOM_LEVELS, ZoomControl};
@@ -214,13 +214,10 @@ fn read_pins(
         else {
             continue;
         };
-        let Some([x0, y0, x1, y1]) = annotation.get::<[f32; 4]>(keys::RECT) else {
+        let Some(rect) = annotation_rect(&annotation, transform) else {
             continue;
         };
-        let a = transform * Point::new(f64::from(x0), f64::from(y0));
-        let b = transform * Point::new(f64::from(x1), f64::from(y1));
-        let rect = Rect::from_two_pos(pos2(a.x as f32, a.y as f32), pos2(b.x as f32, b.y as f32));
-        if !rect.is_finite() || !seen.insert(read.2) {
+        if !seen.insert(read.2) {
             continue;
         }
         found.push(attachment(read, Some((index, rect))));
@@ -291,7 +288,7 @@ impl FilesState {
     /// Asks again for the files whose saves wait since before a [`Self::release`].
     pub(super) fn resume(&self, ctx: &Context, engine: &mut Engine) {
         let mut waiting: Vec<ObjectIdentifier> = self.reading.keys().copied().collect();
-        waiting.sort_by_key(|stream| (stream.obj_number, stream.gen_number));
+        waiting.order_by_key(|stream| (stream.obj_number, stream.gen_number));
         for stream in waiting {
             engine.read_file(ctx, stream);
         }
@@ -398,7 +395,7 @@ impl PdfViewer<'_> {
         if let Some(control) = inner.files.refocus.take() {
             ui.memory_mut(|memory| memory.request_focus(control));
         }
-        let attachments = Arc::clone(&inner.attachments);
+        let attachments = Arc::clone(&inner.navigation.attachments);
         let mut saved = None;
         let list = egui::ScrollArea::vertical()
             .id_salt(id.with("attachments-scroll"))
@@ -454,27 +451,17 @@ impl PdfViewer<'_> {
 
     /// The pins over a page: a button over each file the page pins, which opens it
     /// (RC-PDF-VIEWER-12.3). The page's bitmap draws the pin itself.
-    pub(super) fn attachment_pins(
-        ui: &Ui,
-        inner: &mut Inner,
-        index: usize,
-        page: Rect,
-        scale: f32,
-    ) {
+    pub(super) fn attachment_pins(ui: &Ui, inner: &mut Inner, on: PdfPageViewport) {
         let theme = Theme::of(ui);
         let mut opened = None;
-        for (at, attachment) in inner.attachments.iter().enumerate() {
+        for (at, attachment) in inner.navigation.attachments.iter().enumerate() {
             let (Some(pinned), Some(pin)) = (attachment.page, attachment.pin) else {
                 continue;
             };
-            if pinned != index {
+            if pinned != on.page {
                 continue;
             }
-            let shown = inner.turned(index, pin);
-            let rect = Rect::from_min_max(
-                page.min + shown.min.to_vec2() * scale,
-                page.min + shown.max.to_vec2() * scale,
-            );
+            let rect = on.rect_to_screen(inner.turned(on.page, pin));
             let control = ui.scope_id().with(("pdf-attachment-pin", at));
             if let Some(refocus) = inner.files.refocus
                 && refocus == control
@@ -511,7 +498,7 @@ impl PdfViewer<'_> {
     /// The file view in place of the toolbar and the pages: a bar with Back, the file's name and
     /// Save over the file (RC-PDF-VIEWER-12.4).
     pub(super) fn attachment_view(&mut self, ui: &mut Ui, id: Id, inner: &mut Inner, index: usize) {
-        let Some(attachment) = inner.attachments.get(index).cloned() else {
+        let Some(attachment) = inner.navigation.attachments.get(index).cloned() else {
             inner.files.shown = None;
             return;
         };
@@ -564,10 +551,7 @@ impl PdfViewer<'_> {
         ui.painter().rect_filled(line, 0.0, theme.border());
         let content = ui.available_rect_before_wrap();
         let mut child = ui.new_child(
-            UiBuilder::new()
-                .id_salt(id.with(("attachment-content", index)))
-                .max_rect(content)
-                .layout(Layout::top_down(Align::Min)),
+            crate::common::column_in(content).id_salt(id.with(("attachment-content", index))),
         );
         child.set_clip_rect(content.intersect(ui.clip_rect()));
         self.attachment_content(&mut child, id, inner, &attachment, content);
@@ -695,11 +679,7 @@ fn picture(ui: &mut Ui, id: Id, file: &PdfAttachmentFile, uri: &str, content: Re
     let mut zoom: f64 =
         crate::common::memory::load(ui.ctx(), view_id.with("zoom")).unwrap_or(100.0);
     // `.ui-pdf-viewer__attachment-content { padding: 8px }`, `.ui-image-hotspots { gap: 8px }`
-    let mut child = ui.new_child(
-        UiBuilder::new()
-            .max_rect(content.shrink(8.0))
-            .layout(Layout::top_down(Align::Min)),
-    );
+    let mut child = ui.new_child(crate::common::column_in(content.shrink(8.0)));
     child.spacing_mut().item_spacing.y = 8.0;
     let mut shown = crate::common::zoom_or_fit(zoom);
     let mut requested = ZoomControl::new(&mut shown)

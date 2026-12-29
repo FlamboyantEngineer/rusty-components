@@ -32,6 +32,11 @@ impl AxisScale {
         }
     }
 
+    /// The value in the displayed space, 0 when the scale cannot show it.
+    pub(crate) fn shown(self, value: f64) -> f64 {
+        self.forward(value).unwrap_or(0.0)
+    }
+
     /// The source value at a displayed one.
     pub(crate) fn back(self, value: f64) -> f64 {
         match self {
@@ -53,7 +58,7 @@ pub(crate) struct Axis {
 impl Axis {
     fn shown(&self) -> (f64, f64) {
         (
-            self.scale.forward(self.domain.0).unwrap_or(0.0),
+            self.scale.shown(self.domain.0),
             self.scale.forward(self.domain.1).unwrap_or(1.0),
         )
     }
@@ -326,8 +331,7 @@ const NARROWEST: f64 = 64.0;
 
 /// The visible range in the scale's displayed space, held inside the extent.
 fn clamp_shown(scale: AxisScale, extent: (f64, f64), wanted: (f64, f64)) -> (f64, f64) {
-    let shown = |value: f64| scale.forward(value).unwrap_or(0.0);
-    let (e0, e1) = (shown(extent.0), shown(extent.1));
+    let (e0, e1) = (scale.shown(extent.0), scale.shown(extent.1));
     let full = e1 - e0;
     if !full.is_finite() {
         return extent;
@@ -423,8 +427,7 @@ impl ViewState {
     /// Zooms by `factor` (below 1 zooms in) around `anchor` in the displayed space.
     fn zoom(&mut self, scale: AxisScale, extent: (f64, f64), factor: f64, anchor: f64) {
         let (low, high) = self.visible(scale, extent);
-        let shown = |value: f64| scale.forward(value).unwrap_or(0.0);
-        let (a, b) = (shown(low), shown(high));
+        let (a, b) = (scale.shown(low), scale.shown(high));
         let wanted = (
             anchor - (anchor - a) * factor,
             anchor + (b - anchor) * factor,
@@ -435,8 +438,7 @@ impl ViewState {
     /// Moves the view by `share` of its span (negative moves left).
     fn pan(&mut self, scale: AxisScale, extent: (f64, f64), share: f64) {
         let (low, high) = self.visible(scale, extent);
-        let shown = |value: f64| scale.forward(value).unwrap_or(0.0);
-        let (a, b) = (shown(low), shown(high));
+        let (a, b) = (scale.shown(low), scale.shown(high));
         let step = (b - a) * share;
         self.keep(extent, clamp_shown(scale, extent, (a + step, b + step)));
     }
@@ -465,8 +467,7 @@ pub(crate) fn viewport(
         domain: state.visible(scale, extent),
         range: x_range,
     };
-    let shown_at =
-        |state: &ViewState, x: f32| scale.forward(axis_now(state).invert(x)).unwrap_or_default();
+    let shown_at = |state: &ViewState, x: f32| scale.shown(axis_now(state).invert(x));
     // Drags.
     if response.drag_started()
         && let Some(pos) = response.interact_pointer_pos()
@@ -500,8 +501,7 @@ pub(crate) fn viewport(
                 ..ViewState::default()
             };
             let moved = shown_at(&start, from) - shown_at(&start, pos.x);
-            let shown = |value: f64| scale.forward(value).unwrap_or(0.0);
-            let wanted = (shown(range.0) + moved, shown(range.1) + moved);
+            let wanted = (scale.shown(range.0) + moved, scale.shown(range.1) + moved);
             state.keep(extent, clamp_shown(scale, extent, wanted));
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
         }

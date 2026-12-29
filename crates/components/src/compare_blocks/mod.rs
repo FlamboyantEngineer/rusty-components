@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use crate::common::sort::OrderOnce as _;
 use crate::common::{part::slice_part, setters};
-use crate::diff::{DiffKind, DiffWork, WordDiffHunk, diff_sequences, diff_words};
+use crate::diff::{DiffKind, DiffWork, WordDiffHunk, diff_ranges, diff_words};
 use pairing::{MAX_PAIRING_WORK, pair_similar};
 
 /// The kind of a document block.
@@ -336,31 +336,17 @@ fn row_key(block: &DocumentBlock, side: &str, index: usize) -> String {
 /// The equal pairs and the change runs of two block lists, in reading order.
 fn segment_blocks(old_blocks: &[DocumentBlock], new_blocks: &[DocumentBlock]) -> Vec<Segment> {
     let mut segments: Vec<Segment> = Vec::new();
-    let mut old_index = 0;
-    let mut new_index = 0;
     let old: Vec<String> = old_blocks.iter().map(identity).collect();
     let new: Vec<String> = new_blocks.iter().map(identity).collect();
-    for hunk in diff_sequences(&old, &new) {
-        let count = hunk.items.len();
-        match hunk.kind {
-            DiffKind::Equal => {
-                segments.push(Segment::Equal(
-                    (0..count)
-                        .map(|offset| (old_index + offset, new_index + offset))
-                        .collect(),
-                ));
-                old_index += count;
-                new_index += count;
-            }
-            DiffKind::Delete => {
-                segments.push(Segment::Run(ChangeRun {
-                    deleted: (old_index..old_index + count).collect(),
-                    inserted: Vec::new(),
-                }));
-                old_index += count;
-            }
+    for (kind, old, new) in diff_ranges(&old, &new) {
+        match kind {
+            DiffKind::Equal => segments.push(Segment::Equal(old.zip(new).collect())),
+            DiffKind::Delete => segments.push(Segment::Run(ChangeRun {
+                deleted: old.collect(),
+                inserted: Vec::new(),
+            })),
             DiffKind::Insert => {
-                let inserted = (new_index..new_index + count).collect();
+                let inserted = new.collect();
                 if let Some(Segment::Run(run)) = segments.last_mut() {
                     run.inserted = inserted;
                 } else {
@@ -369,7 +355,6 @@ fn segment_blocks(old_blocks: &[DocumentBlock], new_blocks: &[DocumentBlock]) ->
                         inserted,
                     }));
                 }
-                new_index += count;
             }
         }
     }

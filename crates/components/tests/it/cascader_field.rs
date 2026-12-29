@@ -8,7 +8,7 @@ use egui_kittest::{
 };
 use rusty_components::{CascaderField, CascaderOption};
 
-use super::support::Drive as _;
+use super::support::{Drive as _, page_of};
 
 struct State {
     value: Option<Vec<String>>,
@@ -39,21 +39,21 @@ fn field(
     value: Option<&[&str]>,
     build: impl Fn(CascaderField<'_>) -> CascaderField<'_> + 'static,
 ) -> Harness<'static, State> {
-    Harness::new_ui_state(
-        move |ui, state: &mut State| {
-            let options = state.options.clone();
-            let response =
-                build(CascaderField::new("Place", &mut state.value).options(&options)).show(ui);
-            state.changes += usize::from(response.changed);
-            state.open = response.open;
-            state.loads.extend(response.load_requested);
-        },
+    page_of(
         State {
             value: value.map(|path| path.iter().map(|id| (*id).to_owned()).collect()),
             options: options(),
             changes: 0,
             open: false,
             loads: Vec::new(),
+        },
+        move |ui, state| {
+            let options = state.options.clone();
+            let response =
+                build(CascaderField::new("Place", &mut state.value).options(&options)).show(ui);
+            state.changes += usize::from(response.changed);
+            state.open = response.open;
+            state.loads.extend(response.load_requested);
         },
     )
 }
@@ -288,33 +288,16 @@ fn retry_is_reached_with_tab() {
 /// and "Opens more options" outside its name.
 #[test]
 fn rc_cascader_field_1_2_options_within_their_level() {
-    let shared = || {
-        vec![
-            rusty_components::CascaderOption::new("a", "Upper")
-                .icon(rusty_components::Glyph::Folder)
-                .description("The first level")
-                .children([
-                    rusty_components::CascaderOption::new("a", "Lower"),
-                    rusty_components::CascaderOption::new("b", "Closed").disabled(true),
-                ]),
-        ]
-    };
-    let mut harness = Harness::new_ui_state(
-        move |ui, state: &mut State| {
-            let options = shared();
-            let response = CascaderField::new("Place", &mut state.value)
-                .options(&options)
-                .show(ui);
-            state.changes += usize::from(response.changed);
-        },
-        State {
-            value: Some(vec!["a".to_owned(), "a".to_owned()]),
-            options: Vec::new(),
-            changes: 0,
-            open: false,
-            loads: Vec::new(),
-        },
-    );
+    let mut harness = field(Some(&["a", "a"]), |field| field);
+    harness.state_mut().options = vec![
+        CascaderOption::new("a", "Upper")
+            .icon(rusty_components::Glyph::Folder)
+            .description("The first level")
+            .children([
+                CascaderOption::new("a", "Lower"),
+                CascaderOption::new("b", "Closed").disabled(true),
+            ]),
+    ];
     harness.run();
     assert_eq!(
         harness.value_of(Role::Button, "Place").as_deref(),

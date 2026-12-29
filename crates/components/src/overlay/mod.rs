@@ -19,7 +19,7 @@ use crate::common::access::{accesskit_node, widget_info};
 use crate::common::memory;
 use crate::common::press::{pressed_at, pressed_on};
 use egui::{
-    Align2, Area, Color32, Context, FocusDirection, Frame, Id, InnerResponse, Key, LayerId, Margin,
+    Area, Color32, Context, FocusDirection, Frame, Id, InnerResponse, Key, LayerId, Margin,
     Modifiers, Order, Rect, Response, Sense, Shape, Stroke, Ui, UiBuilder, Vec2, WidgetInfo,
     accesskit::Role, emath::GuiRounding as _, pos2, vec2,
 };
@@ -727,9 +727,7 @@ fn blocking_layer_dyn(
     let area = Area::new(id)
         .order(order)
         .fixed_pos(screen.min)
-        .pivot(Align2::LEFT_TOP)
         .constrain(false)
-        .interactable(true)
         .kind(egui::UiKind::Modal);
     if block {
         trap_focus(ctx, area.layer());
@@ -861,12 +859,7 @@ impl Float {
         // takes the height left to it ([`height_left`]).
         let scrolls = remembered_size(ui.ctx(), id).is_some_and(|size| size.y > room + 0.5);
         let padding = self.frame.total_margin().sum();
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .id_salt(id.with("float"))
-                .max_rect(max)
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        );
+        let mut child = ui.new_child(crate::common::column_in(max).id_salt(id.with("float")));
         if known {
             // `[data-entering] { animation: ref-fade var(--ref-duration-fast) ease-out }`: the
             // panel fades in from its first visible pass (RC-OVERLAY-1.3).
@@ -964,9 +957,7 @@ impl Float {
         let area = Area::new(id)
             .order(order)
             .fixed_pos(rect.min)
-            .pivot(Align2::LEFT_TOP)
-            .constrain(false)
-            .interactable(true);
+            .constrain(false);
         let layer = area.layer();
         let inner = area.show(ctx, |ui| {
             let local = Rect::from_min_size(ui.max_rect().min, rect.size());

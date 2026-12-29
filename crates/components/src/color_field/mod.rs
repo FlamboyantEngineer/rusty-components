@@ -23,7 +23,7 @@ use crate::{
         keys::{CommitRule, commit_keys},
         press::pressed_within,
     },
-    field::{FrameState, control_frame_shapes},
+    field::{FrameState, set_control_frame},
     field_value::{self, FieldOptions, field_option_setters},
     overlay::left_popup,
     picker::field_popup,
@@ -204,21 +204,18 @@ impl<'a> ColorField<'a> {
     pub fn show(mut self, ui: &mut Ui) -> ColorFieldResponse {
         let (field, salt) = self.options.field(ui);
         let read_only = self.options.read_only;
-        let response = field.show(ui, salt, |ui, context| {
-            let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
-            let report = FieldReport::of(context.control_id, validation, read_only, actual);
-            (outcome, report)
-        });
-        let outcome = response.inner;
-        ColorFieldResponse {
-            response: crate::common::marked(outcome.response, outcome.changed),
-            changed: outcome.changed,
-            committed: outcome.committed,
-            open_changed: outcome.open_changed,
-            open: outcome.open,
-            format_changed: outcome.format_changed,
-            validation: response.validation,
-        }
+        field
+            .show(ui, salt, |ui, context| {
+                let (out, actual) = self.control(ui, context.id, context.control_id);
+                let report = FieldReport::of(
+                    context.control_id,
+                    out.validation.clone(),
+                    read_only,
+                    actual,
+                );
+                (out, report)
+            })
+            .inner
     }
 
     /// Writes a picked color in the stored format, and sets it when it differs.
@@ -280,15 +277,12 @@ impl<'a> ColorField<'a> {
         let shown_galley = galley(ui, shown, font);
         let width = (9.0 + side + 6.0 + shown_galley.size().x + 9.0).min(ui.available_width());
         let rect = Rect::from_min_size(ui.cursor().min, vec2(width, height));
-        let sense = crate::common::click_sense(!disabled);
-        let trigger = crate::common::press::once(ui.interact(rect, control_id, sense));
-        let label = self.options.label.clone();
-        let current = shown.to_owned();
-        trigger.describe(&|| {
-            let mut info = WidgetInfo::labeled(Role::Button, !disabled, &label);
-            info.current_text_value = Some(current.clone());
-            info
-        });
+        let trigger = crate::picker::trigger(
+            ui,
+            (rect, control_id),
+            !disabled,
+            (Role::Button, !disabled, &self.options.label, shown),
+        );
         let color = if empty || disabled {
             theme.muted()
         } else {
@@ -311,7 +305,7 @@ impl<'a> ColorField<'a> {
         ui: &mut Ui,
         id: Id,
         control_id: Id,
-    ) -> (Outcome, Validation, Option<Validation>) {
+    ) -> (ColorFieldResponse, Option<Validation>) {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let memory_id = id.with("color");
@@ -319,13 +313,14 @@ impl<'a> ColorField<'a> {
         let disabled = !self.options.enabled || !ui.is_enabled();
         let editable = !disabled && !self.options.read_only;
         let format = self.format.or(memory.format).unwrap_or(self.default_format);
-        let mut outcome = Outcome {
+        let mut outcome = ColorFieldResponse {
             response: ui.interact(Rect::NOTHING, id.with("none"), Sense::hover()),
             changed: false,
             committed: false,
             open_changed: None,
             open: false,
             format_changed: None,
+            validation: Validation::default(),
         };
         let mut focus_trigger = false;
         // Locking the field closes the picker; unlocking does not reopen it (RC-COLOR-FIELD-1.3).
@@ -526,19 +521,18 @@ impl<'a> ColorField<'a> {
             } else {
                 focus_visible(&trigger) && trigger.has_focus()
             });
-        ui.painter().set(
+        set_control_frame(
+            ui,
+            &theme,
             frame_shape,
-            Shape::Vec(control_frame_shapes(
-                frame_rect,
-                &theme,
-                FrameState {
-                    focused,
-                    dirty: false,
-                    status: validation.status,
-                    read_only: self.options.read_only,
-                    disabled,
-                },
-            )),
+            frame_rect,
+            FrameState {
+                focused,
+                dirty: false,
+                status: validation.status,
+                read_only: self.options.read_only,
+                disabled,
+            },
         );
         if self.allows_typing && focus_visible(&opener) && opener.has_focus() {
             crate::common::paint_focus_halo(
@@ -555,10 +549,11 @@ impl<'a> ColorField<'a> {
             node.set_has_popup(egui::accesskit::HasPopup::Dialog);
         });
         outcome.open = memory.open;
-        outcome.response = trigger;
+        outcome.response = crate::common::marked(trigger, outcome.changed);
+        outcome.validation = validation;
         crate::overlay::note_open(ui.ctx(), memory_id, memory.open);
         memory::store(ui.ctx(), memory_id, memory);
-        (outcome, validation, actual)
+        (outcome, actual)
     }
 
     /// With typing: the group's swatch button and text input (RC-COLOR-FIELD-4.1). Returns the
@@ -567,7 +562,7 @@ impl<'a> ColorField<'a> {
         &mut self,
         ui: &mut Ui,
         memory: &mut Memory,
-        outcome: &mut Outcome,
+        outcome: &mut ColorFieldResponse,
         (id, control_id): (Id, Id),
         format: ColorFormat,
     ) -> (Response, Rect, Response) {
@@ -637,11 +632,7 @@ impl<'a> ColorField<'a> {
             .placeholder
             .clone()
             .unwrap_or_else(|| strings::NO_COLOR.to_owned());
-        let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(text_rect)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
+        let mut child = ui.new_child(crate::common::row_in(text_rect));
         crate::common::typing::settle_composition(ui.ctx(), control_id);
         let look = BareText {
             color: Some(if disabled {
@@ -690,7 +681,7 @@ impl<'a> ColorField<'a> {
 
     /// Typed text applies as it is typed: a color sets the value, empty text clears an optional
     /// one, other text leaves it.
-    fn apply_typed(&mut self, text: &str, outcome: &mut Outcome) {
+    fn apply_typed(&mut self, text: &str, outcome: &mut ColorFieldResponse) {
         if text.trim().is_empty() {
             if !self.options.required && self.value.is_some() {
                 *self.value = None;
@@ -710,7 +701,7 @@ impl<'a> ColorField<'a> {
         memory: &mut Memory,
         text: &str,
         start: Option<String>,
-        outcome: &mut Outcome,
+        outcome: &mut ColorFieldResponse,
     ) {
         let unreadable = if text.trim().is_empty() {
             self.options.required
@@ -723,13 +714,4 @@ impl<'a> ColorField<'a> {
         }
         memory.typed = None;
     }
-}
-
-struct Outcome {
-    response: Response,
-    changed: bool,
-    committed: bool,
-    open_changed: Option<bool>,
-    open: bool,
-    format_changed: Option<ColorFormat>,
 }

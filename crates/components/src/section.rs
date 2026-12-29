@@ -79,11 +79,7 @@ impl Widget for ExpandToggle<'_> {
             .label
             .clone()
             .unwrap_or_else(|| if *self.expanded { "Collapse" } else { "Expand" }.to_owned());
-        let glyph = self.glyph.unwrap_or(if *self.expanded {
-            Glyph::ChevronDown
-        } else {
-            Glyph::ChevronRight
-        });
+        let glyph = self.glyph.unwrap_or(Glyph::disclosure(*self.expanded));
         let response = ui.add(
             Button::icon(glyph, name.as_str())
                 .variant(Variant::Ghost)
@@ -253,11 +249,7 @@ fn trigger_button(ui: &mut Ui, title: &str, expanded: &mut bool) -> Response {
         if focus_visible(&response) {
             paint_focus_halo(painter, rect.shrink(1.0), corner, &theme);
         }
-        let chevron = if state {
-            Glyph::ChevronDown
-        } else {
-            Glyph::ChevronRight
-        };
+        let chevron = Glyph::disclosure(state);
         chevron.paint(
             painter,
             Rect::from_center_size(

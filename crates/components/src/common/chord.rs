@@ -1,6 +1,7 @@
 //! Keyboard chords in the notation of the reader's platform (RC-SHORTCUT-1.2), as ui-components'
 //! `shortcut-format.ts` writes them: `Ctrl` is the primary modifier, which a Mac draws as `⌘`.
 
+use super::sort::OrderOnce as _;
 use egui::{Context, KeyboardShortcut, Modifiers};
 
 /// A modifier of a written chord, in the order they are drawn.
@@ -85,7 +86,7 @@ impl Notation {
         for modifier in &mut modifiers {
             *modifier = modifier.on(self);
         }
-        modifiers.sort_unstable();
+        modifiers.order_by(Ord::cmp);
         modifiers.dedup();
         let modifiers = modifiers
             .into_iter()

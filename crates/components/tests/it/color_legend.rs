@@ -7,6 +7,7 @@ use egui_kittest::{
 use rusty_components::ColorLegend;
 
 use super::chart_view::painted;
+use super::drawing::meshes;
 
 // RC-CHART-19.1, RC-CHART-19.2: the host's stops, ticks and keys stay in order, with
 // a complete readout even in a box too small for the title or every tick.
@@ -55,12 +56,7 @@ fn a_dense_key_preserves_its_ends_and_readout() {
             !labels.iter().any(|text| text == "9.9"),
             "tick collides with high label"
         );
-        let mesh = harness.output().shapes.iter().find_map(|shape| {
-            let egui::Shape::Mesh(mesh) = &shape.shape else {
-                return None;
-            };
-            (mesh.vertices.len() == 6).then_some(mesh)
-        });
+        let mesh = meshes(&harness.output().shapes).find(|mesh| mesh.vertices.len() == 6);
         let mesh = mesh.expect("three clamped stops must make one three-pair mesh");
         assert!(
             mesh.vertices.iter().all(|v| v.pos.is_finite()),

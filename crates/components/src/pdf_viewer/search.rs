@@ -5,12 +5,11 @@ use std::ops::Range;
 use std::sync::OnceLock;
 
 use unicode_normalization::UnicodeNormalization as _;
-use unicode_normalization::char::is_combining_mark;
 
 use super::text::PageText;
 use crate::common::letters::is_mark;
 use crate::common::part::str_part;
-use crate::text_match::Folded;
+use crate::text_match::{Folded, for_bare_letters};
 
 /// How the find matches the query (RC-PDF-VIEWER-5.7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -73,11 +72,9 @@ fn fold(cluster: &str, options: PdfSearchOptions, out: &mut String) {
     if let [byte] = cluster.as_bytes() {
         push(char::from(*byte));
     } else if options.ignore_accents {
-        let letters = cluster.nfd().filter(|c| !is_combining_mark(*c));
-        letters
-            .nfc()
-            .map(|c| if c == 'ı' { 'i' } else { c })
-            .for_each(push);
+        for_bare_letters(&mut cluster.nfd(), &mut |c| {
+            push(if c == 'ı' { 'i' } else { c });
+        });
     } else {
         cluster.nfc().for_each(push);
     }

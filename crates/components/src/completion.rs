@@ -134,10 +134,8 @@ pub(crate) fn suggestions(
             .as_ref()
             .and_then(|key| options.iter().position(|option| &option.id == key))
             .unwrap_or(0);
-        let len = options.len().cast_signed();
-        let next = (now.cast_signed() + keys.step).rem_euclid(len);
         current = options
-            .get(next.cast_unsigned())
+            .get(keys.step_from(now, options.len()))
             .map(|option| option.id.clone());
     }
     let mut rows: Vec<Row<'_>> = options.iter().map(Row::Option).collect();

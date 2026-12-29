@@ -3,8 +3,8 @@
 mod sizes;
 
 use egui::{
-    Align, Context, CornerRadius, CursorIcon, Id, Key, Layout, Rect, Response, Role, Sense, Stroke,
-    Ui, UiBuilder, WidgetInfo, pos2, vec2,
+    Context, CornerRadius, CursorIcon, Id, Key, Rect, Response, Role, Sense, Stroke, Ui,
+    WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, radius};
 
@@ -646,12 +646,8 @@ impl SplitView {
         for ((index, pane), &pane_length) in self.panes.iter().enumerate().zip(&lengths) {
             let rect = span_rect(inner, axis, cursor, pane_length);
             cursor += pane_length;
-            let mut child = ui.new_child(
-                UiBuilder::new()
-                    .id_salt(("pane", &pane.id))
-                    .max_rect(rect)
-                    .layout(Layout::top_down(Align::Min)),
-            );
+            let mut child =
+                ui.new_child(crate::common::column_in(rect).id_salt(("pane", &pane.id)));
             child.set_clip_rect(rect.intersect(ui.clip_rect()));
             let collapsed = state.is_closed(index);
             if !(collapsed && pane_length < 1.0) {
@@ -1171,12 +1167,8 @@ pub fn fixed_split(
     for (index, track) in [first, second].into_iter().enumerate() {
         let rect = span_rect(outer, axis, start, track);
         start += track + gap;
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .id_salt(("track", index))
-                .max_rect(rect.shrink(1.0))
-                .layout(Layout::top_down(Align::Min)),
-        );
+        let mut child =
+            ui.new_child(crate::common::column_in(rect.shrink(1.0)).id_salt(("track", index)));
         child.set_clip_rect(rect.intersect(ui.clip_rect()));
         content(&mut child, index);
         ui.painter().rect_stroke(

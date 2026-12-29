@@ -18,7 +18,7 @@ use rusty_components::{
     resolve_zoom_levels, resolve_zoom_percent, zoom_scale,
 };
 
-use super::support::{Drive as _, button_event, copied_texts};
+use super::support::{Drive as _, button_event, copied_texts, opened_links, wheel_turn, window_of};
 
 use wakes::Wakes;
 
@@ -209,80 +209,77 @@ impl Host {
 }
 
 fn harness(host: Host, size: egui::Vec2) -> Harness<'static, Host> {
-    Harness::builder().with_size(size).build_ui_state(
-        |ui, host: &mut Host| {
-            if host.hidden {
-                return;
-            }
-            let mut viewer = PdfViewer::new("viewer", host.source.as_ref())
-                .label("Report")
-                .zoom(&mut host.zoom)
-                .default_page(host.default_page)
-                .find_controls(host.find_controls)
-                .destination(host.destination.as_deref())
-                .reveal_rect(host.reveal)
-                .default_sidebar_open(host.default_sidebar_open);
-            if host.overlay {
-                viewer = viewer.page_overlay(|ui, viewport| {
-                    ui.label(format!("Stamp on page {}", viewport.page + 1));
-                });
-            }
-            if host.controls_search {
-                viewer = viewer
-                    .search_query(&mut host.query)
-                    .search_options(&mut host.options)
-                    .match_index(&mut host.match_index);
-            }
-            if host.page_menu {
-                viewer = viewer
-                    .page_menu(|spot| {
-                        vec![("note".to_owned(), format!("Note on page {}", spot.page + 1))]
-                    })
-                    .selection_menu(|_| vec![("quote".to_owned(), "Quote".to_owned())]);
-            }
-            let response = if host.controls_page {
-                viewer.page(&mut host.page).show(ui)
-            } else {
-                let response = viewer.show(ui);
-                host.page = response.current_page;
-                response
-            };
-            host.status = response.status;
-            host.page_count = response.page_count;
-            host.percent = response.zoom_percent;
-            host.drawing = response.drawing;
-            host.missing_maps = response.missing_character_maps.to_vec();
-            host.errors.extend(response.error);
-            host.page_errors.extend(response.page_error);
-            host.zoom_changes.extend(response.zoom_changed);
-            host.page_changes.extend(response.page_changed);
-            if let Some(position) = response.visible_position {
-                host.position = Some(position);
-            }
-            host.search = response.search;
-            host.match_changes.extend(response.match_changed);
-            if response.selection_changed {
-                host.selection = response.selection;
-                host.selection_changes += 1;
-            }
-            host.clicks.extend(response.page_click);
-            host.menu_actions.extend(response.menu_action);
-            host.outline = response.outline.to_vec();
-            host.followed.extend(response.link_followed);
-            host.viewports = response.page_viewports;
-            host.document = response.document;
-            host.sidebar_open = response.sidebar_open;
-            host.rotation = response.rotation;
-            host.rotations.extend(response.rotation_changed);
-            host.downloads.extend(response.download);
-            if host.dialog {
-                egui::Modal::new(egui::Id::unique("dialog")).show(ui.ctx(), |ui| {
-                    let _agree = ui.button("Agree");
-                });
-            }
-        },
-        host,
-    )
+    window_of(size, host, |ui, host: &mut Host| {
+        if host.hidden {
+            return;
+        }
+        let mut viewer = PdfViewer::new("viewer", host.source.as_ref())
+            .label("Report")
+            .zoom(&mut host.zoom)
+            .default_page(host.default_page)
+            .find_controls(host.find_controls)
+            .destination(host.destination.as_deref())
+            .reveal_rect(host.reveal)
+            .default_sidebar_open(host.default_sidebar_open);
+        if host.overlay {
+            viewer = viewer.page_overlay(|ui, viewport| {
+                ui.label(format!("Stamp on page {}", viewport.page + 1));
+            });
+        }
+        if host.controls_search {
+            viewer = viewer
+                .search_query(&mut host.query)
+                .search_options(&mut host.options)
+                .match_index(&mut host.match_index);
+        }
+        if host.page_menu {
+            viewer = viewer
+                .page_menu(|spot| {
+                    vec![("note".to_owned(), format!("Note on page {}", spot.page + 1))]
+                })
+                .selection_menu(|_| vec![("quote".to_owned(), "Quote".to_owned())]);
+        }
+        let response = if host.controls_page {
+            viewer.page(&mut host.page).show(ui)
+        } else {
+            let response = viewer.show(ui);
+            host.page = response.current_page;
+            response
+        };
+        host.status = response.status;
+        host.page_count = response.page_count;
+        host.percent = response.zoom_percent;
+        host.drawing = response.drawing;
+        host.missing_maps = response.missing_character_maps.to_vec();
+        host.errors.extend(response.error);
+        host.page_errors.extend(response.page_error);
+        host.zoom_changes.extend(response.zoom_changed);
+        host.page_changes.extend(response.page_changed);
+        if let Some(position) = response.visible_position {
+            host.position = Some(position);
+        }
+        host.search = response.search;
+        host.match_changes.extend(response.match_changed);
+        if response.selection_changed {
+            host.selection = response.selection;
+            host.selection_changes += 1;
+        }
+        host.clicks.extend(response.page_click);
+        host.menu_actions.extend(response.menu_action);
+        host.outline = response.outline.to_vec();
+        host.followed.extend(response.link_followed);
+        host.viewports = response.page_viewports;
+        host.document = response.document;
+        host.sidebar_open = response.sidebar_open;
+        host.rotation = response.rotation;
+        host.rotations.extend(response.rotation_changed);
+        host.downloads.extend(response.download);
+        if host.dialog {
+            egui::Modal::new(egui::Id::unique("dialog")).show(ui.ctx(), |ui| {
+                let _agree = ui.button("Agree");
+            });
+        }
+    })
 }
 
 /// Steps frames until `done` holds, as the engine answers from its thread.
@@ -564,8 +561,14 @@ fn drag(harness: &mut Harness<'static, Host>, from: Pos2, to: Pos2) {
     harness.run_steps(2);
 }
 
-/// Where a point of the first page sits on screen, found by clicking the page once.
+/// Where a point of the first page sits on screen, found by clicking the page once. Waits for the
+/// page's text too, which selecting needs and the engine reads after the page may have drawn.
 fn on_first_page(harness: &mut Harness<'static, Host>) -> impl Fn(Pos2) -> Pos2 + use<> {
+    wait(harness, |host| {
+        host.document
+            .as_ref()
+            .is_some_and(|document| matches!(document.page_text(0), PdfPageTextRead::Ready(_)))
+    });
     let document = harness.rect_of(Role::Document, "Report");
     let probe = pos2(document.center().x, document.top() + 120.0);
     click_at(harness, probe, PointerButton::Primary);
@@ -699,9 +702,6 @@ fn rc_pdf_viewer_5_8_ctrl_f_focuses_the_find_box() {
 #[test]
 fn rc_pdf_viewer_11_2_11_3_8_2_selects_copies_and_reports_clicks() {
     let mut harness = open_wide(Host::new(Some(report())));
-    wait(&mut harness, |host| {
-        host.search.status == PdfSearchStatus::Idle
-    });
     let at = on_first_page(&mut harness);
     let click = harness.state().clicks[0];
     assert!(click.point.x > 0.0 && click.point.x < 420.0);
@@ -866,11 +866,7 @@ fn open_with_room(host: Host) -> Harness<'static, Host> {
 }
 
 fn is_selected(harness: &Harness<'static, Host>, role: Role, label: &str) -> bool {
-    harness
-        .get_by_role_and_label(role, label)
-        .accesskit_node()
-        .is_selected()
-        == Some(true)
+    harness.is_selected(role, label) == Some(true)
 }
 
 #[test]
@@ -1211,15 +1207,9 @@ fn rc_pdf_viewer_2_4_checks_the_addresses_of_links() {
         // The frame that takes the click asks the platform to open the address.
         let opened = (0..4).find_map(|_| {
             harness.step();
-            let mut commands = harness.output().platform_output.commands.iter();
-            commands.find_map(|command| match command {
-                egui::OutputCommand::OpenUrl(open) => Some(open.url.clone()),
-                egui::OutputCommand::CopyText(_)
-                | egui::OutputCommand::TextSelectionSettled(_)
-                | egui::OutputCommand::CopyImage(_) => None,
-            })
+            opened_links(&harness).pop()
         });
-        assert_eq!(opened.as_deref(), Some(address));
+        assert_eq!(opened, Some((address.to_owned(), true)));
         assert_eq!(
             harness.state().followed.last(),
             Some(&PdfLinkTarget::Uri(address.to_owned()))
@@ -1283,13 +1273,7 @@ fn rc_pdf_viewer_2_6_a_page_that_fails_offers_retry() {
 /// A wheel turn with Ctrl or Command over the middle of the viewer.
 fn zoom_wheel(harness: &mut Harness<'static, Host>, unit: egui::MouseWheelUnit, delta: f32) {
     harness.event(egui::Event::PointerMoved(egui::pos2(400.0, 350.0)));
-    harness.event(egui::Event::MouseWheel {
-        unit,
-        delta: vec2(0.0, delta),
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-        modifiers: Modifiers::COMMAND,
-    });
+    harness.event(wheel_turn(unit, vec2(0.0, delta), Modifiers::COMMAND));
     harness.run_steps(3);
 }
 
@@ -1484,20 +1468,19 @@ fn rc_pdf_viewer_2_3_the_document_and_a_new_one() {
         status: PdfStatus,
         page: usize,
     }
-    let mut harness = Harness::builder()
-        .with_size(vec2(800.0, 600.0))
-        .build_ui_state(
-            |ui, plain: &mut Plain| {
-                let response = PdfViewer::new("plain", Some(&plain.source)).show(ui);
-                plain.status = response.status;
-                plain.page = response.current_page;
-            },
-            Plain {
-                source: long_pdf(4),
-                status: PdfStatus::Loading,
-                page: 0,
-            },
-        );
+    let mut harness = window_of(
+        vec2(800.0, 600.0),
+        Plain {
+            source: long_pdf(4),
+            status: PdfStatus::Loading,
+            page: 0,
+        },
+        |ui, plain| {
+            let response = PdfViewer::new("plain", Some(&plain.source)).show(ui);
+            plain.status = response.status;
+            plain.page = response.current_page;
+        },
+    );
     let wakes = Wakes::of(&harness.ctx);
     harness.step();
     while harness.state().status != PdfStatus::Open {

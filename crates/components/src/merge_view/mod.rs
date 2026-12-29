@@ -7,14 +7,14 @@ mod blocks;
 use std::{collections::HashMap, hash::Hash, sync::Arc};
 
 use egui::{
-    Align, CornerRadius, FontId, Id, IdSalt, Layout, Margin, Rangef, Rect, Response, Sense, Stroke,
-    StrokeKind, Ui, UiBuilder, WidgetInfo, accesskit::Role, pos2, text::LayoutJob, vec2,
+    Align, CornerRadius, FontId, Id, IdSalt, Margin, Rangef, Rect, Response, Sense, Stroke,
+    StrokeKind, Ui, WidgetInfo, accesskit::Role, pos2, text::LayoutJob, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 pub use blocks::{ConflictMarkers, MergeConflictResolution, MergeViewResult, merge_view_result};
 
-use crate::common::access::accesskit_node;
+use crate::common::access::{accesskit_node, name_node};
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::{access::Describe as _, setters};
 use crate::{
@@ -26,7 +26,8 @@ use crate::{
     merge_three_way, strings,
 };
 use blocks::{
-    LineChange, MergeBlock, MergeLine, clean_lines, conflict_text, merge_blocks, merge_result,
+    LineChange, MergeBlock, clean_lines, conflict_text, count_conflicts, count_unresolved,
+    line_change, merge_blocks, merge_result,
 };
 
 /// What [`MergeView::show`] reports.
@@ -93,15 +94,6 @@ struct Memory {
 enum Leader {
     Sides,
     Result,
-}
-
-impl Memory {
-    fn unresolved(&self) -> usize {
-        self.resolutions
-            .iter()
-            .filter(|resolution| **resolution == MergeConflictResolution::Unresolved)
-            .count()
-    }
 }
 
 impl<'a> MergeView<'a> {
@@ -210,7 +202,7 @@ impl<'a> MergeView<'a> {
         if changed && let Some(held) = self.resolutions.as_deref_mut() {
             held.clone_from(&memory.resolutions);
         }
-        let unresolved = memory.unresolved();
+        let unresolved = count_unresolved(&memory.resolutions);
         let current = memory.current;
         memory::store(ui.ctx(), id, memory);
         MergeViewResponse {
@@ -254,7 +246,10 @@ impl<'a> MergeView<'a> {
     fn header(ui: &mut Ui, theme: &Theme, memory: &mut Memory, conflicts: usize) {
         let tokens = theme.tokens;
         header_strip(ui, theme, |ui| {
-            let text = strings::merge_view_conflict_count(memory.unresolved(), conflicts);
+            let text = strings::merge_view_conflict_count(
+                count_unresolved(&memory.resolutions),
+                conflicts,
+            );
             let galley = ui.painter().layout_no_wrap(
                 text.clone(),
                 theme.font(tokens.font_size_md, Weight::Strong),
@@ -272,24 +267,13 @@ impl<'a> MergeView<'a> {
             accesskit_node(ui.ctx(), status.id, &mut |node| {
                 node.set_live(egui::accesskit::Live::Polite);
             });
-            let previous = memory.current.and_then(|current| current.checked_sub(1));
-            let next = memory.current.map_or(0, |current| current + 1);
-            let next = (next < conflicts).then_some(next);
-            let target = match change_navigation(
-                ui,
-                [
-                    strings::MERGE_VIEW_PREVIOUS_CONFLICT,
-                    strings::MERGE_VIEW_NEXT_CONFLICT,
-                ],
-                [previous.is_some(), next.is_some()],
-                &mut memory.navigation,
-                8.0,
-                true,
-            ) {
-                Some(Step::Previous) => previous,
-                Some(Step::Next) => next,
-                None => None,
-            };
+            let labels = [
+                strings::MERGE_VIEW_PREVIOUS_CONFLICT,
+                strings::MERGE_VIEW_NEXT_CONFLICT,
+            ];
+            let enabled = Step::enabled(memory.current, conflicts);
+            let step = change_navigation(ui, labels, enabled, &mut memory.navigation, 8.0, true);
+            let target = step.and_then(|step| step.target(memory.current, conflicts));
             if let Some(target) = target {
                 memory.current = Some(target);
                 memory.focus = Some(target);
@@ -339,11 +323,9 @@ impl<'a> MergeView<'a> {
             for (at, side) in shown.iter().enumerate() {
                 let rect =
                     Rect::from_x_y_ranges(x_of(at)..=x_of(at) + pane_width, visible.y_range());
-                let last = blocks
-                    .iter()
-                    .rev()
-                    .find_map(|block| block.lines.get(*side)?.last())
-                    .map_or(0, |line| line.number);
+                let last = blocks.last().map_or(0, |block| {
+                    (block.start(*side) + block.lines(*side).len()).saturating_sub(1)
+                });
                 let metrics = Metrics::new(ui, theme, last);
                 let title = self.titles.get(*side).map_or("", String::as_str);
                 let drawn = memory.widths.get(*side).copied().unwrap_or_default();
@@ -358,10 +340,17 @@ impl<'a> MergeView<'a> {
                 let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
                 let current = block.conflict.is_some() && block.conflict == memory.current;
                 for (side, metrics, pane) in &panes {
-                    let lines = block.lines.get(*side).map_or(&[][..], Vec::as_slice);
                     let cells = Rect::from_x_y_ranges(pane.rect.x_range(), rect.y_range());
                     let ids = id.with(("lines", *side));
-                    let drawn = paint_chunk(ui, theme, metrics, pane, (cells, ids), lines, current);
+                    let drawn = paint_chunk(
+                        ui,
+                        theme,
+                        metrics,
+                        pane,
+                        (cells, ids),
+                        (block, *side),
+                        current,
+                    );
                     if let Some(width) = memory.widths.get_mut(*side) {
                         *width = width.max(drawn);
                     }
@@ -498,11 +487,7 @@ impl<'a> MergeView<'a> {
             .fill(Theme::mix(theme.canvas(), tint, tokens.tint_subtle));
         let shown = frame.show(ui, |ui| {
             // RC-MERGE-VIEW-2.2: the block is a group named by its title, holding its parts.
-            let group_title = title.clone();
-            accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                node.set_role(Role::Group);
-                node.set_label(group_title.as_str());
-            });
+            name_node(ui.ctx(), ui.unique_id(), Role::Group, &title);
             ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
@@ -728,16 +713,29 @@ fn paint_chunk(
     metrics: &Metrics,
     pane: &Pane,
     (cells, ids): (Rect, Id),
-    lines: &[MergeLine],
+    (block, side): (&MergeBlock, usize),
     current: bool,
 ) -> f32 {
     let tokens = theme.tokens;
     let mut widest = 0.0_f32;
     let rows = (cells.height() / ROW).round() as usize;
+    let (change, marker, fill) = match line_change(block.chunk.kind, side) {
+        LineChange::Changed => (
+            "changed",
+            "\u{2022}",
+            Some(theme.tint(tokens.info.color(), tokens.tint_subtle)),
+        ),
+        LineChange::Conflict => (
+            "conflict",
+            "!",
+            Some(theme.tint(tokens.warning_fill.color(), tokens.tint)),
+        ),
+        LineChange::Unchanged => ("unchanged", "", None),
+    };
     for row in rows_in_view(ui, cells.top(), rows) {
         let top = cells.top() + row as f32 * ROW;
         let cell = Rect::from_x_y_ranges(cells.x_range(), top..=top + ROW);
-        let Some(line) = lines.get(row) else {
+        let Some(text) = block.lines(side).get(row) else {
             paint_filler(ui, theme, cell);
             if current {
                 ui.painter()
@@ -745,47 +743,28 @@ fn paint_chunk(
             }
             continue;
         };
-        let (change, marker, fill) = match line.change {
-            LineChange::Changed => (
-                "changed",
-                "\u{2022}",
-                Some(theme.tint(tokens.info.color(), tokens.tint_subtle)),
-            ),
-            LineChange::Conflict => (
-                "conflict",
-                "!",
-                Some(theme.tint(tokens.warning_fill.color(), tokens.tint)),
-            ),
-            LineChange::Unchanged => ("unchanged", "", None),
-        };
+        let number = block.start(side) + row;
         // RC-MERGE-VIEW-4.1: a row reads its change and number, its value the line's text.
         let drawn = Line {
-            numbers: &[Some(line.number)],
+            numbers: &[Some(number)],
             marker,
             fill,
             current,
             text: LayoutJob::simple(
-                line.text.clone(),
+                text.clone(),
                 metrics.font.clone(),
                 theme.text(),
                 f32::INFINITY,
             ),
-            label: &strings::merge_view_line(change, line.number),
-            value: &line.text,
-            id: ids.with(line.number),
+            label: &strings::merge_view_line(change, number),
+            value: text,
+            id: ids.with(number),
             sense: Sense::hover(),
         };
         let (width, _) = code_line(ui, theme, metrics, pane, cell, drawn);
         widest = widest.max(width);
     }
     widest
-}
-
-fn count_conflicts(blocks: &[MergeBlock]) -> usize {
-    blocks
-        .iter()
-        .filter(|block| block.conflict.is_some())
-        .count()
 }
 
 /// A row of pane titles, each after its pane's left edge, with a rule under them: `padding: 4px
@@ -830,11 +809,7 @@ fn clean_block(ui: &mut Ui, theme: &Theme, font: &FontId, block: &MergeBlock) {
             theme.tint(tokens.info.color(), tokens.tint_subtle),
         );
     }
-    let mut child = ui.new_child(
-        UiBuilder::new()
-            .max_rect(rect)
-            .layout(Layout::top_down(Align::Min)),
-    );
+    let mut child = ui.new_child(crate::common::column_in(rect));
     let painter = child.painter_at(rect);
     let seen = rows_in_view(ui, rect.top(), lines.len());
     for (at, line) in lines.iter().enumerate().take(seen.end).skip(seen.start) {

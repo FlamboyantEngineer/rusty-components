@@ -122,6 +122,13 @@ fn tile(ui: &mut Ui, text: &str, height: f32) {
     );
 }
 
+/// A small secondary button.
+fn small_button(label: impl Into<egui::WidgetText>) -> Button {
+    Button::new(label)
+        .variant(Variant::Secondary)
+        .size(Size::Sm)
+}
+
 /// Stacks, clusters and grids.
 pub fn layout(ui: &mut Ui, state: &mut LayoutState) {
     section(
@@ -133,11 +140,7 @@ pub fn layout(ui: &mut Ui, state: &mut LayoutState) {
                 .iter()
                 .position(|s| *s == state.space)
                 .unwrap_or(5);
-            let names: Vec<(usize, &str)> = Space::ALL
-                .iter()
-                .enumerate()
-                .map(|(i, s)| (i, s.name()))
-                .collect();
+            let names = Space::ALL.iter().enumerate().map(|(i, s)| (i, s.name()));
             let _ = ui.add(SegmentedChoice::new(&mut index, names).size(Size::Sm));
             state.space = Space::ALL.get(index).copied().unwrap_or(state.space);
             ui.add_space(12.0);
@@ -187,15 +190,9 @@ pub fn layout(ui: &mut Ui, state: &mut LayoutState) {
         |ui| {
             row(ui, |ui| {
                 for columns in [2, 3, 4, 6] {
-                    if ui
-                        .add(
-                            Button::new(format!("{columns} columns"))
-                                .variant(Variant::Secondary)
-                                .size(Size::Sm)
-                                .selected(state.columns == columns),
-                        )
-                        .clicked()
-                    {
+                    let button = small_button(format!("{columns} columns"))
+                        .selected(state.columns == columns);
+                    if ui.add(button).clicked() {
                         state.columns = columns;
                     }
                 }
@@ -225,7 +222,6 @@ pub fn layout(ui: &mut Ui, state: &mut LayoutState) {
     );
 }
 
-/// Tools the overflow samples lay out.
 /// Ghost buttons named `tools` in the leading group and a Done button after them.
 fn tools_and_done(row: &mut BarUi<'_>, tools: &[&str]) {
     row.leading(|ui| {
@@ -954,15 +950,9 @@ pub fn dock_panel(ui: &mut Ui, state: &mut LayoutState) {
         |ui| {
             row(ui, |ui| {
                 for width in [520.0, 760.0] {
-                    if ui
-                        .add(
-                            Button::new(format!("Frame {width:.0} px"))
-                                .variant(Variant::Secondary)
-                                .size(Size::Sm)
-                                .selected((state.narrow_width - width).abs() < 1.0),
-                        )
-                        .clicked()
-                    {
+                    let button = small_button(format!("Frame {width:.0} px"))
+                        .selected((state.narrow_width - width).abs() < 1.0);
+                    if ui.add(button).clicked() {
                         state.narrow_width = width;
                     }
                 }
@@ -1000,44 +990,16 @@ pub fn dock_panel(ui: &mut Ui, state: &mut LayoutState) {
         |ui| {
             let id = DockPanel::id_of("lab-commands");
             row(ui, |ui| {
-                if ui
-                    .add(
-                        Button::new("Open comments")
-                            .variant(Variant::Secondary)
-                            .size(Size::Sm),
-                    )
-                    .clicked()
-                {
+                if ui.add(small_button("Open comments")).clicked() {
                     DockPanel::open_pane(ui.ctx(), id, "comments");
                 }
-                if ui
-                    .add(
-                        Button::new("Select history")
-                            .variant(Variant::Secondary)
-                            .size(Size::Sm),
-                    )
-                    .clicked()
-                {
+                if ui.add(small_button("Select history")).clicked() {
                     DockPanel::select_pane(ui.ctx(), id, "history");
                 }
-                if ui
-                    .add(
-                        Button::new("Close")
-                            .variant(Variant::Secondary)
-                            .size(Size::Sm),
-                    )
-                    .clicked()
-                {
+                if ui.add(small_button("Close")).clicked() {
                     DockPanel::close(ui.ctx(), id);
                 }
-                if ui
-                    .add(
-                        Button::new("Toggle")
-                            .variant(Variant::Secondary)
-                            .size(Size::Sm),
-                    )
-                    .clicked()
-                {
+                if ui.add(small_button("Toggle")).clicked() {
                     DockPanel::toggle(ui.ctx(), id);
                 }
             });

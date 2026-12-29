@@ -3,13 +3,12 @@
 //! `CascaderField`).
 
 use egui::{
-    Id, Key, Modifiers, Order, Rect, Response, Sense, Shape, Stroke, Ui, Vec2, WidgetInfo,
-    accesskit::Role, pos2, vec2,
+    Id, Key, Modifiers, Order, Rect, Response, Sense, Shape, Stroke, Ui, Vec2, accesskit::Role,
+    pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::common::access::Describe as _;
-use crate::common::access::accesskit_node;
+use crate::common::access::{accesskit_node, name_node};
 use crate::common::keys::removal_pressed;
 use crate::common::memory;
 use crate::common::part::slice_part;
@@ -23,12 +22,12 @@ use crate::{
         press::pressed_within,
         setters,
     },
-    field::{FrameState, control_frame_shapes},
+    field::{FrameState, set_control_frame},
     field_value::{self, FieldOptions, field_option_setters},
     fit::{TYPEAHEAD_PAUSE, Typeahead},
     list_view::AUTO_VIRTUALIZE_ROWS,
     overlay::{height_left, left_popup},
-    picker::{LevelLook, PickerOption, RowLook, field_popup, option_row, status_row},
+    picker::{self, LevelLook, PickerOption, RowLook, field_popup, option_row, status_row},
     strings,
 };
 
@@ -222,20 +221,18 @@ impl<'a> CascaderField<'a> {
     pub fn show(mut self, ui: &mut Ui) -> CascaderFieldResponse {
         let (field, salt) = self.options.field(ui);
         let read_only = self.options.read_only;
-        let response = field.show(ui, salt, |ui, context| {
-            let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
-            let report = FieldReport::of(context.control_id, validation, read_only, actual);
-            (outcome, report)
-        });
-        let outcome = response.inner;
-        CascaderFieldResponse {
-            response: crate::common::marked(outcome.response, outcome.changed),
-            changed: outcome.changed,
-            open_changed: outcome.open_changed,
-            open: outcome.open,
-            load_requested: outcome.load_requested,
-            validation: response.validation,
-        }
+        field
+            .show(ui, salt, |ui, context| {
+                let (out, actual) = self.control(ui, context.id, context.control_id);
+                let report = FieldReport::of(
+                    context.control_id,
+                    out.validation.clone(),
+                    read_only,
+                    actual,
+                );
+                (out, report)
+            })
+            .inner
     }
 
     /// The labels of the chosen path; an id whose option is not known shows as itself.
@@ -307,19 +304,20 @@ impl<'a> CascaderField<'a> {
         ui: &mut Ui,
         id: Id,
         trigger_id: Id,
-    ) -> (Outcome, Validation, Option<Validation>) {
+    ) -> (CascaderFieldResponse, Option<Validation>) {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let memory_id = id.with("cascader");
         let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_default();
         let disabled = !self.options.enabled || !ui.is_enabled();
         let editable = !disabled && !self.options.read_only;
-        let mut outcome = Outcome {
+        let mut outcome = CascaderFieldResponse {
             response: ui.interact(Rect::NOTHING, id.with("none"), Sense::hover()),
             changed: false,
             open_changed: None,
             open: false,
             load_requested: Vec::new(),
+            validation: Validation::default(),
         };
         let mut focus_trigger = false;
         if memory.open && (!editable || crate::overlay::left_open(ui.ctx(), memory_id)) {
@@ -376,26 +374,17 @@ impl<'a> CascaderField<'a> {
         let top_left = ui.cursor().min;
         let trigger_rect = Rect::from_min_size(top_left, vec2(width, height));
         let frame_shape = ui.painter().add(Shape::Noop);
-        let trigger = crate::common::press::once(ui.interact(
-            trigger_rect,
-            trigger_id,
-            if disabled {
-                Sense::hover()
-            } else {
-                Sense::click()
-            },
-        ));
-        let label = self.options.label.clone();
         let current = if segments.is_empty() {
             placeholder.clone()
         } else {
             segments.join(&separator)
         };
-        trigger.describe(&|| {
-            let mut info = WidgetInfo::labeled(Role::Button, !disabled, &label);
-            info.current_text_value = Some(current.clone());
-            info
-        });
+        let trigger = picker::trigger(
+            ui,
+            (trigger_rect, trigger_id),
+            !disabled,
+            (Role::Button, !disabled, &self.options.label, &current),
+        );
         if trigger.clicked() && editable {
             if memory.open {
                 memory.open = false;
@@ -472,19 +461,18 @@ impl<'a> CascaderField<'a> {
 
         // Painting the trigger.
         let focused = memory.open || (focus_visible(&trigger) && trigger.has_focus());
-        ui.painter().set(
+        set_control_frame(
+            ui,
+            &theme,
             frame_shape,
-            Shape::Vec(control_frame_shapes(
-                trigger_rect,
-                &theme,
-                FrameState {
-                    focused,
-                    dirty: false,
-                    status: validation.status,
-                    read_only: self.options.read_only,
-                    disabled,
-                },
-            )),
+            trigger_rect,
+            FrameState {
+                focused,
+                dirty: false,
+                status: validation.status,
+                read_only: self.options.read_only,
+                disabled,
+            },
         );
         ui.painter().galley(
             pos2(
@@ -501,15 +489,16 @@ impl<'a> CascaderField<'a> {
             node.set_has_popup(egui::accesskit::HasPopup::Dialog);
         });
         outcome.open = memory.open;
-        outcome.response = trigger;
+        outcome.response = crate::common::marked(trigger, outcome.changed);
+        outcome.validation = validation;
         crate::overlay::note_open(ui.ctx(), memory_id, memory.open);
         memory::store(ui.ctx(), memory_id, memory);
-        (outcome, validation, actual)
+        (outcome, actual)
     }
 
     /// Moves a pending focus on as far as the loaded levels allow, asking for the loads it
     /// waits on.
-    fn settle_pending(&self, memory: &mut Memory, outcome: &mut Outcome) {
+    fn settle_pending(&self, memory: &mut Memory, outcome: &mut CascaderFieldResponse) {
         let Some(pending) = memory.pending.clone() else {
             return;
         };
@@ -584,7 +573,7 @@ impl<'a> CascaderField<'a> {
         id: Id,
         anchor: Rect,
         memory: &mut Memory,
-        outcome: &mut Outcome,
+        outcome: &mut CascaderFieldResponse,
     ) -> (Option<Vec<String>>, bool) {
         let theme = Theme::of(ui);
         self.settle_pending(memory, outcome);
@@ -692,10 +681,7 @@ impl<'a> CascaderField<'a> {
                                 )
                                 .response;
                             let list_id = id.with(("listbox", level));
-                            accesskit_node(ui.ctx(), list_id, &mut |node| {
-                                node.set_role(Role::ListBox);
-                                node.set_label(name.clone());
-                            });
+                            name_node(ui.ctx(), list_id, Role::ListBox, &name);
                             ui.interact(response.rect, list_id, Sense::hover());
                             if level > 0 {
                                 ui.painter().vline(
@@ -893,14 +879,6 @@ enum Move {
     Focus(usize, String),
     /// Open a branch, focusing it, or with `true` moving into its level.
     Open(usize, String, bool),
-}
-
-struct Outcome {
-    response: Response,
-    changed: bool,
-    open_changed: Option<bool>,
-    open: bool,
-    load_requested: Vec<Vec<String>>,
 }
 
 #[cfg(test)]

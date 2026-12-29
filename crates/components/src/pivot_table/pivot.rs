@@ -476,14 +476,11 @@ impl<'r> Pivoting<'r> {
 
     /// The aggregates of records in each column they fall in, by column key.
     fn aggregate_columns(&self, records: &[u32]) -> BTreeMap<String, PivotAggregates> {
-        self.column
-            .split(records)
-            .into_iter()
-            .filter_map(|(column, members)| {
-                let key = self.column_keys.get(column as usize)?;
-                Some((key.clone(), self.aggregate_all(&members)))
-            })
-            .collect()
+        let split = self.column.split(records).into_iter();
+        crate::common::sort::ordered(split.filter_map(|(column, members)| {
+            let key = self.column_keys.get(column as usize)?;
+            Some((key.clone(), self.aggregate_all(&members)))
+        }))
     }
 
     /// Every combination of column keys the records hold, walked with a stack.

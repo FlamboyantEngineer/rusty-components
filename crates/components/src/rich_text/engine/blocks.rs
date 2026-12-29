@@ -380,16 +380,11 @@ pub(super) fn drop_block(state: &mut EditorState, id: BlockId, gap: usize) -> Co
         return Ok(None);
     }
     let to = if gap > index { gap - 1 } else { gap };
-    let selection = if doc.inline(id).is_some() || !doc.children(Some(id)).is_empty() {
-        let (start, end) = (start_in(doc, id), end_in(doc, id));
-        match (start, end) {
-            (Selection::Text { anchor, .. }, Selection::Text { head, .. }) => {
-                Selection::Text { anchor, head }
-            }
-            _ => Selection::block(id),
+    let selection = match (start_in(doc, id), end_in(doc, id)) {
+        (Selection::Text { anchor, .. }, Selection::Text { head, .. }) => {
+            Selection::Text { anchor, head }
         }
-    } else {
-        Selection::block(id)
+        _ => Selection::block(id),
     };
     state.change(EditKind::Structure, |tr| {
         tr.move_blocks((None, index, 1), (None, to))?;

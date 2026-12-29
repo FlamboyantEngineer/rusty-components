@@ -11,7 +11,10 @@ use rusty_components::{
 };
 use serde_json::{Value, json};
 
-use super::support::{Drive as _, primary, wheel_event};
+use super::drawing::{rects, segments};
+use super::support::{
+    Drive as _, focused_label, page_of, preedit, primary, wheel_event, window_of,
+};
 
 #[derive(Default)]
 struct Page {
@@ -32,26 +35,23 @@ fn harness(doc: RichTextDocument) -> Harness<'static, Page> {
 }
 
 fn harness_with(page: Page) -> Harness<'static, Page> {
-    Harness::new_ui_state(
-        |ui, page: &mut Page| {
-            let mut editor = RichTextEditor::new("Notes", &mut page.doc)
-                .placeholder("Write…")
-                .read_only(page.read_only)
-                .required(page.required);
-            if page.toolbars {
-                editor = editor
-                    .toolbar(|ui, editor| FormatToolbar::new().show(ui, editor))
-                    .chrome(|ui, editor| SelectionToolbar::new().show(ui, editor));
-            }
-            let edit = editor.show(ui);
-            if let Some(committed) = edit.committed {
-                page.commits.push(committed);
-            }
-            page.status = edit.validation.status;
-            let _ = TextField::new("Other", &mut page.other).show(ui);
-        },
-        page,
-    )
+    page_of(page, |ui, page: &mut Page| {
+        let mut editor = RichTextEditor::new("Notes", &mut page.doc)
+            .placeholder("Write…")
+            .read_only(page.read_only)
+            .required(page.required);
+        if page.toolbars {
+            editor = editor
+                .toolbar(|ui, editor| FormatToolbar::new().show(ui, editor))
+                .chrome(|ui, editor| SelectionToolbar::new().show(ui, editor));
+        }
+        let edit = editor.show(ui);
+        if let Some(committed) = edit.committed {
+            page.commits.push(committed);
+        }
+        page.status = edit.validation.status;
+        let _ = TextField::new("Other", &mut page.other).show(ui);
+    })
 }
 
 pub(super) fn focus<S>(harness: &mut Harness<'_, S>) {
@@ -80,9 +80,7 @@ fn content(harness: &Harness<'_, Page>) -> Value {
 // value is its text; RC-RICH-TEXT-EDITOR-1.4: it names its placeholder.
 #[test]
 fn the_document_is_a_labelled_multiline_text_box() {
-    let harness = harness(doc(json!({ "type": "doc", "content": [
-        { "type": "paragraph", "content": [{ "type": "text", "text": "Hello" }] },
-    ]})));
+    let harness = harness(doc(paragraph("Hello")));
     let node = harness.get_by_role_and_label(Role::MultilineTextInput, "Notes");
     assert_eq!(node.accesskit_node().value().as_deref(), Some("Hello"));
     // AccessKit tells it of an empty document only.
@@ -172,9 +170,7 @@ fn outside_changes_are_one_undo_step_and_blur_commits() {
     let mut harness = harness(RichTextDocument::empty());
     focus(&mut harness);
     type_text(&mut harness, "mine");
-    harness.state_mut().doc = doc(json!({ "type": "doc", "content": [
-        { "type": "paragraph", "content": [{ "type": "text", "text": "theirs" }] },
-    ]}));
+    harness.state_mut().doc = doc(paragraph("theirs"));
     harness.run();
     let node = harness.get_by_role_and_label(Role::MultilineTextInput, "Notes");
     assert_eq!(node.accesskit_node().value().as_deref(), Some("theirs"));
@@ -224,9 +220,7 @@ fn unreadable_documents_are_refused() {
 // RC-RICH-TEXT-EDITOR-3.5: a press in the document focuses it and puts the caret there.
 #[test]
 fn a_press_focuses_the_document() {
-    let mut harness = harness(doc(json!({ "type": "doc", "content": [
-        { "type": "paragraph", "content": [{ "type": "text", "text": "Hello" }] },
-    ]})));
+    let mut harness = harness(doc(paragraph("Hello")));
     harness.click(Role::MultilineTextInput, "Notes").run();
     assert!(harness.has_focus(Role::MultilineTextInput, "Notes"));
     type_text(&mut harness, "!");
@@ -270,7 +264,7 @@ fn the_format_toolbar_formats_the_selection() {
     let mut harness = with_toolbars(paragraph("Plant the peas"));
     harness.run();
     let _toolbar = harness.get_by_role_and_label(Role::Toolbar, "Text formatting");
-    assert!(harness.get_by_label("Undo").accesskit_node().is_disabled());
+    assert!(harness.is_disabled_label("Undo"));
     select_all(&mut harness);
     formatting(&harness).get_by_label("Bold").click();
     harness.run();
@@ -285,7 +279,7 @@ fn the_format_toolbar_formats_the_selection() {
             .toggled(),
         Some(accesskit::Toggled::True)
     );
-    assert!(!harness.get_by_label("Undo").accesskit_node().is_disabled());
+    assert!(!harness.is_disabled_label("Undo"));
 }
 
 // RC-RICH-TEXT-EDITOR-6.2: the block type select shows the selection's block type, and choosing
@@ -442,10 +436,7 @@ fn a_selection_toolbar_button_returns_focus() {
 }
 
 fn compose(harness: &mut Harness<'_, Page>, text: &str) {
-    harness.event(Event::Ime(ImeEvent::Preedit {
-        text: text.to_owned(),
-        active_range_chars: None,
-    }));
+    harness.event(preedit(text));
     harness.run();
 }
 
@@ -613,7 +604,8 @@ fn an_input_method_deletes_around_the_composition() {
 
 /// The names of the focused controls as Tab moves through two editors with toolbars.
 fn tab_stops(second_read_only: bool) -> Vec<String> {
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        (RichTextDocument::empty(), RichTextDocument::empty()),
         move |ui, (one, two): &mut (RichTextDocument, RichTextDocument)| {
             let _before = ui.button("before");
             for (label, value, read_only) in [("One", one, false), ("Two", two, second_read_only)] {
@@ -624,18 +616,14 @@ fn tab_stops(second_read_only: bool) -> Vec<String> {
             }
             let _after = ui.button("after");
         },
-        (RichTextDocument::empty(), RichTextDocument::empty()),
     );
     let mut stops = Vec::new();
     for _ in 0..40 {
         harness.press(Key::Tab).run();
-        let focused = harness
-            .root()
-            .children_recursive()
-            .find(egui_kittest::Node::is_focused);
-        stops.push(focused.map_or_else(String::new, |node| {
-            node.accesskit_node().label().unwrap_or_default()
-        }));
+        stops.push(focused_label(&harness).unwrap_or_default());
+        if stops.last().is_some_and(|stop| stop == "after") {
+            break;
+        }
     }
     stops
 }
@@ -681,11 +669,7 @@ fn the_format_toolbar_is_one_tab_stop() {
         (none, Key::ArrowLeft),
     ] {
         press(&mut harness, modifiers, key);
-        let focused = harness
-            .root()
-            .children_recursive()
-            .find(egui_kittest::Node::is_focused);
-        seen.push(focused.and_then(|node| node.accesskit_node().label()));
+        seen.push(focused_label(&harness));
     }
     let seen: Vec<&str> = seen
         .iter()
@@ -720,15 +704,12 @@ fn a_tools_tooltip_names_the_platforms_keys() {
             Modifiers::CTRL | Modifiers::COMMAND,
         ),
     ] {
-        let mut harness = Harness::new_ui_state(
-            move |ui, page: &mut Page| {
-                ui.ctx().set_os(os);
-                let _ = RichTextEditor::new("Notes", &mut page.doc)
-                    .toolbar(|ui, editor| FormatToolbar::new().show(ui, editor))
-                    .show(ui);
-            },
-            Page::default(),
-        );
+        let mut harness = page_of(Page::default(), move |ui, page| {
+            ui.ctx().set_os(os);
+            let _ = RichTextEditor::new("Notes", &mut page.doc)
+                .toolbar(|ui, editor| FormatToolbar::new().show(ui, editor))
+                .show(ui);
+        });
         focus(&mut harness);
         type_text(&mut harness, "word");
         press(&mut harness, modifiers, Key::A);
@@ -750,8 +731,12 @@ fn a_tools_tooltip_names_the_platforms_keys() {
 /// An editor whose toolbar holds the caller's own "Shout" control and whose chrome holds the
 /// selection toolbar and a "Make bold" control of its own.
 fn own_controls(json: Value) -> Harness<'static, Page> {
-    let mut harness = Harness::new_ui_state(
-        |ui, page: &mut Page| {
+    let mut harness = page_of(
+        Page {
+            doc: doc(json),
+            ..Page::default()
+        },
+        |ui, page| {
             let _ = RichTextEditor::new("Notes", &mut page.doc)
                 .toolbar(|ui, editor| {
                     if ui.add(rusty_components::Button::new("Shout")).clicked() {
@@ -770,10 +755,6 @@ fn own_controls(json: Value) -> Harness<'static, Page> {
                 })
                 .show(ui);
         },
-        Page {
-            doc: doc(json),
-            ..Page::default()
-        },
     );
     harness.run();
     harness
@@ -790,22 +771,14 @@ fn the_toolbar_row_sits_above_and_the_chrome_below() {
     let bold = harness.rect_of(Role::Button, "Make bold");
     assert!(shout.bottom() < document.top(), "{shout:?} {document:?}");
     assert!(bold.top() >= document.bottom(), "{bold:?} {document:?}");
-    let rule = harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| {
-            if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
-                && stroke.color == theme.border()
+    let rule = segments(&harness.output().shapes)
+        .find(|(points, stroke)| {
+            stroke.color == theme.border()
                 && (points[0].y - points[1].y).abs() < 0.01
                 && points[0].y > shout.bottom()
                 && points[0].y <= document.top()
-            {
-                Some((points[0].y, points[0].x.min(points[1].x)))
-            } else {
-                None
-            }
         })
+        .map(|(points, _)| (points[0].y, points[0].x.min(points[1].x)))
         .expect("a border under the toolbar row");
     let (rule, left) = rule;
     assert!(
@@ -847,34 +820,30 @@ fn name(n: usize) -> String {
 }
 
 fn numbered_paragraphs(count: usize) -> RichTextDocument {
-    let content: Vec<Value> = (0..count)
-        .map(|n| json!({ "type": "paragraph", "content": [{ "type": "text", "text": name(n) }] }))
-        .collect();
-    doc(json!({ "type": "doc", "content": content }))
+    paragraphs(&(0..count).map(name).collect::<Vec<_>>())
 }
 
 /// An editor of `count` paragraphs: bounded by `max_height`, or in a page that scrolls 300 tall.
 fn long_editor(count: usize, max_height: Option<f32>) -> Harness<'static, Page> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 400.0))
-        .build_ui_state(
-            move |ui, page: &mut Page| {
-                egui::ScrollArea::vertical()
-                    .id_salt("page")
-                    .max_height(300.0)
-                    .show(ui, |ui| {
-                        let mut editor = RichTextEditor::new("Notes", &mut page.doc);
-                        if let Some(height) = max_height {
-                            editor = editor.max_height(height);
-                        }
-                        let _ = editor.show(ui);
-                    });
-            },
-            Page {
-                doc: numbered_paragraphs(count),
-                ..Page::default()
-            },
-        );
+    let mut harness = window_of(
+        egui::vec2(600.0, 400.0),
+        Page {
+            doc: numbered_paragraphs(count),
+            ..Page::default()
+        },
+        move |ui, page| {
+            egui::ScrollArea::vertical()
+                .id_salt("page")
+                .max_height(300.0)
+                .show(ui, |ui| {
+                    let mut editor = RichTextEditor::new("Notes", &mut page.doc);
+                    if let Some(height) = max_height {
+                        editor = editor.max_height(height);
+                    }
+                    let _ = editor.show(ui);
+                });
+        },
+    );
     harness.run();
     harness
 }
@@ -937,9 +906,11 @@ fn a_bounded_document_scrolls_inside_its_frame() {
         .find(|(text, _)| *text == name(39))
         .expect("the caret's paragraph comes into view");
     assert!(field.contains_rect(last.1), "{last:?} in {field:?}");
-    let thumb = harness.output().shapes.iter().any(|clipped| {
-        matches!(&clipped.shape, egui::Shape::Rect(rect)
-            if rect.rect.width() <= 10.0 && rect.rect.height() > 4.0 && rect.rect.right() <= field.right() + 0.5 && rect.rect.right() > field.right() - 12.0)
+    let thumb = rects(&harness.output().shapes).any(|rect| {
+        rect.rect.width() <= 10.0
+            && rect.rect.height() > 4.0
+            && rect.rect.right() <= field.right() + 0.5
+            && rect.rect.right() > field.right() - 12.0
     });
     assert!(thumb, "an overlay thumb along the frame's edge");
 
@@ -1002,35 +973,18 @@ fn line_across(
 ) -> bool {
     let from = rect.top() + rect.height() * (share - 0.25);
     let to = rect.bottom() + 3.0;
-    harness.output().shapes.iter().any(|clipped| {
-        let line = match &clipped.shape {
-            egui::Shape::LineSegment { points, stroke } if stroke.color == color => {
-                Some(egui::Rect::from_two_pos(points[0], points[1]))
-            }
-            egui::Shape::Rect(drawn) if drawn.fill == color => Some(drawn.rect),
-            egui::Shape::Noop
-            | egui::Shape::Vec(_)
-            | egui::Shape::Circle(_)
-            | egui::Shape::Ellipse(_)
-            | egui::Shape::LineSegment { .. }
-            | egui::Shape::Path(_)
-            | egui::Shape::Rect(_)
-            | egui::Shape::Text(_)
-            | egui::Shape::Mesh(_)
-            | egui::Shape::QuadraticBezier(_)
-            | egui::Shape::CubicBezier(_)
-            | egui::Shape::Callback(_)
-            | egui::Shape::Band(_)
-            | egui::Shape::Clear(_) => None,
-        };
-        line.is_some_and(|line| {
+    let lines = segments(&harness.output().shapes).filter(|(_, stroke)| stroke.color == color);
+    let bars = rects(&harness.output().shapes).filter(|drawn| drawn.fill == color);
+    lines
+        .map(|(ends, _)| egui::Rect::from_two_pos(ends[0], ends[1]))
+        .chain(bars.map(|drawn| drawn.rect))
+        .any(|line| {
             line.height() < 2.5
                 && line.center().y >= from
                 && line.center().y <= to
                 && line.left() <= rect.left() + 1.0
                 && line.right() >= rect.right() - 1.0
         })
-    })
 }
 
 // RC-RICH-TEXT-EDITOR-1.2: the document draws in the engine's look: lines 1.55 tall, headings at
@@ -1039,40 +993,39 @@ fn line_across(
 #[test]
 fn the_document_draws_in_the_editors_look() {
     let text = |text: &str| json!({ "type": "text", "text": text });
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 900.0))
-        .build_ui_state(
-            |ui, page: &mut Page| {
-                let _ = RichTextEditor::new("Notes", &mut page.doc).show(ui);
-            },
-            Page {
-                doc: doc(json!({ "type": "doc", "content": [
-                    { "type": "heading", "attrs": { "level": 1 }, "content": [text("Garden")] },
-                    { "type": "heading", "attrs": { "level": 2 }, "content": [text("Beds")] },
-                    { "type": "heading", "attrs": { "level": 3 }, "content": [text("Paths")] },
-                    { "type": "paragraph", "content": [
-                        text("Water "),
-                        { "type": "text", "text": "daily", "marks": [{ "type": "code" }] },
-                        text(" and read "),
-                        { "type": "text", "text": "notes", "marks": [{ "type": "link", "attrs": { "href": "https://example.com" } }] },
-                    ]},
-                    { "type": "paragraph", "content": [text("Mulch")] },
-                    { "type": "blockquote", "content": [{ "type": "paragraph", "content": [text("Quietly")] }] },
-                    { "type": "horizontalRule" },
-                    { "type": "paragraph", "content": [text("Under")] },
-                    { "type": "bulletList", "content": [
-                        { "type": "listItem", "content": [{ "type": "paragraph", "content": [text("Rake")] }] },
-                    ]},
-                    { "type": "codeBlock", "content": [text("let beds = 4;")] },
-                    { "type": "heading", "attrs": { "level": 2 }, "content": [text("Tools")] },
-                    { "type": "taskList", "content": [
-                        { "type": "taskItem", "attrs": { "checked": true },
-                          "content": [{ "type": "paragraph", "content": [text("Dig")] }] },
-                    ]},
-                ]})),
-                ..Page::default()
-            },
-        );
+    let mut harness = window_of(
+        egui::vec2(600.0, 900.0),
+        Page {
+            doc: doc(json!({ "type": "doc", "content": [
+                { "type": "heading", "attrs": { "level": 1 }, "content": [text("Garden")] },
+                { "type": "heading", "attrs": { "level": 2 }, "content": [text("Beds")] },
+                { "type": "heading", "attrs": { "level": 3 }, "content": [text("Paths")] },
+                { "type": "paragraph", "content": [
+                    text("Water "),
+                    { "type": "text", "text": "daily", "marks": [{ "type": "code" }] },
+                    text(" and read "),
+                    { "type": "text", "text": "notes", "marks": [{ "type": "link", "attrs": { "href": "https://example.com" } }] },
+                ]},
+                { "type": "paragraph", "content": [text("Mulch")] },
+                { "type": "blockquote", "content": [{ "type": "paragraph", "content": [text("Quietly")] }] },
+                { "type": "horizontalRule" },
+                { "type": "paragraph", "content": [text("Under")] },
+                { "type": "bulletList", "content": [
+                    { "type": "listItem", "content": [{ "type": "paragraph", "content": [text("Rake")] }] },
+                ]},
+                { "type": "codeBlock", "content": [text("let beds = 4;")] },
+                { "type": "heading", "attrs": { "level": 2 }, "content": [text("Tools")] },
+                { "type": "taskList", "content": [
+                    { "type": "taskItem", "attrs": { "checked": true },
+                      "content": [{ "type": "paragraph", "content": [text("Dig")] }] },
+                ]},
+            ]})),
+            ..Page::default()
+        },
+        |ui, page| {
+            let _ = RichTextEditor::new("Notes", &mut page.doc).show(ui);
+        },
+    );
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let painted = crate::drawing::painted_texts(&harness);
@@ -1203,39 +1156,19 @@ fn the_document_draws_in_the_editors_look() {
         .expect("the divider");
     near("over the divider", rule - row("Quietly", text_row).1, 12.5);
     near("under the divider", row("Under", text_row).0 - rule, 12.5);
-    let divider = harness
-        .output()
-        .shapes
-        .iter()
-        .any(|clipped| match &clipped.shape {
-            egui::Shape::Rect(rect) => {
-                rect.fill == strong
-                    && (rect.rect.height() - 1.0).abs() < 0.01
-                    && rect.rect.width() > 100.0
-            }
-            egui::Shape::LineSegment { stroke, .. } => {
-                stroke.color == strong && (stroke.width - 1.0).abs() < 0.01
-            }
-            egui::Shape::Noop
-            | egui::Shape::Vec(_)
-            | egui::Shape::Circle(_)
-            | egui::Shape::Ellipse(_)
-            | egui::Shape::Path(_)
-            | egui::Shape::Text(_)
-            | egui::Shape::Mesh(_)
-            | egui::Shape::QuadraticBezier(_)
-            | egui::Shape::CubicBezier(_)
-            | egui::Shape::Callback(_)
-            | egui::Shape::Band(_)
-            | egui::Shape::Clear(_) => false,
-        });
+    let shapes = &harness.output().shapes;
+    let divider = rects(shapes).any(|rect| {
+        rect.fill == strong && (rect.rect.height() - 1.0).abs() < 0.01 && rect.rect.width() > 100.0
+    }) || segments(shapes)
+        .any(|(_, stroke)| stroke.color == strong && (stroke.width - 1.0).abs() < 0.01);
     assert!(divider, "a 1-point strong divider");
 }
 
 /// A document of one paragraph for each text.
-fn paragraphs(texts: &[&str]) -> RichTextDocument {
+fn paragraphs(texts: &[impl AsRef<str>]) -> RichTextDocument {
     let content: Vec<Value> = texts
         .iter()
+        .map(AsRef::as_ref)
         .map(|text| json!({ "type": "paragraph", "content": [{ "type": "text", "text": text }] }))
         .collect();
     doc(json!({ "type": "doc", "content": content }))
@@ -1280,16 +1213,12 @@ fn an_outside_change_keeps_the_caret() {
 #[test]
 fn a_dismissed_selection_toolbar_stays_hidden_while_the_text_scrolls() {
     let texts: Vec<String> = (0..60).map(|at| format!("Paragraph {at}")).collect();
-    let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
-    let mut harness = Harness::new_ui_state(
-        |ui, notes: &mut RichTextDocument| {
-            let _ = RichTextEditor::new("Notes", notes)
-                .max_height(300.0)
-                .chrome(|ui, editor| SelectionToolbar::new().show(ui, editor))
-                .show(ui);
-        },
-        paragraphs(&texts),
-    );
+    let mut harness = page_of(paragraphs(&texts), |ui, notes: &mut RichTextDocument| {
+        let _ = RichTextEditor::new("Notes", notes)
+            .max_height(300.0)
+            .chrome(|ui, editor| SelectionToolbar::new().show(ui, editor))
+            .show(ui);
+    });
     let shown = |harness: &Harness<'_, RichTextDocument>| {
         harness.shows(Role::Toolbar, "Selection formatting")
     };
@@ -1397,9 +1326,7 @@ fn a_placeholder_is_not_told_as_text() {
 fn dictated_text_replaces_the_selection() {
     for read_only in [false, true] {
         let mut harness = harness_with(Page {
-            doc: doc(json!({ "type": "doc", "content": [
-                { "type": "paragraph", "content": [{ "type": "text", "text": "Hello" }] },
-            ]})),
+            doc: doc(paragraph("Hello")),
             read_only,
             ..Page::default()
         });

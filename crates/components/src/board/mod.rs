@@ -268,14 +268,10 @@ impl Memory {
 
     /// Follows focus to and from the card `response` draws: a card that is not its cell's tab
     /// stop still takes focus asked for by assistive technology, becoming the tab stop.
-    fn follow_focus<T>(&mut self, ui: &Ui, response: &Response, place: &CardPlace<'_, T>) {
+    fn follow_focus(&mut self, ui: &Ui, response: &Response, place: &CardPlace<'_>) {
         let key = place.key;
         let cell = (place.lane, place.column);
-        if !place.current
-            && ui.input(|input| {
-                input.has_accesskit_action_request(response.id, egui::accesskit::Action::Focus)
-            })
-        {
+        if !place.current && crate::common::access::asked_focus(ui, response.id) {
             self.focus = Some(key.to_owned());
             self.current.insert(cell, key.to_owned());
             ui.ctx().request_repaint();
@@ -305,6 +301,18 @@ struct Drag {
     owed: f32,
 }
 
+impl Drag {
+    /// A drag of `key` that starts at `origin`.
+    fn new(key: &str, origin: Pos2) -> Self {
+        Self {
+            key: key.to_owned(),
+            origin,
+            moved: false,
+            owed: 0.0,
+        }
+    }
+}
+
 /// Where a dragged card would land.
 #[derive(Clone, Debug)]
 struct Landing {
@@ -318,16 +326,62 @@ struct Landing {
 
 impl<T> Board<'_, T> {
     /// Shows the board, drawing each card's content with `card(ui, item, collapsed)`.
-    pub fn show(self, ui: &mut Ui, card: impl FnMut(&mut Ui, &T, bool)) -> BoardResponse {
+    pub fn show(self, ui: &mut Ui, mut card: impl FnMut(&mut Ui, &T, bool)) -> BoardResponse {
+        let items = self.items;
+        let numbers: Vec<usize> = (0..items.len()).collect();
+        self.numbered(&numbers)
+            .show_numbered(ui, &mut |ui, at, collapsed| {
+                if let Some(item) = items.get(*at) {
+                    card(ui, item, collapsed);
+                }
+            })
+    }
+
+    /// The same board over its items' places, so that the drawing below is compiled once and not
+    /// again for every item type.
+    fn numbered<'n>(self, numbers: &'n [usize]) -> Board<'n, usize>
+    where
+        Self: 'n,
+        T: 'n,
+    {
+        let items = self.items;
+        Board {
+            label: self.label,
+            columns: self.columns,
+            items: numbers,
+            key: numbered(items, self.key),
+            column_of: numbered(items, self.column_of),
+            lanes: self.lanes,
+            lane_of: self.lane_of.map(|read| numbered(items, read)),
+            text: self.text.map(|read| numbered(items, read)),
+            reorder: self.reorder,
+            handle_drag: self.handle_drag,
+            column_moves: self.column_moves,
+            add_card: self.add_card,
+            empty_text: self.empty_text,
+            collapsed_columns: self.collapsed_columns,
+            collapsed_lanes: self.collapsed_lanes,
+            column_actions: self.column_actions,
+            column_width: self.column_width,
+        }
+    }
+}
+
+/// `read` of an item, asked by the item's place.
+fn numbered<'n, T: 'n>(items: &'n [T], read: Accessor<'n, T>) -> Accessor<'n, usize> {
+    Box::new(move |at| items.get(*at).map(&read).unwrap_or_default())
+}
+
+/// Draws one card: its item's place, and whether its column is collapsed.
+type DrawCard<'c> = dyn FnMut(&mut Ui, &usize, bool) + 'c;
+
+impl Board<'_, usize> {
+    fn show_numbered(self, ui: &mut Ui, card: &mut DrawCard<'_>) -> BoardResponse {
         crate::common::upright(ui, |ui| self.show_upright(ui, card))
     }
 
     /// [`Self::show`] in a layout that runs down from the top left.
-    fn show_upright(
-        mut self,
-        ui: &mut Ui,
-        mut card: impl FnMut(&mut Ui, &T, bool),
-    ) -> BoardResponse {
+    fn show_upright(mut self, ui: &mut Ui, card: &mut DrawCard<'_>) -> BoardResponse {
         let id = crate::common::memory::own_id(ui, ("board", &self.label));
         let mut memory: Memory = crate::common::memory::take_state(ui.ctx(), id);
         if !memory.seeded {
@@ -562,7 +616,7 @@ impl<T> Board<'_, T> {
                             let rect = self.card(
                                 &mut cell_ui,
                                 &mut run,
-                                &mut card,
+                                card,
                                 &CardPlace {
                                     item,
                                     key,
@@ -881,9 +935,7 @@ impl<T> Board<'_, T> {
                 })
                 .inner;
             let described = format!("{}, {count_name}", column.title);
-            crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
-                node.set_description(described.as_str());
-            });
+            crate::common::access::describe_node(ui.ctx(), response.id, &described);
             let response = crate::tooltip(response, described);
             let wants = Some(column.id.as_str());
             if memory.focus_column.as_deref() == wants || memory.focus_toggle.as_deref() == wants {
@@ -907,12 +959,7 @@ impl<T> Board<'_, T> {
             );
             let response = crate::common::drag::primary(response);
             if self.column_moves && response.drag_started() {
-                memory.column_drag = Some(Drag {
-                    key: column.id.clone(),
-                    origin: response.rect.center(),
-                    moved: false,
-                    owed: 0.0,
-                });
+                memory.column_drag = Some(Drag::new(&column.id, response.rect.center()));
             }
         } else {
             if self.column_moves {
@@ -925,12 +972,7 @@ impl<T> Board<'_, T> {
                 if handle.drag_started() {
                     let origin =
                         crate::common::drag::origin(&handle).unwrap_or(handle.rect.center());
-                    memory.column_drag = Some(Drag {
-                        key: column.id.clone(),
-                        origin,
-                        moved: false,
-                        owed: 0.0,
-                    });
+                    memory.column_drag = Some(Drag::new(&column.id, origin));
                 }
                 column_keys(ui, &handle, self.columns, index, true, out, memory);
             }
@@ -1044,8 +1086,8 @@ impl<T> Board<'_, T> {
         &self,
         ui: &mut Ui,
         run: &mut Run,
-        content: &mut impl FnMut(&mut Ui, &T, bool),
-        place: &CardPlace<'_, T>,
+        content: &mut DrawCard<'_>,
+        place: &CardPlace<'_>,
     ) -> Rect {
         let Run {
             id,
@@ -1147,12 +1189,7 @@ impl<T> Board<'_, T> {
             };
             if self.reorder && started {
                 let origin = crate::common::drag::origin(source).unwrap_or(rect.center());
-                memory.drag = Some(Drag {
-                    key: key.to_owned(),
-                    origin,
-                    moved: false,
-                    owed: 0.0,
-                });
+                memory.drag = Some(Drag::new(key, origin));
             }
         }
         if self.reorder && response.hovered() {
@@ -1276,8 +1313,8 @@ fn keys_of(indices: &[usize], keys: &[String]) -> Vec<String> {
 }
 
 /// Where a card is drawn and what is around it.
-struct CardPlace<'p, T> {
-    item: &'p T,
+struct CardPlace<'p> {
+    item: &'p usize,
     key: &'p str,
     text: &'p str,
     lane: usize,

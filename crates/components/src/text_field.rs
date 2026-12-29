@@ -18,7 +18,7 @@ use crate::{
     common::{focus_visible, setters},
     field::{
         FieldContext, FieldReport, FrameState, Issue, Validation, ValidationStatus, Validity,
-        control_frame_shapes,
+        set_control_frame,
     },
     field_value::{
         Baseline, FieldOptions, Settled, Step, TextCheck, field_option_setters, restore_button,
@@ -146,11 +146,7 @@ pub(crate) fn plain_text_box(
     let options = TextBox {
         focus_ring: FocusRing::Keyboard,
         frame: FrameState {
-            status: if invalid {
-                ValidationStatus::Invalid
-            } else {
-                ValidationStatus::Valid
-            },
+            status: ValidationStatus::invalid_if(invalid),
             read_only: options.read_only,
             ..options.frame
         },
@@ -268,14 +264,10 @@ fn text_box_upright(
     }
     let mut start_width = 0.0;
     if let Some(start) = start {
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .max_rect(Rect::from_min_max(
-                    pos2(row.min.x + pad, row.min.y),
-                    row.max,
-                ))
-                .layout(Layout::left_to_right(Align::Center)),
-        );
+        let mut child = ui.new_child(crate::common::row_in(Rect::from_min_max(
+            pos2(row.min.x + pad, row.min.y),
+            row.max,
+        )));
         child.spacing_mut().item_spacing = vec2(4.0, 0.0);
         start(&mut child);
         // `.ui-text-field__group[data-framed] { gap }` only between drawn parts.
@@ -305,11 +297,7 @@ fn text_box_upright(
     } else {
         Rect::from_min_size(pos2(text_left, row.min.y), vec2(text_width, height))
     };
-    let mut child = ui.new_child(
-        UiBuilder::new()
-            .max_rect(text_rect)
-            .layout(Layout::top_down(Align::Min)),
-    );
+    let mut child = ui.new_child(crate::common::column_in(text_rect));
     let placeholder = options
         .placeholder
         .map(|text| crate::common::placeholder(ui, text, &font, theme.muted()));
@@ -341,7 +329,10 @@ fn text_box_upright(
         (Some(h), None) => Some(h),
         (None, None) => None,
     };
-    let pills = options.tokens;
+    // A read-only text is edited through a buffer that takes no edit.
+    let mut fixed = value.as_str();
+    let buffer: &mut dyn egui::TextBuffer = if options.read_only { &mut fixed } else { value };
+    let pills = options.tokens.filter(|_| !options.read_only);
     let mut response = if options.multiline {
         let line = crate::common::edit_line(&child, &font);
         let mut scroll = egui::ScrollArea::vertical()
@@ -350,43 +341,13 @@ fn text_box_upright(
         if let Some(max_rows) = options.max_rows {
             scroll = scroll.max_height(line * max_rows as f32);
         }
+        let edit = configure(&look, options, TextEdit::multiline(buffer), layouter);
         scroll
-            .show(&mut child, |ui| {
-                if options.read_only {
-                    let mut fixed = value.as_str();
-                    let edit = TextEdit::multiline(&mut fixed);
-                    crate::common::text_edit::show_unfloored(
-                        ui,
-                        configure(&look, options, edit, layouter),
-                    )
-                    .response
-                    .response
-                } else {
-                    show_edit(
-                        ui,
-                        configure(&look, options, TextEdit::multiline(value), layouter),
-                        pills,
-                        read,
-                    )
-                }
-            })
+            .show(&mut child, |ui| show_edit(ui, edit, pills, read))
             .inner
-    } else if options.read_only {
-        let mut fixed = value.as_str();
-        let edit = TextEdit::singleline(&mut fixed);
-        crate::common::text_edit::show_unfloored(
-            &mut child,
-            configure(&look, options, edit, layouter),
-        )
-        .response
-        .response
     } else {
-        show_edit(
-            &mut child,
-            configure(&look, options, TextEdit::singleline(value), layouter),
-            pills,
-            read,
-        )
+        let edit = configure(&look, options, TextEdit::singleline(buffer), layouter);
+        show_edit(&mut child, edit, pills, read)
     };
     if options.multiline {
         crate::common::keys::note_lines(&response);
@@ -438,16 +399,15 @@ fn text_box_upright(
         FocusRing::Keyboard => focus_visible(&response) && response.has_focus(),
         FocusRing::Never => false,
     };
-    ui.painter().set(
+    set_control_frame(
+        ui,
+        &theme,
         shape,
-        Shape::Vec(control_frame_shapes(
-            frame_rect,
-            &theme,
-            FrameState {
-                focused,
-                ..options.frame
-            },
-        )),
+        frame_rect,
+        FrameState {
+            focused,
+            ..options.frame
+        },
     );
     response
 }

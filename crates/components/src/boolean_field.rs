@@ -6,7 +6,7 @@ use egui::{Align2, CursorIcon, Rect, Role, Sense, Stroke, Ui, WidgetInfo, access
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::Describe as _;
-use crate::common::access::accesskit_node;
+use crate::common::access::{accesskit_node, describe_node};
 use crate::{
     SegmentedChoice, Select,
     choice::{CheckMark, SwitchLook, paint_checkbox_mark, paint_switch, switch_size},
@@ -243,14 +243,7 @@ impl Look {
         if focus_visible(&response) {
             crate::choice::paint_focus_outline(ui, mark, corner, &theme);
         }
-        let focus_within = response.has_focus();
-        Control {
-            response: self.with_hand(response),
-            pick,
-            focus_within,
-            stop: None,
-            name: None,
-        }
+        Control::of(self.with_hand(response), pick)
     }
 
     fn switch(
@@ -303,19 +296,9 @@ impl Look {
             let color = theme.faded(theme.text(), enabled);
             ui.painter().galley(pos, caption, color);
             // While unset, the caption describes the switch, which reports only on and off.
-            let unset = self.unset_label.clone();
-            accesskit_node(ui.ctx(), id, &mut |node| {
-                node.set_description(unset.as_str());
-            });
+            describe_node(ui.ctx(), id, &self.unset_label);
         }
-        let focus_within = response.has_focus();
-        Control {
-            response: self.with_hand(response),
-            pick,
-            focus_within,
-            stop: None,
-            name: None,
-        }
+        Control::of(self.with_hand(response), pick)
     }
 
     fn segmented(
@@ -375,14 +358,7 @@ impl Look {
                 .edge(state.warned_edge(&Theme::of(ui)))
                 .read_only(self.read_only),
         );
-        let focus_within = response.has_focus();
-        Control {
-            pick: (picked != value).then_some(picked),
-            response,
-            focus_within,
-            stop: None,
-            name: None,
-        }
+        Control::of(response, (picked != value).then_some(picked))
     }
 
     fn toggle_button(
@@ -457,13 +433,9 @@ impl Look {
         if focus_visible(&response) {
             crate::choice::paint_focus_outline(ui, rect, corner, &theme);
         }
-        let focus_within = response.has_focus();
         Control {
-            response: self.with_hand(response),
-            pick,
-            focus_within,
-            stop: None,
             name: Some(accessible),
+            ..Control::of(self.with_hand(response), pick)
         }
     }
 }

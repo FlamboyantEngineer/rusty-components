@@ -11,7 +11,8 @@ use rusty_components::{
     ean_check_digit, encode_barcode, encode_qr,
 };
 
-use super::support::Drive as _;
+use super::drawing::meshes;
+use super::support::{Drive as _, window};
 
 /// The symbol drawn as rows of `#` (dark) and `.` (light).
 fn draw_rows(symbol: &QrSymbol) -> Vec<String> {
@@ -438,17 +439,8 @@ fn quiet_zones_have_a_limit() {
 
 /// The dark bars a barcode paints, left to right: the squares of its one mesh.
 fn painted_bars<S>(harness: &Harness<'_, S>) -> Vec<egui::Rect> {
-    let mut bars: Vec<egui::Rect> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            let egui::Shape::Mesh(mesh) = &clipped.shape else {
-                return None;
-            };
-            Some(mesh.vertices.chunks(4))
-        })
-        .flatten()
+    let mut bars: Vec<egui::Rect> = meshes(&harness.output().shapes)
+        .flat_map(|mesh| mesh.vertices.chunks(4))
         .map(|square| {
             let corners: Vec<egui::Pos2> = square.iter().map(|vertex| vertex.pos).collect();
             egui::Rect::from_points(&corners)
@@ -589,12 +581,10 @@ fn qr_error_correction_chooses_the_level() {
 #[test]
 fn a_symbol_paints_in_a_few_shapes() {
     let text = "grow ".repeat(200);
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(900.0, 900.0))
-        .build_ui(move |ui| {
-            ui.add(QrCode::new(&text).module_size(3.3));
-            ui.add(Barcode::new("CRATE-0042"));
-        });
+    let mut harness = window(egui::vec2(900.0, 900.0), move |ui| {
+        ui.add(QrCode::new(&text).module_size(3.3));
+        ui.add(Barcode::new("CRATE-0042"));
+    });
     harness.run();
     let painted = &harness.output().shapes;
     assert!(painted.len() < 12, "{} shapes", painted.len());

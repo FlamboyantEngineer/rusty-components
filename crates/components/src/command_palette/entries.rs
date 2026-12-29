@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use crate::common::{setters, sort::OrderOnce as _};
-use crate::{Glyph, MatchOptions, Tone, normalize_match_text};
+use crate::{Glyph, Tone, text_match::fold_loose};
 
 /// One entry of a command palette.
 #[derive(Clone, Debug, PartialEq)]
@@ -108,17 +108,6 @@ impl Command {
 /// A caller's test of a command's text (its label or a keyword) against the typed text.
 pub type CommandFilter<'a> = &'a dyn Fn(&str, &str) -> bool;
 
-/// Case and accents ignored, as the palette compares.
-fn fold(text: &str) -> String {
-    normalize_match_text(
-        text,
-        MatchOptions {
-            match_words: false,
-            ignore_accents: true,
-        },
-    )
-}
-
 /// How well one command, its label and keywords folded, matches one folded query, lower first:
 /// its whole label, the start of its label, the start of a word of it, anywhere in it, then the
 /// same for each keyword.
@@ -183,10 +172,10 @@ pub fn rank_commands(
         return entries.to_vec();
     }
     // Separators fold to spaces: typed alone they are looked for as they are.
-    let fold = if fold(text).trim().is_empty() {
+    let fold = if fold_loose(text).trim().is_empty() {
         str::to_lowercase
     } else {
-        fold
+        fold_loose
     };
     let phrase = fold(text);
     let words: Vec<String> = text.split_whitespace().map(fold).collect();

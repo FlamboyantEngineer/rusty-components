@@ -6,7 +6,7 @@ use crate::common::{
     setters,
 };
 use egui::{
-    Align2, Color32, FocusDirection, Id, InnerResponse, Key, LayerId, Modifiers, Popup,
+    Align2, Color32, FocusDirection, Galley, Id, Key, LayerId, Modifiers, Popup,
     PopupCloseBehavior, Rect, Response, Role, Sense, Ui, UiKind, UiStackInfo, Vec2, Widget,
     WidgetInfo, WidgetText,
     containers::menu::{MenuConfig, MenuState, SubMenu},
@@ -15,6 +15,7 @@ use egui::{
     vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
+use std::sync::Arc;
 
 use crate::{
     Button, Glyph, Tone, Variant,
@@ -96,6 +97,19 @@ impl MenuItem {
         focusable_when_disabled(focusable: bool) => focusable_disabled = focusable;
     }
 
+    /// The glyph, the description and the shortcut of an entry that may lack them.
+    pub(crate) fn details(
+        mut self,
+        glyph: Option<Glyph>,
+        description: Option<&str>,
+        shortcut: Option<&str>,
+    ) -> Self {
+        self.glyph = glyph;
+        self.description = description.map(str::to_owned);
+        self.shortcut = shortcut.map(str::to_owned);
+        self
+    }
+
     /// Draws the row highlighted whatever the pointer and focus, for a list whose focus stays
     /// elsewhere (a command palette's search field).
     pub(crate) fn highlighted(mut self, highlight: bool) -> Self {
@@ -136,6 +150,16 @@ impl MenuItem {
         self.option = true;
         self.checked(chosen)
     }
+}
+
+#[cfg(feature = "conversation")]
+/// What an entry says under its label: its description, or while it is disabled the reason.
+pub(crate) fn entry_note<'a>(
+    enabled: bool,
+    description: Option<&'a str>,
+    reason: Option<&'a str>,
+) -> Option<&'a str> {
+    reason.filter(|_| !enabled).or(description)
 }
 
 impl Widget for MenuItem {
@@ -218,7 +242,6 @@ impl MenuItem {
         });
         // A checkable row with a glyph keeps both: the check, then the glyph (RC-MENU-2.4).
         let lead_check = self.checked.is_some() && !self.check_at_end;
-        let both = self.glyph.is_some() && lead_check;
         let lead = self.lead_width();
         // `<Badge size="sm">` chips after the label, each after a space.
         let chip_sizes: Vec<Vec2> = self
@@ -330,16 +353,11 @@ impl MenuItem {
         let slot = |x: f32, side: f32| {
             Rect::from_center_size(pos2(x + 8.0, label_center_y), Vec2::splat(side))
         };
-        if both {
-            if self.checked == Some(true) {
-                Glyph::Check.paint(painter, slot(x, 16.0), fade(theme.accent_ink()));
-            }
-            if let Some(glyph) = self.glyph {
-                glyph.paint(painter, slot(x + LEAD, 16.0), fade(base));
-            }
-        } else if lead_check && self.checked == Some(true) {
+        if lead_check && self.checked == Some(true) {
             Glyph::Check.paint(painter, slot(x, 16.0), fade(theme.accent_ink()));
-        } else if let Some(glyph) = self.glyph {
+        }
+        if let Some(glyph) = self.glyph {
+            let x = if lead_check { x + LEAD } else { x };
             glyph.paint(painter, slot(x, 16.0), fade(base));
         }
         x += lead;
@@ -873,16 +891,20 @@ impl<'u> Menu<'u> {
             title.into(),
             theme.font(theme.tokens.font_size_xs, Weight::Strong),
         );
+        self.head_text(text, Role::Heading, 4.0, 6.0);
+    }
+
+    /// A muted `text` at the head of a section, `above` pixels down in a row `room` taller than it.
+    fn head_text(&mut self, text: Arc<Galley>, role: Role, above: f32, room: f32) {
         let response = self.ui.allocate_response(
-            vec2(text.size().x + 16.0, text.size().y + 6.0),
+            vec2(text.size().x + 16.0, text.size().y + room),
             Sense::hover(),
         );
-        let rect = response.rect;
-        info_labeled(&response, Role::Heading, true, text.text());
+        info_labeled(&response, role, true, text.text());
         self.ui.painter().galley(
-            pos2(rect.min.x + 8.0, rect.min.y + 4.0),
+            response.rect.min + vec2(8.0, above),
             text,
-            theme.muted(),
+            Theme::of(self.ui).muted(),
         );
     }
 
@@ -901,17 +923,7 @@ impl<'u> Menu<'u> {
         );
         let text = self.ui.fonts_mut(|fonts| fonts.layout_job(job));
         // `.ui-menu-section__header { padding: 4px 8px 2px }`, 6px above a leading description.
-        let response = self.ui.allocate_response(
-            vec2(text.size().x + 16.0, text.size().y + 8.0),
-            Sense::hover(),
-        );
-        let rect = response.rect;
-        info_labeled(&response, Role::Label, true, text.text());
-        self.ui.painter().galley(
-            pos2(rect.min.x + 8.0, rect.min.y + 5.0),
-            text,
-            theme.muted(),
-        );
+        self.head_text(text, Role::Label, 5.0, 8.0);
     }
 
     /// A row that opens a submenu to its side while hovered or chosen.
@@ -991,7 +1003,7 @@ fn show_menu<R>(
     size: Size,
     min_width: f32,
     content: impl FnOnce(&mut Menu<'_>) -> R,
-) -> Option<InnerResponse<R>> {
+) -> Option<R> {
     show_menu_closing(
         ui,
         trigger,
@@ -1011,7 +1023,7 @@ pub(crate) fn show_menu_closing<R>(
     sizes: (Size, f32),
     close: PopupCloseBehavior,
     content: impl FnOnce(&mut Menu<'_>) -> R,
-) -> Option<InnerResponse<R>> {
+) -> Option<R> {
     show_menu_placed(ui, trigger, popup, sizes, close, (4.0, 1.0), content)
 }
 
@@ -1024,13 +1036,13 @@ pub(crate) fn show_menu_placed<R>(
     close: PopupCloseBehavior,
     look: (f32, f32),
     content: impl FnOnce(&mut Menu<'_>) -> R,
-) -> Option<InnerResponse<R>> {
+) -> Option<R> {
     let mut content = Some(content);
     let mut inner = None;
-    let response = show_menu_placed_dyn(ui, trigger, popup, sizes, close, look, &mut |menu| {
+    show_menu_placed_dyn(ui, trigger, popup, sizes, close, look, &mut |menu| {
         inner = content.take().map(|content| content(menu));
     })?;
-    inner.map(|inner| InnerResponse::new(inner, response))
+    inner
 }
 
 /// [`show_menu_placed`]'s body, compiled once: egui's generic popup and scroll area are not
@@ -1389,7 +1401,7 @@ impl DropdownMenu {
             content,
         );
         trigger.describe(popup_id);
-        (response, inner.map(|inner| inner.inner))
+        (response, inner)
     }
 }
 
@@ -1521,7 +1533,7 @@ impl Menubar {
         self,
         ui: &mut Ui,
         content: impl FnOnce(&mut MenubarUi<'_>) -> R,
-    ) -> InnerResponse<R> {
+    ) -> egui::InnerResponse<R> {
         let bar_id = ui.next_auto_id().with("menubar");
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
@@ -1626,7 +1638,7 @@ impl MenubarUi<'_> {
         if inner.is_some() {
             memory::store(ui.ctx(), self.bar_id, popup_id);
         }
-        inner.map(|inner| inner.inner)
+        inner
     }
 }
 
@@ -1792,7 +1804,7 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
             }
             picked
         })
-        .and_then(|inner| inner.inner);
+        .flatten();
         trigger.describe(popup_id);
         accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_has_popup(egui::accesskit::HasPopup::Listbox);

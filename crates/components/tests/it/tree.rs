@@ -11,8 +11,8 @@ use rusty_components::{
 };
 
 use super::{
-    drawing::{assert_draws_glyph, outline, painted_text},
-    support::{Drive as _, focused_label, names_of},
+    drawing::{assert_draws_glyph, outline, painted_text, texts},
+    support::{Drive as _, focused_label, names_down, names_of, page_of, window_of},
 };
 
 fn nodes() -> Vec<TreeNode> {
@@ -46,27 +46,24 @@ struct Lab {
 
 fn harness(configure: fn(Tree<'_>) -> Tree<'_>) -> Harness<'static, Lab> {
     let nodes = nodes();
-    Harness::new_ui_state(
-        move |ui, lab: &mut Lab| {
-            let mut tree = configure(Tree::new("tree", "Produce")).filter(&lab.filter);
-            if let Some((id, focus)) = lab.reveal.take() {
-                tree = tree.reveal(id, focus);
-            }
-            if let Some(message) = &lab.error {
-                tree = tree.load_error("remote", message.clone());
-            }
-            let response: TreeResponse = tree.show(ui, &nodes, &mut lab.state, |_, _| {});
-            lab.actions.extend(response.action);
-            lab.loads.extend(response.load);
-            lab.renamed.extend(response.renamed);
-            lab.menu.extend(response.menu_action);
-            lab.expanded_changes += usize::from(response.expanded_changed);
-            if response.reveal.is_some() {
-                lab.revealed = response.reveal;
-            }
-        },
-        Lab::default(),
-    )
+    page_of(Lab::default(), move |ui, lab| {
+        let mut tree = configure(Tree::new("tree", "Produce")).filter(&lab.filter);
+        if let Some((id, focus)) = lab.reveal.take() {
+            tree = tree.reveal(id, focus);
+        }
+        if let Some(message) = &lab.error {
+            tree = tree.load_error("remote", message.clone());
+        }
+        let response: TreeResponse = tree.show(ui, &nodes, &mut lab.state, |_, _| {});
+        lab.actions.extend(response.action);
+        lab.loads.extend(response.load);
+        lab.renamed.extend(response.renamed);
+        lab.menu.extend(response.menu_action);
+        lab.expanded_changes += usize::from(response.expanded_changed);
+        if response.reveal.is_some() {
+            lab.revealed = response.reveal;
+        }
+    })
 }
 
 // RC-TREE-1.1, RC-TREE-2.1: a named tree of leveled rows; expand buttons and presses on branches
@@ -126,13 +123,7 @@ fn rows_select_and_activate() {
     harness.run();
     harness.click(Role::TreeItem, "Roots").run();
     assert!(harness.state().state.selected.contains("roots"));
-    assert_eq!(
-        harness
-            .get_by_role_and_label(Role::TreeItem, "Roots")
-            .accesskit_node()
-            .is_selected(),
-        Some(true)
-    );
+    assert_eq!(harness.is_selected(Role::TreeItem, "Roots"), Some(true));
     harness.press(Key::Enter).run();
     assert_eq!(harness.state().actions, ["roots"]);
 }
@@ -140,18 +131,15 @@ fn rows_select_and_activate() {
 // RC-TREE-3.11: a dimmed row has a grey label and is activated as any other.
 #[test]
 fn a_dimmed_row_is_greyed_and_still_works() {
-    let mut harness = Harness::new_ui_state(
-        |ui, actions: &mut Vec<String>| {
-            let nodes = [
-                TreeNode::new("lid", "Lid").dimmed(true).link(true),
-                TreeNode::new("base", "Base").link(true),
-            ];
-            let mut state = TreeState::default();
-            let shown = Tree::new("parts", "Parts").show(ui, &nodes, &mut state, |_, _| ());
-            actions.extend(shown.action);
-        },
-        Vec::new(),
-    );
+    let mut harness = page_of(Vec::new(), |ui, actions: &mut Vec<String>| {
+        let nodes = [
+            TreeNode::new("lid", "Lid").dimmed(true).link(true),
+            TreeNode::new("base", "Base").link(true),
+        ];
+        let mut state = TreeState::default();
+        let shown = Tree::new("parts", "Parts").show(ui, &nodes, &mut state, |_, _| ());
+        actions.extend(shown.action);
+    });
     harness.run();
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let color = |harness: &Harness<'_, Vec<String>>, text: &str| {
@@ -303,18 +291,15 @@ fn row_menus_are_built_only_when_opened() {
     let asked = Rc::new(Cell::new(0));
     let counter = Rc::clone(&asked);
     let nodes = nodes();
-    let mut harness = Harness::new_ui_state(
-        move |ui, state: &mut TreeState| {
-            let counter = Rc::clone(&counter);
-            Tree::new("tree", "Produce")
-                .item_menu(move |node| {
-                    counter.set(counter.get() + 1);
-                    vec![("rename".to_owned(), format!("Rename {}", node.text()))]
-                })
-                .show(ui, &nodes, state, |_, _| {});
-        },
-        TreeState::default(),
-    );
+    let mut harness = page_of(TreeState::default(), move |ui, state| {
+        let counter = Rc::clone(&counter);
+        Tree::new("tree", "Produce")
+            .item_menu(move |node| {
+                counter.set(counter.get() + 1);
+                vec![("rename".to_owned(), format!("Rename {}", node.text()))]
+            })
+            .show(ui, &nodes, state, |_, _| {});
+    });
     harness.run();
     harness.run();
     assert_eq!(asked.get(), 0);
@@ -327,40 +312,32 @@ fn row_menus_are_built_only_when_opened() {
 
 // RC-TREE-1.2: a long secondary string cannot push the primary label out of a narrow row.
 #[test]
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only the named variants act here, and egui adds more"
-)]
 fn labels_have_priority_over_metadata_and_keep_trailing_space() {
     const META: &str = "the-complete-beginners-guide-to-irrigating-the-garden.md";
-    let mut harness = Harness::new_ui_state(
-        |ui, state: &mut TreeState| {
-            ui.set_width(220.0);
-            let rows = [TreeNode::new("guide", "Getting started")
-                .meta(META)
-                .new_mark(true)];
-            let _ = Tree::new("files", "Files").show(ui, &rows, state, |ui, _| {
-                ui.label("More");
-            });
-        },
-        TreeState::default(),
-    );
+    let mut harness = page_of(TreeState::default(), |ui, state| {
+        ui.set_width(220.0);
+        let rows = [TreeNode::new("guide", "Getting started")
+            .meta(META)
+            .new_mark(true)];
+        let _ = Tree::new("files", "Files").show(ui, &rows, state, |ui, _| {
+            ui.label("More");
+        });
+    });
     harness.run();
     harness.get_by_role_and_label(Role::TreeItem, "Getting started");
     let find = |name: &str| {
-        harness
-            .output()
-            .shapes
-            .iter()
-            .find_map(|shape| match &shape.shape {
-                egui::Shape::Text(text) if text.galley.job.text == name => Some((
-                    text.pos.x,
-                    text.pos.x + text.galley.size().x,
-                    text.galley.elided,
-                )),
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("missing text {name}"))
+        texts(&harness.output().shapes)
+            .find(|text| text.galley.job.text == name)
+            .map_or_else(
+                || panic!("missing text {name}"),
+                |text| {
+                    (
+                        text.pos.x,
+                        text.pos.x + text.galley.size().x,
+                        text.galley.elided,
+                    )
+                },
+            )
     };
     let label = find("Getting started");
     let meta = find(META);
@@ -503,8 +480,12 @@ fn leaf(id: &str) -> TreeNode {
 }
 
 fn grove(nodes: Vec<TreeNode>, configure: fn(Tree<'_>) -> Tree<'_>) -> Harness<'static, Grove> {
-    let mut harness = Harness::new_ui_state(
-        move |ui, grove: &mut Grove| {
+    let mut harness = page_of(
+        Grove {
+            nodes,
+            ..Grove::default()
+        },
+        move |ui, grove| {
             let response = configure(Tree::new("grove", "Grove"))
                 .filter(&grove.filter)
                 .pending(grove.pending.clone())
@@ -514,29 +495,23 @@ fn grove(nodes: Vec<TreeNode>, configure: fn(Tree<'_>) -> Tree<'_>) -> Harness<'
             grove.actions.extend(response.action);
             grove.changes += usize::from(response.selection_changed);
         },
-        Grove {
-            nodes,
-            ..Grove::default()
-        },
     );
     harness.run();
     harness
 }
 
+fn press_row(harness: &mut Harness<'_, Grove>, id: &str, modifiers: Modifiers) {
+    harness
+        .get_by_role_and_label(Role::TreeItem, &format!("Node {id}"))
+        .click_modifiers(modifiers);
+    harness.run();
+}
+
 /// The shown rows, top to bottom.
 fn shown(harness: &Harness<'_, Grove>) -> Vec<String> {
-    let mut rows: Vec<(f32, String)> = harness
-        .get_all_by_role(Role::TreeItem)
-        .map(|row| {
-            (
-                row.rect().min.y,
-                row.accesskit_node().label().unwrap_or_default(),
-            )
-        })
-        .collect();
-    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
-    rows.into_iter()
-        .map(|(_, label)| label.trim_start_matches("Node ").to_owned())
+    let names = names_down(harness, Role::TreeItem).into_iter();
+    names
+        .map(|name| name.trim_start_matches("Node ").to_owned())
         .collect()
 }
 
@@ -723,22 +698,16 @@ fn a_replacing_tree_selects_ranges() {
         ]
     };
     let mut harness = grove(rows(), replacing);
-    let press = |harness: &mut Harness<'_, Grove>, id: &str, modifiers: Modifiers| {
-        harness
-            .get_by_role_and_label(Role::TreeItem, &format!("Node {id}"))
-            .click_modifiers(modifiers);
-        harness.run();
-    };
-    press(&mut harness, "a", Modifiers::NONE);
+    press_row(&mut harness, "a", Modifiers::NONE);
     harness.press(Key::ArrowDown).run();
     assert_eq!(selected(&harness), ["b"]);
     harness.press_with(Modifiers::SHIFT, Key::ArrowDown).run();
     assert_eq!(selected(&harness), ["b", "d"], "past the disabled row");
     harness.press_with(Modifiers::SHIFT, Key::ArrowUp).run();
     assert_eq!(selected(&harness), ["b"]);
-    press(&mut harness, "e", Modifiers::SHIFT);
+    press_row(&mut harness, "e", Modifiers::SHIFT);
     assert_eq!(selected(&harness), ["b", "d", "e"]);
-    press(&mut harness, "a", Modifiers::SHIFT);
+    press_row(&mut harness, "a", Modifiers::SHIFT);
     assert_eq!(selected(&harness), ["a", "b"], "from the same anchor");
 }
 
@@ -874,17 +843,11 @@ fn picking(tree: Tree<'_>) -> Tree<'_> {
 }
 
 /// The color the row label `text` is painted in.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only the named variants act here, and egui adds more"
-)]
 fn label_color(harness: &Harness<'_, Lab>, text: &str) -> Option<egui::Color32> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(shape) if shape.galley.text() == text => shape
+    texts(&harness.output().shapes)
+        .filter(|shape| shape.galley.text() == text)
+        .find_map(|shape| {
+            shape
                 .galley
                 .job
                 .sections
@@ -892,8 +855,7 @@ fn label_color(harness: &Harness<'_, Lab>, text: &str) -> Option<egui::Color32> 
                 .map(|section| match section.format.color {
                     egui::Color32::PLACEHOLDER => shape.fallback_color,
                     color => color,
-                }),
-            _ => None,
+                })
         })
 }
 
@@ -943,17 +905,16 @@ fn many(count: usize) -> Vec<TreeNode> {
 /// How many rows a tree of `count` items draws, and the tree's height.
 fn drawn_rows(count: usize, configure: fn(Tree<'_>) -> Tree<'_>) -> (usize, f32) {
     let nodes = many(count);
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(400.0, 700.0))
-        .build_ui_state(
-            move |ui, (state, height): &mut (TreeState, f32)| {
-                let shown = ui.scope(|ui| {
-                    configure(Tree::new("long", "Items")).show(ui, &nodes, state, |_, _| {})
-                });
-                *height = shown.response.rect.height();
-            },
-            (TreeState::default(), 0.0),
-        );
+    let mut harness = window_of(
+        egui::vec2(400.0, 700.0),
+        (TreeState::default(), 0.0),
+        move |ui, (state, height): &mut (TreeState, f32)| {
+            let shown = ui.scope(|ui| {
+                configure(Tree::new("long", "Items")).show(ui, &nodes, state, |_, _| {})
+            });
+            *height = shown.response.rect.height();
+        },
+    );
     harness.run();
     let rows = harness
         .query_all_by(|node| node.role() == Role::TreeItem)
@@ -1024,8 +985,9 @@ fn long_tree(count: usize, replace: bool) -> Harness<'static, TreeState> {
         .collect();
     let mut harness = Harness::builder()
         .with_size(egui::vec2(300.0, 200.0))
+        .with_max_steps(60)
         .build_ui_state(
-            move |ui, state: &mut TreeState| {
+            move |ui, state| {
                 let mut tree = Tree::new("tree", "Rows").selection_mode(SelectionMode::Multiple);
                 if replace {
                     tree = tree.selection_behavior(SelectionBehavior::Replace);
@@ -1050,7 +1012,7 @@ fn tree_focus(harness: &Harness<'_, TreeState>) -> Option<(String, egui::Rect)> 
 fn a_tree_keeps_to_the_height_of_its_container() {
     for count in [50, 150] {
         let mut harness = long_tree(count, false);
-        harness.press(Key::End).run_steps(30);
+        harness.press(Key::End).run();
         let (label, rect) = tree_focus(&harness).expect("a focused row");
         assert_eq!(label, format!("Row {}", count - 1));
         assert!(rect.bottom() <= 200.5, "{label} is at {rect:?}");
@@ -1063,7 +1025,7 @@ fn page_keys_move_by_a_view_of_tree_rows() {
     let mut harness = long_tree(50, false);
     let mut stops = Vec::new();
     for key in [Key::PageDown, Key::PageDown, Key::PageUp, Key::PageUp] {
-        harness.press(key).run_steps(30);
+        harness.press(key).run();
         let (label, _) = tree_focus(&harness).expect("a focused row");
         stops.push(label);
     }
@@ -1116,18 +1078,18 @@ fn rc_tree_3_4_link_rows_act() {
 fn rc_tree_3_5_the_current_row() {
     use egui::accesskit::AriaCurrent;
     let current = |id: &'static str| {
-        let mut harness = Harness::new_ui_state(
-            move |ui, grove: &mut Grove| {
+        let mut harness = page_of(
+            Grove {
+                nodes: vec![leaf("a").link(true), leaf("b")],
+                ..Grove::default()
+            },
+            move |ui, grove| {
                 let _ = Tree::new("grove", "Grove").current(Some(id)).show(
                     ui,
                     &grove.nodes,
                     &mut grove.state,
                     |_, _| {},
                 );
-            },
-            Grove {
-                nodes: vec![leaf("a").link(true), leaf("b")],
-                ..Grove::default()
             },
         );
         harness.run();
@@ -1157,26 +1119,11 @@ fn rc_tree_8_1_sections() {
         ],
         |tree| tree,
     );
-    let headings: Vec<(f32, String)> = harness
-        .get_all_by_role(Role::RowHeader)
-        .map(|node| {
-            (
-                node.rect().min.y,
-                node.accesskit_node().label().unwrap_or_default(),
-            )
-        })
-        .collect();
-    assert_eq!(
-        headings
-            .iter()
-            .map(|(_, label)| label.as_str())
-            .collect::<Vec<_>>(),
-        ["Later", "Soon"]
-    );
+    assert_eq!(names_down(&harness, Role::RowHeader), ["Later", "Soon"]);
     assert_eq!(shown(&harness), ["a", "x", "z", "y"]);
     let x = harness.get_by_role_and_label(Role::TreeItem, "Node x");
     assert!(
-        headings.first().is_some_and(|(y, _)| *y < x.rect().min.y),
+        harness.rect_of(Role::RowHeader, "Later").min.y < x.rect().min.y,
         "the heading above its rows"
     );
     for row in ["a", "x", "y"] {
@@ -1220,23 +1167,17 @@ fn rc_tree_8_1_sections() {
 fn a_toggling_tree_selects_ranges_and_escape_clears() {
     let rows = || ["a", "b", "c", "d", "e"].map(leaf).to_vec();
     let mut harness = grove(rows(), |tree| tree.selection_mode(SelectionMode::Multiple));
-    let press = |harness: &mut Harness<'_, Grove>, id: &str, modifiers: Modifiers| {
-        harness
-            .get_by_role_and_label(Role::TreeItem, &format!("Node {id}"))
-            .click_modifiers(modifiers);
-        harness.run();
-    };
-    press(&mut harness, "a", Modifiers::NONE);
-    press(&mut harness, "c", Modifiers::NONE);
-    press(&mut harness, "e", Modifiers::SHIFT);
+    press_row(&mut harness, "a", Modifiers::NONE);
+    press_row(&mut harness, "c", Modifiers::NONE);
+    press_row(&mut harness, "e", Modifiers::SHIFT);
     assert_eq!(selected(&harness), ["a", "c", "d", "e"]);
     harness.press_with(Modifiers::SHIFT, Key::ArrowUp).run();
     assert_eq!(selected(&harness), ["a", "c", "d"]);
-    press(&mut harness, "a", Modifiers::NONE);
-    press(&mut harness, "b", Modifiers::SHIFT);
+    press_row(&mut harness, "a", Modifiers::NONE);
+    press_row(&mut harness, "b", Modifiers::SHIFT);
     assert_eq!(selected(&harness), ["b", "c"], "from the same start");
     let changes = harness.state().changes;
-    press(&mut harness, "b", Modifiers::SHIFT);
+    press_row(&mut harness, "b", Modifiers::SHIFT);
     assert_eq!(harness.state().changes, changes, "nothing changed");
     harness.press(Key::Escape).run();
     assert_eq!(selected(&harness), Vec::<String>::new());
@@ -1267,38 +1208,29 @@ fn a_shrinking_range_leaves_no_descendants_selected() {
 
 /// Where the painted text `text` starts.
 fn text_left<S>(harness: &Harness<'_, S>, text: &str) -> Option<f32> {
-    harness.output().shapes.iter().find_map(|clipped| {
-        if let egui::Shape::Text(shape) = &clipped.shape
-            && shape.galley.text() == text
-        {
-            Some(shape.pos.x)
-        } else {
-            None
-        }
-    })
+    texts(&harness.output().shapes)
+        .find(|shape| shape.galley.text() == text)
+        .map(|shape| shape.pos.x)
 }
 
 // RC-TREE-1.2, 4.2: a row's icon is 16 px, 4 px before its label, and the notice of an empty tree
 // is a muted description, not a title.
 #[test]
 fn row_icons_and_the_empty_notice_look_like_the_reference() {
-    let mut harness = Harness::new_ui_state(
-        |ui, _: &mut Lab| {
-            let nodes = [
-                TreeNode::new("plain", "Plain"),
-                TreeNode::new("leaf", "Leaf").icon(rusty_components::Glyph::Star),
-            ];
-            let mut state = TreeState::default();
-            let _ = Tree::new("icons", "Icons").show(ui, &nodes, &mut state, |_, _| {});
-            let _ = Tree::new("empty", "Empty").empty_text("No folders").show(
-                ui,
-                &[],
-                &mut state,
-                |_, _| {},
-            );
-        },
-        Lab::default(),
-    );
+    let mut harness = page_of(Lab::default(), |ui, _| {
+        let nodes = [
+            TreeNode::new("plain", "Plain"),
+            TreeNode::new("leaf", "Leaf").icon(rusty_components::Glyph::Star),
+        ];
+        let mut state = TreeState::default();
+        let _ = Tree::new("icons", "Icons").show(ui, &nodes, &mut state, |_, _| {});
+        let _ = Tree::new("empty", "Empty").empty_text("No folders").show(
+            ui,
+            &[],
+            &mut state,
+            |_, _| {},
+        );
+    });
     harness.run();
     let muted = rusty_theme::Theme::of_ctx(&harness.ctx).muted();
     let left = |text| text_left(&harness, text);
@@ -1335,7 +1267,8 @@ fn a_menu_entry_that_takes_its_row_away_keeps_the_keyboard() {
         assert_eq!(focused_label(&harness).as_deref(), Some("Roots"));
     }
 
-    let mut removing = Harness::new_ui_state(
+    let mut removing = page_of(
+        (vec![leaf("a"), leaf("b"), leaf("c")], TreeState::default()),
         |ui, (nodes, state): &mut (Vec<TreeNode>, TreeState)| {
             let out = Tree::new("rows", "Rows")
                 .item_menu(|_| vec![("delete".to_owned(), "Delete".to_owned())])
@@ -1344,7 +1277,6 @@ fn a_menu_entry_that_takes_its_row_away_keeps_the_keyboard() {
                 nodes.retain(|node| node.id != row);
             }
         },
-        (vec![leaf("a"), leaf("b"), leaf("c")], TreeState::default()),
     );
     removing.run();
     removing.focus(Role::TreeItem, "Node b").run();
@@ -1358,20 +1290,19 @@ fn a_menu_entry_that_takes_its_row_away_keeps_the_keyboard() {
 #[test]
 fn a_tree_in_a_row_takes_its_full_height() {
     let nodes: Vec<TreeNode> = (0..20).map(|n| leaf(&n.to_string())).collect();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 800.0))
-        .build_ui_state(
-            move |ui, (state, box_of_tree): &mut (TreeState, egui::Rect)| {
-                ui.horizontal_top(|ui| {
-                    let side = ui.allocate_ui(egui::vec2(200.0, 0.0), |ui| {
-                        Tree::new("side", "Side").show(ui, &nodes, state, |_, _| {});
-                    });
-                    *box_of_tree = side.response.rect;
-                    ui.label("Page");
+    let mut harness = window_of(
+        egui::vec2(600.0, 800.0),
+        (TreeState::default(), egui::Rect::NOTHING),
+        move |ui, (state, box_of_tree): &mut (TreeState, egui::Rect)| {
+            ui.horizontal_top(|ui| {
+                let side = ui.allocate_ui(egui::vec2(200.0, 0.0), |ui| {
+                    Tree::new("side", "Side").show(ui, &nodes, state, |_, _| {});
                 });
-            },
-            (TreeState::default(), egui::Rect::NOTHING),
-        );
+                *box_of_tree = side.response.rect;
+                ui.label("Page");
+            });
+        },
+    );
     harness.run();
     let last = harness.rect_of(Role::TreeItem, "Node 19");
     let tree = harness.state().1;
@@ -1428,21 +1359,18 @@ fn a_disabled_row_is_not_renamed() {
 // row alike.
 #[test]
 fn rows_take_the_body_text_and_grow_with_their_controls() {
-    let mut harness = Harness::new_ui_state(
-        |ui, control: &mut f32| {
-            let nodes = [
-                TreeNode::new("a", "Pear").icon(rusty_components::Glyph::Folder),
-                TreeNode::new("b", "Plum"),
-            ];
-            let control = *control;
-            Tree::new("rows", "Rows").show(ui, &nodes, &mut TreeState::default(), |ui, node| {
-                if node.id == "a" && control > 0.0 {
-                    ui.allocate_response(egui::vec2(24.0, control), egui::Sense::hover());
-                }
-            });
-        },
-        0.0,
-    );
+    let mut harness = page_of(0.0, |ui, control: &mut f32| {
+        let nodes = [
+            TreeNode::new("a", "Pear").icon(rusty_components::Glyph::Folder),
+            TreeNode::new("b", "Plum"),
+        ];
+        let control = *control;
+        Tree::new("rows", "Rows").show(ui, &nodes, &mut TreeState::default(), |ui, node| {
+            if node.id == "a" && control > 0.0 {
+                ui.allocate_response(egui::vec2(24.0, control), egui::Sense::hover());
+            }
+        });
+    });
     harness.run();
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let tokens = theme.tokens;

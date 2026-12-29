@@ -13,7 +13,8 @@ use rusty_components::{
     theme::Weight,
 };
 
-use crate::section::{caption, cycled, log, section};
+use crate::conversation_labs::NOW;
+use crate::section::{at_width, block, caption, cycled, listed, log, section};
 
 /// The canvas labs' state.
 #[derive(Debug, Default)]
@@ -146,8 +147,13 @@ fn review_annotations() -> Vec<Annotation> {
 }
 
 /// A card: a comment thread of one comment, selected while current.
-fn note_card(ui: &mut Ui, lab: &AnnotationLab, annotation: &Annotation, current: bool) {
-    let Some((id, who, text)) = lab.notes.iter().find(|(id, _, _)| *id == annotation.id) else {
+fn note_card(
+    ui: &mut Ui,
+    notes: &[(String, String, String)],
+    annotation: &Annotation,
+    current: bool,
+) {
+    let Some((id, who, text)) = notes.iter().find(|(id, _, _)| *id == annotation.id) else {
         return;
     };
     let comments = [
@@ -157,7 +163,7 @@ fn note_card(ui: &mut Ui, lab: &AnnotationLab, annotation: &Annotation, current:
     let width = ui.available_width();
     let _ = CommentThread::new(("annotation-note", id), &comments)
         .selected(current)
-        .now(1_765_800_000.0)
+        .now(NOW)
         .width(width)
         .show(ui);
 }
@@ -179,7 +185,7 @@ pub fn annotation_layer(ui: &mut Ui, state: &mut CanvasState) {
                     AnnotationMargin::new(),
                     recipe,
                     |ui, annotation, state| {
-                        note_card(ui, lab, annotation, state.current);
+                        note_card(ui, &lab.notes, annotation, state.current);
                     },
                 );
             lab.current = current;
@@ -204,11 +210,7 @@ pub fn annotation_layer(ui: &mut Ui, state: &mut CanvasState) {
             let _ = AnnotationLayer::new("lab-annotation-icons", &annotations)
                 .current(&mut current)
                 .show_with_margin(ui, margin, recipe, |ui, annotation, state| {
-                    let probe = AnnotationLab {
-                        notes: notes.clone(),
-                        ..AnnotationLab::default()
-                    };
-                    note_card(ui, &probe, annotation, state.current);
+                    note_card(ui, notes, annotation, state.current);
                 });
             lab.icons_current = current;
         },
@@ -292,7 +294,7 @@ pub fn annotation_layer(ui: &mut Ui, state: &mut CanvasState) {
                             .max_height(120.0)
                             .show(ui, |ui| recipe(ui, targets));
                     },
-                    |ui, annotation, state| note_card(ui, lab, annotation, state.current),
+                    |ui, annotation, state| note_card(ui, &lab.notes, annotation, state.current),
                 );
             lab.scroll_current = current;
         },
@@ -515,16 +517,11 @@ pub fn diagram_canvas(ui: &mut Ui, state: &mut CanvasState) {
                 lab.kinds.insert(id.clone(), request.kind);
                 lab.event = format!("added {id}");
             }
-            let selected: Vec<&str> = lab.selection.iter().map(String::as_str).collect();
             caption(
                 ui,
                 &format!(
                     "Selection: {}. Last change: {}.",
-                    if selected.is_empty() {
-                        "none".to_owned()
-                    } else {
-                        selected.join(", ")
-                    },
+                    listed(&lab.selection, "none"),
                     lab.event
                 ),
             );
@@ -560,40 +557,35 @@ pub fn diagram_canvas(ui: &mut Ui, state: &mut CanvasState) {
             };
             ui.vertical(|ui| {
                 for (index, (nodes, edges)) in [selected, outline, empty].into_iter().enumerate() {
-                    ui.allocate_ui_with_layout(
-                        vec2(460.0, 260.0),
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            ui.set_width(460.0);
-                            let mut view = if index == 1 {
-                                DiagramView::Outline
-                            } else {
-                                DiagramView::Canvas
-                            };
-                            let mut none = Vec::new();
-                            let mut no_edges = Vec::new();
-                            let (nodes, edges) = if index == 2 {
-                                (&mut none, &mut no_edges)
-                            } else {
-                                (nodes, edges)
-                            };
-                            let mut canvas = DiagramCanvas::new(
-                                *cycled(
-                                    &["Sample, selected", "Sample, outline", "Sample, empty"],
-                                    index,
-                                ),
-                                nodes,
-                                edges,
-                            )
-                            .minimap(false)
-                            .height(200.0)
-                            .view(&mut view);
-                            if index == 0 {
-                                canvas = canvas.selection(&mut lab.sample_selection);
-                            }
-                            let _ = canvas.show(ui);
-                        },
-                    );
+                    block(ui, vec2(460.0, 260.0), |ui| {
+                        let mut view = if index == 1 {
+                            DiagramView::Outline
+                        } else {
+                            DiagramView::Canvas
+                        };
+                        let mut none = Vec::new();
+                        let mut no_edges = Vec::new();
+                        let (nodes, edges) = if index == 2 {
+                            (&mut none, &mut no_edges)
+                        } else {
+                            (nodes, edges)
+                        };
+                        let mut canvas = DiagramCanvas::new(
+                            *cycled(
+                                &["Sample, selected", "Sample, outline", "Sample, empty"],
+                                index,
+                            ),
+                            nodes,
+                            edges,
+                        )
+                        .minimap(false)
+                        .height(200.0)
+                        .view(&mut view);
+                        if index == 0 {
+                            canvas = canvas.selection(&mut lab.sample_selection);
+                        }
+                        let _ = canvas.show(ui);
+                    });
                     ui.add_space(12.0);
                 }
             });
@@ -941,27 +933,22 @@ pub fn state_machine_view(ui: &mut Ui, state: &mut CanvasState) {
             for (index, (states, transitions)) in lab.samples.iter_mut().enumerate() {
                 let vertical = index >= 3;
                 let kind = *cycled(&["resting", "current", "editing"], index);
-                ui.allocate_ui_with_layout(
-                    vec2(460.0, 320.0),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        ui.set_width(460.0);
-                        let _ = StateMachineGraph::new(states, transitions)
-                            .label(format!(
-                                "Door, {kind}, {}",
-                                if vertical { "vertical" } else { "horizontal" }
-                            ))
-                            .orientation(if vertical {
-                                Orientation::Vertical
-                            } else {
-                                Orientation::Horizontal
-                            })
-                            .current((kind == "current").then_some("open"))
-                            .editing(kind == "editing")
-                            .height(if vertical { 300.0 } else { 220.0 })
-                            .show(ui);
-                    },
-                );
+                block(ui, vec2(460.0, 320.0), |ui| {
+                    let _ = StateMachineGraph::new(states, transitions)
+                        .label(format!(
+                            "Door, {kind}, {}",
+                            if vertical { "vertical" } else { "horizontal" }
+                        ))
+                        .orientation(if vertical {
+                            Orientation::Vertical
+                        } else {
+                            Orientation::Horizontal
+                        })
+                        .current((kind == "current").then_some("open"))
+                        .editing(kind == "editing")
+                        .height(if vertical { 300.0 } else { 220.0 })
+                        .show(ui);
+                });
                 ui.add_space(12.0);
             }
         },
@@ -977,24 +964,19 @@ pub fn state_machine_view(ui: &mut Ui, state: &mut CanvasState) {
                 } else {
                     DiagramView::Canvas
                 };
-                ui.allocate_ui_with_layout(
-                    vec2(460.0, 300.0),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        ui.set_width(460.0);
-                        let _ = StateMachineGraph::new(states, transitions)
-                            .label(if index == 0 {
-                                "Kettle, starts in outline"
-                            } else {
-                                "Kettle, starts in canvas"
-                            })
-                            .initial("cold")
-                            .current(Some("heating"))
-                            .default_view(view)
-                            .height(240.0)
-                            .show(ui);
-                    },
-                );
+                block(ui, vec2(460.0, 300.0), |ui| {
+                    let _ = StateMachineGraph::new(states, transitions)
+                        .label(if index == 0 {
+                            "Kettle, starts in outline"
+                        } else {
+                            "Kettle, starts in canvas"
+                        })
+                        .initial("cold")
+                        .current(Some("heating"))
+                        .default_view(view)
+                        .height(240.0)
+                        .show(ui);
+                });
                 ui.add_space(12.0);
             }
         },
@@ -1037,36 +1019,31 @@ fn sequence_sections(ui: &mut Ui, lab: &mut SequenceLab) {
                 ui.available_width()
             };
             for density in [SequenceDensity::Default, SequenceDensity::Compact] {
-                ui.allocate_ui_with_layout(
-                    vec2(width, 0.0),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        ui.set_width(width);
-                        let response = StateMachineSequence::new(&states, &transitions)
-                            .label(if density == SequenceDensity::Compact {
-                                "Sequence compact"
-                            } else {
-                                "Sequence default"
-                            })
-                            .density(density)
-                            .current(Some("second"))
-                            .selection(&mut lab.selected)
-                            .transition_selection(&mut lab.selected_transition)
-                            .transition_hint(|transition| {
-                                Some(format!(
-                                    "Details for {}",
-                                    transition.label.as_deref().unwrap_or_default()
-                                ))
-                            })
-                            .show(ui);
-                        if let Some(key) = response.transition_action {
-                            lab.action = key;
-                        }
-                        if let Some(menu) = response.context_menu {
-                            lab.action = format!("context {}", menu_target(&menu.target));
-                        }
-                    },
-                );
+                at_width(ui, width, |ui| {
+                    let response = StateMachineSequence::new(&states, &transitions)
+                        .label(if density == SequenceDensity::Compact {
+                            "Sequence compact"
+                        } else {
+                            "Sequence default"
+                        })
+                        .density(density)
+                        .current(Some("second"))
+                        .selection(&mut lab.selected)
+                        .transition_selection(&mut lab.selected_transition)
+                        .transition_hint(|transition| {
+                            Some(format!(
+                                "Details for {}",
+                                transition.label.as_deref().unwrap_or_default()
+                            ))
+                        })
+                        .show(ui);
+                    if let Some(key) = response.transition_action {
+                        lab.action = key;
+                    }
+                    if let Some(menu) = response.context_menu {
+                        lab.action = format!("context {}", menu_target(&menu.target));
+                    }
+                });
                 ui.add_space(8.0);
             }
             caption(ui, &format!("Last sequence action: {}.", lab.action));
@@ -1108,21 +1085,16 @@ fn sequence_sections(ui: &mut Ui, lab: &mut SequenceLab) {
                         "default"
                     };
                     caption(ui, &format!("{} {name}", size.name()));
-                    ui.allocate_ui_with_layout(
-                        vec2(544.0, 0.0),
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            ui.set_width(544.0);
-                            let _ = StateMachineSequence::new(&states, &transitions)
-                                .label(format!("Sequence {} {name}", size.name()))
-                                .size(size)
-                                .density(density)
-                                .current(Some("review"))
-                                .selection(selected)
-                                .transition_selection(selected_transition)
-                                .show(ui);
-                        },
-                    );
+                    at_width(ui, 544.0, |ui| {
+                        let _ = StateMachineSequence::new(&states, &transitions)
+                            .label(format!("Sequence {} {name}", size.name()))
+                            .size(size)
+                            .density(density)
+                            .current(Some("review"))
+                            .selection(selected)
+                            .transition_selection(selected_transition)
+                            .show(ui);
+                    });
                 }
             }
         },
@@ -1201,19 +1173,14 @@ fn sequence_sections(ui: &mut Ui, lab: &mut SequenceLab) {
                 log(ui, format!("menu {} ({how})", menu_target(&menu.target)));
             }
             caption(ui, "Narrow toolbar chrome:");
-            ui.allocate_ui_with_layout(
-                vec2(280.0, 0.0),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    ui.set_width(280.0);
-                    let _ = StateMachineSequence::new(&host_states(false), &[])
-                        .label("Toolbar sequence")
-                        .density(SequenceDensity::Compact)
-                        .current(Some("verify"))
-                        .state_hint(|state| Some(status_hint(state)))
-                        .show(ui);
-                },
-            );
+            at_width(ui, 280.0, |ui| {
+                let _ = StateMachineSequence::new(&host_states(false), &[])
+                    .label("Toolbar sequence")
+                    .density(SequenceDensity::Compact)
+                    .current(Some("verify"))
+                    .state_hint(|state| Some(status_hint(state)))
+                    .show(ui);
+            });
             caption(ui, "Read-only empty sequence:");
             let _ = StateMachineSequence::new(&[], &[])
                 .label("Read-only empty sequence")

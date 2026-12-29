@@ -10,10 +10,10 @@ use rusty_theme::Size;
 use super::{CodeDiagnostic, CodeEditor, CodeHover, CodeWrap, edit::normalize_line_breaks};
 use crate::common::part::str_part;
 use crate::{
-    Button, Completion, CompletionAnswer, CompletionRequest, Density, Field, FieldContext,
-    FieldReport, Issue, JsonSchema, LabelLayout, Severity, Validation, ValidationMode, Variant,
+    Button, Completion, CompletionAnswer, CompletionRequest, Density, FieldContext, FieldReport,
+    Issue, JsonSchema, LabelLayout, Severity, Validation, ValidationMode, Variant,
     common::{memory, setters},
-    field_value::{Baseline, Settled, Step, TextCheck, restore_button, smaller},
+    field_value::{Baseline, FieldOptions, Settled, Step, TextCheck, restore_button, smaller},
     json, strings,
 };
 
@@ -164,19 +164,11 @@ struct JsonMemory {
 /// checked as it is typed and a Format button lays it out.
 #[must_use = "show it with `.show(ui)`"]
 pub struct CodeField<'a> {
-    label: String,
+    options: FieldOptions,
     value: &'a mut String,
     committed: Option<&'a str>,
     language: Option<String>,
     schema: Option<&'a JsonSchema>,
-    description: Option<String>,
-    layout: LabelLayout,
-    required: bool,
-    read_only: bool,
-    enabled: bool,
-    size: Size,
-    density: Density,
-    width: Option<f32>,
     indent: usize,
     line_numbers: bool,
     first_line_number: usize,
@@ -187,16 +179,13 @@ pub struct CodeField<'a> {
     list_diagnostics: bool,
     completions: Option<&'a [Completion]>,
     hover: Option<CodeHover<'a>>,
-    show_restore_button: bool,
     validate: Option<TextCheck<'a>>,
-    validation_mode: Option<ValidationMode>,
-    id_salt: Option<IdSalt>,
 }
 
 impl fmt::Debug for CodeField<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CodeField")
-            .field("label", &self.label)
+            .field("label", &self.options.label)
             .field("value", &self.value)
             .field("language", &self.language)
             .finish_non_exhaustive()
@@ -225,19 +214,11 @@ impl<'a> CodeField<'a> {
     /// A field named `label` editing `value` in place.
     pub fn new(label: impl Into<String>, value: &'a mut String) -> Self {
         Self {
-            label: label.into(),
+            options: FieldOptions::new(label.into()),
             value,
             committed: None,
             language: None,
             schema: None,
-            description: None,
-            layout: LabelLayout::default(),
-            required: false,
-            read_only: false,
-            enabled: true,
-            size: Size::Md,
-            density: Density::default(),
-            width: None,
             indent: 2,
             line_numbers: true,
             first_line_number: 1,
@@ -248,10 +229,7 @@ impl<'a> CodeField<'a> {
             list_diagnostics: false,
             completions: None,
             hover: None,
-            show_restore_button: false,
             validate: None,
-            validation_mode: None,
-            id_salt: None,
         }
     }
 
@@ -266,21 +244,22 @@ impl<'a> CodeField<'a> {
         /// the caller gives completions or hover content of its own.
         schema(schema: &'a JsonSchema) = Some(schema);
         /// Text under the label.
-        description(description: impl Into<String>) = Some(description.into());
+        description(description: impl Into<String>) => options.description =
+            Some(description.into());
         /// Where the label goes.
-        label_layout(layout: LabelLayout) => layout = layout;
+        label_layout(layout: LabelLayout) => options.layout = layout;
         /// Blank text is invalid.
-        required(required: bool) = required;
+        required(required: bool) => options.required = required;
         /// Keeps the text visible and selectable and refuses edits; shows no Format button.
-        read_only(read_only: bool) = read_only;
+        read_only(read_only: bool) => options.read_only = read_only;
         /// Disables the field.
-        enabled(enabled: bool) = enabled;
+        enabled(enabled: bool) => options.enabled = enabled;
         /// The field's size and the editor's starting height (`sm`, `md` by default, `lg`).
-        size(size: Size) = size;
+        size(size: Size) => options.size = size;
         /// The field's spacing.
-        density(density: Density) = density;
+        density(density: Density) => options.density = density;
         /// The field's width; the room available by default.
-        width(width: f32) = crate::layout::bound(width);
+        width(width: f32) => options.width = crate::layout::bound(width);
         /// Spaces a level, for Enter and for formatting (2 by default, at most 10 when formatting).
         indent(indent: usize) = indent;
         /// `false` drops the gutter.
@@ -302,33 +281,24 @@ impl<'a> CodeField<'a> {
         /// The caller's hover content at a byte offset.
         hover(hover: CodeHover<'a>) = Some(hover);
         /// Offers a button that puts the committed value back while the text differs from it.
-        show_restore_button(show: bool) = show;
+        show_restore_button(show: bool) => options.show_restore_button = show;
         /// The caller's check, run after the field's own JSON check.
         validate(validate: impl Fn(&str) -> Vec<Issue> + 'a) = Some(Box::new(validate));
         /// When the validation shows.
-        validation_mode(mode: ValidationMode) = Some(mode);
+        validation_mode(mode: ValidationMode) => options.validation_mode = Some(mode);
         /// Names the field's kept state; its label by default.
-        id_salt(id_salt: impl std::hash::Hash + fmt::Debug) = Some(IdSalt::new(id_salt));
+        id_salt(id_salt: impl std::hash::Hash + fmt::Debug) => options.id_salt =
+            Some(IdSalt::new(id_salt));
     }
 
     /// Draws the field.
     pub fn show(mut self, ui: &mut Ui) -> CodeFieldResponse {
-        self.read_only |= crate::form::read_only(ui);
-        let salt = self
-            .id_salt
-            .unwrap_or_else(|| crate::common::memory::own_salt(ui, ("code-field", &self.label)));
-        let mut field = Field::new(self.label.clone())
-            .label_layout(self.layout)
-            .required(self.required)
-            .size(self.size)
-            .density(self.density);
-        if let Some(description) = &self.description {
-            field = field.description(description.clone());
+        if self.options.id_salt.is_none() {
+            let salt = crate::common::memory::own_salt(ui, ("code-field", &self.options.label));
+            self.options.id_salt = Some(salt);
         }
-        if let Some(width) = self.width {
-            field = field.width(width);
-        }
-        let enabled = self.enabled && ui.is_enabled();
+        let (field, salt) = self.options.field(ui);
+        let enabled = self.options.enabled && ui.is_enabled();
         field
             .enabled(enabled)
             .show(ui, salt, |ui, context| self.control(ui, context, enabled))
@@ -342,7 +312,7 @@ impl<'a> CodeField<'a> {
         enabled: bool,
     ) -> (CodeFieldResponse, FieldReport) {
         let memory_id = context.id.with("state");
-        let locked = self.read_only || !enabled;
+        let locked = self.options.read_only || !enabled;
         if self.value.contains('\r') {
             *self.value = normalize_line_breaks(self.value);
         }
@@ -377,16 +347,16 @@ impl<'a> CodeField<'a> {
 
         // The toolbar: the Format button of an editable JSON field (disabled with the field, so
         // disabling never changes its size), then the restore button of a dirty one.
-        let has_format = is_json && !self.read_only;
+        let has_format = is_json && !self.options.read_only;
         let formattable =
             has_format && enabled && reading.as_ref().is_some_and(|reading| reading.formattable);
         let dirty_before = !locked && *self.value != committed;
-        let show_restore = self.show_restore_button && dirty_before;
+        let show_restore = self.options.show_restore_button && dirty_before;
         let format_pressed = Cell::new(false);
         let restore_pressed = Cell::new(false);
         let toolbar_focused = Cell::new(false);
         let label = context.label.clone();
-        let size = self.size;
+        let size = self.options.size;
         let id = context.id;
         let toolbar = (has_format || show_restore).then_some(|ui: &mut Ui| {
             if has_format {
@@ -418,13 +388,13 @@ impl<'a> CodeField<'a> {
         let mut editor = CodeEditor::new(&mut *self.value)
             .ids(context.id.with("editor"), context.control_id)
             .label(context.label.clone())
-            .size(self.size)
+            .size(self.options.size)
             .wrap(self.wrap)
             .line_numbers(self.line_numbers)
             .first_line_number(self.first_line_number)
             .indent(self.indent)
             .auto_close_brackets(self.auto_close_brackets)
-            .read_only(self.read_only)
+            .read_only(self.options.read_only)
             .enabled(enabled)
             .diagnostics(&diagnostics)
             .list_diagnostics(self.list_diagnostics)
@@ -445,7 +415,7 @@ impl<'a> CodeField<'a> {
         } else if schema.is_some() {
             editor = editor.hover(&schema_hover);
         }
-        if let Some(width) = self.width {
+        if let Some(width) = self.options.width {
             editor = editor.width(width);
         } else {
             editor = editor.width(ui.available_width());
@@ -538,13 +508,18 @@ impl<'a> CodeField<'a> {
         let shown_now = crate::field_value::validation_shown(
             ui,
             context.id,
-            self.validation_mode,
+            self.options.validation_mode,
             changed,
             focus_within,
         );
         let (validation, actual) = crate::form::split(
             shown_now,
-            Validation::decide(self.required, self.value.trim().is_empty(), issues, false),
+            Validation::decide(
+                self.options.required,
+                self.value.trim().is_empty(),
+                issues,
+                false,
+            ),
         );
 
         if is_json {
@@ -559,7 +534,7 @@ impl<'a> CodeField<'a> {
         let report = FieldReport::of(
             context.control_id,
             validation.clone(),
-            self.read_only,
+            self.options.read_only,
             actual,
         );
         (

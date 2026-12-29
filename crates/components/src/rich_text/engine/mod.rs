@@ -1083,15 +1083,13 @@ impl LineNavigator for Lines<'_> {
 /// single character there.
 fn word_around(text: &str, offset: usize) -> (usize, usize) {
     use unicode_segmentation::UnicodeSegmentation;
-    let mut start = 0;
     for (index, word) in text.split_word_bound_indices() {
         let end = index + word.len();
         if offset < end || end == text.len() {
-            start = index;
-            return (start, end);
+            return (index, end);
         }
     }
-    (start, text.len())
+    (0, text.len())
 }
 
 /// Turns an egui key press into its DOM `KeyboardEvent.key` name, which canvist's keymaps use.

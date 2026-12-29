@@ -13,7 +13,8 @@ use rusty_components::{
     ScrollMode, TranscriptEntry, TranscriptMessage,
 };
 
-use super::support::{Drive as _, primary, wheel_event};
+use super::drawing::{fill_around, rects};
+use super::support::{Drive as _, primary, wheel_event, window, window_of};
 
 /// The clock the samples read their times against.
 const NOW: f64 = 1_765_800_000.0;
@@ -308,31 +309,26 @@ fn message_parts() {
         retries: u32,
         quotes: Vec<String>,
     }
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 500.0))
-        .build_ui_state(
-            |ui, state: &mut State| {
-                let sent = ChatMessage::new("1")
-                    .origin(ChatOrigin::Sent)
-                    .author(ChatAuthor::new("Ana Lopez"))
-                    .time("2025-12-15T11:00:00Z")
-                    .now(NOW)
-                    .delivery(ChatDelivery::Failed)
-                    .retry(true)
-                    .edited(true)
-                    .show_text(ui, "Hello");
-                if sent.retry {
-                    state.retries += 1;
-                }
-                let reply = ChatMessage::new("2")
-                    .author(ChatAuthor::new("Ben Okafor"))
-                    .quote(ChatQuoteData::new("Ana Lopez", "Hello").message_id("1"))
-                    .error(Some("Could not load the reply."))
-                    .show_text(ui, "Hi");
-                state.quotes.extend(reply.quote_pressed);
-            },
-            State::default(),
-        );
+    let mut harness = window_of(vec2(600.0, 500.0), State::default(), |ui, state| {
+        let sent = ChatMessage::new("1")
+            .origin(ChatOrigin::Sent)
+            .author(ChatAuthor::new("Ana Lopez"))
+            .time("2025-12-15T11:00:00Z")
+            .now(NOW)
+            .delivery(ChatDelivery::Failed)
+            .retry(true)
+            .edited(true)
+            .show_text(ui, "Hello");
+        if sent.retry {
+            state.retries += 1;
+        }
+        let reply = ChatMessage::new("2")
+            .author(ChatAuthor::new("Ben Okafor"))
+            .quote(ChatQuoteData::new("Ana Lopez", "Hello").message_id("1"))
+            .error(Some("Could not load the reply."))
+            .show_text(ui, "Hi");
+        state.quotes.extend(reply.quote_pressed);
+    });
     harness.run_steps(4);
     harness.get_by_role_and_label(Role::Article, "Ana Lopez, Dec 15, 2025, 11:00 AM");
     harness.get_by_label("Not sent");
@@ -384,22 +380,17 @@ fn holds_the_sent_message_while_the_reply_streams() {
 fn rc_chat_transcript_2_7_actions_stay_while_the_pointer_is_on_them() {
     // The bar floats above the bubble, outside the message's own rect: moving the pointer from
     // the message onto the bar keeps it shown, so its actions can be used.
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 300.0))
-        .build_ui_state(
-            |ui, clicks: &mut u32| {
-                ui.add_space(80.0);
-                let _ = ChatMessage::new("1")
-                    .origin(ChatOrigin::Sent)
-                    .actions(|ui| {
-                        if ui.button("Copy").clicked() {
-                            *clicks += 1;
-                        }
-                    })
-                    .show_text(ui, "Hello there");
-            },
-            0,
-        );
+    let mut harness = window_of(vec2(600.0, 300.0), 0, |ui, clicks: &mut u32| {
+        ui.add_space(80.0);
+        let _ = ChatMessage::new("1")
+            .origin(ChatOrigin::Sent)
+            .actions(|ui| {
+                if ui.button("Copy").clicked() {
+                    *clicks += 1;
+                }
+            })
+            .show_text(ui, "Hello there");
+    });
     harness.run_steps(4);
     harness.get_by_label("Hello there").hover();
     harness.run_steps(4);
@@ -606,10 +597,6 @@ fn a_steer_into_the_running_reply_stays() {
 // RC-CHAT-TRANSCRIPT-2.13: the caret of a streaming message is painted, so it needs no font that holds
 // one; the harness panics for a character without a glyph.
 #[test]
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only the named variants act here, and egui adds more"
-)]
 fn a_streaming_caret_needs_no_font_for_it() {
     let mut harness = Harness::new_ui(|ui| {
         let _ = ChatMessage::new("text")
@@ -623,14 +610,8 @@ fn a_streaming_caret_needs_no_font_for_it() {
     });
     harness.run_steps(3);
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let carets = harness
-        .output()
-        .shapes
-        .iter()
-        .filter(|clipped| match &clipped.shape {
-            egui::Shape::Rect(rect) => rect.fill == theme.muted() && rect.rect.width() < 8.0,
-            _ => false,
-        })
+    let carets = rects(&harness.output().shapes)
+        .filter(|rect| rect.fill == theme.muted() && rect.rect.width() < 8.0)
         .count();
     assert_eq!(carets, 2);
 }
@@ -704,24 +685,19 @@ fn a_sent_message_appears_in_its_place() {
 // RC-CHAT-TRANSCRIPT-2.12: reactions and readers of a sent message appear at its end.
 #[test]
 fn reactions_and_readers_appear_in_their_place() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 300.0))
-        .build_ui_state(
-            |ui, marked: &mut bool| {
-                let mut message = ChatMessage::new("m").origin(ChatOrigin::Sent);
-                if *marked {
-                    message = message
-                        .reactions(|ui| {
-                            ui.label("Two thumbs");
-                        })
-                        .readers(|ui| {
-                            ui.label("Two readers");
-                        });
-                }
-                let _ = message.show_text(ui, "On my way");
-            },
-            false,
-        );
+    let mut harness = window_of(vec2(600.0, 300.0), false, |ui, marked: &mut bool| {
+        let mut message = ChatMessage::new("m").origin(ChatOrigin::Sent);
+        if *marked {
+            message = message
+                .reactions(|ui| {
+                    ui.label("Two thumbs");
+                })
+                .readers(|ui| {
+                    ui.label("Two readers");
+                });
+        }
+        let _ = message.show_text(ui, "On my way");
+    });
     harness.run_steps(4);
     *harness.state_mut() = true;
     harness.step();
@@ -868,30 +844,23 @@ fn an_inert_log_holds_still_and_reports_nothing() {
 // cancelled one says "Stopped".
 #[test]
 fn streaming_is_busy_and_cancelled_says_stopped() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 400.0))
-        .build_ui(|ui| {
-            let _ = ChatMessage::new("1")
-                .author(ChatAuthor::new("Ben"))
-                .status(ChatStatus::Streaming)
-                .show_text(ui, "Half a reply");
-            let _ = ChatMessage::new("2")
-                .author(ChatAuthor::new("Cleo"))
-                .status(ChatStatus::Streaming)
-                .awaiting_response(true)
-                .show_text(ui, "Thinking");
-            let _ = ChatMessage::new("3")
-                .author(ChatAuthor::new("Dana"))
-                .status(ChatStatus::Cancelled)
-                .show_text(ui, "Cut short");
-        });
+    let mut harness = window(vec2(600.0, 400.0), |ui| {
+        let _ = ChatMessage::new("1")
+            .author(ChatAuthor::new("Ben"))
+            .status(ChatStatus::Streaming)
+            .show_text(ui, "Half a reply");
+        let _ = ChatMessage::new("2")
+            .author(ChatAuthor::new("Cleo"))
+            .status(ChatStatus::Streaming)
+            .awaiting_response(true)
+            .show_text(ui, "Thinking");
+        let _ = ChatMessage::new("3")
+            .author(ChatAuthor::new("Dana"))
+            .status(ChatStatus::Cancelled)
+            .show_text(ui, "Cut short");
+    });
     harness.run_steps(4);
-    let busy = |name: &str| {
-        harness
-            .get_by_role_and_label(Role::Article, name)
-            .accesskit_node()
-            .is_busy()
-    };
+    let busy = |name: &str| harness.is_busy(Role::Article, name);
     assert!(busy("Ben"));
     assert!(!busy("Cleo"));
     assert!(!busy("Dana"));
@@ -901,21 +870,19 @@ fn streaming_is_busy_and_cancelled_says_stopped() {
 // RC-CHAT-TRANSCRIPT-2.15: the absolute time is read on the reader's clock.
 #[test]
 fn the_time_follows_the_readers_clock() {
-    let harness = Harness::builder()
-        .with_size(vec2(600.0, 300.0))
-        .build_ui(|ui| {
-            let _ = ChatMessage::new("1")
-                .author(ChatAuthor::new("Ana Lopez"))
-                .time("2025-12-15T11:00:00Z")
-                .now(NOW)
-                .show_text(ui, "On UTC");
-            let _ = ChatMessage::new("2")
-                .author(ChatAuthor::new("Ben Okafor"))
-                .time("2025-12-15T11:00:00Z")
-                .now(NOW)
-                .utc_offset_minutes(90)
-                .show_text(ui, "An hour and a half east");
-        });
+    let harness = window(vec2(600.0, 300.0), |ui| {
+        let _ = ChatMessage::new("1")
+            .author(ChatAuthor::new("Ana Lopez"))
+            .time("2025-12-15T11:00:00Z")
+            .now(NOW)
+            .show_text(ui, "On UTC");
+        let _ = ChatMessage::new("2")
+            .author(ChatAuthor::new("Ben Okafor"))
+            .time("2025-12-15T11:00:00Z")
+            .now(NOW)
+            .utc_offset_minutes(90)
+            .show_text(ui, "An hour and a half east");
+    });
     harness.get_by_role_and_label(Role::Article, "Ana Lopez, Dec 15, 2025, 11:00 AM");
     harness.get_by_role_and_label(Role::Article, "Ben Okafor, Dec 15, 2025, 12:30 PM");
 }
@@ -951,21 +918,16 @@ fn enter_goes_into_a_message_and_escape_comes_back() {
 // one is text.
 #[test]
 fn a_pressable_quote_is_a_named_button() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(400.0, 200.0))
-        .build_ui_state(
-            |ui, presses: &mut u32| {
-                if ChatQuote::new("Ana", "See you at noon")
-                    .pressable(true)
-                    .show(ui)
-                    .clicked()
-                {
-                    *presses += 1;
-                }
-                let _ = ChatQuote::new("Ben", "Fine by me").show(ui);
-            },
-            0,
-        );
+    let mut harness = window_of(vec2(400.0, 200.0), 0, |ui, presses: &mut u32| {
+        if ChatQuote::new("Ana", "See you at noon")
+            .pressable(true)
+            .show(ui)
+            .clicked()
+        {
+            *presses += 1;
+        }
+        let _ = ChatQuote::new("Ben", "Fine by me").show(ui);
+    });
     harness.run_steps(2);
     harness
         .click(Role::Button, "Quote from Ana: See you at noon")
@@ -985,12 +947,10 @@ fn the_divider_and_who_is_typing() {
         (vec!["Ana", "Ben", "Cleo"], "Ana and 2 others are typing…"),
         (vec![], ""),
     ] {
-        let harness = Harness::builder()
-            .with_size(vec2(400.0, 200.0))
-            .build_ui(move |ui| {
-                ui.add(ChatUnreadDivider);
-                ui.add(ChatTypingIndicator::new(names.clone()));
-            });
+        let harness = window(vec2(400.0, 200.0), move |ui| {
+            ui.add(ChatUnreadDivider);
+            ui.add(ChatTypingIndicator::new(names.clone()));
+        });
         harness.get_by_label("New messages");
         let status = harness.get_by_role(Role::Status);
         assert_eq!(status.accesskit_node().label().unwrap_or_default(), words);
@@ -1006,16 +966,14 @@ fn the_divider_and_who_is_typing() {
 #[test]
 fn read_receipts_name_and_list_the_readers() {
     let names = ["Ana", "Ben", "Cleo", "Dana", "Eli"];
-    let mut harness = Harness::builder()
-        .with_size(vec2(400.0, 400.0))
-        .build_ui(move |ui| {
-            ui.add(ChatReadReceipts::new(
-                names.iter().map(|name| Avatar::new(*name)),
-            ));
-            ui.add(ChatReadReceipts::new(
-                names.iter().take(3).map(|name| Avatar::new(*name)),
-            ));
-        });
+    let mut harness = window(vec2(400.0, 400.0), move |ui| {
+        ui.add(ChatReadReceipts::new(
+            names.iter().map(|name| Avatar::new(*name)),
+        ));
+        ui.add(ChatReadReceipts::new(
+            names.iter().take(3).map(|name| Avatar::new(*name)),
+        ));
+    });
     harness.run_steps(2);
     harness.get_by_role_and_label(Role::Button, "Seen by Ana, Ben, and Cleo");
     harness
@@ -1030,52 +988,27 @@ fn read_receipts_name_and_list_the_readers() {
     harness.get_by_label("Eli");
 }
 
-/// The fill of the smallest filled rectangle painted around `at`, inside any group.
-fn fill_around<S>(harness: &Harness<'_, S>, at: egui::Pos2) -> Option<(egui::Rect, egui::Color32)> {
-    fn walk(shape: &egui::Shape, at: egui::Pos2, found: &mut Vec<(egui::Rect, egui::Color32)>) {
-        if let egui::Shape::Vec(shapes) = shape {
-            for shape in shapes {
-                walk(shape, at, found);
-            }
-        } else if let egui::Shape::Rect(rect) = shape
-            && rect.fill.a() > 0
-            && rect.rect.contains(at)
-        {
-            found.push((rect.rect, rect.fill));
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in &harness.output().shapes {
-        walk(&clipped.shape, at, &mut found);
-    }
-    found
-        .into_iter()
-        .min_by(|a, b| a.0.area().total_cmp(&b.0.area()))
-}
-
 /// Two messages drawn on their own, as a host places them.
 fn two_messages(
     build: impl Fn(ChatMessage<'_>, bool) -> ChatMessage<'_> + 'static,
 ) -> Harness<'static, ()> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 400.0))
-        .build_ui(move |ui| {
-            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-            let _ = build(
-                ChatMessage::new("1")
-                    .origin(ChatOrigin::Received)
-                    .author(ChatAuthor::new("Ben")),
-                false,
-            )
-            .show_text(ui, "Who brings the map?");
-            let _ = build(
-                ChatMessage::new("2")
-                    .origin(ChatOrigin::Sent)
-                    .author(ChatAuthor::new("Ana")),
-                true,
-            )
-            .show_text(ui, "I will.");
-        });
+    let mut harness = window(vec2(600.0, 400.0), move |ui| {
+        rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        let _ = build(
+            ChatMessage::new("1")
+                .origin(ChatOrigin::Received)
+                .author(ChatAuthor::new("Ben")),
+            false,
+        )
+        .show_text(ui, "Who brings the map?");
+        let _ = build(
+            ChatMessage::new("2")
+                .origin(ChatOrigin::Sent)
+                .author(ChatAuthor::new("Ana")),
+            true,
+        )
+        .show_text(ui, "I will.");
+    });
     harness.run_steps(3);
     harness
 }
@@ -1119,14 +1052,12 @@ fn rc_chat_transcript_2_1_message_layout() {
     );
 
     // A long message stops at 85 % of the row.
-    let mut long = Harness::builder()
-        .with_size(vec2(600.0, 400.0))
-        .build_ui(|ui| {
-            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-            let _ = ChatMessage::new("1")
-                .origin(ChatOrigin::Received)
-                .show_text(ui, &"A long line of words. ".repeat(20));
-        });
+    let mut long = window(vec2(600.0, 400.0), |ui| {
+        rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        let _ = ChatMessage::new("1")
+            .origin(ChatOrigin::Received)
+            .show_text(ui, &"A long line of words. ".repeat(20));
+    });
     long.run_steps(3);
     let text = crate::drawing::painted_texts(&long)
         .into_iter()
@@ -1165,23 +1096,21 @@ fn rc_chat_transcript_2_5_presence_on_the_avatar() {
 #[test]
 fn rc_chat_transcript_2_6_grouped_messages() {
     let tops = |position: rusty_components::GroupPosition| {
-        let mut harness = Harness::builder()
-            .with_size(vec2(600.0, 400.0))
-            .build_ui(move |ui| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                for (id, text, position) in [
-                    ("1", "First note", rusty_components::GroupPosition::First),
-                    ("2", "Second note", position),
-                ] {
-                    let _ = ChatMessage::new(id)
-                        .origin(ChatOrigin::Received)
-                        .author(ChatAuthor::new("Ben"))
-                        .time("2026-03-02T09:40:00Z")
-                        .now(1_772_445_000.0)
-                        .group_position(position)
-                        .show_text(ui, text);
-                }
-            });
+        let mut harness = window(vec2(600.0, 400.0), move |ui| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            for (id, text, position) in [
+                ("1", "First note", rusty_components::GroupPosition::First),
+                ("2", "Second note", position),
+            ] {
+                let _ = ChatMessage::new(id)
+                    .origin(ChatOrigin::Received)
+                    .author(ChatAuthor::new("Ben"))
+                    .time("2026-03-02T09:40:00Z")
+                    .now(1_772_445_000.0)
+                    .group_position(position)
+                    .show_text(ui, text);
+            }
+        });
         harness.run_steps(3);
         harness
     };
@@ -1241,26 +1170,24 @@ fn rc_chat_transcript_2_6_grouped_messages() {
 #[test]
 fn rc_chat_transcript_1_7_presentation() {
     let shown = |framed: bool| {
-        let mut harness = Harness::builder()
-            .with_size(vec2(600.0, 400.0))
-            .build_ui(move |ui| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let entries = vec![TranscriptEntry::message(
-                    "m1",
-                    TranscriptMessage::new(ChatOrigin::Received, "Who brings the map?"),
-                )];
-                let mut transcript = ChatTranscript::new("chat", &entries).height(300.0);
-                if framed {
-                    transcript =
-                        transcript.presentation(rusty_components::TranscriptPresentation::Framed);
-                }
-                let _ = transcript.show(ui, |ui, row| {
-                    let _ = ChatMessage::new("m1")
-                        .row(row)
-                        .origin(ChatOrigin::Received)
-                        .show_text(ui, "Who brings the map?");
-                });
+        let mut harness = window(vec2(600.0, 400.0), move |ui| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let entries = vec![TranscriptEntry::message(
+                "m1",
+                TranscriptMessage::new(ChatOrigin::Received, "Who brings the map?"),
+            )];
+            let mut transcript = ChatTranscript::new("chat", &entries).height(300.0);
+            if framed {
+                transcript =
+                    transcript.presentation(rusty_components::TranscriptPresentation::Framed);
+            }
+            let _ = transcript.show(ui, |ui, row| {
+                let _ = ChatMessage::new("m1")
+                    .row(row)
+                    .origin(ChatOrigin::Received)
+                    .show_text(ui, "Who brings the map?");
             });
+        });
         harness.run_steps(3);
         harness
     };
@@ -1277,14 +1204,10 @@ fn rc_chat_transcript_1_7_presentation() {
         "a faint wash"
     );
     let bordered = |harness: &Harness<'_, ()>| {
-        harness.output().shapes.iter().any(|clipped| {
-            if let egui::Shape::Rect(frame) = &clipped.shape {
-                frame.fill == theme.canvas()
-                    && frame.stroke == egui::Stroke::new(1.0, theme.border())
-                    && frame.corner_radius.nw == theme.tokens.radius.round() as u8
-            } else {
-                false
-            }
+        rects(&harness.output().shapes).any(|frame| {
+            frame.fill == theme.canvas()
+                && frame.stroke == egui::Stroke::new(1.0, theme.border())
+                && frame.corner_radius.nw == theme.tokens.radius.round() as u8
         })
     };
     assert!(!bordered(&embedded), "no frame");
@@ -1662,19 +1585,17 @@ fn a_press_stops_the_glide() {
 #[test]
 fn a_messages_footer_reads_its_state() {
     let message = |delivery, deleted| {
-        let mut harness = Harness::builder()
-            .with_size(vec2(600.0, 400.0))
-            .build_ui(move |ui| {
-                let _ = ChatMessage::new("1")
-                    .origin(ChatOrigin::Sent)
-                    .author(ChatAuthor::new("Ana Lopez"))
-                    .quote(ChatQuoteData::new("Ben Okafor", "Noon?"))
-                    .delivery(delivery)
-                    .error(Some("The line is busy."))
-                    .retry(true)
-                    .deleted(deleted)
-                    .show_text(ui, "Hello");
-            });
+        let mut harness = window(vec2(600.0, 400.0), move |ui| {
+            let _ = ChatMessage::new("1")
+                .origin(ChatOrigin::Sent)
+                .author(ChatAuthor::new("Ana Lopez"))
+                .quote(ChatQuoteData::new("Ben Okafor", "Noon?"))
+                .delivery(delivery)
+                .error(Some("The line is busy."))
+                .retry(true)
+                .deleted(deleted)
+                .show_text(ui, "Hello");
+        });
         harness.run_steps(4);
         harness
     };
@@ -1709,34 +1630,32 @@ fn escape_under_the_log_stays_out_of_it() {
     let texts: Vec<String> = (0..2)
         .map(|n| format!("Note {n} {}", "with many words ".repeat(80)))
         .collect();
-    let mut harness = Harness::builder()
-        .with_size(vec2(400.0, 500.0))
-        .build_ui(move |ui| {
-            let entries: Vec<TranscriptEntry> = texts
-                .iter()
-                .enumerate()
-                .map(|(n, text)| {
-                    TranscriptEntry::message(
-                        n.to_string(),
-                        TranscriptMessage::new(ChatOrigin::Received, text.clone()).author("Ben"),
-                    )
-                })
-                .collect();
-            let _ = ChatTranscript::new("chat", &entries)
-                .height(200.0)
-                .show(ui, |ui, row| {
-                    let text = texts.get(row.index).cloned().unwrap_or_default();
-                    let _ = ChatMessage::new(row.index.to_string())
-                        .row(row)
-                        .author(ChatAuthor::new("Ben"))
-                        .show_text(ui, &text);
-                });
-            // In from the edge, as in a composer: inside the messages' own width.
-            ui.horizontal(|ui| {
-                ui.add_space(80.0);
-                let _attach = ui.button("Attach files");
+    let mut harness = window(vec2(400.0, 500.0), move |ui| {
+        let entries: Vec<TranscriptEntry> = texts
+            .iter()
+            .enumerate()
+            .map(|(n, text)| {
+                TranscriptEntry::message(
+                    n.to_string(),
+                    TranscriptMessage::new(ChatOrigin::Received, text.clone()).author("Ben"),
+                )
+            })
+            .collect();
+        let _ = ChatTranscript::new("chat", &entries)
+            .height(200.0)
+            .show(ui, |ui, row| {
+                let text = texts.get(row.index).cloned().unwrap_or_default();
+                let _ = ChatMessage::new(row.index.to_string())
+                    .row(row)
+                    .author(ChatAuthor::new("Ben"))
+                    .show_text(ui, &text);
             });
+        // In from the edge, as in a composer: inside the messages' own width.
+        ui.horizontal(|ui| {
+            ui.add_space(80.0);
+            let _attach = ui.button("Attach files");
         });
+    });
     harness.run_steps(6);
     // Up the log: the last message now runs on under the button.
     harness.event(egui::Event::PointerMoved(egui::pos2(100.0, 100.0)));
@@ -1768,12 +1687,8 @@ fn a_clock_without_a_day_names_the_date() {
 
 /// The bubble of the one message `harness` shows.
 fn bubble_of(harness: &Harness<'_>) -> egui::Rect {
-    let bubble = harness.output().shapes.iter().find_map(|clipped| {
-        if let egui::Shape::Rect(rect) = &clipped.shape {
-            (rect.stroke.width > 0.0 && rect.rect.height() > 20.0).then_some(rect.rect)
-        } else {
-            None
-        }
+    let bubble = rects(&harness.output().shapes).find_map(|rect| {
+        (rect.stroke.width > 0.0 && rect.rect.height() > 20.0).then_some(rect.rect)
     });
     bubble.unwrap_or_else(|| panic!("no bubble"))
 }
@@ -1783,18 +1698,16 @@ fn bubble_of(harness: &Harness<'_>) -> egui::Rect {
 #[test]
 fn a_markdown_bubble_fits_its_text() {
     let shown = |origin: ChatOrigin, text: &'static str, markdown: bool| {
-        let mut harness = Harness::builder()
-            .with_size(vec2(700.0, 400.0))
-            .build_ui(move |ui| {
-                let message = ChatMessage::new("m").origin(origin);
-                let _ = if markdown {
-                    message.show(ui, |ui| {
-                        rusty_components::Markdown::new("text", text).show(ui);
-                    })
-                } else {
-                    message.show_text(ui, text)
-                };
-            });
+        let mut harness = window(vec2(700.0, 400.0), move |ui| {
+            let message = ChatMessage::new("m").origin(origin);
+            let _ = if markdown {
+                message.show(ui, |ui| {
+                    rusty_components::Markdown::new("text", text).show(ui);
+                })
+            } else {
+                message.show_text(ui, text)
+            };
+        });
         harness.run_steps(6);
         bubble_of(&harness)
     };
@@ -1836,44 +1749,41 @@ fn holding() -> Harness<'static, Held> {
     use rusty_components::{
         ChatToolCall, SelectField, TextField, ToolApproval, ToolCallData, ToolCallStatus,
     };
-    let mut harness = Harness::builder()
-        .with_size(vec2(700.0, 600.0))
-        .build_ui_state(
-            |ui, held: &mut Held| {
-                let message = TranscriptMessage::new(ChatOrigin::Received, "hello");
-                let entries = [TranscriptEntry::message("m1", message)];
-                let shown =
-                    ChatTranscript::new("chat", &entries)
-                        .height(560.0)
-                        .show(ui, |ui, row| {
-                            let _ = ChatMessage::new("m1").row(row).show(ui, |ui| {
-                                let _ = TextField::new("Name", &mut held.text).show(ui);
-                                let _ = SelectField::single("Tree", &mut held.picked)
-                                    .options(super::support::fruits())
-                                    .show(ui);
-                                let call = ToolCallData {
-                                    status: ToolCallStatus::ApprovalRequested,
-                                    approval: Some(ToolApproval::default()),
-                                    ..ToolCallData::new("c1", "read_file")
-                                };
-                                let room =
-                                    egui::Rect::from_min_size(ui.cursor().min, vec2(450.0, 160.0));
-                                let room = egui::UiBuilder::new().max_rect(room);
-                                ui.scope_builder(room, |ui| {
-                                    ChatToolCall::new(&call)
-                                        .approvable(true)
-                                        .deniable(true)
-                                        .show(ui)
-                                });
-                            });
+    let mut harness = window_of(
+        vec2(700.0, 600.0),
+        Held {
+            text: "old".to_owned(),
+            ..Held::default()
+        },
+        |ui, held| {
+            let message = TranscriptMessage::new(ChatOrigin::Received, "hello");
+            let entries = [TranscriptEntry::message("m1", message)];
+            let shown = ChatTranscript::new("chat", &entries)
+                .height(560.0)
+                .show(ui, |ui, row| {
+                    let _ = ChatMessage::new("m1").row(row).show(ui, |ui| {
+                        let _ = TextField::new("Name", &mut held.text).show(ui);
+                        let _ = SelectField::single("Tree", &mut held.picked)
+                            .options(super::support::fruits())
+                            .show(ui);
+                        let call = ToolCallData {
+                            status: ToolCallStatus::ApprovalRequested,
+                            approval: Some(ToolApproval::default()),
+                            ..ToolCallData::new("c1", "read_file")
+                        };
+                        let room = egui::Rect::from_min_size(ui.cursor().min, vec2(450.0, 160.0));
+                        let room = egui::UiBuilder::new().max_rect(room);
+                        ui.scope_builder(room, |ui| {
+                            ChatToolCall::new(&call)
+                                .approvable(true)
+                                .deniable(true)
+                                .show(ui)
                         });
-                held.escapes += usize::from(shown.escaped);
-            },
-            Held {
-                text: "old".to_owned(),
-                ..Held::default()
-            },
-        );
+                    });
+                });
+            held.escapes += usize::from(shown.escaped);
+        },
+    );
     harness.run_steps(6);
     harness
 }
@@ -1927,23 +1837,18 @@ fn reacted(harness: &Harness<'_, usize>) -> (egui::Rect, Vec<egui::Rect>) {
 }
 
 fn reacting(origin: ChatOrigin, count: usize) -> Harness<'static, usize> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(620.0, 300.0))
-        .build_ui_state(
-            move |ui, count: &mut usize| {
-                let shown = *count;
-                let message = ChatMessage::new("m").origin(origin).reactions(move |ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    ui.horizontal_wrapped(|ui| {
-                        for name in ["Heart", "Thumb", "Star", "Leaf"].iter().take(shown) {
-                            ui.add(egui::Button::new(*name));
-                        }
-                    });
-                });
-                let _ = message.show_text(ui, "Hi");
-            },
-            count,
-        );
+    let mut harness = window_of(vec2(620.0, 300.0), count, move |ui, count: &mut usize| {
+        let shown = *count;
+        let message = ChatMessage::new("m").origin(origin).reactions(move |ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.horizontal_wrapped(|ui| {
+                for name in ["Heart", "Thumb", "Star", "Leaf"].iter().take(shown) {
+                    ui.add(egui::Button::new(*name));
+                }
+            });
+        });
+        let _ = message.show_text(ui, "Hi");
+    });
     harness.run_steps(6);
     harness
 }
@@ -1978,14 +1883,12 @@ fn reactions_stand_at_their_own_bubble() {
         (row[0].left() - bubble.left()).abs() < 2.0,
         "{bubble:?} {row:?}"
     );
-    let mut wide = Harness::builder()
-        .with_size(vec2(620.0, 300.0))
-        .build_ui(|ui| {
-            let message = ChatMessage::new("m").reactions(|ui| {
-                ui.add(egui::Button::new("Heart"));
-            });
-            let _ = message.show_text(ui, "The two in the afternoon one works for me");
+    let mut wide = window(vec2(620.0, 300.0), |ui| {
+        let message = ChatMessage::new("m").reactions(|ui| {
+            ui.add(egui::Button::new("Heart"));
         });
+        let _ = message.show_text(ui, "The two in the afternoon one works for me");
+    });
     wide.run_steps(6);
     let bubble = bubble_of(&wide);
     let chip = wide.rect_of(Role::Button, "Heart");

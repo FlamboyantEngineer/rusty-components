@@ -44,15 +44,16 @@ impl Default for FieldState {
     fn default() -> Self {
         Self {
             input: [
-                String::new(),
-                "Plain text".to_owned(),
-                "Not valid".to_owned(),
-                "Disabled".to_owned(),
-                "Read only, still selectable".to_owned(),
-                "masked text".to_owned(),
-            ],
-            drafts: ["alpha".to_owned(), "beta".to_owned()],
-            committed: ["alpha".to_owned(), "beta".to_owned()],
+                "",
+                "Plain text",
+                "Not valid",
+                "Disabled",
+                "Read only, still selectable",
+                "masked text",
+            ]
+            .map(str::to_owned),
+            drafts: ["alpha", "beta"].map(str::to_owned),
+            committed: ["alpha", "beta"].map(str::to_owned),
             commits: 0,
             host: String::new(),
             email: "someone@".to_owned(),
@@ -61,7 +62,7 @@ impl Default for FieldState {
             code: "AB".to_owned(),
             note: "A first line\nand a second one.".to_owned(),
             secret: "correct horse".to_owned(),
-            help: ["Orchard road".to_owned(), "Orchard road".to_owned()],
+            help: ["Orchard road", "Orchard road"].map(str::to_owned),
             secret_revealed: false,
             secret_debug: String::new(),
             read_only: "node-07.cluster.example.invalid".to_owned(),
@@ -70,12 +71,7 @@ impl Default for FieldState {
                 "a-very-long-host-name-that-goes-on.and-on.subdomain.region-west.example.invalid"
                     .to_owned(),
             sizes: Default::default(),
-            layouts: [
-                "Ada".to_owned(),
-                "Lovelace".to_owned(),
-                "Analyst".to_owned(),
-                String::new(),
-            ],
+            layouts: ["Ada", "Lovelace", "Analyst", ""].map(str::to_owned),
             amount: "12.5".to_owned(),
             search: String::new(),
             restore: "Original".to_owned(),

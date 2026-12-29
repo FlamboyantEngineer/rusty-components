@@ -191,14 +191,7 @@ fn area(ui: &mut Ui, color: &mut Hsba) -> Response {
         color.saturation = saturation;
     }
     // The area: white to the hue across, to black down (`colorSpace="hsb"`).
-    let hue = Hsba {
-        hue: color.hue,
-        saturation: 100.0,
-        brightness: 100.0,
-        alpha: 1.0,
-    }
-    .to_rgba()
-    .color32();
+    let hue = pure_hue(color.hue);
     let mut mesh = Mesh::default();
     let steps = 16;
     for row in 0..=steps {
@@ -300,14 +293,7 @@ fn slider(ui: &mut Ui, channel: Channel, color: &mut Hsba) -> Response {
     for column in 0..=steps {
         let t = column as f32 / steps as f32;
         let tint = if channel == Channel::Hue {
-            Hsba {
-                hue: f64::from(t) * 360.0,
-                saturation: 100.0,
-                brightness: 100.0,
-                alpha: 1.0,
-            }
-            .to_rgba()
-            .color32()
+            pure_hue(f64::from(t) * 360.0)
         } else {
             opaque.to_rgba().color32().gamma_multiply(t)
         };
@@ -315,25 +301,14 @@ fn slider(ui: &mut Ui, channel: Channel, color: &mut Hsba) -> Response {
         mesh.colored_vertex(pos2(x, rect.top()), tint);
         mesh.colored_vertex(pos2(x, rect.bottom()), tint);
     }
-    for column in 0..steps {
-        let at = column * 2;
-        mesh.add_triangle(at, at + 1, at + 2);
-        mesh.add_triangle(at + 1, at + 3, at + 2);
-    }
+    add_grid(&mut mesh, 1, steps);
     painter.add(mesh);
     let thumb = pos2(
         rect.left() + (value / max) as f32 * rect.width(),
         rect.center().y,
     );
     let thumb_color = if channel == Channel::Hue {
-        Hsba {
-            hue: value,
-            saturation: 100.0,
-            brightness: 100.0,
-            alpha: 1.0,
-        }
-        .to_rgba()
-        .color32()
+        pure_hue(value)
     } else {
         color.to_rgba().color32()
     };
@@ -519,6 +494,17 @@ impl Panel {
 /// Where `at` falls between `start` and `end`, from 0 to 1.
 fn fraction(at: f32, start: f32, end: f32) -> f32 {
     ((at - start) / (end - start)).clamp(0.0, 1.0)
+}
+
+/// The full color of `hue`.
+fn pure_hue(hue: f64) -> Color32 {
+    let full = Hsba {
+        hue,
+        saturation: 100.0,
+        brightness: 100.0,
+        alpha: 1.0,
+    };
+    full.to_rgba().color32()
 }
 
 /// Indexes a mesh of `rows + 1` rows of `columns + 1` vertices into triangles.

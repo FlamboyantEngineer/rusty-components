@@ -11,7 +11,7 @@ use rusty_components::{
     CardPlacement, stack_annotation_cards,
 };
 
-use super::support::{Drive as _, press_at};
+use super::support::{Drive as _, press_at, window_of};
 
 const TEXT: &str = "Alpha beta gamma delta epsilon zeta eta theta.";
 
@@ -50,67 +50,65 @@ fn review() -> Review {
 }
 
 fn layer(review: Review) -> Harness<'static, Review> {
-    Harness::builder()
-        .with_size(egui::vec2(700.0, 500.0))
-        .build_ui_state(
-            |ui, review: &mut Review| {
-                if review.away {
-                    return;
-                }
-                let margin = AnnotationMargin::new()
-                    .presentation(review.presentation)
-                    .open(&mut review.open)
-                    .clears_current_on_blur(review.clears);
-                let response = AnnotationLayer::new("review", &review.annotations)
-                    .current(&mut review.current)
-                    .show_with_margin(
-                        ui,
-                        margin,
-                        |ui, targets| {
-                            let galley = ui.painter().layout(
-                                TEXT.to_owned(),
-                                egui::FontId::proportional(14.0),
-                                ui.visuals().text_color(),
-                                120.0,
+    window_of(
+        egui::vec2(700.0, 500.0),
+        review,
+        |ui, review: &mut Review| {
+            if review.away {
+                return;
+            }
+            let margin = AnnotationMargin::new()
+                .presentation(review.presentation)
+                .open(&mut review.open)
+                .clears_current_on_blur(review.clears);
+            let response = AnnotationLayer::new("review", &review.annotations)
+                .current(&mut review.current)
+                .show_with_margin(
+                    ui,
+                    margin,
+                    |ui, targets| {
+                        let galley = ui.painter().layout(
+                            TEXT.to_owned(),
+                            egui::FontId::proportional(14.0),
+                            ui.visuals().text_color(),
+                            120.0,
+                        );
+                        let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
+                        for word in ["gamma", "theta"] {
+                            let start = TEXT.find(word).unwrap_or(0);
+                            targets.mark_text(
+                                ui,
+                                word,
+                                rect.min,
+                                &galley,
+                                start..start + word.len(),
                             );
-                            let (rect, _) =
-                                ui.allocate_exact_size(galley.size(), egui::Sense::hover());
-                            for word in ["gamma", "theta"] {
-                                let start = TEXT.find(word).unwrap_or(0);
-                                targets.mark_text(
-                                    ui,
-                                    word,
-                                    rect.min,
-                                    &galley,
-                                    start..start + word.len(),
-                                );
-                            }
-                            ui.painter()
-                                .galley(rect.min, galley, ui.visuals().text_color());
-                            ui.add_space(200.0);
-                        },
-                        |ui, annotation, state| {
-                            ui.label(format!(
-                                "Note {}{}",
-                                annotation.id,
-                                if state.orphaned { " (orphaned)" } else { "" }
-                            ));
-                            let _reply = ui.button(format!("Reply {}", annotation.id));
-                        },
-                    );
-                review.tops = response
-                    .anchors
-                    .iter()
-                    .map(|anchor| (anchor.annotation.id.clone(), anchor.top))
-                    .collect();
-                review.marks = response
-                    .anchors
-                    .iter()
-                    .map(|anchor| anchor.rects.len())
-                    .sum();
-            },
-            review,
-        )
+                        }
+                        ui.painter()
+                            .galley(rect.min, galley, ui.visuals().text_color());
+                        ui.add_space(200.0);
+                    },
+                    |ui, annotation, state| {
+                        ui.label(format!(
+                            "Note {}{}",
+                            annotation.id,
+                            if state.orphaned { " (orphaned)" } else { "" }
+                        ));
+                        let _reply = ui.button(format!("Reply {}", annotation.id));
+                    },
+                );
+            review.tops = response
+                .anchors
+                .iter()
+                .map(|anchor| (anchor.annotation.id.clone(), anchor.top))
+                .collect();
+            review.marks = response
+                .anchors
+                .iter()
+                .map(|anchor| anchor.rects.len())
+                .sum();
+        },
+    )
 }
 
 fn click_at(harness: &mut Harness<'_, Review>, at: Pos2) {
@@ -343,43 +341,42 @@ fn rc_annotation_layer_2_5_markers_toggle_cards_and_escape_closes_back_to_the_ma
 
 #[test]
 fn rc_annotation_layer_1_5_an_anchor_clipped_out_of_view_draws_no_mark_but_keeps_its_card() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(700.0, 300.0))
-        .build_ui_state(
-            |ui, review: &mut Review| {
-                let response = AnnotationLayer::new("clipped", &review.annotations)
-                    .current(&mut review.current)
-                    .show_with_margin(
-                        ui,
-                        AnnotationMargin::new(),
-                        |ui, targets| {
-                            egui::ScrollArea::vertical()
-                                .max_height(60.0)
-                                .show(ui, |ui| {
-                                    ui.add_space(200.0);
-                                    let response = ui.label("hidden words");
-                                    targets.mark(ui, "hidden", response.rect);
-                                });
-                        },
-                        |ui, annotation, state| {
-                            let _reply = ui.button(format!(
-                                "Note {}{}",
-                                annotation.id,
-                                if state.orphaned { " (orphaned)" } else { "" }
-                            ));
-                        },
-                    );
-                review.marks = response
-                    .anchors
-                    .iter()
-                    .map(|anchor| anchor.rects.len())
-                    .sum();
-            },
-            Review {
-                annotations: vec![Annotation::target("h", "hidden")],
-                ..review()
-            },
-        );
+    let mut harness = window_of(
+        egui::vec2(700.0, 300.0),
+        Review {
+            annotations: vec![Annotation::target("h", "hidden")],
+            ..review()
+        },
+        |ui, review| {
+            let response = AnnotationLayer::new("clipped", &review.annotations)
+                .current(&mut review.current)
+                .show_with_margin(
+                    ui,
+                    AnnotationMargin::new(),
+                    |ui, targets| {
+                        egui::ScrollArea::vertical()
+                            .max_height(60.0)
+                            .show(ui, |ui| {
+                                ui.add_space(200.0);
+                                let response = ui.label("hidden words");
+                                targets.mark(ui, "hidden", response.rect);
+                            });
+                    },
+                    |ui, annotation, state| {
+                        let _reply = ui.button(format!(
+                            "Note {}{}",
+                            annotation.id,
+                            if state.orphaned { " (orphaned)" } else { "" }
+                        ));
+                    },
+                );
+            review.marks = response
+                .anchors
+                .iter()
+                .map(|anchor| anchor.rects.len())
+                .sum();
+        },
+    );
     harness.run();
     assert_eq!(harness.state().marks, 0);
     assert!(harness.shows_label("Note h"));
@@ -387,41 +384,40 @@ fn rc_annotation_layer_1_5_an_anchor_clipped_out_of_view_draws_no_mark_but_keeps
 
 /// Six annotations 60 apart in a layer that scrolls in an area 200 tall, with a button under it.
 fn scrolled(presentation: AnnotationPresentation) -> Harness<'static, Review> {
-    Harness::builder()
-        .with_size(vec2(700.0, 500.0))
-        .build_ui_state(
-            |ui, review: &mut Review| {
-                egui::ScrollArea::vertical()
-                    .max_height(200.0)
-                    .auto_shrink(false)
-                    .show(ui, |ui| {
-                        AnnotationLayer::new("scrolled", &review.annotations)
-                            .current(&mut review.current)
-                            .show_with_margin(
-                                ui,
-                                AnnotationMargin::new().presentation(review.presentation),
-                                |ui, _| ui.allocate_space(vec2(300.0, 600.0)),
-                                |ui, annotation, _| {
-                                    ui.label(format!("Note {}", annotation.id));
-                                },
-                            );
-                    });
-                let _ = ui.add_sized(vec2(650.0, 200.0), egui::Button::new("Send"));
-            },
-            Review {
-                annotations: (0..6)
-                    .map(|index| {
-                        let top = 60.0 * index as f32;
-                        Annotation::rects(
-                            format!("a{index}"),
-                            [Rect::from_min_size(pos2(0.0, top), vec2(200.0, 20.0))],
-                        )
-                    })
-                    .collect(),
-                presentation,
-                ..review()
-            },
-        )
+    window_of(
+        vec2(700.0, 500.0),
+        Review {
+            annotations: (0..6)
+                .map(|index| {
+                    let top = 60.0 * index as f32;
+                    Annotation::rects(
+                        format!("a{index}"),
+                        [Rect::from_min_size(pos2(0.0, top), vec2(200.0, 20.0))],
+                    )
+                })
+                .collect(),
+            presentation,
+            ..review()
+        },
+        |ui, review| {
+            egui::ScrollArea::vertical()
+                .max_height(200.0)
+                .auto_shrink(false)
+                .show(ui, |ui| {
+                    AnnotationLayer::new("scrolled", &review.annotations)
+                        .current(&mut review.current)
+                        .show_with_margin(
+                            ui,
+                            AnnotationMargin::new().presentation(review.presentation),
+                            |ui, _| ui.allocate_space(vec2(300.0, 600.0)),
+                            |ui, annotation, _| {
+                                ui.label(format!("Note {}", annotation.id));
+                            },
+                        );
+                });
+            let _ = ui.add_sized(vec2(650.0, 200.0), egui::Button::new("Send"));
+        },
+    )
 }
 
 #[test]
@@ -534,72 +530,70 @@ fn plain(plain: Plain) -> Harness<'static, Plain> {
         Annotation::target("c", "theta"),
         Annotation::unanchored("lost"),
     ];
-    Harness::builder()
-        .with_size(egui::vec2(800.0, 900.0))
-        .build_ui_state(
-            move |ui, plain: &mut Plain| {
-                let offset_b = plain.offset_b;
-                let presentation = if plain.icons {
-                    AnnotationPresentation::Icons
-                } else {
-                    AnnotationPresentation::Cards
-                };
-                let (before, content) = (plain.before, plain.content);
-                let mut content_width = 0.0;
-                let margin = AnnotationMargin::new()
-                    .presentation(presentation)
-                    .open(&mut plain.open)
-                    .inline_offset(
-                        move |annotation| {
-                            if annotation.id == "b" { offset_b } else { None }
-                        },
-                    );
-                let scope = ui.scope(|ui| {
-                    AnnotationLayer::new("plain", &annotations).show_with_margin(
-                        ui,
-                        margin,
-                        |ui, targets| {
-                            content_width = ui.available_width();
-                            ui.add_space(before);
-                            let galley = ui.painter().layout(
-                                TEXT.to_owned(),
-                                egui::FontId::proportional(14.0),
-                                ui.visuals().text_color(),
-                                120.0,
+    window_of(
+        egui::vec2(800.0, 900.0),
+        plain,
+        move |ui, plain: &mut Plain| {
+            let offset_b = plain.offset_b;
+            let presentation = if plain.icons {
+                AnnotationPresentation::Icons
+            } else {
+                AnnotationPresentation::Cards
+            };
+            let (before, content) = (plain.before, plain.content);
+            let mut content_width = 0.0;
+            let margin = AnnotationMargin::new()
+                .presentation(presentation)
+                .open(&mut plain.open)
+                .inline_offset(
+                    move |annotation| {
+                        if annotation.id == "b" { offset_b } else { None }
+                    },
+                );
+            let scope = ui.scope(|ui| {
+                AnnotationLayer::new("plain", &annotations).show_with_margin(
+                    ui,
+                    margin,
+                    |ui, targets| {
+                        content_width = ui.available_width();
+                        ui.add_space(before);
+                        let galley = ui.painter().layout(
+                            TEXT.to_owned(),
+                            egui::FontId::proportional(14.0),
+                            ui.visuals().text_color(),
+                            120.0,
+                        );
+                        let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
+                        for word in ["gamma", "theta"] {
+                            let start = TEXT.find(word).unwrap_or(0);
+                            targets.mark_text(
+                                ui,
+                                word,
+                                rect.min,
+                                &galley,
+                                start..start + word.len(),
                             );
-                            let (rect, _) =
-                                ui.allocate_exact_size(galley.size(), egui::Sense::hover());
-                            for word in ["gamma", "theta"] {
-                                let start = TEXT.find(word).unwrap_or(0);
-                                targets.mark_text(
-                                    ui,
-                                    word,
-                                    rect.min,
-                                    &galley,
-                                    start..start + word.len(),
-                                );
-                            }
-                            ui.painter()
-                                .galley(rect.min, galley, ui.visuals().text_color());
-                            ui.add_space(content);
-                        },
-                        |ui, annotation, _| {
-                            ui.label(format!("Note {}", annotation.id));
-                            let _reply = ui.button(format!("Reply {}", annotation.id));
-                        },
-                    )
-                });
-                plain.layer = scope.response.rect;
-                plain.content_width = content_width;
-                plain.tops = scope
-                    .inner
-                    .anchors
-                    .iter()
-                    .map(|anchor| (anchor.annotation.id.clone(), anchor.top))
-                    .collect();
-            },
-            plain,
-        )
+                        }
+                        ui.painter()
+                            .galley(rect.min, galley, ui.visuals().text_color());
+                        ui.add_space(content);
+                    },
+                    |ui, annotation, _| {
+                        ui.label(format!("Note {}", annotation.id));
+                        let _reply = ui.button(format!("Reply {}", annotation.id));
+                    },
+                )
+            });
+            plain.layer = scope.response.rect;
+            plain.content_width = content_width;
+            plain.tops = scope
+                .inner
+                .anchors
+                .iter()
+                .map(|anchor| (anchor.annotation.id.clone(), anchor.top))
+                .collect();
+        },
+    )
 }
 
 #[test]

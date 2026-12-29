@@ -13,7 +13,8 @@ use rusty_components::{
     PivotTable, PivotTableState, PivotValue, SortDirection,
 };
 
-use super::support::{Drive as _, wheel_event};
+use super::drawing::texts;
+use super::support::{Drive as _, rows_down, wheel_event, window_of};
 
 struct Sale {
     region: &'static str,
@@ -89,42 +90,25 @@ fn desk(layout: PivotLayout) -> Desk {
 }
 
 fn pivot_table(desk: Desk) -> Harness<'static, Desk> {
-    Harness::builder()
-        .with_size(egui::vec2(900.0, 900.0))
-        .build_ui_state(
-            |ui, desk: &mut Desk| {
-                let fields = [
-                    PivotField::new("region", "Region"),
-                    PivotField::new("fruit", "Fruit"),
-                    PivotField::new("year", "Year").format_key(|key| match key {
-                        PivotKey::Number(year) => format!("Year {year}"),
-                        PivotKey::Text(_) | PivotKey::Bool(_) | PivotKey::Empty => String::new(),
-                    }),
-                    PivotField::new("boxes", "Boxes"),
-                    PivotField::new("price", "Price").format(|price| format!("€{price:.2}")),
-                ];
-                let response = PivotTable::new("Sales", &desk.records, &fields, read)
-                    .loading(desk.loading)
-                    .field_chooser(desk.chooser)
-                    .show(ui, &mut desk.state);
-                desk.sort_changes += usize::from(response.sort_changed);
-                desk.layout_changes += usize::from(response.layout_changed);
-                desk.expanded_changes += usize::from(response.expanded_changed);
-            },
-            desk,
-        )
-}
-
-fn row_order(harness: &Harness<'_, Desk>, names: &[&str]) -> Vec<String> {
-    let mut found: Vec<(f32, String)> = names
-        .iter()
-        .filter_map(|name| {
-            let node = harness.query_by_role_and_label(Role::Row, name)?;
-            Some((node.rect().min.y, (*name).to_owned()))
-        })
-        .collect();
-    found.sort_by(|a, b| a.0.total_cmp(&b.0));
-    found.into_iter().map(|(_, name)| name).collect()
+    window_of(egui::vec2(900.0, 900.0), desk, |ui, desk: &mut Desk| {
+        let fields = [
+            PivotField::new("region", "Region"),
+            PivotField::new("fruit", "Fruit"),
+            PivotField::new("year", "Year").format_key(|key| match key {
+                PivotKey::Number(year) => format!("Year {year}"),
+                PivotKey::Text(_) | PivotKey::Bool(_) | PivotKey::Empty => String::new(),
+            }),
+            PivotField::new("boxes", "Boxes"),
+            PivotField::new("price", "Price").format(|price| format!("€{price:.2}")),
+        ];
+        let response = PivotTable::new("Sales", &desk.records, &fields, read)
+            .loading(desk.loading)
+            .field_chooser(desk.chooser)
+            .show(ui, &mut desk.state);
+        desk.sort_changes += usize::from(response.sort_changed);
+        desk.layout_changes += usize::from(response.layout_changed);
+        desk.expanded_changes += usize::from(response.expanded_changed);
+    })
 }
 
 fn has_cell(harness: &Harness<'_, Desk>, label: &str) -> bool {
@@ -144,7 +128,7 @@ fn rows_columns_and_totals_read_their_aggregates() {
         harness.get_by_role_and_label(Role::ColumnHeader, header);
     }
     assert_eq!(
-        row_order(&harness, &["(empty)", "North", "South"]),
+        rows_down(&harness, &["(empty)", "North", "South"]),
         ["North", "South", "(empty)"]
     );
     harness.get_by_role_and_label(Role::RowHeader, "North");
@@ -180,10 +164,10 @@ fn outer_groups_expand_into_their_inner_groups() {
     let mut harness = pivot_table(desk(layout(&["region", "fruit"], &[], vec![boxes()])));
     harness.run();
     harness.get_by_role_and_label(Role::TreeGrid, "Sales");
-    assert_eq!(row_order(&harness, &["North", "Apple", "Pear"]), ["North"]);
+    assert_eq!(rows_down(&harness, &["North", "Apple", "Pear"]), ["North"]);
     harness.click(Role::Button, "Expand North").run();
     assert_eq!(
-        row_order(&harness, &["North", "Apple", "Pear", "South"]),
+        rows_down(&harness, &["North", "Apple", "Pear", "South"]),
         ["North", "Apple", "Pear", "South"]
     );
     assert!(harness.state().state.expanded.contains("[\"North\"]"));
@@ -209,7 +193,7 @@ fn header_presses_sort_in_pivot_terms() {
     assert_eq!(harness.state().sort_changes, 1);
     // South has no 2025 boxes... in 2026: (empty) 7, North 32, South 54.
     assert_eq!(
-        row_order(&harness, &["(empty)", "North", "South"]),
+        rows_down(&harness, &["(empty)", "North", "South"]),
         ["(empty)", "North", "South"]
     );
     for _ in 0..2 {
@@ -223,7 +207,7 @@ fn header_presses_sort_in_pivot_terms() {
         })
     );
     assert_eq!(
-        row_order(&harness, &["(empty)", "North", "South"]),
+        rows_down(&harness, &["(empty)", "North", "South"]),
         ["(empty)", "South", "North"]
     );
 }
@@ -255,7 +239,7 @@ fn a_sort_leaves_with_its_column_and_waits_for_one_not_drawn_yet() {
     harness.run();
     assert_eq!(harness.state().state.sort, Some(waiting));
     assert_eq!(
-        row_order(&harness, &["(empty)", "North", "South"])[0],
+        rows_down(&harness, &["(empty)", "North", "South"])[0],
         "North"
     );
     // The column leaves: so does its sort, reported once; loading keeps it meanwhile.
@@ -348,27 +332,26 @@ fn a_revision_keeps_the_pivot_until_the_records_or_layout_change() {
     let reads = Rc::new(std::cell::Cell::new(0_usize));
     let counted = Rc::clone(&reads);
     let state = PivotTableState::new(layout(&["region"], &[], vec![boxes()]));
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(900.0, 600.0))
-        .build_ui_state(
-            move |ui, (state, revision): &mut (PivotTableState, u64)| {
-                let records = sales();
-                let fields = [
-                    PivotField::new("region", "Region"),
-                    PivotField::new("year", "Year"),
-                    PivotField::new("boxes", "Boxes"),
-                ];
-                let counted = Rc::clone(&counted);
-                let read = move |sale: &Sale, field: &str| {
-                    counted.set(counted.get() + 1);
-                    read(sale, field)
-                };
-                let _ = PivotTable::new("Sales", &records, &fields, read)
-                    .revision(*revision)
-                    .show(ui, state);
-            },
-            (state, 1),
-        );
+    let mut harness = window_of(
+        egui::vec2(900.0, 600.0),
+        (state, 1),
+        move |ui, (state, revision): &mut (PivotTableState, u64)| {
+            let records = sales();
+            let fields = [
+                PivotField::new("region", "Region"),
+                PivotField::new("year", "Year"),
+                PivotField::new("boxes", "Boxes"),
+            ];
+            let counted = Rc::clone(&counted);
+            let read = move |sale: &Sale, field: &str| {
+                counted.set(counted.get() + 1);
+                read(sale, field)
+            };
+            let _ = PivotTable::new("Sales", &records, &fields, read)
+                .revision(*revision)
+                .show(ui, state);
+        },
+    );
     harness.run();
     assert!(harness.shows(Role::Row, "North"));
     // An idle pass reads no record.
@@ -410,15 +393,15 @@ fn two_values_over_one_field_sort_apart() {
     };
     let names = ["North", "South", "(empty)"];
     press(&mut harness, "Count of Boxes");
-    assert_eq!(row_order(&harness, &names), ["(empty)", "South", "North"]);
+    assert_eq!(rows_down(&harness, &names), ["(empty)", "South", "North"]);
     press(&mut harness, "Count of Boxes");
-    assert_eq!(row_order(&harness, &names), ["North", "South", "(empty)"]);
+    assert_eq!(rows_down(&harness, &names), ["North", "South", "(empty)"]);
     press(&mut harness, "Count of Boxes");
     assert_eq!(harness.state().state.sort, None);
     // The first value over a field keeps the field as its name.
     press(&mut harness, "Sum of Boxes");
     press(&mut harness, "Sum of Boxes");
-    assert_eq!(row_order(&harness, &names), ["South", "North", "(empty)"]);
+    assert_eq!(rows_down(&harness, &names), ["South", "North", "(empty)"]);
     assert_eq!(
         harness.state().state.sort,
         Some(PivotSort {
@@ -449,22 +432,21 @@ fn passing(
     records: Vec<Sale>,
     build: fn(PivotTable<'_, Sale>) -> PivotTable<'_, Sale>,
 ) -> Harness<'static, Desk> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(700.0, 2400.0))
-        .build_ui_state(
-            move |ui, desk: &mut Desk| {
-                let fields = [
-                    PivotField::new("region", "Region"),
-                    PivotField::new("boxes", "Boxes"),
-                ];
-                let _ = build(PivotTable::new("Sales", &desk.records, &fields, read))
-                    .show(ui, &mut desk.state);
-            },
-            Desk {
-                records,
-                ..desk(layout(&["region"], &[], vec![boxes()]))
-            },
-        );
+    let mut harness = window_of(
+        egui::vec2(700.0, 2400.0),
+        Desk {
+            records,
+            ..desk(layout(&["region"], &[], vec![boxes()]))
+        },
+        move |ui, desk| {
+            let fields = [
+                PivotField::new("region", "Region"),
+                PivotField::new("boxes", "Boxes"),
+            ];
+            let _ = build(PivotTable::new("Sales", &desk.records, &fields, read))
+                .show(ui, &mut desk.state);
+        },
+    );
     harness.run_steps(3);
     harness
 }
@@ -544,30 +526,26 @@ fn the_pivot_reads_as_a_tree_grid() {
 #[test]
 fn a_new_format_reaches_the_total_under_the_same_revision() {
     let records = sales();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(900.0, 900.0))
-        .build_ui_state(
-            move |ui, (unit, state): &mut (&'static str, PivotTableState)| {
-                let unit = *unit;
-                let fields = [
-                    PivotField::new("region", "Region"),
-                    PivotField::new("boxes", "Boxes")
-                        .format(move |boxes| format!("{unit} {boxes}")),
-                ];
-                let _ = PivotTable::new("Sales", &records, &fields, read)
-                    .revision(1)
-                    .show(ui, state);
-            },
-            (
-                "crates",
-                PivotTableState::new(layout(&["region"], &[], vec![boxes()])),
-            ),
-        );
+    let mut harness = window_of(
+        egui::vec2(900.0, 900.0),
+        (
+            "crates",
+            PivotTableState::new(layout(&["region"], &[], vec![boxes()])),
+        ),
+        move |ui, (unit, state): &mut (&'static str, PivotTableState)| {
+            let unit = *unit;
+            let fields = [
+                PivotField::new("region", "Region"),
+                PivotField::new("boxes", "Boxes").format(move |boxes| format!("{unit} {boxes}")),
+            ];
+            let _ = PivotTable::new("Sales", &records, &fields, read)
+                .revision(1)
+                .show(ui, state);
+        },
+    );
     harness.run();
     let drawn = |harness: &Harness<'_, _>, text: &str| {
-        harness.output().shapes.iter().any(
-            |shape| matches!(&shape.shape, egui::Shape::Text(drawn) if drawn.galley.text() == text),
-        )
+        texts(&harness.output().shapes).any(|drawn| drawn.galley.text() == text)
     };
     assert!(drawn(&harness, "crates 97") && drawn(&harness, "crates 167"));
     harness.state_mut().0 = "pallets";

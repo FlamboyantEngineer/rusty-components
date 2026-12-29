@@ -8,7 +8,8 @@ use egui_kittest::{
 };
 use rusty_components::{PeoplePicker, PickerPerson};
 
-use super::support::{Drive as _, names_of};
+use super::drawing::rects;
+use super::support::{Drive as _, names_of, page_of};
 
 fn directory() -> Vec<PickerPerson> {
     vec![
@@ -33,8 +34,14 @@ struct State {
 }
 
 fn picker(multiple: bool, one: Option<&str>, many: &[&str]) -> Harness<'static, State> {
-    Harness::new_ui_state(
-        |ui, state: &mut State| {
+    page_of(
+        State {
+            one: one.map(str::to_owned),
+            many: many.iter().map(|id| (*id).to_owned()).collect(),
+            multiple,
+            ..State::default()
+        },
+        |ui, state| {
             let me = directory()[0].clone();
             let recent = [directory()[2].clone(), directory()[4].clone(), me.clone()];
             let picker = if state.multiple {
@@ -56,12 +63,6 @@ fn picker(multiple: bool, one: Option<&str>, many: &[&str]) -> Harness<'static, 
                     .collect();
                 state.asked.push(response.query);
             }
-        },
-        State {
-            one: one.map(str::to_owned),
-            many: many.iter().map(|id| (*id).to_owned()).collect(),
-            multiple,
-            ..State::default()
         },
     )
 }
@@ -184,20 +185,11 @@ fn avatar_under(harness: &Harness<'_, State>, initials: &str) -> f32 {
     let at = crate::drawing::painted_text(harness, initials)
         .rect
         .center();
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape
-                && rect.rect.contains(at)
-                && (rect.rect.width() - rect.rect.height()).abs() < 0.01
-            {
-                Some(rect.rect.width())
-            } else {
-                None
-            }
+    rects(&harness.output().shapes)
+        .filter(|rect| {
+            rect.rect.contains(at) && (rect.rect.width() - rect.rect.height()).abs() < 0.01
         })
+        .map(|rect| rect.rect.width())
         .fold(f32::INFINITY, f32::min)
 }
 
@@ -210,15 +202,12 @@ fn options_show_avatar_name_and_description() {
         (rusty_components::Size::Md, 24.0),
         (rusty_components::Size::Lg, 32.0),
     ] {
-        let mut harness = Harness::new_ui_state(
-            move |ui, state: &mut State| {
-                let _shown = PeoplePicker::single("People", &mut state.one)
-                    .size(size)
-                    .recent(directory())
-                    .show(ui);
-            },
-            State::default(),
-        );
+        let mut harness = page_of(State::default(), move |ui, state| {
+            let _shown = PeoplePicker::single("People", &mut state.one)
+                .size(size)
+                .recent(directory())
+                .show(ui);
+        });
         open(&mut harness);
         harness.get_by_role_and_label(Role::ListBoxOption, "Ben Ortiz Design");
         crate::drawing::painted_text(&harness, "Ben Ortiz");
@@ -293,14 +282,14 @@ fn groups_draw_their_glyph_and_italic_name() {
 // RC-PEOPLE-PICKER-3.6: the copy of a person a search returned names them everywhere.
 #[test]
 fn a_searched_person_shows_the_newest_name() {
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        (vec!["u3".to_owned()], Vec::new()),
         |ui, (chosen, results): &mut (Vec<String>, Vec<PickerPerson>)| {
             let _ = PeoplePicker::multiple("People", chosen)
                 .known_people([PickerPerson::new("u3", "Old name")])
                 .results(results.clone())
                 .show(ui);
         },
-        (vec!["u3".to_owned()], Vec::new()),
     );
     harness.run();
     assert!(harness.query_all_by_label_contains("Old name").count() > 0);
@@ -316,21 +305,18 @@ fn a_searched_person_shows_the_newest_name() {
 // one, is one line tall; a blank reason leaves a disabled person their description.
 #[test]
 fn a_person_without_a_description_is_one_line_tall() {
-    let mut harness = Harness::new_ui_state(
-        |ui, chosen: &mut Option<String>| {
-            PeoplePicker::single("Owner", chosen)
-                .recent([
-                    PickerPerson::new("u1", "Ada Park").description("Design"),
-                    PickerPerson::new("u2", "Ben Ortiz"),
-                    PickerPerson::new("u3", "Chloe Ng").description(" "),
-                    PickerPerson::new("u4", "Dev Raman")
-                        .description("Support")
-                        .disabled(true, Some("")),
-                ])
-                .show(ui);
-        },
-        None,
-    );
+    let mut harness = page_of(None, |ui, chosen: &mut Option<String>| {
+        PeoplePicker::single("Owner", chosen)
+            .recent([
+                PickerPerson::new("u1", "Ada Park").description("Design"),
+                PickerPerson::new("u2", "Ben Ortiz"),
+                PickerPerson::new("u3", "Chloe Ng").description(" "),
+                PickerPerson::new("u4", "Dev Raman")
+                    .description("Support")
+                    .disabled(true, Some("")),
+            ])
+            .show(ui);
+    });
     harness.run();
     harness.click(Role::Button, "Show suggestions").run();
     harness.run();

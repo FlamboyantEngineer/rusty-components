@@ -206,7 +206,7 @@ impl<'a> PinInput<'a> {
         let active = active_cell(edit.value, shape.length);
         for index in 0..shape.length {
             let id = cell_id(group_id, index);
-            if ui.input(|input| input.has_accesskit_action_request(id, accesskit::Action::Focus)) {
+            if crate::common::access::asked_focus(ui, id) {
                 ui.memory_mut(|memory| memory.request_focus(cell_id(group_id, index.min(active))));
             }
         }

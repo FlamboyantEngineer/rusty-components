@@ -246,13 +246,12 @@ impl<'a> StateMachineSequence<'a> {
 
         // A selection whose target was shown and is gone (or disabled, or unnamed) is released
         // once; one not shown yet is left alone (RC-STATE-MACHINE-VIEW-5.3).
-        let state_valid = |key: &Option<String>| {
-            key.as_ref().is_some_and(|key| {
-                self.states
-                    .iter()
-                    .any(|state| &state.id == key && !state.disabled)
-            })
+        let enabled = |key: &str| {
+            self.states
+                .iter()
+                .any(|state| state.id == key && !state.disabled)
         };
+        let state_valid = |key: &Option<String>| key.as_deref().is_some_and(enabled);
         if selected.is_some() && !state_valid(&selected) && memory.selected_shown {
             selected = None;
         }
@@ -299,10 +298,10 @@ impl<'a> StateMachineSequence<'a> {
         // Focus recovery: the focused state removed or disabled hands focus to its nearest
         // surviving neighbour in the previous order, the next first, else the empty note
         // (RC-STATE-MACHINE-VIEW-5.2).
-        let enabled = |key: &str| {
-            self.states
-                .iter()
-                .any(|state| state.id == key && !state.disabled)
+        let first_enabled = || {
+            let mut states = self.states.iter();
+            let state = states.find(|state| !state.disabled)?;
+            Some(state.id.clone())
         };
         if memory.had_focus
             && let Some(lost) = memory.focused.clone()
@@ -310,12 +309,7 @@ impl<'a> StateMachineSequence<'a> {
         {
             let at = memory.order.iter().position(|key| *key == lost);
             let near = at.and_then(|at| crate::fit::nearest(&memory.order, at, |key| enabled(key)));
-            let next = near.cloned().or_else(|| {
-                self.states
-                    .iter()
-                    .find(|state| !state.disabled)
-                    .map(|state| state.id.clone())
-            });
+            let next = near.cloned().or_else(first_enabled);
             memory.focused.clone_from(&next);
             memory.pending.clone_from(&next);
             memory.pending_note = next.is_none() && self.states.is_empty();
@@ -331,12 +325,7 @@ impl<'a> StateMachineSequence<'a> {
         .flatten()
         .find(|key| enabled(key))
         .cloned()
-        .or_else(|| {
-            self.states
-                .iter()
-                .find(|state| !state.disabled)
-                .map(|state| state.id.clone())
-        });
+        .or_else(first_enabled);
 
         let group = egui::UiBuilder::new()
             .id_salt(("state-machine-sequence", id))
@@ -627,13 +616,7 @@ fn state_row(
         let rect = state_rect(pass, index);
         let widget = pass.id.with(("state", &state.id));
         let is_stop = tab_stop == Some(state.id.as_str());
-        let sense = if state.disabled {
-            Sense::hover()
-        } else if is_stop {
-            Sense::click()
-        } else {
-            Sense::CLICK
-        };
+        let sense = crate::common::item_sense(!state.disabled, is_stop);
         let mut response = crate::common::press::once(ui.interact(rect, widget, sense));
         if !state.disabled {
             response = response.on_hover_cursor(CursorIcon::PointingHand);
@@ -1008,23 +991,16 @@ fn empty_note(
         ui.allocate_exact_size(vec2(ui.available_width(), size.y), Sense::click());
     access::widget_info(&response, &|| WidgetInfo::labeled(Role::Note, true, &name));
     if let Some(text) = &sequence.empty_text {
-        access::accesskit_node(ui.ctx(), response.id, &mut |node| {
-            node.set_description(text.clone());
-        });
+        access::describe_node(ui.ctx(), response.id, text);
     }
     if memory.pending_note {
         response.request_focus();
         memory.pending_note = false;
     }
     let corner = rusty_theme::radius(theme.tokens.radius_sm);
-    let mut shapes = Vec::new();
-    crate::field::dashed_frame(
-        &mut shapes,
-        rect,
-        corner,
-        Stroke::new(1.0, theme.border_strong()),
-    );
-    ui.painter().extend(shapes);
+    let stroke = Stroke::new(1.0, theme.border_strong());
+    ui.painter()
+        .extend(crate::field::dashed_frame(rect, corner, stroke));
     ui.painter()
         .galley(rect.min + EMPTY_PADDING, galley, theme.muted());
     if crate::focus_visible(&response) {

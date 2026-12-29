@@ -255,15 +255,28 @@ where
     V: 'static + Clone + Send + Sync,
 {
     let mut found = None;
+    read_slot(ctx, life, (id, TypeId::of::<V>()), key, &mut |value| {
+        found = value.downcast_ref::<V>().cloned();
+    });
+    found
+}
+
+/// Hands `read` the value in the slot at `place` when it was kept under `key`, and marks it as asked for.
+fn read_slot(
+    ctx: &Context,
+    life: Life,
+    place: (Id, TypeId),
+    key: u64,
+    read: &mut dyn FnMut(&(dyn Any + Send + Sync)),
+) {
     slots(ctx, life, &mut |slots, now| {
-        if let Some(slot) = slots.get_mut(&(id, TypeId::of::<V>()))
+        if let Some(slot) = slots.get_mut(&place)
             && slot.key == key
         {
             (slot.viewport, slot.used) = now;
-            found = slot.value.downcast_ref::<V>().cloned();
+            read(&*slot.value);
         }
     });
-    found
 }
 
 fn keep_slot<V>(ctx: &Context, life: Life, id: Id, key: u64, value: V)

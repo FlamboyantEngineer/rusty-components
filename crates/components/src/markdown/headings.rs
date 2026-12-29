@@ -10,10 +10,6 @@ use crate::common::letters::is_mark;
 
 /// The text inline nodes read as: link and emphasis text, code, image alt text.
 pub fn markdown_plain_text(nodes: &[MarkdownInline]) -> String {
-    plain_text(nodes)
-}
-
-pub(super) fn plain_text(nodes: &[MarkdownInline]) -> String {
     let mut text = String::new();
     let mut stack: Vec<std::slice::Iter<'_, MarkdownInline>> = vec![nodes.iter()];
     while let Some(iter) = stack.last_mut() {
@@ -43,7 +39,7 @@ pub(crate) fn document_plain_text(document: &MarkdownDocument) -> String {
         for block in blocks {
             match block {
                 MarkdownBlock::Heading { children, .. } | MarkdownBlock::Paragraph(children) => {
-                    parts.push(plain_text(children));
+                    parts.push(markdown_plain_text(children));
                 }
                 MarkdownBlock::CodeBlock { text, .. } => parts.push(text.clone()),
                 MarkdownBlock::Blockquote(children) => add(children, parts),
@@ -54,7 +50,7 @@ pub(crate) fn document_plain_text(document: &MarkdownDocument) -> String {
                 }
                 MarkdownBlock::Table(table) => {
                     let rows = std::iter::once(&table.header).chain(&table.rows);
-                    parts.extend(rows.flatten().map(|cell| plain_text(cell)));
+                    parts.extend(rows.flatten().map(|cell| markdown_plain_text(cell)));
                 }
                 MarkdownBlock::ThematicBreak => {}
             }
@@ -159,7 +155,7 @@ pub fn list_markdown_headings(
                 children,
             } => headings.push(OutlineHeading::new(
                 format!("{heading_id_prefix}{id}"),
-                plain_text(children),
+                markdown_plain_text(children),
                 *level,
             )),
             MarkdownBlock::Blockquote(children) => stack.push(children.iter()),

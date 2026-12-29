@@ -9,7 +9,8 @@ use rusty_components::{
     DashboardTileAction, DashboardTileMenuEntry, MenuEntry, Politeness,
 };
 
-use super::support::{Drive as _, button_event, drag, primary, right_click};
+use super::drawing::rects;
+use super::support::{Drive as _, button_event, drag, primary, right_click, window_of};
 
 const ANNOUNCER: &str = "dashboard test announcer";
 
@@ -48,61 +49,54 @@ fn desk() -> Desk {
 }
 
 fn grid(desk: Desk) -> Harness<'static, Desk> {
-    Harness::builder()
-        .with_size(egui::vec2(500.0, 400.0))
-        .build_ui_state(
-            |ui, desk: &mut Desk| {
-                let announcer = Announcer::new(ANNOUNCER);
-                let fallback = [item("d", 0, 0, 2, 1)];
-                ui.set_width(desk.width);
-                let names = desk.items.clone();
-                let mut grid = DashboardGrid::new("Overview", &mut desk.layout)
-                    .columns(4)
-                    .row_height(40.0)
-                    .min_column_width(80.0)
-                    .editing(desk.editing)
-                    .announcer(announcer)
-                    .tile(|item| {
-                        DashboardTile::new(format!("Tile {}", item.id.to_uppercase()))
-                            .min_columns(if item.id == "c" { 2 } else { 1 })
-                    })
-                    .tile_menu(vec![
-                        DashboardTileMenuEntry::Builtin(DashboardTileAction::Move),
-                        DashboardTileMenuEntry::Builtin(DashboardTileAction::Remove),
-                        DashboardTileMenuEntry::Entry(MenuEntry::Item(MenuEntry::item(
-                            "pin", "Pin",
-                        ))),
-                    ])
-                    .space_menu(vec![MenuEntry::Item(MenuEntry::item(
-                        "add",
-                        "Add a tile here",
-                    ))]);
-                if let Some(names) = &names {
-                    grid = grid.items(names, &fallback);
-                }
-                let response = grid.show(ui, |ui, item| {
-                    ui.label(format!("Body {}", item.id));
-                });
-                announcer.show(ui);
-                desk.reflowed = response.reflowed;
-                if response.changed {
-                    desk.changes += 1;
-                }
-                if let Some(id) = response.removed {
-                    if let Some(items) = desk.items.as_mut() {
-                        items.retain(|item| item != &id);
-                    }
-                    desk.removed.push(id);
-                }
-                if let Some(action) = response.tile_action {
-                    desk.actions.push((action.action, action.item.id));
-                }
-                if let Some(action) = response.space_action {
-                    desk.space.push(action);
-                }
-            },
-            desk,
-        )
+    window_of(egui::vec2(500.0, 400.0), desk, |ui, desk: &mut Desk| {
+        let announcer = Announcer::new(ANNOUNCER);
+        let fallback = [item("d", 0, 0, 2, 1)];
+        ui.set_width(desk.width);
+        let names = desk.items.clone();
+        let mut grid = DashboardGrid::new("Overview", &mut desk.layout)
+            .columns(4)
+            .row_height(40.0)
+            .min_column_width(80.0)
+            .editing(desk.editing)
+            .announcer(announcer)
+            .tile(|item| {
+                DashboardTile::new(format!("Tile {}", item.id.to_uppercase()))
+                    .min_columns(if item.id == "c" { 2 } else { 1 })
+            })
+            .tile_menu(vec![
+                DashboardTileMenuEntry::Builtin(DashboardTileAction::Move),
+                DashboardTileMenuEntry::Builtin(DashboardTileAction::Remove),
+                DashboardTileMenuEntry::Entry(MenuEntry::Item(MenuEntry::item("pin", "Pin"))),
+            ])
+            .space_menu(vec![MenuEntry::Item(MenuEntry::item(
+                "add",
+                "Add a tile here",
+            ))]);
+        if let Some(names) = &names {
+            grid = grid.items(names, &fallback);
+        }
+        let response = grid.show(ui, |ui, item| {
+            ui.label(format!("Body {}", item.id));
+        });
+        announcer.show(ui);
+        desk.reflowed = response.reflowed;
+        if response.changed {
+            desk.changes += 1;
+        }
+        if let Some(id) = response.removed {
+            if let Some(items) = desk.items.as_mut() {
+                items.retain(|item| item != &id);
+            }
+            desk.removed.push(id);
+        }
+        if let Some(action) = response.tile_action {
+            desk.actions.push((action.action, action.item.id));
+        }
+        if let Some(action) = response.space_action {
+            desk.space.push(action);
+        }
+    })
 }
 
 fn places(harness: &Harness<'_, Desk>) -> Vec<(String, u32, u32, u32, u32)> {
@@ -446,24 +440,19 @@ fn lift(harness: &Harness<'_, Vec<DashboardItem>>, tile: egui::Rect) -> (f32, f3
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let mut shadow = 0.0;
     let mut surface = 0.0;
-    for clipped in &harness.output().shapes {
-        if let egui::Shape::Rect(rect) = &clipped.shape {
-            if rect.blur_width > 0.0 && rect.rect.intersects(tile) {
-                shadow = f32::from(rect.fill.a());
-            } else if rect.rect == tile && rect.blur_width == 0.0 && rect.brush.is_none() {
-                surface = f32::from(rect.fill.a()) / f32::from(theme.surface().a());
-            }
+    for rect in rects(&harness.output().shapes) {
+        if rect.blur_width > 0.0 && rect.rect.intersects(tile) {
+            shadow = f32::from(rect.fill.a());
+        } else if rect.rect == tile && rect.blur_width == 0.0 && rect.brush.is_none() {
+            surface = f32::from(rect.fill.a()) / f32::from(theme.surface().a());
         }
     }
     (shadow, surface)
 }
 
-// RC-DASHBOARD-GRID-2.8: a tile lifts (its shadow and 92% opacity) as a move starts and settles
-// as it ends, over the theme's duration.
-#[test]
-fn a_moving_tile_lifts_and_settles() {
-    let dt = 0.02;
-    let mut harness = Harness::builder()
+/// Two tiles side by side in edit mode, `dt` seconds a frame.
+fn two_tiles(dt: f32) -> Harness<'static, Vec<DashboardItem>> {
+    Harness::builder()
         .with_size(egui::vec2(500.0, 400.0))
         .with_step_dt(dt)
         .build_ui_state(
@@ -480,7 +469,15 @@ fn a_moving_tile_lifts_and_settles() {
                     });
             },
             vec![item("a", 0, 0, 2, 1), item("b", 2, 0, 2, 1)],
-        );
+        )
+}
+
+// RC-DASHBOARD-GRID-2.8: a tile lifts (its shadow and 92% opacity) as a move starts and settles
+// as it ends, over the theme's duration.
+#[test]
+fn a_moving_tile_lifts_and_settles() {
+    let dt = 0.02;
+    let mut harness = two_tiles(dt);
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     harness
         .ctx
@@ -531,23 +528,8 @@ fn a_moving_tile_lifts_and_settles() {
 // RC-DASHBOARD-GRID-2.8: a tile lifts while it is resized, as it does while it moves.
 #[test]
 fn a_resized_tile_lifts_too() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(500.0, 400.0))
-        .build_ui_state(
-            |ui, layout: &mut Vec<DashboardItem>| {
-                ui.set_width(400.0);
-                let _ = DashboardGrid::new("Overview", layout)
-                    .columns(4)
-                    .row_height(40.0)
-                    .min_column_width(80.0)
-                    .editing(true)
-                    .tile(|item| DashboardTile::new(format!("Tile {}", item.id.to_uppercase())))
-                    .show(ui, |ui, item| {
-                        ui.label(format!("Body {}", item.id));
-                    });
-            },
-            vec![item("a", 0, 0, 2, 1), item("b", 2, 0, 2, 1)],
-        );
+    // egui_kittest's own step.
+    let mut harness = two_tiles(0.25);
     harness.run();
     let tile = harness.rect_of(Role::Group, "Tile A");
     assert_eq!(lift(&harness, tile), (0.0, 1.0), "at rest");

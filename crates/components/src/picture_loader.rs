@@ -533,15 +533,7 @@ mod tests {
             matches!(first, Ok(ImagePoll::Pending { .. })),
             "decodes apart"
         );
-        let started = std::time::Instant::now();
-        let mut ready = None;
-        while ready.is_none() && started.elapsed().as_secs() < 30 {
-            std::thread::yield_now();
-            ready = loaded(&ctx, "bytes://dot.png");
-        }
-        let Some(ImagePoll::Ready { image }) = ready else {
-            panic!("the picture never decoded");
-        };
+        let image = wait_for(&ctx, "bytes://dot.png").expect("the picture never decoded");
         assert_eq!(image.resolution(), [4, 4]);
         let held: usize = ctx
             .loaders()
@@ -713,15 +705,7 @@ mod tests {
         assert!(failed(&ctx), "a failure is remembered");
         ctx.forget_image(uri);
         ctx.include_bytes(uri, encode(&sample(3, 3), ImageFormat::Png));
-        let started = std::time::Instant::now();
-        let mut ready = None;
-        while ready.is_none() && started.elapsed().as_secs() < 30 {
-            std::thread::yield_now();
-            ready = loaded(&ctx, uri);
-        }
-        let Some(ImagePoll::Ready { image }) = ready else {
-            panic!("the picture never decoded");
-        };
+        let image = wait_for(&ctx, uri).expect("the picture never decoded");
         assert_eq!(image.resolution(), [3, 3]);
     }
 

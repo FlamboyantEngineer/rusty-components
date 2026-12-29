@@ -8,7 +8,7 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::Describe as _;
-use crate::common::access::accesskit_node;
+use crate::common::access::{accesskit_node, name_node};
 use crate::common::keys::{removal_pressed, take_exact};
 use crate::common::memory;
 use crate::common::part::str_part;
@@ -19,7 +19,7 @@ use crate::{
     field::FrameState,
     field_value::{self, FieldOptions, field_option_setters},
     overlay::left_popup,
-    picker::{field_popup, paint_trigger},
+    picker::{self, field_popup, paint_trigger},
     strings,
 };
 
@@ -241,19 +241,18 @@ impl<'a> PeriodField<'a> {
     pub fn show(mut self, ui: &mut Ui) -> PeriodFieldResponse {
         let (field, salt) = self.options.field(ui);
         let read_only = self.options.read_only;
-        let response = field.show(ui, salt, |ui, context| {
-            let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
-            let report = FieldReport::of(context.control_id, validation, read_only, actual);
-            (outcome, report)
-        });
-        let outcome = response.inner;
-        PeriodFieldResponse {
-            response: crate::common::marked(outcome.response, outcome.changed),
-            changed: outcome.changed,
-            open_changed: outcome.open_changed,
-            open: outcome.open,
-            validation: response.validation,
-        }
+        field
+            .show(ui, salt, |ui, context| {
+                let (out, actual) = self.control(ui, context.id, context.control_id);
+                let report = FieldReport::of(
+                    context.control_id,
+                    out.validation.clone(),
+                    read_only,
+                    actual,
+                );
+                (out, report)
+            })
+            .inner
     }
 
     fn bounds(&self) -> (Option<i64>, Option<i64>) {
@@ -270,7 +269,7 @@ impl<'a> PeriodField<'a> {
         ui: &mut Ui,
         id: Id,
         trigger_id: Id,
-    ) -> (Outcome, Validation, Option<Validation>) {
+    ) -> (PeriodFieldResponse, Option<Validation>) {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let granularity = self.granularity;
@@ -306,11 +305,6 @@ impl<'a> PeriodField<'a> {
         let top_left = ui.cursor().min;
         let trigger_rect = Rect::from_min_size(top_left, vec2(width, height));
         let frame_shape = ui.painter().add(Shape::Noop);
-        let trigger = crate::common::press::once(ui.interact(
-            trigger_rect,
-            trigger_id,
-            crate::common::click_sense(!disabled),
-        ));
         let placeholder = self
             .placeholder
             .clone()
@@ -320,13 +314,12 @@ impl<'a> PeriodField<'a> {
             (Some(text), None) => (text.clone(), false),
             (None, _) => (placeholder, true),
         };
-        let label = self.options.label.clone();
-        let current = shown.clone();
-        trigger.describe(&|| {
-            let mut info = WidgetInfo::labeled(Role::Button, !disabled, &label);
-            info.current_text_value = Some(current.clone());
-            info
-        });
+        let trigger = picker::trigger(
+            ui,
+            (trigger_rect, trigger_id),
+            !disabled,
+            (Role::Button, !disabled, &self.options.label, &shown),
+        );
         let open_grid = |memory: &mut Memory, open_changed: &mut Option<bool>| {
             // The page of the chosen period, else of the current one moved into the bounds,
             // else of a bound (RC-PERIOD-FIELD-1.2, RC-PERIOD-FIELD-1.3).
@@ -516,10 +509,7 @@ impl<'a> PeriodField<'a> {
                             }
                             let heading = granularity.heading(memory.page);
                             let grid_id = id.with("grid");
-                            accesskit_node(ui.ctx(), grid_id, &mut |node| {
-                                node.set_role(Role::ListBox);
-                                node.set_label(heading.as_str());
-                            });
+                            name_node(ui.ctx(), grid_id, Role::ListBox, &heading);
                         });
                 });
             memory.focus_now = false;
@@ -619,23 +609,16 @@ impl<'a> PeriodField<'a> {
         crate::overlay::note_open(ui.ctx(), memory_id, memory.open);
         memory::store(ui.ctx(), memory_id, memory);
         (
-            Outcome {
-                response: trigger,
+            PeriodFieldResponse {
+                response: crate::common::marked(trigger, changed),
                 changed,
                 open_changed,
                 open,
+                validation,
             },
-            validation,
             actual,
         )
     }
-}
-
-struct Outcome {
-    response: Response,
-    changed: bool,
-    open_changed: Option<bool>,
-    open: bool,
 }
 
 #[cfg(test)]

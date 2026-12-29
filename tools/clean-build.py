@@ -669,22 +669,21 @@ def batch(name):
                 ["check", "--locked", "--workspace"],
                 ["check", "--locked", "-p", "rusty-labs", "--lib", *wasm]]
     deny = ["--", "-D", "warnings"]
-    # The defaults are the text fonts only: the tests need every widget family.
-    full = ["--features", "rusty-components/full"]
     if name == "lint":
         # Clippy lints the theme too, with the features each stage gives it.
         components = ["clippy", "--locked", "-p", "rusty-components"]
         # Library code also proves its values instead of panicking; the helpers of tests/, which
         # `--lib` leaves out, may panic (docs/ANTI-SLOP.md).
         library = [*deny, *(part for lint in NO_PANICS for part in ("-D", f"clippy::{lint}"))]
-        return [["clippy", "--locked", "--workspace", "--all-targets", *full, *deny],
-                ["clippy", "--locked", "--workspace", "--lib", *full,
-                 "--features", "rusty-components/persistence", *library],
-                [*components, "--tests", "--features", "full,persistence", *deny],
-                # Compile the optional screen reader on its native platform, including AT-SPI on Linux.
-                ["clippy", "--locked", "-p", "rusty-labs", "--all-targets", "--features", "a11y", *deny],
+        # Every feature: the saved state's tests and the labs' optional screen reader, on its
+        # native platform (AT-SPI on Linux), too.
+        workspace = ["clippy", "--locked", "--workspace", "--all-features"]
+        return [[*workspace, "--all-targets", *deny],
+                [*workspace, "--lib", *library],
                 [*components, "--lib", *library],
                 [*components, "--no-default-features", "--all-targets", *deny],
+                # The tests as `--features full` builds them, without the saved state.
+                [*components, "--tests", "--features", "full", *deny],
                 *[[*components, "--lib", "--no-default-features", "--features", f, *library]
                   for f in features()],
                 # The web's own code: the canvas emoji and the labs' entry.
@@ -693,13 +692,13 @@ def batch(name):
                 # The API documentation, on what the first stage checked.
                 ["doc", "--locked", "--no-deps", "--workspace", "--all-features"]]
     if name == "verify":
-        # The first stage links the native labs too; `--web` adds the web ones.
-        return [["test", "--locked", "--workspace", *full],
+        # The first stage links the native labs too; `--web` adds the web ones. The defaults are
+        # the text fonts only: the tests need every widget family, and `persistence`, which `full`
+        # leaves out, for those of saved state.
+        return [["test", "--locked", "--workspace",
+                 "--features", "rusty-components/full,rusty-components/persistence"],
                 ["test", "--locked", "-p", "rusty-components", "-p", "rusty-theme",
-                 "--no-default-features"],
-                # The tests of saved state, which `full` leaves out, by the names they carry.
-                ["test", "--locked", "-p", "rusty-components", "--features", "full,persistence",
-                 "--lib", "--test", "it", "--", "saved", "composer_drafts", "restart"]]
+                 "--no-default-features"]]
     return None
 
 

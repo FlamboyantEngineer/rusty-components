@@ -8,6 +8,7 @@ use egui::Ui;
 use rusty_theme::Size;
 
 use crate::common::memory;
+use crate::field_value::FieldOptions;
 use crate::{
     AvatarKind, Combobox, ComboboxField, ComboboxFieldResponse, ComboboxInputChangeReason,
     ComboboxValue, LabelLayout, PickerEntry, PickerOption, PickerSection, ValidationMode,
@@ -169,9 +170,8 @@ impl Memory {
 /// ```
 #[must_use = "show it with `.show(ui)`"]
 pub struct PeoplePicker<'a> {
-    label: String,
+    options: FieldOptions,
     value: ComboboxValue<'a>,
-    id_salt: Option<egui::IdSalt>,
     results: Vec<PickerPerson>,
     loading: bool,
     search_key: Option<String>,
@@ -179,24 +179,14 @@ pub struct PeoplePicker<'a> {
     recent: Vec<PickerPerson>,
     known: Vec<PickerPerson>,
     placeholder: Option<String>,
-    description: Option<String>,
-    layout: LabelLayout,
-    density: crate::Density,
-    required: bool,
-    size: Size,
-    width: Option<f32>,
-    enabled: bool,
-    read_only: bool,
     error: Option<String>,
-    validation_mode: Option<ValidationMode>,
 }
 
 impl<'a> PeoplePicker<'a> {
     fn new(label: impl Into<String>, value: ComboboxValue<'a>) -> Self {
         Self {
-            label: label.into(),
+            options: FieldOptions::new(label.into()),
             value,
-            id_salt: None,
             results: Vec::new(),
             loading: false,
             search_key: None,
@@ -204,16 +194,7 @@ impl<'a> PeoplePicker<'a> {
             recent: Vec::new(),
             known: Vec::new(),
             placeholder: None,
-            description: None,
-            layout: LabelLayout::default(),
-            density: crate::Density::default(),
-            required: false,
-            size: Size::Md,
-            width: None,
-            enabled: true,
-            read_only: false,
             error: None,
-            validation_mode: None,
         }
     }
 
@@ -229,7 +210,8 @@ impl<'a> PeoplePicker<'a> {
 
     setters! {
         /// Names the kept state; the label by default.
-        id_salt(id_salt: impl std::hash::Hash + std::fmt::Debug) = Some(egui::IdSalt::new(id_salt));
+        id_salt(id_salt: impl std::hash::Hash + std::fmt::Debug) => options.id_salt =
+            Some(egui::IdSalt::new(id_salt));
         /// The people and groups found for the current query (RC-PEOPLE-PICKER-3.1).
         results(people: impl IntoIterator<Item = PickerPerson>) = people.into_iter().collect();
         /// A search is running: the list shows its status.
@@ -246,67 +228,56 @@ impl<'a> PeoplePicker<'a> {
         /// The input's hint while empty.
         placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
         /// Help text under the control.
-        description(description: impl Into<String>) = Some(description.into());
+        description(description: impl Into<String>) => options.description =
+            Some(description.into());
         /// How much room the field keeps for its message (`Compact` for dense rows).
-        density(density: crate::Density) = density;
+        density(density: crate::Density) => options.density = density;
         /// Where the label sits.
-        label_layout(layout: LabelLayout) => layout = layout;
+        label_layout(layout: LabelLayout) => options.layout = layout;
         /// Requires a person.
-        required(required: bool) = required;
+        required(required: bool) => options.required = required;
         /// The control size: `sm`, `md` (the default) or `lg`.
-        size(size: Size) = size;
+        size(size: Size) => options.size = size;
         /// The field's width; 280 px by default (`.ui-people-picker { width: 280px }`).
-        width(width: f32) = crate::layout::bound(width);
+        width(width: f32) => options.width = crate::layout::bound(width);
         /// Disables the field.
-        enabled(enabled: bool) = enabled;
+        enabled(enabled: bool) => options.enabled = enabled;
         /// Shows the value but changes nothing.
-        read_only(read_only: bool) = read_only;
+        read_only(read_only: bool) => options.read_only = read_only;
         /// Adds a caller's error message.
         error(message: Option<&str>) = message.map(str::to_owned);
         /// Sets when validation shows.
-        validation_mode(mode: ValidationMode) = Some(mode);
+        validation_mode(mode: ValidationMode) => options.validation_mode = Some(mode);
     }
 
-    /// The people the caller gives, by id: the current user wins over a known person, who wins
-    /// over a recent one.
-    fn given(&self) -> Vec<&PickerPerson> {
-        let mut given: Vec<&PickerPerson> = Vec::new();
-        for person in self
-            .current_user
-            .iter()
-            .chain(&self.known)
-            .chain(&self.recent)
-        {
-            if !given.iter().any(|seen| seen.id == person.id) {
-                given.push(person);
+    /// The people the caller gives, each once by id: the current user and the known people, then
+    /// the recent ones. The current user wins over a known person, who wins over a recent one.
+    fn given(&self) -> (Vec<&PickerPerson>, Vec<&PickerPerson>) {
+        let (mut first, mut recent) = (Vec::<&PickerPerson>::new(), Vec::<&PickerPerson>::new());
+        for person in self.current_user.iter().chain(&self.known) {
+            if !first.iter().any(|seen| seen.id == person.id) {
+                first.push(person);
             }
         }
-        given
-    }
-
-    /// The entries listed before a search, each person once: the current user, the known people,
-    /// then the recent ones under a heading (RC-PEOPLE-PICKER-3.2, RC-PEOPLE-PICKER-3.3).
-    fn idle_entries(&self) -> Vec<PickerEntry> {
-        let current = self.current_user.as_ref().map(|person| person.id.as_str());
-        let mut entries: Vec<PickerEntry> = Vec::new();
-        if let Some(person) = &self.current_user {
-            entries.push(person.option(true).into());
-        }
-        let mut seen: Vec<String> = current.map(str::to_owned).into_iter().collect();
-        for person in &self.known {
-            if !seen.contains(&person.id) {
-                seen.push(person.id.clone());
-                entries.push(person.option(false).into());
-            }
-        }
-        let mut recent = Vec::new();
         for person in &self.recent {
-            if !seen.contains(&person.id) {
-                seen.push(person.id.clone());
-                recent.push(person.option(false));
+            if !first.iter().chain(&recent).any(|seen| seen.id == person.id) {
+                recent.push(person);
             }
         }
+        (first, recent)
+    }
+
+    /// The entries listed before a search: the current user, the known people, then the recent
+    /// ones under a heading (RC-PEOPLE-PICKER-3.2, RC-PEOPLE-PICKER-3.3).
+    fn idle_entries(&self) -> Vec<PickerEntry> {
+        let current = self.current_user.as_ref().map(|person| &person.id);
+        let (first, recent) = self.given();
+        let mut entries: Vec<PickerEntry> = first
+            .into_iter()
+            .map(|person| person.option(current == Some(&person.id)).into())
+            .collect();
         if !recent.is_empty() {
+            let recent = recent.into_iter().map(|person| person.option(false));
             entries.push(
                 PickerSection::new("recent", recent)
                     .label(strings::RECENT_PEOPLE)
@@ -319,8 +290,9 @@ impl<'a> PeoplePicker<'a> {
     /// Draws the picker.
     pub fn show(mut self, ui: &mut Ui) -> PeoplePickerResponse {
         let salt = self
+            .options
             .id_salt
-            .unwrap_or_else(|| memory::own_salt(ui, &self.label));
+            .unwrap_or_else(|| memory::own_salt(ui, &self.options.label));
         let memory_id = ui.make_persistent_id(salt).with("people");
         let mut memory: Memory = memory::load(ui.ctx(), memory_id).unwrap_or_default();
         if memory.search_key != self.search_key {
@@ -346,9 +318,10 @@ impl<'a> PeoplePicker<'a> {
                 .map(|person| person.option(current.as_deref() == Some(&person.id)).into())
                 .collect()
         };
-        let mut known: Vec<PickerOption> = self
-            .given()
+        let (first, recent) = self.given();
+        let mut known: Vec<PickerOption> = first
             .into_iter()
+            .chain(recent)
             .map(|person| person.option(current.as_deref() == Some(&person.id)))
             .collect();
         for person in chosen.iter().filter_map(|id| memory.learned(id)) {
@@ -366,25 +339,17 @@ impl<'a> PeoplePicker<'a> {
             .items(entries)
             .known_options(known)
             .loading(self.loading && searching)
-            .enabled(self.enabled)
-            .read_only(self.read_only);
+            .enabled(self.options.enabled)
+            .read_only(self.options.read_only);
         if let Some(placeholder) = self.placeholder {
             combobox = combobox.placeholder(placeholder);
         }
-        let mut field = ComboboxField::new(self.label, combobox)
-            .label_layout(self.layout)
-            .density(self.density)
-            .required(self.required)
-            .size(self.size)
-            .width(self.width.unwrap_or(280.0))
-            .error(self.error.as_deref());
-        if let Some(description) = self.description {
-            field = field.description(description);
-        }
-        if let Some(mode) = self.validation_mode {
-            field = field.validation_mode(mode);
-        }
-        let response = field.show(ui);
+        self.options.id_salt = Some(salt);
+        self.options.width.get_or_insert(280.0);
+        let response = ComboboxField::new(String::new(), combobox)
+            .with_options(self.options)
+            .error(self.error.as_deref())
+            .show(ui);
         let before = memory.query.clone();
         match response.combobox.input_changed {
             Some(ComboboxInputChangeReason::Input) => {

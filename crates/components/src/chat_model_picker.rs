@@ -12,7 +12,7 @@ use crate::{
     Badge, Button, Glyph, Menu, MenuItem, Tone, Variant,
     chat_effort_slider::EffortSlider,
     common::{memory, setters},
-    menu::{Trigger, show_menu_closing},
+    menu::{Trigger, entry_note, show_menu_closing},
     strings,
 };
 
@@ -508,7 +508,7 @@ impl<'a> ChatModelPicker<'a> {
                 PopupCloseBehavior::CloseOnClickOutside,
                 |menu| view.show(menu),
             )
-            .and_then(|inner| inner.inner);
+            .flatten();
             if let Some(pick) = picked {
                 // The slider keeps the menu open; a row closes it.
                 if !matches!(pick, Pick::Slider(_)) {
@@ -761,12 +761,10 @@ impl MenuView<'_, '_> {
         for option in self.efforts {
             let mut item = MenuItem::new(option.label.clone())
                 .checked(Some(&option.id) == self.effort.map(|e| &e.id))
-                .check_at_end(self.check_at_end());
+                .check_at_end(self.check_at_end())
+                .details(None, option.description.as_deref(), None);
             for chip in &option.chips {
                 item = item.chip(chip.badge());
-            }
-            if let Some(note) = &option.description {
-                item = item.description(note.clone());
             }
             if menu.add(item).clicked() {
                 picked = Some(Pick::Effort(option.id.clone()));
@@ -798,30 +796,19 @@ impl MenuView<'_, '_> {
 
     /// A model's row: its glyph, name and chips, description or unavailable reason, shortcut.
     fn model_row(&self, menu: &mut Menu<'_>, option: &ChatModelOption) -> Option<Pick> {
-        let note = if option.disabled {
-            option
-                .disabled_reason
-                .as_ref()
-                .or(option.description.as_ref())
-        } else {
-            option.description.as_ref()
-        };
+        let note = entry_note(
+            !option.disabled,
+            option.description.as_deref(),
+            option.disabled_reason.as_deref(),
+        );
         let mut item = MenuItem::new(option.label.clone())
             .checked(option.id == self.model.id)
             .check_at_end(self.check_at_end())
             .enabled(!option.disabled)
-            .focusable_when_disabled(true);
-        if let Some(glyph) = option.glyph {
-            item = item.glyph(glyph);
-        }
+            .focusable_when_disabled(true)
+            .details(option.glyph, note, option.shortcut.as_deref());
         for chip in &option.chips {
             item = item.chip(chip.badge());
-        }
-        if let Some(note) = note {
-            item = item.description(note.clone());
-        }
-        if let Some(shortcut) = &option.shortcut {
-            item = item.shortcut(shortcut.clone());
         }
         (menu.add(item).clicked() && !option.disabled).then(|| Pick::Model(option.id.clone()))
     }

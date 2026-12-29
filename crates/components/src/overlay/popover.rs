@@ -17,6 +17,15 @@ pub const POPOVER_OFFSET: f32 = 8.0;
 /// `POPOVER_ARROW_OFFSET`: the gap with an arrow, whose tip then meets the trigger.
 pub const POPOVER_ARROW_OFFSET: f32 = 7.0;
 
+/// The gap a panel keeps from its trigger, with or without an arrow.
+pub(super) fn default_offset(arrow: bool) -> f32 {
+    if arrow {
+        POPOVER_ARROW_OFFSET
+    } else {
+        POPOVER_OFFSET
+    }
+}
+
 /// What a popover reports.
 #[derive(Debug)]
 pub struct PopoverResponse<R> {
@@ -161,7 +170,6 @@ impl Popover {
     ) -> PopoverResponse<()> {
         let id = trigger.map_or(self.id, |trigger| trigger.id.with(self.id));
         let focus = Focus::new(id);
-        let mut opened = false;
         // The trigger says that it opens a dialog and whether that is open (RC-POPOVER-1.9).
         if let Some(trigger) = trigger {
             let expanded = *open;
@@ -172,41 +180,26 @@ impl Popover {
         }
         // The popover of a trigger that was disabled, by itself or by the region around it, goes
         // with it (RC-POPOVER-2.5).
-        if *open && trigger.is_some_and(|trigger| !trigger.enabled()) {
+        // A modal popover's backdrop takes the second press, so a click on the trigger opens it; a
+        // non-modal one toggles.
+        if *open && trigger.is_some_and(|trigger| !trigger.enabled() || trigger.clicked()) {
             *open = false;
             focus.close(ctx);
             return closed(Some(CloseReason::Trigger));
         }
-        if let Some(trigger) = trigger
-            && trigger.clicked()
-        {
-            // A modal popover's backdrop takes the second press, so a click here opens it;
-            // a non-modal one toggles.
-            if *open {
-                *open = false;
-                focus.close(ctx);
-                return closed(Some(CloseReason::Trigger));
-            }
-            *open = true;
-        }
+        *open |= trigger.is_some_and(Response::clicked);
         if !*open {
             focus.close(ctx);
             return closed(None);
         }
-        if focus.open(ctx) {
-            opened = true;
-        }
+        let opened = focus.open(ctx);
         stack_touch(ctx, id);
         let theme = Theme::of_ctx(ctx);
         let arrow = self.arrow;
         let float = Float {
             anchor: Some(anchor),
             placement: self.placement,
-            offset: self.offset.unwrap_or(if arrow {
-                POPOVER_ARROW_OFFSET
-            } else {
-                POPOVER_OFFSET
-            }),
+            offset: self.offset.unwrap_or(default_offset(arrow)),
             cross_offset: self.cross_offset,
             flip: self.flip,
             arrow,
@@ -324,20 +317,12 @@ impl Popover {
         }
         let asked = [close.is_requested(), close_clicked];
         let reason = settle(ctx, id, &focus, open, asked, self.escape_dismiss, left);
-        if let Some(reason) = reason {
-            return PopoverResponse {
-                open: false,
-                closed: Some(reason),
-                opened,
-                placement: None,
-                inner: Some(()),
-            };
-        }
+        let open = reason.is_none();
         PopoverResponse {
-            open: true,
-            closed: None,
+            open,
+            closed: reason,
             opened,
-            placement: side,
+            placement: side.filter(|_| open),
             inner: Some(()),
         }
     }

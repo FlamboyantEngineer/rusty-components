@@ -193,10 +193,6 @@ fn read_of(result: &PivotResult, group: Option<&PivotRow>, read: &Read) -> Optio
     }
 }
 
-fn column_total(result: &PivotResult, read: &Read) -> Option<f64> {
-    read_of(result, None, read)
-}
-
 impl<'r> PivotColumns<'r> {
     /// The columns of `result` pivoted by `layout`, headed by `fields`' labels.
     pub(super) fn new(
@@ -283,7 +279,7 @@ impl<'r> PivotColumns<'r> {
         .strong(move |line: &Line<'_>| line.group.is_none() || is_total)
         .display(move |line: &Line<'_>| format(read_of(result, line.group, &text_read)));
         if self.has_rows {
-            let total = (spec.format)(column_total(result, read));
+            let total = (spec.format)(read_of(result, None, read));
             column = column.footer(move |_| total.clone());
         }
         self.columns.push(column);

@@ -37,6 +37,11 @@ pub(crate) const FILTER_MATCH: MatchOptions = MatchOptions {
     ignore_accents: true,
 };
 
+/// `text` as [`FILTER_MATCH`] compares it.
+pub(crate) fn fold_loose(text: &str) -> String {
+    normalize_match_text(text, FILTER_MATCH)
+}
+
 /// The test a collection filter makes of its texts: they hold every word of `query`, in any order.
 /// `None` for a query without words, which filters nothing.
 pub(crate) fn text_filter(query: &str) -> Option<impl Fn(&str) -> bool + use<>> {
@@ -58,6 +63,16 @@ fn continues_cluster(c: char) -> bool {
     is_combining_mark(c) || ('\u{1160}'..='\u{11FF}').contains(&c)
 }
 
+/// Hands `push` the letters of `decomposed` text without their marks, composed again: a Hangul
+/// syllable is one letter, not the jamo it decomposes to. Compiled once: composing sorts marks.
+pub(crate) fn for_bare_letters(
+    decomposed: &mut dyn Iterator<Item = char>,
+    push: &mut dyn FnMut(char),
+) {
+    let letters = decomposed.filter(|c| !is_combining_mark(*c));
+    letters.nfc().for_each(push);
+}
+
 fn fold_cluster(cluster: &str, options: MatchOptions, out: &mut String) {
     // One byte is one ASCII character: it composes to itself and has no accent to drop.
     if let [byte] = cluster.as_bytes() {
@@ -67,10 +82,10 @@ fn fold_cluster(cluster: &str, options: MatchOptions, out: &mut String) {
     let composed: String = cluster.nfc().collect();
     if options.ignore_accents {
         // Composed again: a Hangul syllable is one letter, not the jamo it decomposes to.
-        for c in composed.nfd().filter(|c| !is_combining_mark(*c)).nfc() {
+        for_bare_letters(&mut composed.nfd(), &mut |c| {
             let c = if c == 'ı' { 'i' } else { c };
             push_folded_char(c, out);
-        }
+        });
     } else {
         for c in composed.chars() {
             push_folded_char(c, out);
@@ -94,9 +109,8 @@ pub(crate) fn fold_base(text: &str) -> String {
     if text.is_ascii() {
         return text.to_ascii_lowercase();
     }
-    let letters = text.nfkd().filter(|c| !is_combining_mark(*c)).nfc();
     let mut folded = String::with_capacity(text.len());
-    for c in letters.flat_map(char::to_lowercase) {
+    let mut push = |c| {
         match c {
             'ς' => folded.push('σ'),
             'ı' => folded.push('i'),
@@ -111,7 +125,10 @@ pub(crate) fn fold_base(text: &str) -> String {
             'ァ'..='ヶ' => folded.push(char::from_u32(u32::from(c) - 0x60).unwrap_or(c)),
             _ => folded.push(c),
         }
-    }
+    };
+    for_bare_letters(&mut text.nfkd(), &mut |c| {
+        c.to_lowercase().for_each(&mut push);
+    });
     folded
 }
 

@@ -4,8 +4,7 @@
 use std::fmt;
 
 use egui::{
-    IdSalt, Key, Modifiers, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder,
-    WidgetInfo, vec2,
+    IdSalt, Key, Modifiers, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -51,6 +50,15 @@ struct Memory {
     /// The editor's area last frame.
     editor_rect: Option<Rect>,
     composing: bool,
+}
+
+impl Memory {
+    /// Starts an edit of the saved `value`, with no save under way.
+    fn start(&mut self, value: &str) {
+        value.clone_into(&mut self.draft);
+        self.awaiting = None;
+        self.queued = None;
+    }
 }
 
 /// A value read in place that turns into its editor where it stands, as ui-components'
@@ -193,9 +201,7 @@ impl<'a> InlineEdit<'a> {
         // The caller opened or closed it: each opening starts again from the saved value
         // (RC-INLINE-EDIT-1.2). An editor open as it first shows takes no focus.
         if editing != memory.was_editing {
-            self.value.clone_into(&mut memory.draft);
-            memory.awaiting = None;
-            memory.queued = None;
+            memory.start(self.value);
             if editing {
                 opened = true;
                 focus_editor(ui, id, &memory.draft);
@@ -208,9 +214,7 @@ impl<'a> InlineEdit<'a> {
         } else {
             let read = self.read_view(ui, id, enabled);
             if read.open {
-                self.value.clone_into(&mut memory.draft);
-                memory.awaiting = None;
-                memory.queued = None;
+                memory.start(self.value);
                 memory.focus_within = true;
                 focus_editor(ui, id, &memory.draft);
                 opened = true;
@@ -232,7 +236,6 @@ impl<'a> InlineEdit<'a> {
             if focus_return == FocusReturn::Read {
                 ui.memory_mut(|memory| memory.request_focus(id.with("read")));
             }
-            ui.ctx().request_repaint();
         }
         if opened || closed || outcome.save.is_some() {
             ui.ctx().request_repaint();
@@ -437,11 +440,7 @@ impl<'a> InlineEdit<'a> {
         let mut draft = memory.draft.clone();
         let invalid = self.error.is_some();
         let frame = FrameState {
-            status: if invalid {
-                ValidationStatus::Invalid
-            } else {
-                ValidationStatus::Valid
-            },
+            status: ValidationStatus::invalid_if(invalid),
             disabled: !enabled,
             ..FrameState::default()
         };
@@ -470,11 +469,7 @@ impl<'a> InlineEdit<'a> {
                 egui::pos2(top_left.x + width - actions_width + 6.0, top_left.y + 2.0),
                 vec2(actions_width - 6.0, button),
             );
-            let mut child = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(rect)
-                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
-            );
+            let mut child = ui.new_child(crate::common::row_in(rect));
             child.spacing_mut().item_spacing = vec2(4.0, 0.0);
             let save = child
                 .push_id(save_id, |ui| {
@@ -511,11 +506,7 @@ impl<'a> InlineEdit<'a> {
                 egui::pos2(top_left.x, message_top),
                 vec2(width, f32::INFINITY),
             );
-            let mut child = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(rect)
-                    .layout(egui::Layout::top_down(egui::Align::Min)),
-            );
+            let mut child = ui.new_child(crate::common::column_in(rect));
             if let Some(error) = &self.error {
                 let _ = InlineError::new(error.clone()).show(&mut child);
             } else {

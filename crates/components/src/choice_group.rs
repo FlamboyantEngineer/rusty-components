@@ -10,7 +10,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::common::access::accesskit_node;
+use crate::common::access::{accesskit_node, describe_node};
 use crate::common::rove::{Group, focus_clicked};
 use crate::common::{access::Describe as _, setters};
 use crate::{
@@ -277,14 +277,7 @@ fn radios<K: Clone + PartialEq + Hash>(
             let choice_id = id.with(("choice", index));
             let is_selected = selected == Some(index);
             let enabled = state.enabled && !choice.disabled;
-            let sense = if !enabled {
-                Sense::hover()
-            } else if stop == Some(index) {
-                Sense::click()
-            } else {
-                // Pressable, but not a Tab stop of its own.
-                Sense::CLICK
-            };
+            let sense = crate::common::item_sense(enabled, stop == Some(index));
             let response = choice_row(
                 ui,
                 choice_id,
@@ -429,10 +422,7 @@ fn choice_row<K>(
                     // A choice in a row is as wide as its content; in a column it wraps.
                     ui.add(if wrap { text.wrap() } else { text.extend() });
                 });
-                let text = description.clone();
-                accesskit_node(ui.ctx(), id, &mut |node| {
-                    node.set_description(text.as_str());
-                });
+                describe_node(ui.ctx(), id, description);
             }
             response
         })

@@ -277,13 +277,7 @@ impl RatingLook {
                 }
                 RatingStep::Half => Rect::from_min_max(pos2(item.center().x, item.min.y), item.max),
             };
-            let sense = if !state.enabled {
-                Sense::hover()
-            } else if stop == index {
-                Sense::click()
-            } else {
-                Sense::CLICK
-            };
+            let sense = crate::common::item_sense(state.enabled, stop == index);
             let response = ui.interact(rect, radio_id(index), sense);
             let selected = picked_index == Some(index);
             let name = strings::rating_value(*rating, max);

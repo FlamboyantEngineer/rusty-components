@@ -14,7 +14,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::common::memory;
 use crate::{
     Glyph, Tone,
-    common::{focus_visible, paint_focus_inset, setters},
+    common::{focus_visible, forward_setters, paint_focus_inset, setters},
     fit::{Arrows, Step, hold_arrows, nearest_remaining, one_line, step_pressed, step_target},
 };
 
@@ -333,28 +333,20 @@ impl<'a> ListRow<'a> {
         }
     }
 
-    /// The muted line under the title.
-    pub fn meta(mut self, meta: impl Into<Cow<'a, str>>) -> Self {
-        self.content = self.content.meta(meta);
-        self
-    }
-
-    /// A glyph beside the title and meta (RC-LIST-ROW-2.4).
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.content = self.content.glyph(glyph);
-        self
-    }
-
-    /// Decorative media before the text.
-    pub fn leading(mut self, leading: Leading) -> Self {
-        self.content = self.content.leading(leading);
-        self
-    }
-
-    /// How the leading media is framed (RC-LIST-ROW-2.12).
-    pub fn leading_variant(mut self, variant: LeadingVariant) -> Self {
-        self.content = self.content.leading_variant(variant);
-        self
+    forward_setters! {
+        content:
+        /// The muted line under the title.
+        meta(meta: impl Into<Cow<'a, str>>);
+        /// A glyph beside the title and meta (RC-LIST-ROW-2.4).
+        glyph(glyph: Glyph);
+        /// Decorative media before the text.
+        leading(leading: Leading);
+        /// How the leading media is framed (RC-LIST-ROW-2.12).
+        leading_variant(variant: LeadingVariant);
+        /// `Danger` for semantic emphasis, such as an overdue item (RC-LIST-ROW-2.7).
+        tone(tone: Tone);
+        /// `Xs`, `Sm` or `Md` (the default): padding and text size (RC-LIST-ROW-2.10).
+        size(size: Size);
     }
 
     /// Makes the primary control a link to `url` (RC-LIST-ROW-2.1).
@@ -379,21 +371,9 @@ impl<'a> ListRow<'a> {
         dimmed(dimmed: bool) = dimmed;
     }
 
-    /// `Danger` for semantic emphasis, such as an overdue item (RC-LIST-ROW-2.7).
-    pub fn tone(mut self, tone: Tone) -> Self {
-        self.content = self.content.tone(tone);
-        self
-    }
-
     /// The row's chrome (RC-LIST-ROW-2.10).
     pub fn variant(mut self, variant: RowVariant) -> Self {
         self.variant = variant;
-        self
-    }
-
-    /// `Xs`, `Sm` or `Md` (the default): padding and text size (RC-LIST-ROW-2.10).
-    pub fn size(mut self, size: Size) -> Self {
-        self.content = self.content.size(size);
         self
     }
 
@@ -747,9 +727,7 @@ impl ListUi<'_> {
             self.report_press(&row, kind, &response);
         }
         // A press or a focus request on another row makes it the tab stop and focuses it.
-        let asked = self.ui.input(|input| {
-            input.has_accesskit_action_request(primary_id, egui::accesskit::Action::Focus)
-        });
+        let asked = crate::common::access::asked_focus(self.ui, primary_id);
         if enabled && !is_stop && (asked || response.clicked()) {
             self.ui
                 .memory_mut(|memory| memory.request_focus(primary_id));

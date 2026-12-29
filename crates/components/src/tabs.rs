@@ -557,7 +557,7 @@ impl Strip<'_> {
     ) -> FocusedKeys {
         let count = self.labels.len();
         let moved = if reorder {
-            self.alt_move(ui, index, count)
+            self.alt_move(ui, index)
         } else {
             None
         };
@@ -595,19 +595,15 @@ impl Strip<'_> {
         self.tab_move(index, target, position)
     }
 
-    /// Alt+Left and Alt+Right move the focused tab at `index` of `count`; at either end the keys
-    /// are claimed and nothing moves (RC-TABS-2.2).
-    fn alt_move(
-        &self,
-        ui: &Ui,
-        index: usize,
-        count: usize,
-    ) -> Option<(usize, usize, DropPosition)> {
-        match alt_step(ui, Key::ArrowLeft, Key::ArrowRight)? {
-            false if index > 0 => self.tab_move(index, index - 1, DropPosition::Before),
-            true if index + 1 < count => self.tab_move(index, index + 1, DropPosition::After),
-            _ => None,
-        }
+    /// Alt+Left and Alt+Right move the focused tab at `index`; at either end the keys are claimed
+    /// and nothing moves (RC-TABS-2.2).
+    fn alt_move(&self, ui: &Ui, index: usize) -> Option<(usize, usize, DropPosition)> {
+        let position = if alt_step(ui, Key::ArrowLeft, Key::ArrowRight)? {
+            DropPosition::After
+        } else {
+            DropPosition::Before
+        };
+        self.tab_step(index, position)
     }
 
     /// Shows the strip and reports, by index, what the reader asked of it.
@@ -675,9 +671,7 @@ impl Strip<'_> {
         let focused = ui.memory(egui::Memory::focused);
         // Assistive technology may focus any tab; egui itself grants that to Tab stops only.
         let asked = ids.iter().enumerate().position(|(index, id)| {
-            enabled
-                && usable(&index)
-                && ui.input(|input| input.has_accesskit_action_request(*id, Action::Focus))
+            enabled && usable(&index) && crate::common::access::asked_focus(ui, *id)
         });
         if let Some(&asked) = asked.and_then(|asked| ids.get(asked)) {
             ui.memory_mut(|memory| memory.request_focus(asked));
@@ -908,32 +902,22 @@ impl Strip<'_> {
                         }
                     }
                 }
-                let visible = rects.iter().map(|rect| rect.intersect(list)).collect();
-                (
+                StripResponse {
+                    response: group,
                     pick,
                     moved,
                     removal,
                     keyed_removal,
                     focus_next,
                     drag,
-                    visible,
-                )
+                    rects: rects.iter().map(|rect| rect.intersect(list)).collect(),
+                    ids,
+                }
             });
         // While the pointer is over a strip that scrolls, the wheel stays with it, even at its ends
         // (UIC-TABS-2.4).
         crate::common::hold_strip_wheel(ui, &strip, 0);
-        let (pick, moved, removal, keyed_removal, focus_next, drag, rects) = strip.inner;
-        StripResponse {
-            response: group,
-            pick,
-            moved,
-            removal,
-            keyed_removal,
-            focus_next,
-            drag,
-            rects,
-            ids,
-        }
+        strip.inner
     }
 }
 

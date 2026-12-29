@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 
 use egui::{Frame, Id, Margin, Pos2, Rect, RichText, Stroke, Ui};
-use rusty_components::{Theme, theme::Weight};
+use rusty_components::{Submission, Theme, theme::Weight};
 
 use crate::Lab;
 
@@ -263,6 +263,26 @@ pub fn show_events(ui: &mut Ui) {
     }
 }
 
+/// Sample choices: each value, or none where it is empty.
+pub fn chosen<const N: usize>(values: [&str; N]) -> [Option<String>; N] {
+    values.map(|value| (!value.is_empty()).then(|| value.to_owned()))
+}
+
+/// Sample texts as a list.
+pub fn texts<const N: usize>(values: [&str; N]) -> Vec<String> {
+    values.map(str::to_owned).to_vec()
+}
+
+/// `items` with commas between them, or `none` when there are none.
+pub fn listed<S: AsRef<str>>(items: impl IntoIterator<Item = S>, none: &str) -> String {
+    let items: Vec<S> = items.into_iter().collect();
+    if items.is_empty() {
+        return none.to_owned();
+    }
+    let items: Vec<&str> = items.iter().map(AsRef::as_ref).collect();
+    items.join(", ")
+}
+
 /// The first of a pair of samples, or the second when `second`.
 pub const fn either<T>(pair: &[T; 2], second: bool) -> &T {
     let [first, other] = pair;
@@ -295,13 +315,31 @@ pub fn caption(ui: &mut Ui, text: &str) {
     );
 }
 
+/// What a sample last reported, or `hint` before it reports.
+pub fn reported(ui: &mut Ui, event: Option<&String>, hint: &str) {
+    caption(ui, event.map_or(hint, String::as_str));
+}
+
 /// A row of samples, wrapping when the stage is narrow.
 pub fn row(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
     // Rows center their samples on the tallest control (32 px), like horizontal_wrapped does on
     // the interact height.
     let layout = egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true);
-    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 32.0), layout, |ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(12.0, 10.0);
+    let size = egui::vec2(ui.available_width(), 32.0);
+    spaced(ui, size, layout, egui::vec2(12.0, 10.0), Box::new(content));
+}
+
+/// Lays `content` out in `size` with `spacing` between its parts: one compiled body for the rows
+/// and columns of every lab.
+fn spaced(
+    ui: &mut Ui,
+    size: egui::Vec2,
+    layout: egui::Layout,
+    spacing: egui::Vec2,
+    content: Box<dyn FnOnce(&mut Ui) + '_>,
+) {
+    ui.allocate_ui_with_layout(size, layout, |ui| {
+        ui.spacing_mut().item_spacing = spacing;
         content(ui);
     });
 }
@@ -314,18 +352,35 @@ pub fn row_top(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
 /// [`row_top`] with `gap` between the samples.
 pub fn row_top_gap(ui: &mut Ui, gap: f32, content: impl FnOnce(&mut Ui)) {
     let layout = egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true);
-    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 0.0), layout, |ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(gap, 12.0);
-        content(ui);
-    });
+    let size = egui::vec2(ui.available_width(), 0.0);
+    spaced(ui, size, layout, egui::vec2(gap, 12.0), Box::new(content));
 }
 
 /// A column of `width` inside a row.
 pub fn column(ui: &mut Ui, width: f32, content: impl FnOnce(&mut Ui)) {
-    let layout = egui::Layout::top_down(egui::Align::Min);
-    ui.allocate_ui_with_layout(egui::vec2(width, 0.0), layout, |ui| {
-        ui.set_width(width);
+    at_width(ui, width, |ui| {
         ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
+        content(ui);
+    });
+}
+
+/// `content` top down in a block of `width`.
+pub fn at_width<R>(ui: &mut Ui, width: f32, content: impl FnOnce(&mut Ui) -> R) -> R {
+    block(ui, egui::vec2(width, 0.0), content)
+}
+
+/// `content` top down in a block as wide as `size` and at least as tall.
+#[expect(clippy::expect_used, reason = "the layout runs its closure once")]
+pub fn block<R>(ui: &mut Ui, size: egui::Vec2, content: impl FnOnce(&mut Ui) -> R) -> R {
+    let mut inner = None;
+    block_dyn(ui, size, Box::new(|ui| inner = Some(content(ui))));
+    inner.expect("a block draws its content once")
+}
+
+fn block_dyn(ui: &mut Ui, size: egui::Vec2, content: Box<dyn FnOnce(&mut Ui) + '_>) {
+    let layout = egui::Layout::top_down(egui::Align::Min);
+    ui.allocate_ui_with_layout(size, layout, |ui| {
+        ui.set_width(size.x);
         content(ui);
     });
 }
@@ -367,6 +422,15 @@ impl<T> Later<T> {
     /// Whether the value is still to come.
     pub fn is_waiting(&self) -> bool {
         self.0.is_some()
+    }
+
+    /// Pending while the value is still to come.
+    pub fn submission(&self) -> Submission {
+        if self.is_waiting() {
+            Submission::Pending
+        } else {
+            Submission::Idle
+        }
     }
 }
 

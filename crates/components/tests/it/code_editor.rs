@@ -1,6 +1,8 @@
 //! Behaviour of the code editor, driven through its accessibility tree by role and label, with
 //! keys and typing as a user would.
 
+use std::sync::Arc;
+
 use egui::{Event, Key, Modifiers, Role};
 use egui_kittest::{
     Harness,
@@ -10,8 +12,10 @@ use rusty_components::{
     CodeDiagnostic, CodeEditor, Completion, CompletionAnswer, CompletionRequest, Input,
 };
 
-use super::drawing::painted_rects;
-use super::support::{Drive as _, names_of, primary, type_letters, wheel_event};
+use super::drawing::{painted_rects, painted_texts, paths, rects, texts};
+use super::support::{
+    Drive as _, drag, names_of, page_of, primary, type_letters, wheel_event, window, window_of,
+};
 
 #[derive(Default)]
 struct Source {
@@ -26,8 +30,12 @@ fn harness(
     text: &str,
     build: impl Fn(CodeEditor<'_>) -> CodeEditor<'_> + 'static,
 ) -> Harness<'static, Source> {
-    Harness::new_ui_state(
-        move |ui, source: &mut Source| {
+    page_of(
+        Source {
+            text: text.to_owned(),
+            ..Source::default()
+        },
+        move |ui, source| {
             let response = build(CodeEditor::new(&mut source.text).label("Source")).show(ui);
             if response.changed {
                 source.changes += 1;
@@ -35,10 +43,6 @@ fn harness(
             source.submitted.extend(response.submitted);
             source.selection = response.selection;
             ui.add(Input::new(&mut source.other).label("Other"));
-        },
-        Source {
-            text: text.to_owned(),
-            ..Source::default()
         },
     )
 }
@@ -197,8 +201,7 @@ fn read_only_refuses_edits() {
 #[test]
 fn invalid_marks_the_text_area() {
     let harness = harness("x", |editor| editor.invalid(true));
-    let node = harness.get_by_role_and_label(Role::MultilineTextInput, "Source");
-    assert!(node.accesskit_node().data().invalid().is_some());
+    assert!(harness.is_invalid(Role::MultilineTextInput, "Source"));
 }
 
 // RC-CODE-EDITOR-6.1: the editor's own edits undo one at a time.
@@ -222,6 +225,13 @@ fn problems() -> &'static [CodeDiagnostic] {
     ]))
 }
 
+/// An editor that marks `diagnostics` in its source without listing them.
+fn marked(
+    diagnostics: &'static [CodeDiagnostic],
+) -> impl Fn(CodeEditor<'_>) -> CodeEditor<'_> + 'static {
+    move |editor| editor.diagnostics(diagnostics).list_diagnostics(false)
+}
+
 fn status(harness: &Harness<'_, Source>) -> String {
     harness
         .get_by_role(Role::Status)
@@ -239,14 +249,7 @@ fn diagnostics_are_listed_and_invalidate() {
     harness.run();
     assert!(harness.shows_label("2:9 Unknown name c"));
     assert!(harness.shows_label("3:9 Unused e"));
-    assert!(
-        harness
-            .get_by_role_and_label(Role::MultilineTextInput, "Source")
-            .accesskit_node()
-            .data()
-            .invalid()
-            .is_some()
-    );
+    assert!(harness.is_invalid(Role::MultilineTextInput, "Source"));
 }
 
 // RC-CODE-EDITOR-3.1, 3.2: warnings alone leave the editor valid; list_diagnostics(false) drops
@@ -255,29 +258,17 @@ fn diagnostics_are_listed_and_invalidate() {
 fn warnings_leave_the_editor_valid() {
     let diagnostics: &'static [CodeDiagnostic] =
         Box::leak(Box::new([CodeDiagnostic::warning(3, "Unused e").column(9)]));
-    let mut harness = harness(PROBLEMS, move |editor| {
-        editor.diagnostics(diagnostics).list_diagnostics(false)
-    });
+    let mut harness = harness(PROBLEMS, marked(diagnostics));
     harness.run();
     assert!(!harness.shows_label("3:9 Unused e"));
-    assert!(
-        harness
-            .get_by_role_and_label(Role::MultilineTextInput, "Source")
-            .accesskit_node()
-            .data()
-            .invalid()
-            .is_none()
-    );
+    assert!(!harness.is_invalid(Role::MultilineTextInput, "Source"));
 }
 
 // RC-CODE-EDITOR-3.4, 3.5: F8 selects the next marked word after the caret, wrapping, Shift+F8
 // the previous one, and the status reads the problem out.
 #[test]
 fn f8_steps_through_problems() {
-    let diagnostics = problems();
-    let mut harness = harness(PROBLEMS, move |editor| {
-        editor.diagnostics(diagnostics).list_diagnostics(false)
-    });
+    let mut harness = harness(PROBLEMS, marked(problems()));
     focus(&mut harness, Role::MultilineTextInput);
     harness.press(Key::F8).run();
     assert_eq!(harness.state().selection, Some(19..20));
@@ -293,10 +284,7 @@ fn f8_steps_through_problems() {
 // text area keeps focus.
 #[test]
 fn escape_closes_the_tip() {
-    let diagnostics = problems();
-    let mut harness = harness(PROBLEMS, move |editor| {
-        editor.diagnostics(diagnostics).list_diagnostics(false)
-    });
+    let mut harness = harness(PROBLEMS, marked(problems()));
     focus(&mut harness, Role::MultilineTextInput);
     harness.press(Key::F8).run();
     let tip = harness.get_by_role(Role::Tooltip);
@@ -309,10 +297,7 @@ fn escape_closes_the_tip() {
 // RC-CODE-EDITOR-3.6: an edit closes the tip.
 #[test]
 fn an_edit_closes_the_tip() {
-    let diagnostics = problems();
-    let mut harness = harness(PROBLEMS, move |editor| {
-        editor.diagnostics(diagnostics).list_diagnostics(false)
-    });
+    let mut harness = harness(PROBLEMS, marked(problems()));
     focus(&mut harness, Role::MultilineTextInput);
     harness.press(Key::F8).run();
     assert!(harness.query_by_role(Role::Tooltip).is_some());
@@ -578,9 +563,7 @@ fn a_source_names_what_it_replaces() {
 fn a_source_from_outside_closes_the_tip() {
     let diagnostics: &'static [CodeDiagnostic] =
         Box::leak(Box::new([CodeDiagnostic::error(1, "Unknown name")]));
-    let mut harness = harness(" x = 1", move |editor| {
-        editor.diagnostics(diagnostics).list_diagnostics(false)
-    });
+    let mut harness = harness(" x = 1", marked(diagnostics));
     focus(&mut harness, Role::MultilineTextInput);
     harness.press(Key::F8).run();
     assert!(harness.query_by_role(Role::Tooltip).is_some());
@@ -627,22 +610,11 @@ fn a_source_range_inside_a_character_takes_it_whole() {
     assert_eq!(harness.state().text, "done");
 }
 
-/// The laid-out source holding `text`, as drawn in the last frame.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only the named variants act here, and egui adds more"
-)]
-fn drawn(harness: &Harness<'_, Source>, text: &str) -> std::sync::Arc<egui::Galley> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(shape) if shape.galley.text().contains(text) => {
-                Some(shape.galley.clone())
-            }
-            _ => None,
-        })
+/// The laid-out source holding `text` as drawn in the last frame, and where.
+fn drawn(harness: &Harness<'_, Source>, text: &str) -> (Arc<egui::Galley>, egui::Pos2) {
+    texts(&harness.output().shapes)
+        .find(|shape| shape.galley.text().contains(text))
+        .map(|shape| (shape.galley.clone(), shape.pos))
         .expect("the source is drawn")
 }
 
@@ -652,16 +624,16 @@ fn drawn(harness: &Harness<'_, Source>, text: &str) -> std::sync::Arc<egui::Gall
 fn the_text_follows_the_scale_and_the_font_atlas() {
     let mut harness = harness("print(answer);", |editor| editor);
     harness.run();
-    let before = drawn(&harness, "answer");
+    let before = drawn(&harness, "answer").0;
     harness.run();
-    assert!(std::sync::Arc::ptr_eq(&before, &drawn(&harness, "answer")));
+    assert!(Arc::ptr_eq(&before, &drawn(&harness, "answer").0));
     harness.set_pixels_per_point(2.0);
     harness.run();
-    let sharp = drawn(&harness, "answer").pixels_per_point;
+    let sharp = drawn(&harness, "answer").0.pixels_per_point;
     assert!((sharp - 2.0).abs() < f32::EPSILON);
     harness.set_pixels_per_point(1.0);
     harness.run();
-    let before = drawn(&harness, "answer");
+    let before = drawn(&harness, "answer").0;
     for size in 20..200 {
         harness.ctx.fonts_mut(|fonts| {
             fonts.layout_no_wrap(
@@ -671,11 +643,11 @@ fn the_text_follows_the_scale_and_the_font_atlas() {
             );
         });
         harness.step();
-        if !std::sync::Arc::ptr_eq(&before, &drawn(&harness, "answer")) {
+        if !Arc::ptr_eq(&before, &drawn(&harness, "answer").0) {
             break;
         }
     }
-    assert!(!std::sync::Arc::ptr_eq(&before, &drawn(&harness, "answer")));
+    assert!(!Arc::ptr_eq(&before, &drawn(&harness, "answer").0));
 }
 
 // RC-CODE-EDITOR-3.6: a hover source is given the text its offset belongs to, also in the frame
@@ -687,7 +659,7 @@ fn a_hover_source_reads_the_edited_text() {
     });
     focus(&mut harness, Role::MultilineTextInput);
     type_letters(&mut harness, "ab");
-    let at = drawn(&harness, "ab");
+    let at = drawn(&harness, "ab").0;
     let place = harness.rect_of(Role::MultilineTextInput, "Source").min
         + egui::vec2(8.0 + at.size().x * 0.75, 16.0);
     harness.hover_at(place);
@@ -716,10 +688,6 @@ fn only_the_primary_button_resizes_the_editor() {
     );
 }
 
-fn editor_rect(harness: &Harness<'_, Source>) -> egui::Rect {
-    harness.rect_of(Role::MultilineTextInput, "Source")
-}
-
 // RC-CODE-EDITOR-1.4: the size sets the starting height: 120, 180 and 280.
 #[test]
 fn size_sets_the_starting_height() {
@@ -730,7 +698,7 @@ fn size_sets_the_starting_height() {
     ] {
         let mut harness = self::harness("let a = 1;", move |editor| editor.size(size));
         harness.run();
-        let height = editor_rect(&harness).height();
+        let height = surface(&harness).height();
         assert!((height - expected).abs() < 2.5, "{size:?} {height}");
     }
 }
@@ -745,23 +713,7 @@ fn the_toolbar_draws_above_the_source() {
     });
     harness.run();
     let run = harness.rect_of(Role::Button, "Run");
-    assert!(run.bottom() <= editor_rect(&harness).top(), "{run:?}");
-}
-
-fn drag_by(harness: &mut Harness<'_, Source>, from: egui::Pos2, by: egui::Vec2) {
-    let press = |harness: &Harness<'_, Source>, at: egui::Pos2, pressed: bool| {
-        harness.event(primary(at, pressed));
-    };
-    harness.event(Event::PointerMoved(from));
-    harness.run();
-    press(harness, from, true);
-    harness.run();
-    for step in 1..=4 {
-        harness.event(Event::PointerMoved(from + by * (step as f32 / 4.0)));
-        harness.run();
-    }
-    press(harness, from + by, false);
-    harness.run();
+    assert!(run.bottom() <= surface(&harness).top(), "{run:?}");
 }
 
 // RC-CODE-EDITOR-1.8: the grip at the bottom end resizes the height, at least 72; with `None`
@@ -770,51 +722,35 @@ fn drag_by(harness: &mut Harness<'_, Source>, from: egui::Pos2, by: egui::Vec2) 
 fn the_grip_resizes_the_height() {
     let mut harness = self::harness("let a = 1;", |editor| editor);
     harness.run();
-    let before = editor_rect(&harness);
+    let before = surface(&harness);
     let grip = before.max - egui::vec2(4.0, 4.0);
-    drag_by(&mut harness, grip, egui::vec2(0.0, 60.0));
-    let taller = editor_rect(&harness);
+    drag(&mut harness, grip, grip + egui::vec2(0.0, 60.0), 4);
+    let taller = surface(&harness);
     assert!(
         taller.height() > before.height() + 40.0,
         "{before:?} {taller:?}"
     );
-    drag_by(
-        &mut harness,
-        taller.max - egui::vec2(4.0, 4.0),
-        egui::vec2(0.0, -400.0),
-    );
-    let least = editor_rect(&harness);
+    let grip = taller.max - egui::vec2(4.0, 4.0);
+    drag(&mut harness, grip, grip - egui::vec2(0.0, 400.0), 4);
+    let least = surface(&harness);
     // The text area is the surface less its 1 px border on both sides.
     assert!((least.height() - 72.0).abs() < 2.5, "{least:?}");
     let mut harness = self::harness("let a = 1;", |editor| {
         editor.resize(rusty_components::CodeResize::None)
     });
     harness.run();
-    let before = editor_rect(&harness);
-    drag_by(
-        &mut harness,
-        before.max - egui::vec2(4.0, 4.0),
-        egui::vec2(0.0, 60.0),
-    );
-    assert!((editor_rect(&harness).height() - before.height()).abs() < 0.5);
+    let before = surface(&harness);
+    let grip = before.max - egui::vec2(4.0, 4.0);
+    drag(&mut harness, grip, grip + egui::vec2(0.0, 60.0), 4);
+    assert!((surface(&harness).height() - before.height()).abs() < 0.5);
 }
 
-/// The numbers the gutter painted, with their heights on screen.
+/// The numbers the gutter painted, with the heights of their centres on screen.
 fn gutter_numbers(harness: &Harness<'_, Source>) -> Vec<(String, f32)> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Text(text) = &clipped.shape
-                && text.galley.text().chars().all(|c| c.is_ascii_digit())
-                && !text.galley.text().is_empty()
-            {
-                Some((text.galley.text().to_owned(), text.pos.y))
-            } else {
-                None
-            }
-        })
+    painted_texts(harness)
+        .into_iter()
+        .filter(|text| !text.text.is_empty() && text.text.chars().all(|c| c.is_ascii_digit()))
+        .map(|text| (text.text, text.rect.center().y))
         .collect()
 }
 
@@ -894,25 +830,6 @@ fn long_source(lines: usize, diagnostics: &'static [CodeDiagnostic]) -> Harness<
     harness
 }
 
-/// The source's galley as drawn, and where.
-fn source_galley(harness: &Harness<'_, Source>) -> (std::sync::Arc<egui::Galley>, egui::Pos2) {
-    let text = harness.state().text.clone();
-    harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| {
-            if let egui::Shape::Text(shape) = &clipped.shape
-                && shape.galley.text() == text
-            {
-                Some((shape.galley.clone(), shape.pos))
-            } else {
-                None
-            }
-        })
-        .expect("the source draws")
-}
-
 /// The colors the job gives line `line` (from 0).
 fn line_colors(galley: &egui::Galley, line: usize) -> Vec<egui::Color32> {
     let text = galley.text();
@@ -939,7 +856,7 @@ fn scroll_by(harness: &Harness<'_, Source>, delta: f32) {
 #[test]
 fn tokens_draw_near_the_view_only() {
     let mut harness = long_source(400, &[]);
-    let (galley, _) = source_galley(&harness);
+    let (galley, _) = drawn(&harness, &harness.state().text);
     assert!(
         line_colors(&galley, 0).len() > 1,
         "a line in view is coloured"
@@ -950,16 +867,14 @@ fn tokens_draw_near_the_view_only() {
         "a far line is one plain run"
     );
     harness.run();
-    let (again, _) = source_galley(&harness);
-    assert!(
-        std::sync::Arc::ptr_eq(&galley, &again),
-        "nothing laid out again"
-    );
-    for _ in 0..30 {
-        scroll_by(&harness, -400.0);
+    let (again, _) = drawn(&harness, &harness.state().text);
+    assert!(Arc::ptr_eq(&galley, &again), "nothing laid out again");
+    for _ in 0..3 {
+        scroll_by(&harness, -4000.0);
         harness.run_steps(2);
     }
-    let (scrolled, _) = source_galley(&harness);
+    harness.run_steps(20);
+    let (scrolled, _) = drawn(&harness, &harness.state().text);
     assert!(
         line_colors(&scrolled, 399).len() > 1,
         "the window followed: {:?}",
@@ -974,18 +889,11 @@ fn the_gutter_follows_the_scroll_in_the_same_frame() {
     let mut harness = long_source(120, &[]);
     scroll_by(&harness, -137.0);
     harness.step();
-    let (galley, pos) = source_galley(&harness);
-    let numbers: Vec<(usize, f32)> = crate::drawing::painted_texts(&harness)
-        .into_iter()
-        .filter_map(|text| {
-            text.text
-                .parse::<usize>()
-                .ok()
-                .map(|n| (n, text.rect.center().y))
-        })
-        .collect();
+    let (galley, pos) = drawn(&harness, &harness.state().text);
+    let numbers = gutter_numbers(&harness);
     assert!(numbers.len() > 5, "{numbers:?}");
     for (number, y) in numbers {
+        let number: usize = number.parse().expect("a line number");
         let row = galley.rows.get(number - 1).expect("one row a line");
         let row_y = pos.y + row.pos.y + row.rect().height() / 2.0;
         assert!(
@@ -1007,20 +915,9 @@ fn scroll_marks_place_each_problem() {
     let mut harness = long_source(100, diagnostics);
     let tokens = rusty_theme::Theme::of_ctx(&harness.ctx).tokens;
     let marks = |color: egui::Color32| {
-        harness
-            .output()
-            .shapes
-            .iter()
-            .filter_map(|clipped| {
-                if let egui::Shape::Rect(rect) = &clipped.shape
-                    && rect.fill == color
-                    && rect.rect.width() <= 6.0
-                {
-                    Some(rect.rect)
-                } else {
-                    None
-                }
-            })
+        rects(&harness.output().shapes)
+            .filter(|rect| rect.fill == color && rect.rect.width() <= 6.0)
+            .map(|rect| rect.rect)
             .collect::<Vec<_>>()
     };
     let [error] = marks(tokens.danger.color())[..] else {
@@ -1086,35 +983,6 @@ fn outlined_boxes(
         .collect()
 }
 
-// RC-CODE-EDITOR-6.5: while the text area has focus, the bracket before the caret and its partner
-// sit on the selected fill with a strong outline; one without a partner on the danger tint with
-// a danger outline.
-#[test]
-fn rc_code_editor_6_5_matching_brackets_are_marked() {
-    let mut harness = harness("f(a[1])", multiline());
-    harness.run();
-    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    assert_eq!(
-        outlined_boxes(&harness, theme.selected(), theme.border_strong()).len(),
-        0,
-        "nothing without focus"
-    );
-    focus(&mut harness, Role::MultilineTextInput);
-    harness.run();
-    let pair = outlined_boxes(&harness, theme.selected(), theme.border_strong());
-    assert_eq!(pair.len(), 2, "the closer and its opener: {pair:?}");
-    let mut broken = self::harness("f(a]", multiline());
-    focus(&mut broken, Role::MultilineTextInput);
-    broken.run();
-    let danger = theme.tokens.danger.color();
-    let tint = rusty_theme::Theme::mix(egui::Color32::TRANSPARENT, danger, theme.tokens.tint);
-    assert_eq!(
-        outlined_boxes(&broken, tint, danger).len(),
-        1,
-        "a bracket alone"
-    );
-}
-
 /// The box around the open list's options.
 fn listed(harness: &Harness<'_, Source>) -> egui::Rect {
     harness
@@ -1125,19 +993,18 @@ fn listed(harness: &Harness<'_, Source>) -> egui::Rect {
 }
 
 fn low_editor(flip: bool) -> Harness<'static, Source> {
-    Harness::builder()
-        .with_size(egui::vec2(640.0, 400.0))
-        .build_ui_state(
-            move |ui, source: &mut Source| {
-                ui.add_space(300.0);
-                let _ = CodeEditor::new(&mut source.text)
-                    .label("Source")
-                    .completions(vocabulary())
-                    .flip_completions(flip)
-                    .show(ui);
-            },
-            Source::default(),
-        )
+    window_of(
+        egui::vec2(640.0, 400.0),
+        Source::default(),
+        move |ui, source| {
+            ui.add_space(300.0);
+            let _ = CodeEditor::new(&mut source.text)
+                .label("Source")
+                .completions(vocabulary())
+                .flip_completions(flip)
+                .show(ui);
+        },
+    )
 }
 
 // RC-CODE-EDITOR-4.5: the list opens below the caret's line and follows the caret as the reader
@@ -1233,7 +1100,7 @@ fn a_hover_source_is_asked_once_for_each_character() {
     });
     focus(&mut harness, Role::MultilineTextInput);
     type_letters(&mut harness, "abc");
-    let width = drawn(&harness, "abc").size().x / 3.0;
+    let width = drawn(&harness, "abc").0.size().x / 3.0;
     let start = harness.rect_of(Role::MultilineTextInput, "Source").min;
     let mut hover = |character: f32| {
         harness.hover_at(start + egui::vec2(8.0 + width * (character + 0.5), 16.0));
@@ -1309,26 +1176,15 @@ fn a_wave_under_a_long_line_is_drawn_where_it_shows() {
     let points = |length: usize| {
         let mut text = "x".repeat(length);
         let marks = [rusty_components::CodeDiagnostic::error(1, "bad")];
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(500.0, 300.0))
-            .build_ui(move |ui| {
-                let _ = rusty_components::CodeEditor::new(&mut text)
-                    .label("Source")
-                    .diagnostics(&marks)
-                    .show(ui);
-            });
+        let mut harness = window(egui::vec2(500.0, 300.0), move |ui| {
+            let _ = rusty_components::CodeEditor::new(&mut text)
+                .label("Source")
+                .diagnostics(&marks)
+                .show(ui);
+        });
         harness.run();
-        harness
-            .output()
-            .shapes
-            .iter()
-            .filter_map(|clipped| {
-                if let egui::Shape::Path(path) = &clipped.shape {
-                    Some(path.points.len())
-                } else {
-                    None
-                }
-            })
+        paths(&harness.output().shapes)
+            .map(|path| path.points.len())
             .max()
             .unwrap_or(0)
     };
@@ -1375,18 +1231,17 @@ fn a_line_number_stops_at_the_largest() {
 
 /// An editor resized both ways in a room as wide as the second value.
 fn both_ways(room: f32) -> Harness<'static, (String, f32)> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(900.0, 700.0))
-        .build_ui_state(
-            |ui, (text, room): &mut (String, f32)| {
-                ui.set_max_width(*room);
-                let _ = CodeEditor::new(text)
-                    .label("Source")
-                    .resize(rusty_components::CodeResize::Both)
-                    .show(ui);
-            },
-            ("let a = 1;".to_owned(), room),
-        );
+    let mut harness = window_of(
+        egui::vec2(900.0, 700.0),
+        ("let a = 1;".to_owned(), room),
+        |ui, (text, room): &mut (String, f32)| {
+            ui.set_max_width(*room);
+            let _ = CodeEditor::new(text)
+                .label("Source")
+                .resize(rusty_components::CodeResize::Both)
+                .show(ui);
+        },
+    );
     harness.run();
     harness
 }
@@ -1470,7 +1325,7 @@ fn the_toolbar_writes_muted_small_type() {
     assert_eq!(text.color, theme.muted());
     let small = theme.font(theme.tokens.font_size_sm, rusty_theme::Weight::Regular);
     assert_eq!(text.format.font_id, small);
-    let row = 2.0 * (editor_rect(&harness).top() - text.rect.center().y);
+    let row = 2.0 * (surface(&harness).top() - text.rect.center().y);
     assert!((28.0..=31.0).contains(&row), "{row}");
 }
 
@@ -1483,7 +1338,7 @@ fn wrap_off_keeps_a_long_line_on_one_row() {
     let rows = |wrap: rusty_components::CodeWrap| {
         let mut harness = self::harness(long, move |editor| editor.wrap(wrap));
         harness.run();
-        drawn(&harness, "harvest").rows.len()
+        drawn(&harness, "harvest").0.rows.len()
     };
     assert!(rows(rusty_components::CodeWrap::Soft) > 1);
     assert_eq!(rows(rusty_components::CodeWrap::Off), 1);
@@ -1515,7 +1370,7 @@ fn the_gutter_places_and_tones_its_numbers() {
         // `calc(3ch + 2 * 8px)` in md type, whose digits are 0.6 em wide.
         let width = digits * 0.6 * theme.tokens.font_size_md + 16.0;
         // The source starts after the gutter and its own 8 px.
-        let left = editor_rect(&harness).left() - width;
+        let left = surface(&harness).left() - width;
         let number =
             |line: usize| crate::drawing::painted_text(&harness, &(first + line).to_string());
         for line in 0..3 {
@@ -1546,12 +1401,12 @@ fn the_gutter_places_and_tones_its_numbers() {
     }
 }
 
-// RC-CODE-EDITOR-6.5: the boxes stand over the bracket and its own partner, and only while the
-// text area has the focus.
+// RC-CODE-EDITOR-6.5: while the text area has focus, and only then, the bracket before the caret
+// and its own partner sit on the selected fill with a strong outline; one without a partner on the
+// danger tint with a danger outline.
 #[test]
 fn matching_brackets_are_marked_in_place_while_focused() {
     let mut harness = harness("f(a[1])", multiline());
-    focus(&mut harness, Role::MultilineTextInput);
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let boxes = |harness: &Harness<'_, Source>| {
@@ -1559,6 +1414,9 @@ fn matching_brackets_are_marked_in_place_while_focused() {
         boxes.sort_by(|a, b| a.left().total_cmp(&b.left()));
         boxes
     };
+    assert_eq!(boxes(&harness), [], "nothing without focus");
+    focus(&mut harness, Role::MultilineTextInput);
+    harness.run();
     let pair = boxes(&harness);
     let [opener, closer] = pair[..] else {
         panic!("two boxes: {pair:?}");
@@ -1569,4 +1427,14 @@ fn matching_brackets_are_marked_in_place_while_focused() {
     assert!((apart - 5.0).abs() < 0.3, "{apart} characters: {pair:?}");
     harness.focus(Role::TextInput, "Other").run();
     assert_eq!(boxes(&harness), [], "nothing once the focus left");
+    let mut broken = self::harness("f(a]", multiline());
+    focus(&mut broken, Role::MultilineTextInput);
+    broken.run();
+    let danger = theme.tokens.danger.color();
+    let tint = rusty_theme::Theme::mix(egui::Color32::TRANSPARENT, danger, theme.tokens.tint);
+    assert_eq!(
+        outlined_boxes(&broken, tint, danger).len(),
+        1,
+        "a bracket alone"
+    );
 }

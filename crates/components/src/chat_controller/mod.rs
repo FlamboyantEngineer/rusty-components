@@ -28,8 +28,8 @@ pub use transport::{
 };
 
 use crate::{
-    AttachmentData, ChatMessageData, ChatQueuedMessage, ComposerMessage, chat_prompts,
-    common::setters, strings,
+    AttachmentData, ChatMessageData, ChatQueuedMessage, ChatReplyOutcome, ComposerMessage,
+    chat_prompts, common::setters, strings,
 };
 use reply::Requests;
 use run::{LastRun, Run};
@@ -324,9 +324,7 @@ impl ChatController {
         if !self.pending {
             return None;
         }
-        self.current_reply_index()
-            .and_then(|index| self.messages.get(index))
-            .and_then(|message| message.status_text.as_deref())
+        self.current_reply()?.status_text.as_deref()
     }
 
     /// The reader's messages, oldest first, for the composer's Up-arrow recall (`history`,
@@ -387,6 +385,15 @@ impl ChatController {
 
     fn index_of(&self, id: &str) -> Option<usize> {
         self.messages.iter().rposition(|message| message.id == id)
+    }
+
+    fn message(&self, id: &str) -> Option<&ChatMessageData> {
+        self.messages.iter().rev().find(|message| message.id == id)
+    }
+
+    /// A reply that failed for a reason the host did not give.
+    fn failure(&self) -> ChatReplyOutcome {
+        ChatReplyOutcome::Error(self.failure_text.clone())
     }
 
     fn message_mut(&mut self, id: &str) -> Option<&mut ChatMessageData> {

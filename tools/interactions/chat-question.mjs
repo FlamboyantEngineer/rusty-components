@@ -7,9 +7,8 @@ const positions = {
 
 export const height = 1500;
 
-export default async function interact(page, lab) {
+export default async function interact(page, lab, flavor) {
   if (lab !== 'chat-question') return;
-  const flavor = page.url().includes('flavor=shadcn') ? 'shadcn' : 'reference';
   await page.mouse.click(...positions[flavor].wheat);
   await page.waitForTimeout(400);
   await page.mouse.move(1050, 1400);

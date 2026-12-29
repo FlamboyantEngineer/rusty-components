@@ -22,7 +22,8 @@ use rusty_components::{
     ToolCallStatus, is_awaiting_reader,
 };
 
-use super::support::Drive as _;
+use super::chat::click_composer;
+use super::support::{Drive as _, window, window_of};
 
 /// 2026-03-02 10:05 UTC, in milliseconds.
 const START: i64 = 1_772_445_900_000;
@@ -83,6 +84,11 @@ impl Fixture {
             .send(outgoing(text), ChatSendOptions::default());
     }
 
+    fn send_now(&mut self, text: &str) {
+        self.controller
+            .send_now(outgoing(text), ChatSendOptions::default());
+    }
+
     fn last(&self) -> &ChatMessageData {
         self.controller.messages().last().expect("a message")
     }
@@ -99,18 +105,12 @@ fn text_of(message: &ChatMessageData) -> String {
     message
         .parts
         .iter()
-        .filter_map(|part| match part {
-            ChatPart::Text(text) => Some(text.text.as_str()),
-            ChatPart::Reasoning(_)
-            | ChatPart::ToolCall(_)
-            | ChatPart::Question(_)
-            | ChatPart::Plan(_)
-            | ChatPart::Compaction(_)
-            | ChatPart::Sources(_)
-            | ChatPart::Files(_)
-            | ChatPart::Code(_)
-            | ChatPart::Diff(_)
-            | ChatPart::Custom(_) => None,
+        .filter_map(|part| {
+            if let ChatPart::Text(text) = part {
+                Some(text.text.as_str())
+            } else {
+                None
+            }
         })
         .collect::<Vec<_>>()
         .join("|")
@@ -126,6 +126,16 @@ fn call(id: &str, name: &str) -> ChatStreamEvent {
         name: name.to_owned(),
         ..ToolCallEvent::default()
     })
+}
+
+/// The call `id` ends with `text`.
+fn result(id: &str, text: &str) -> ChatStreamEvent {
+    ChatStreamEvent::ToolResult {
+        id: id.to_owned(),
+        result: Some(text.to_owned()),
+        error: None,
+        duration_ms: None,
+    }
 }
 
 fn approval(id: &str, awaits: bool) -> ChatStreamEvent {
@@ -148,6 +158,15 @@ fn question(id: &str, awaits: bool) -> ChatStreamEvent {
     }
 }
 
+/// The reader's answer to [`question`].
+fn saturday() -> ChatQuestionAnswer {
+    ChatQuestionAnswer {
+        question_id: "q".to_owned(),
+        option_ids: Vec::new(),
+        other_text: Some("Saturday".to_owned()),
+    }
+}
+
 fn target(message: &ChatMessageData, part: &str) -> ChatRequestTarget {
     ChatRequestTarget {
         message_id: message.id.clone(),
@@ -159,19 +178,14 @@ fn call_status(message: &ChatMessageData, id: &str) -> ToolCallStatus {
     message
         .parts
         .iter()
-        .find_map(|part| match part {
-            ChatPart::ToolCall(tool) if tool.call.id == id => Some(tool.call.status),
-            ChatPart::Text(_)
-            | ChatPart::Reasoning(_)
-            | ChatPart::ToolCall(_)
-            | ChatPart::Question(_)
-            | ChatPart::Plan(_)
-            | ChatPart::Compaction(_)
-            | ChatPart::Sources(_)
-            | ChatPart::Files(_)
-            | ChatPart::Code(_)
-            | ChatPart::Diff(_)
-            | ChatPart::Custom(_) => None,
+        .find_map(|part| {
+            if let ChatPart::ToolCall(tool) = part
+                && tool.call.id == id
+            {
+                Some(tool.call.status)
+            } else {
+                None
+            }
         })
         .expect("the call")
 }
@@ -337,8 +351,7 @@ fn rc_chat_controller_1_9_a_steer_waits_first_in_the_queue_without_a_handler() {
     // It is marked as waiting to steer, so its row shows a spinner (RC-CHAT-4.14).
     assert!(f.controller.queue()[0].steer);
     assert!(!f.controller.queue()[1].steer);
-    f.controller
-        .send_now(outgoing("Right now"), ChatSendOptions::default());
+    f.send_now("Right now");
     assert!(!f.stream(0).is_stopped());
     assert_eq!(f.calls.borrow().len(), 1);
     assert_eq!(f.controller.queue()[0].text, "Right now");
@@ -355,8 +368,7 @@ fn rc_chat_controller_1_9_a_steer_waits_first_in_the_queue_without_a_handler() {
     assert_eq!(text_of(&f.sent(3)[6]), "Queued one");
     // With no reply running, Send now goes out at once.
     f.emit(3, [ChatStreamEvent::Finish]);
-    f.controller
-        .send_now(outgoing("Idle"), ChatSendOptions::default());
+    f.send_now("Idle");
     assert_eq!(text_of(&f.sent(4)[8]), "Idle");
 }
 
@@ -399,25 +411,13 @@ fn rc_chat_controller_1_9_a_steer_goes_into_the_running_reply() {
     assert_eq!(text_of(&messages[2]), "Also check tomorrow");
     assert_eq!(messages[3].status, ChatStatus::Streaming);
     // The call's result lands in the reply that started it; new text in the new reply.
-    f.emit(
-        0,
-        [
-            ChatStreamEvent::ToolResult {
-                id: "c1".to_owned(),
-                result: Some("Sunny".to_owned()),
-                error: None,
-                duration_ms: None,
-            },
-            delta("Tomorrow too"),
-        ],
-    );
+    f.emit(0, [result("c1", "Sunny"), delta("Tomorrow too")]);
     let messages = f.controller.messages();
     assert_eq!(call_status(&messages[1], "c1"), ToolCallStatus::Succeeded);
     assert_eq!(text_of(&messages[1]), "Looking");
     assert_eq!(text_of(&messages[3]), "Tomorrow too");
     // Send now steers the same way.
-    f.controller
-        .send_now(outgoing("And Sunday"), ChatSendOptions::default());
+    f.send_now("And Sunday");
     assert_eq!(steers_of(&steers), ["Also check tomorrow", "And Sunday"]);
     assert_eq!(f.controller.messages().len(), 6);
     f.emit(0, [delta("Sunday as well"), ChatStreamEvent::Finish]);
@@ -547,8 +547,7 @@ fn rc_chat_controller_1_9_stopping_after_a_steer() {
     f.send("First");
     let _steers = take_steers(&f.stream(0));
     f.emit(0, [call("c1", "search")]);
-    f.controller
-        .send_now(outgoing("Steer"), ChatSendOptions::default());
+    f.send_now("Steer");
     f.controller.stop();
     assert!(f.stream(0).is_stopped());
     let messages = f.controller.messages();
@@ -565,8 +564,7 @@ fn rc_chat_controller_1_9_an_awaited_approval_before_a_steer_still_resolves() {
     let _steers = take_steers(&f.stream(0));
     f.emit(0, [call("c1", "deploy"), approval("c1", true)]);
     let waiter = f.stream(0).wait_for("c1");
-    f.controller
-        .send_now(outgoing("Steer"), ChatSendOptions::default());
+    f.send_now("Steer");
     let earlier = f.controller.messages()[1].clone();
     f.controller.approve(&target(&earlier, "c1"));
     assert!(matches!(
@@ -585,8 +583,7 @@ fn steered(asked: impl IntoIterator<Item = ChatStreamEvent>) -> Fixture {
     f.send("First");
     let _steers = take_steers(&f.stream(0));
     f.emit(0, asked);
-    f.controller
-        .send_now(outgoing("Steer"), ChatSendOptions::default());
+    f.send_now("Steer");
     f
 }
 
@@ -601,18 +598,7 @@ fn rc_chat_controller_1_9_a_call_approved_after_a_steer_runs() {
     let sent = f.sent(1);
     assert_eq!(sent.last().map(|last| &last.id), Some(&earlier.id));
     assert_eq!(call_status(&sent[1], "c1"), ToolCallStatus::Running);
-    f.emit(
-        1,
-        [
-            ChatStreamEvent::ToolResult {
-                id: "c1".to_owned(),
-                result: Some("Deployed".to_owned()),
-                error: None,
-                duration_ms: None,
-            },
-            ChatStreamEvent::Finish,
-        ],
-    );
+    f.emit(1, [result("c1", "Deployed"), ChatStreamEvent::Finish]);
     let messages = f.controller.messages();
     assert_eq!(call_status(&messages[1], "c1"), ToolCallStatus::Succeeded);
     assert_eq!(text_of(&messages[3]), "Meanwhile");
@@ -642,8 +628,7 @@ fn rc_chat_controller_1_9_a_question_from_before_a_steer_holds_the_queue() {
     let _steers = take_steers(&f.stream(0));
     f.send("Queued");
     f.emit(0, [question("q1", false)]);
-    f.controller
-        .send_now(outgoing("Steer"), ChatSendOptions::default());
+    f.send_now("Steer");
     f.emit(0, [delta("Done"), ChatStreamEvent::Finish]);
     assert_eq!(f.calls.borrow().len(), 1, "the question still waits");
     assert_eq!(f.controller.queue().len(), 1);
@@ -660,8 +645,7 @@ fn rc_chat_controller_1_9_a_question_from_before_a_steer_holds_the_queue() {
 fn rc_chat_controller_1_9_stopping_leaves_a_steer_an_ordinary_queued_message() {
     let mut f = Fixture::new();
     f.send("First");
-    f.controller
-        .send_now(outgoing("Steer"), ChatSendOptions::default());
+    f.send_now("Steer");
     assert!(f.controller.queue()[0].steer);
     f.controller.stop();
     assert_eq!(f.controller.queue()[0].text, "Steer");
@@ -728,27 +712,13 @@ fn rc_chat_controller_1_7_timing_from_the_first_event() {
     f.send("Search");
     f.emit(0, [call("c1", "search")]);
     f.clock.set(START + 1500);
-    f.emit(
-        0,
-        [ChatStreamEvent::ToolResult {
-            id: "c1".to_owned(),
-            result: Some("ok".to_owned()),
-            error: None,
-            duration_ms: None,
-        }],
-    );
-    let duration = f.last().parts.iter().find_map(|part| match part {
-        ChatPart::ToolCall(tool) => tool.call.duration_ms,
-        ChatPart::Text(_)
-        | ChatPart::Reasoning(_)
-        | ChatPart::Question(_)
-        | ChatPart::Plan(_)
-        | ChatPart::Compaction(_)
-        | ChatPart::Sources(_)
-        | ChatPart::Files(_)
-        | ChatPart::Code(_)
-        | ChatPart::Diff(_)
-        | ChatPart::Custom(_) => None,
+    f.emit(0, [result("c1", "ok")]);
+    let duration = f.last().parts.iter().find_map(|part| {
+        if let ChatPart::ToolCall(tool) = part {
+            tool.call.duration_ms
+        } else {
+            None
+        }
     });
     assert_eq!(duration, Some(1500));
 }
@@ -814,11 +784,7 @@ fn rc_chat_controller_2_2_a_response_continues_the_reply() {
     f.emit(0, [question("card", false), ChatStreamEvent::Finish]);
     let reply = f.last().clone();
     assert!(!f.controller.is_pending());
-    let answer = ChatQuestionAnswer {
-        question_id: "q".to_owned(),
-        option_ids: Vec::new(),
-        other_text: Some("Saturday".to_owned()),
-    };
+    let answer = saturday();
     // A decision does not fit a question card: nothing happens.
     f.controller.approve(&target(&reply, "card"));
     assert_eq!(f.calls.borrow().len(), 1);
@@ -846,11 +812,7 @@ fn rc_chat_controller_2_6_an_answer_steers_the_running_reply_unseen() {
     });
     f.emit(0, [delta("Checking"), question("card", false)]);
     let reply = f.last().clone();
-    let answer = ChatQuestionAnswer {
-        question_id: "q".to_owned(),
-        option_ids: Vec::new(),
-        other_text: Some("Saturday".to_owned()),
-    };
+    let answer = saturday();
     f.controller
         .answer_question(&target(&reply, "card"), vec![answer.clone()]);
     // The handler has the answer at once, as a steer quoting the reply that holds the card.
@@ -957,8 +919,7 @@ fn rc_chat_controller_2_1_a_steer_does_not_free_a_waiter_id() {
     let _steers = take_steers(&f.stream(0));
     f.emit(0, [call("c1", "save"), approval("c1", true)]);
     let waiter = f.stream(0).wait_for("c1");
-    f.controller
-        .send_now(outgoing("One more thing"), ChatSendOptions::default());
+    f.send_now("One more thing");
     f.emit(0, [question("c1", true)]);
     assert_eq!(f.last().status, ChatStatus::Error);
     assert_eq!(waiter.try_take(), Some(Err(ChatReplyEnded)));
@@ -978,12 +939,7 @@ fn rc_chat_controller_2_1_a_premature_result_cannot_complete_an_unapproved_call(
         [
             call("c1", "save"),
             approval("c1", true),
-            ChatStreamEvent::ToolResult {
-                id: "c1".to_owned(),
-                result: Some("Saved".to_owned()),
-                error: None,
-                duration_ms: None,
-            },
+            result("c1", "Saved"),
         ],
     );
     assert_eq!(f.last().status, ChatStatus::Error);
@@ -1129,40 +1085,37 @@ struct Host {
 }
 
 fn harness() -> Harness<'static, Host> {
-    Harness::builder()
-        .with_size(egui::vec2(720.0, 640.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let people = participants();
-                let controller = &mut host.fixture.controller;
-                controller.poll(ui.ctx());
-                let mut chat = controller
-                    .chat("assistant", &people)
-                    .preset(ChatPreset::Assistant)
-                    .placeholder("Write a message");
-                if !host.unnamed {
-                    chat = chat.conversation("trip");
-                }
-                let response = chat.show(ui);
-                controller.apply(&response);
-                host.response = Some(response);
-            },
-            Host {
-                fixture: Fixture::new(),
-                unnamed: false,
-                response: None,
-            },
-        )
+    window_of(
+        egui::vec2(720.0, 640.0),
+        Host {
+            fixture: Fixture::new(),
+            unnamed: false,
+            response: None,
+        },
+        |ui, host| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let people = participants();
+            let controller = &mut host.fixture.controller;
+            controller.poll(ui.ctx());
+            let mut chat = controller
+                .chat("assistant", &people)
+                .preset(ChatPreset::Assistant)
+                .placeholder("Write a message");
+            if !host.unnamed {
+                chat = chat.conversation("trip");
+            }
+            let response = chat.show(ui);
+            controller.apply(&response);
+            host.response = Some(response);
+        },
+    )
 }
 
 #[test]
 fn rc_chat_controller_3_5_pasted_pixels_follow_the_upload_pipeline() {
     let mut harness = harness();
     harness.run_steps(2);
-    harness
-        .click(Role::MultilineTextInput, "Message")
-        .run_steps(2);
+    click_composer(&mut harness);
     let pixels = Arc::new(egui::ColorImage::filled([2, 1], egui::Color32::RED));
     harness.event(egui::Event::PasteImage(Arc::clone(&pixels)));
     harness.run_steps(3);
@@ -1203,9 +1156,7 @@ fn rc_chat_controller_3_5_pasted_pixels_follow_the_upload_pipeline() {
 fn rc_chat_controller_3_6_pasted_pictures_show_their_thumbnail_at_once() {
     let mut harness = harness();
     harness.run_steps(2);
-    harness
-        .click(Role::MultilineTextInput, "Message")
-        .run_steps(2);
+    click_composer(&mut harness);
     let pixels = Arc::new(egui::ColorImage::filled([40, 30], egui::Color32::RED));
     harness.event(egui::Event::PasteImage(pixels));
     harness.run_steps(2);
@@ -1236,9 +1187,7 @@ fn rc_chat_controller_3_6_pasted_pictures_show_their_thumbnail_at_once() {
 fn rc_chat_controller_3_4_a_chat_sends_through_the_controller() {
     let mut harness = harness();
     harness.run_steps(2);
-    harness
-        .click(Role::MultilineTextInput, "Message")
-        .run_steps(2);
+    click_composer(&mut harness);
     harness
         .type_in(Role::MultilineTextInput, "Message", "Plan a walk")
         .run_steps(2);
@@ -1312,9 +1261,7 @@ fn rc_chat_controller_3_4_a_queued_edit_in_the_chat_holds_the_queue() {
     harness.state_mut().fixture.send("First");
     harness.state_mut().fixture.send("Edit me");
     harness.run_steps(3);
-    harness
-        .click(Role::MultilineTextInput, "Message")
-        .run_steps(2);
+    click_composer(&mut harness);
     harness.press(egui::Key::ArrowUp).run_steps(2);
     harness.get_by_label("Editing a queued message");
     let stream = harness.state().fixture.stream(0);
@@ -1332,9 +1279,7 @@ fn rc_chat_controller_3_4_a_send_while_a_reply_runs_is_queued() {
     let mut harness = harness();
     harness.state_mut().fixture.send("First");
     harness.run_steps(2);
-    harness
-        .click(Role::MultilineTextInput, "Message")
-        .run_steps(2);
+    click_composer(&mut harness);
     harness
         .type_in(Role::MultilineTextInput, "Message", "Second")
         .run_steps(2);
@@ -1456,9 +1401,7 @@ fn rc_chat_1_2_a_draft_ends_with_its_session() {
     for named in [false, true] {
         harness.state_mut().unnamed = !named;
         harness.run_steps(2);
-        harness
-            .click(Role::MultilineTextInput, "Message")
-            .run_steps(2);
+        click_composer(&mut harness);
         harness
             .type_in(Role::MultilineTextInput, "Message", "Words for A")
             .run_steps(2);
@@ -1477,12 +1420,10 @@ fn rc_chat_1_2_a_draft_ends_with_its_session() {
 fn rc_chat_controller_3_4_the_chat_takes_the_clock() {
     let mut f = Fixture::new();
     f.send("Plan a walk");
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 500.0))
-        .build_ui(|ui| {
-            let people = [ChatParticipant::new("me", "Sam Rivera")];
-            let _ = f.controller.chat("chat", &people).show(ui);
-        });
+    let mut harness = window(egui::vec2(600.0, 500.0), |ui| {
+        let people = [ChatParticipant::new("me", "Sam Rivera")];
+        let _ = f.controller.chat("chat", &people).show(ui);
+    });
     harness.run_steps(3);
     harness.get_by_label("Today");
 }
@@ -1502,11 +1443,7 @@ fn rc_chat_controller_2_5_parts_awaiting_the_reader() {
         [true],
         "a pending question card waits"
     );
-    let answer = ChatQuestionAnswer {
-        question_id: "q".to_owned(),
-        option_ids: Vec::new(),
-        other_text: Some("Saturday".to_owned()),
-    };
+    let answer = saturday();
     f.controller
         .answer_question(&target(&reply, "card"), vec![answer]);
     assert!(
@@ -1575,9 +1512,7 @@ fn loads(ctx: &egui::Context, url: &str) -> bool {
 fn rc_chat_controller_3_7_pasted_pictures_are_freed_with_their_file() {
     let mut harness = harness();
     harness.run_steps(2);
-    harness
-        .click(Role::MultilineTextInput, "Message")
-        .run_steps(2);
+    click_composer(&mut harness);
     let paste = |harness: &mut Harness<'static, Host>| {
         let pixels = Arc::new(egui::ColorImage::filled([40, 30], egui::Color32::RED));
         harness.event(egui::Event::PasteImage(pixels));
@@ -1628,15 +1563,6 @@ fn update(id: &str, text: &str) -> ChatStreamEvent {
     }
 }
 
-fn done(id: &str) -> ChatStreamEvent {
-    ChatStreamEvent::ToolResult {
-        id: id.to_owned(),
-        result: Some("Done".to_owned()),
-        error: None,
-        duration_ms: None,
-    }
-}
-
 /// The reply's text parts, each with whether it is an update.
 fn texts_of(message: &ChatMessageData) -> Vec<(&str, bool)> {
     let texts = message.parts.iter().filter_map(|part| {
@@ -1682,9 +1608,7 @@ fn rc_chat_controller_1_11_an_update_goes_on_in_its_reply_after_a_steer() {
     fixture.send("Compare the paths");
     take_steers(&fixture.stream(0));
     fixture.emit(0, [update("a", "Reading ")]);
-    fixture
-        .controller
-        .send_now(outgoing("Skip the ridge"), ChatSendOptions::default());
+    fixture.send_now("Skip the ridge");
     fixture.emit(0, [update("a", "the notes."), update("b", "Skipping it.")]);
     let messages = fixture.controller.messages();
     assert_eq!(texts_of(&messages[1]), [("Reading the notes.", true)]);
@@ -1705,7 +1629,7 @@ fn rc_chat_controller_1_11_updates_hide_and_come_back() {
     for event in [
         update("a", "Reading the notes."),
         call("one", "search_notes"),
-        done("one"),
+        result("one", "Done"),
         update("b", "Checking the climb."),
         call("two", "read_profile"),
     ] {
@@ -1724,7 +1648,7 @@ fn rc_chat_controller_1_11_updates_hide_and_come_back() {
         .fixture
         .controller
         .set_shows_updates(false);
-    stream.emit(done("two"));
+    stream.emit(result("two", "Done"));
     stream.emit(update("c", "One more look."));
     harness.run_steps(4);
     assert!(!harness.state().fixture.controller.shows_updates());

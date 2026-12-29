@@ -12,7 +12,9 @@ use rusty_components::{
 };
 
 use super::fingers::{swipe, tap};
-use super::support::{Drive as _, calendar_button, primary};
+use super::support::{
+    Drive as _, assert_edge_scrolls_the_page, calendar_button, primary, window_of,
+};
 
 #[derive(Clone)]
 struct Item {
@@ -776,10 +778,6 @@ fn a_table_with_every_column_hidden_draws_no_rows() {
     assert_eq!(harness.query_all_by_role(Role::Row).count(), 0);
 }
 
-fn multiple(table: Table<'_, Item>) -> Table<'_, Item> {
-    table.selection_mode(SelectionMode::Multiple)
-}
-
 #[test]
 fn a_space_in_a_search_leaves_the_selection() {
     // RC-TABLE-3.4: typing a name with a space in it selects nothing.
@@ -788,7 +786,7 @@ fn a_space_in_a_search_leaves_the_selection() {
         item("New Delhi", "Blue"),
         item("New York", "Red"),
     ];
-    let mut harness = show(sheet(cities, multiple));
+    let mut harness = show(sheet(cities, toggles));
     press_row(&mut harness, "Apple", Modifiers::NONE);
     for letter in "New York".chars() {
         if letter == ' ' {
@@ -812,7 +810,7 @@ fn a_space_in_a_search_leaves_the_selection() {
 #[test]
 fn shift_from_a_row_with_no_anchor_grows_a_range() {
     // RC-TABLE-3.1: the first row reached starts the range, and the next ones extend it.
-    let mut harness = show(sheet(colors(), multiple));
+    let mut harness = show(sheet(colors(), toggles));
     press_row(&mut harness, "a", Modifiers::NONE);
     key(&mut harness, Modifiers::NONE, Key::Escape);
     assert_eq!(selected(&harness), Vec::<&str>::new());
@@ -834,19 +832,18 @@ fn a_disabled_table_closes_its_column_filter() {
         TableColumn::new("color", "Color", |row: &Item| row.color.into())
             .filter(ColumnFilter::Text),
     ];
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 500.0))
-        .build_ui_state(
-            move |ui, (enabled, drawn, state): &mut (bool, bool, TableState)| {
-                if *drawn {
-                    ui.add_enabled_ui(*enabled, |ui| {
-                        let _ = Table::new("Items", &rows, &columns, |row| row.id.to_owned())
-                            .show(ui, state);
-                    });
-                }
-            },
-            (true, true, TableState::default()),
-        );
+    let mut harness = window_of(
+        vec2(600.0, 500.0),
+        (true, true, TableState::default()),
+        move |ui, (enabled, drawn, state): &mut (bool, bool, TableState)| {
+            if *drawn {
+                ui.add_enabled_ui(*enabled, |ui| {
+                    let _ = Table::new("Items", &rows, &columns, |row| row.id.to_owned())
+                        .show(ui, state);
+                });
+            }
+        },
+    );
     harness.run();
     let open = |harness: &mut Harness<'_, (bool, bool, TableState)>| {
         harness.click(Role::Button, "Filter Color").run_steps(20);
@@ -884,43 +881,17 @@ fn a_row_held_at_the_edge_scrolls_the_page_around_the_table() {
     let columns = [TableColumn::new("name", "Name", |row: &String| {
         row.as_str().into()
     })];
-    let mut harness = Harness::builder()
-        .with_size(vec2(400.0, 300.0))
-        .build_ui_state(
-            move |ui, offset: &mut f32| {
-                *offset = egui::ScrollArea::vertical()
-                    .max_height(200.0)
-                    .show(ui, |ui| {
-                        ui.set_max_height(3000.0);
-                        let _ = Table::new("Items", &rows, &columns, String::clone)
-                            .reorder(Some(DragTrigger::Row))
-                            .show(ui, &mut TableState::default());
-                    })
-                    .state
-                    .clamped_offset()
-                    .y;
-            },
-            0.0,
-        );
-    harness.run();
-    let from = harness.rect_of(Role::RowHeader, "row 1").center();
-    harness.event(Event::PointerMoved(from));
-    harness.step();
-    harness.event(primary(from, true));
-    harness.step();
-    let edge = pos2(from.x, 204.0);
-    harness.event(Event::PointerMoved(edge));
-    harness.run_steps(120);
-    assert!(*harness.state() > 100.0, "scrolled {}", harness.state());
-    harness.event(primary(edge, false));
-    harness.run();
+    assert_edge_scrolls_the_page((Role::RowHeader, "row 1"), move |ui| {
+        let _ = Table::new("Items", &rows, &columns, String::clone)
+            .reorder(Some(DragTrigger::Row))
+            .show(ui, &mut TableState::default());
+    });
 }
 
 #[test]
 fn select_all_takes_nothing_while_no_row_shows() {
     // RC-TABLE-3.1: rows behind a loading notice, no rows and rows that are all disabled.
-    let multiple: Configure = |table| table.selection_mode(SelectionMode::Multiple);
-    let mut loading = sheet(colors(), multiple);
+    let mut loading = sheet(colors(), toggles);
     loading.loading = true;
     let disabled: Configure = |table| {
         table
@@ -929,7 +900,7 @@ fn select_all_takes_nothing_while_no_row_shows() {
     };
     for (what, sheet) in [
         ("loading", loading),
-        ("empty", sheet(Vec::new(), multiple)),
+        ("empty", sheet(Vec::new(), toggles)),
         ("disabled", sheet(colors(), disabled)),
     ] {
         let mut harness = show(sheet);
@@ -943,7 +914,7 @@ fn select_all_takes_nothing_while_no_row_shows() {
         key(&mut harness, Modifiers::COMMAND, Key::A);
         assert_eq!(selected(&harness), Vec::<&str>::new(), "{what}: Ctrl+A");
     }
-    let mut ready = show(sheet(colors(), multiple));
+    let mut ready = show(sheet(colors(), toggles));
     assert!(!ready.is_disabled(Role::CheckBox, "Select All"));
     ready.click(Role::CheckBox, "Select All").run();
     assert_eq!(selected(&ready).len(), 5);

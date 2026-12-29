@@ -1,7 +1,9 @@
 //! Behaviour of avatars, avatar groups, user identities, steps, description lists and relative
 //! times, driven through their accessibility tree.
 
-use crate::drawing::{assert_draws_glyph, outline, painted_text};
+use crate::drawing::{
+    assert_draws_glyph, assert_painted, circles, outline, painted_text, segments,
+};
 use egui::Role;
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::Size;
@@ -11,8 +13,7 @@ use rusty_components::{
     Steps, UserIdentity, color_index, describe_relative_time, initials,
 };
 
-use super::drawing::assert_painted;
-use super::support::Drive as _;
+use super::support::{Drive as _, page_of, window, window_of};
 
 // RC-AVATAR-1.2: initials come from the first and last words, else the first two characters.
 #[test]
@@ -148,18 +149,15 @@ struct Pressed {
 // their status words; pressing one reports it.
 #[test]
 fn settled_steps_can_be_returned_to() {
-    let mut harness = Harness::new_ui_state(
-        |ui, pressed: &mut Pressed| {
-            let response = Steps::new(import_steps())
-                .current("review")
-                .pressable(true)
-                .show(ui);
-            if let Some(step) = response.action {
-                pressed.step = Some(step);
-            }
-        },
-        Pressed::default(),
-    );
+    let mut harness = page_of(Pressed::default(), |ui, pressed| {
+        let response = Steps::new(import_steps())
+            .current("review")
+            .pressable(true)
+            .show(ui);
+        if let Some(step) = response.action {
+            pressed.step = Some(step);
+        }
+    });
     harness.run();
     harness.get_by_role_and_label(Role::List, "Steps");
     harness
@@ -219,19 +217,6 @@ fn relative_words() {
     assert_eq!(long.as_deref(), Some("1,406 days ago"));
 }
 
-// RC-RELATIVE-TIME-1.4, RC-RELATIVE-TIME-3.1: the words are read, the absolute date describes
-// them; an unreadable value shows its placeholder.
-#[test]
-fn relative_time_reads_its_words() {
-    let mut harness = Harness::new_ui(|ui| {
-        ui.add(RelativeTime::new("2026-12-14T11:55:00Z", NOON));
-        ui.add(RelativeTime::new("", NOON).placeholder("Never"));
-    });
-    harness.run();
-    harness.get_by_label("5 minutes ago");
-    harness.get_by_label("Never");
-}
-
 // RC-RELATIVE-TIME-1.5, RC-RELATIVE-TIME-3.2: mid-sentence words keep their lower case, an
 // absolute date is never re-cased, and without a tooltip the words stay a plain label.
 #[test]
@@ -259,17 +244,15 @@ fn relative_time_mid_sentence_form() {
 fn a_long_description_label_wraps_beside_its_value() {
     let label = "Approved by the finance department on";
     for (width, columns) in [(240.0, 1), (320.0, 1), (720.0, 4), (1000.0, 4)] {
-        let harness = Harness::builder()
-            .with_size(egui::vec2(width, 300.0))
-            .build_ui(|ui| {
-                ui.add(
-                    DescriptionList::new([
-                        DescriptionRow::new(label, "4 May"),
-                        DescriptionRow::new("Owner", "Ana Lima"),
-                    ])
-                    .columns(columns),
-                );
-            });
+        let harness = window(egui::vec2(width, 300.0), |ui| {
+            ui.add(
+                DescriptionList::new([
+                    DescriptionRow::new(label, "4 May"),
+                    DescriptionRow::new("Owner", "Ana Lima"),
+                ])
+                .columns(columns),
+            );
+        });
         let (label, value) = (
             assert_painted(&harness, label),
             assert_painted(&harness, "4 May"),
@@ -436,6 +419,21 @@ fn a_time_zone_reads_each_half_of_the_year() {
         .expect("the row reads its time");
 }
 
+/// The import's steps as `build` sets them up.
+fn steps(build: fn(Steps) -> Steps) -> Harness<'static> {
+    let mut harness = Harness::new_ui(move |ui| {
+        let _ = build(Steps::new(import_steps())).show(ui);
+    });
+    harness.run();
+    harness
+}
+
+/// The texts the frame painted.
+fn words(harness: &Harness<'_>) -> Vec<String> {
+    let texts = super::drawing::painted_texts(harness);
+    texts.into_iter().map(|text| text.text).collect()
+}
+
 /// The steps' list items, in reading order, with their places.
 fn step_items(harness: &Harness<'_>) -> Vec<(String, egui::Rect)> {
     harness
@@ -455,13 +453,7 @@ fn step_items(harness: &Harness<'_>) -> Vec<(String, egui::Rect)> {
 // show only the current step's label.
 #[test]
 fn steps_lay_out_in_order() {
-    let mut harness = Harness::new_ui(|ui| {
-        let _ = Steps::new(import_steps())
-            .current("prepare")
-            .name("Import")
-            .show(ui);
-    });
-    harness.run();
+    let harness = steps(|steps| steps.current("prepare").name("Import"));
     harness.get_by_role_and_label(Role::List, "Import");
     let across = step_items(&harness);
     assert_eq!(across.len(), 4);
@@ -471,38 +463,13 @@ fn steps_lay_out_in_order() {
             .all(|pair| pair[1].1.left() > pair[0].1.left()),
         "{across:?}"
     );
-    let mut harness = Harness::new_ui(|ui| {
-        let _ = Steps::new(import_steps())
-            .current("prepare")
-            .vertical(true)
-            .show(ui);
-    });
-    harness.run();
-    let down = step_items(&harness);
+    let down = step_items(&steps(|steps| steps.current("prepare").vertical(true)));
     assert!(
         down.windows(2)
             .all(|pair| pair[1].1.top() >= pair[0].1.bottom() - 0.5),
         "{down:?}"
     );
-    let mut harness = Harness::new_ui(|ui| {
-        let _ = Steps::new(import_steps())
-            .current("prepare")
-            .compact(true)
-            .show(ui);
-    });
-    harness.run();
-    let words: Vec<String> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Text(text) = &clipped.shape {
-                Some(text.galley.text().to_owned())
-            } else {
-                None
-            }
-        })
-        .collect();
+    let words = words(&steps(|steps| steps.current("prepare").compact(true)));
     assert!(words.iter().any(|word| word == "Prepare"), "{words:?}");
     assert!(
         !words
@@ -515,10 +482,7 @@ fn steps_lay_out_in_order() {
 // RC-STEPS-1.4: the current step is the current step to assistive technology, and only it.
 #[test]
 fn the_current_step_is_marked() {
-    let mut harness = Harness::new_ui(|ui| {
-        let _ = Steps::new(import_steps()).current("review").show(ui);
-    });
-    harness.run();
+    let harness = steps(|steps| steps.current("review"));
     let current: Vec<String> = harness
         .query_all_by_role(Role::ListItem)
         .filter(|item| {
@@ -696,32 +660,16 @@ fn user_identity_lays_out_name_and_description() {
 
 /// The circles the last frame painted: centre, radius, fill and stroke.
 fn painted_circles(shapes: &[egui::epaint::ClippedShape]) -> Vec<egui::epaint::CircleShape> {
-    shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Circle(circle) = &clipped.shape {
-                Some(*circle)
-            } else {
-                None
-            }
-        })
-        .collect()
+    circles(shapes).copied().collect()
 }
 
 /// The horizontal lines the last frame painted, by their left end.
 fn painted_hlines(shapes: &[egui::epaint::ClippedShape]) -> Vec<([egui::Pos2; 2], egui::Stroke)> {
-    let mut lines: Vec<_> = shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
-                && (points[0].y - points[1].y).abs() < 0.01
-                && (points[0].x - points[1].x).abs() > 20.0
-            {
-                Some((*points, *stroke))
-            } else {
-                None
-            }
+    let mut lines: Vec<_> = segments(shapes)
+        .filter(|(points, _)| {
+            (points[0].y - points[1].y).abs() < 0.01 && (points[0].x - points[1].x).abs() > 20.0
         })
+        .map(|(points, stroke)| (*points, *stroke))
         .collect();
     lines.sort_by(|a, b| a.0[0].x.total_cmp(&b.0[0].x));
     lines
@@ -732,20 +680,18 @@ fn painted_hlines(shapes: &[egui::epaint::ClippedShape]) -> Vec<([egui::Pos2; 2]
 // ring for skipped; connectors after complete steps take the accent.
 #[test]
 fn step_markers_draw_each_status() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(1016.0, 200.0))
-        .build_ui(|ui| {
-            let _shown = Steps::new([
-                Step::new("a", "Upload").status(StepStatus::Complete),
-                Step::new("b", "Prepare"),
-                Step::new("c", "Review"),
-                Step::new("d", "Import").status(StepStatus::Error),
-                Step::new("e", "Notify").status(StepStatus::Skipped),
-            ])
-            .current("b")
-            .name("Import steps")
-            .show(ui);
-        });
+    let mut harness = window(egui::vec2(1016.0, 200.0), |ui| {
+        let _shown = Steps::new([
+            Step::new("a", "Upload").status(StepStatus::Complete),
+            Step::new("b", "Prepare"),
+            Step::new("c", "Review"),
+            Step::new("d", "Import").status(StepStatus::Error),
+            Step::new("e", "Notify").status(StepStatus::Skipped),
+        ])
+        .current("b")
+        .name("Import steps")
+        .show(ui);
+    });
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let danger = theme.tokens.danger.color();
@@ -757,24 +703,25 @@ fn step_markers_draw_each_status() {
         .map(|circle| {
             (
                 circle.center.x.round() as i32,
-                ((circle.radius + circle.stroke.width) * 2.0).round() as i32,
+                (circle.radius + circle.stroke.width) * 2.0,
                 circle.stroke,
             )
         })
         .collect();
     let left = rings.first().map_or(0, |ring| ring.0) - 100;
-    // Each ring's outer edge is 20 px across; the skipped step has no solid ring.
+    // Each ring's outer edge is 20 px across, whatever its width: egui strokes a circle outside the
+    // radius it is given. The skipped step has no solid ring.
     assert_eq!(
         rings,
         [
-            (left + 100, 20, egui::Stroke::new(1.0, theme.accent())),
-            (left + 300, 20, egui::Stroke::new(2.0, theme.accent_ink())),
+            (left + 100, 20.0, egui::Stroke::new(1.0, theme.accent())),
+            (left + 300, 20.0, egui::Stroke::new(2.0, theme.accent_ink())),
             (
                 left + 500,
-                20,
+                20.0,
                 egui::Stroke::new(1.0, theme.border_strong())
             ),
-            (left + 700, 20, egui::Stroke::new(1.0, danger)),
+            (left + 700, 20.0, egui::Stroke::new(1.0, danger)),
         ]
     );
     let accent_fill: Vec<_> = circles
@@ -844,11 +791,9 @@ fn rings_y(circles: &[egui::epaint::CircleShape]) -> f32 {
 
 /// The tops and lefts of the values `texts` in a description list `width` wide.
 fn description_places(width: f32, rows: Vec<DescriptionRow>, texts: &[&str]) -> Vec<(i32, i32)> {
-    let harness = Harness::builder()
-        .with_size(egui::vec2(width, 400.0))
-        .build_ui(move |ui| {
-            ui.add(DescriptionList::new(rows.clone()).columns(4));
-        });
+    let harness = window(egui::vec2(width, 400.0), move |ui| {
+        ui.add(DescriptionList::new(rows.clone()).columns(4));
+    });
     texts
         .iter()
         .map(|text| {
@@ -924,14 +869,12 @@ fn description_columns_split_rows_and_spans_take_room() {
 #[test]
 fn a_truncated_value_shows_whole_in_a_tooltip() {
     const ADDRESS: &str = "Flat 4, 221 Long Meadow Road, Riverside Business Park, Northfield";
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(320.0, 200.0))
-        .build_ui(|ui| {
-            ui.add(DescriptionList::new([
-                DescriptionRow::new("Address", ADDRESS).truncate(true),
-                DescriptionRow::new("City", "Northfield").truncate(true),
-            ]));
-        });
+    let mut harness = window(egui::vec2(320.0, 200.0), |ui| {
+        ui.add(DescriptionList::new([
+            DescriptionRow::new("Address", ADDRESS).truncate(true),
+            DescriptionRow::new("City", "Northfield").truncate(true),
+        ]));
+    });
     harness.run();
     let name = format!("Address {ADDRESS}");
     let row = harness.get_by_role_and_label(Role::ListItem, &name);
@@ -952,8 +895,10 @@ fn a_truncated_value_shows_whole_in_a_tooltip() {
     );
 }
 
-// RC-RELATIVE-TIME-3.3: words with an exact date in their tooltip show it by a dotted line, and the
-// keyboard reaches the tooltip; words without one are plain text and no tab stop.
+// RC-RELATIVE-TIME-1.4, RC-RELATIVE-TIME-3.1, RC-RELATIVE-TIME-3.3: the words are read, and an
+// unreadable value shows its placeholder; words with an exact date in their tooltip show it by a
+// dotted line, and the keyboard reaches the tooltip; words without one are plain text and no tab
+// stop.
 #[test]
 fn relative_time_shows_that_it_tells_more() {
     let mut harness = Harness::new_ui(|ui| {
@@ -1037,14 +982,12 @@ fn an_avatar_stands_at_the_middle_of_its_text() {
 #[test]
 fn a_truncated_value_joins_its_lines() {
     const ADDRESS: &str = "Flat 4\n221 Long Meadow Road\nNorthfield, a long way out";
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(320.0, 200.0))
-        .build_ui(|ui| {
-            ui.add(DescriptionList::new([DescriptionRow::new(
-                "Address", ADDRESS,
-            )
-            .truncate(true)]));
-        });
+    let mut harness = window(egui::vec2(320.0, 200.0), |ui| {
+        ui.add(DescriptionList::new([DescriptionRow::new(
+            "Address", ADDRESS,
+        )
+        .truncate(true)]));
+    });
     harness.run();
     let painted = painted_text(&harness, &ADDRESS.replace('\n', " "));
     assert!(painted.shown.ends_with('…'), "{}", painted.shown);
@@ -1062,13 +1005,11 @@ fn a_truncated_value_joins_its_lines() {
 fn rows_with_one_label_stay_apart() {
     const FIRST: &str = "Flat 4, 221 Long Meadow Road, Riverside Business Park";
     const SECOND: &str = "Unit 9, 14 Short Orchard Lane, Hillside Industrial Estate";
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(320.0, 400.0))
-        .build_ui(|ui| {
-            ui.add(DescriptionList::new([FIRST, SECOND].map(|address| {
-                DescriptionRow::new("Address", address).truncate(true)
-            })));
-        });
+    let mut harness = window(egui::vec2(320.0, 400.0), |ui| {
+        ui.add(DescriptionList::new([FIRST, SECOND].map(|address| {
+            DescriptionRow::new("Address", address).truncate(true)
+        })));
+    });
     harness.run();
     for (value, other) in [(FIRST, SECOND), (SECOND, FIRST)] {
         harness
@@ -1154,17 +1095,11 @@ fn grouped_avatars_overlap_by_their_size() {
 // the current step's text beside its marker.
 #[test]
 fn compact_steps_say_where_they_are() {
-    let words = |build: fn(Steps) -> Steps| {
-        let mut harness = Harness::new_ui(move |ui| {
-            let _ = build(Steps::new(import_steps()).compact(true)).show(ui);
-        });
-        harness.run();
-        let texts = super::drawing::painted_texts(&harness);
-        texts.into_iter().map(|text| text.text).collect::<Vec<_>>()
-    };
-    let done = words(|steps| steps.complete(true));
+    let done = words(&steps(|steps| steps.compact(true).complete(true)));
     assert!(done.contains(&"Completed".to_owned()), "{done:?}");
-    let down = words(|steps| steps.current("prepare").vertical(true));
+    let down = words(&steps(|steps| {
+        steps.compact(true).current("prepare").vertical(true)
+    }));
     for text in ["Prepare", "Match the columns"] {
         assert!(down.contains(&text.to_owned()), "{down:?}");
     }
@@ -1173,9 +1108,9 @@ fn compact_steps_say_where_they_are() {
 
 /// The width a widget has on a page `page` wide.
 fn list_width(page: f32) -> f32 {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(page, 400.0))
-        .build_ui_state(|ui, width: &mut f32| *width = ui.available_width(), 0.0);
+    let mut harness = window_of(egui::vec2(page, 400.0), 0.0, |ui, width: &mut f32| {
+        *width = ui.available_width();
+    });
     harness.run();
     *harness.state()
 }

@@ -339,9 +339,7 @@ impl CardGrid {
                         memory.stop = Some(item.key.clone());
                         memory.pending_focus = Some(item.key.clone());
                     }
-                    let asked = ui.input(|input| {
-                        input.has_accesskit_action_request(item_id, egui::accesskit::Action::Focus)
-                    });
+                    let asked = crate::common::access::asked_focus(ui, item_id);
                     if asked && !is_stop {
                         memory.stop = Some(item.key.clone());
                         memory.pending_focus = Some(item.key.clone());

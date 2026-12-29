@@ -6,8 +6,8 @@ use rusty_theme::Size;
 
 use super::{Combobox, ComboboxResponse};
 use crate::common::{memory, setters};
-use crate::field_value::PickBaseline;
-use crate::{Field, FieldReport, Issue, LabelLayout, Validation, ValidationMode};
+use crate::field_value::{FieldOptions, PickBaseline};
+use crate::{FieldReport, Issue, LabelLayout, Validation, ValidationMode};
 
 /// What a combobox field reports.
 #[derive(Debug)]
@@ -29,57 +29,48 @@ struct Memory {
 /// describes it, and it validates the chosen value (RC-COMBOBOX-8.1).
 #[must_use = "show it with `.show(ui)`"]
 pub struct ComboboxField<'a> {
-    label: String,
+    options: FieldOptions,
     combobox: Combobox<'a>,
-    description: Option<String>,
-    help: crate::FieldHelp,
-    layout: LabelLayout,
-    density: crate::Density,
-    required: bool,
-    size: Size,
-    width: Option<f32>,
     error: Option<String>,
     committed: Option<Vec<String>>,
-    validation_mode: Option<ValidationMode>,
 }
 
 impl<'a> ComboboxField<'a> {
     /// A field named `label` around `combobox`.
     pub fn new(label: impl Into<String>, combobox: Combobox<'a>) -> Self {
         Self {
-            label: label.into(),
+            options: FieldOptions::new(label.into()),
             combobox,
-            description: None,
-            help: crate::FieldHelp::default(),
-            layout: LabelLayout::default(),
-            density: crate::Density::default(),
-            required: false,
-            size: Size::Md,
-            width: None,
             error: None,
             committed: None,
-            validation_mode: None,
         }
+    }
+
+    /// Takes a wrapping picker's field options whole.
+    pub(crate) fn with_options(mut self, options: FieldOptions) -> Self {
+        self.options = options;
+        self
     }
 
     setters! {
         /// Help text under the control.
-        description(description: impl Into<String>) = Some(description.into());
+        description(description: impl Into<String>) => options.description =
+            Some(description.into());
         /// Help for the control, inline under it unless [`Self::help_button`] puts it in a help
         /// button's tooltip (RC-FIELD-1.7).
-        help(help: impl Into<String>) => help.text = Some(help.into());
+        help(help: impl Into<String>) => options.help.text = Some(help.into());
         /// Shows the help from a help button after the control; off by default (RC-FIELD-1.7).
-        help_button(show: bool) => help.button = show;
+        help_button(show: bool) => options.help.button = show;
         /// How much room the field keeps for its message (`Compact` for dense rows).
-        density(density: crate::Density) = density;
+        density(density: crate::Density) => options.density = density;
         /// Where the label sits.
-        label_layout(layout: LabelLayout) => layout = layout;
+        label_layout(layout: LabelLayout) => options.layout = layout;
         /// An empty value is invalid with "A value is required."
-        required(required: bool) = required;
+        required(required: bool) => options.required = required;
         /// The size of the field and its combobox.
-        size(size: Size) = size;
+        size(size: Size) => options.size = size;
         /// The field's width; 280 pixels by default.
-        width(width: f32) = crate::layout::bound(width);
+        width(width: f32) => options.width = crate::layout::bound(width);
         /// An error from outside, such as a form's.
         error(message: Option<&str>) = message.map(str::to_owned);
         /// The committed value, which marks the field dirty while the value differs. Without
@@ -87,36 +78,28 @@ impl<'a> ComboboxField<'a> {
         committed(ids: impl IntoIterator<Item = impl Into<String>>) =
             Some(ids.into_iter().map(Into::into).collect());
         /// When the field shows its validation.
-        validation_mode(mode: ValidationMode) = Some(mode);
+        validation_mode(mode: ValidationMode) => options.validation_mode = Some(mode);
     }
 
     /// Draws the field.
-    pub fn show(self, ui: &mut Ui) -> ComboboxFieldResponse {
-        let mut field = Field::new(self.label.clone())
-            .label_layout(self.layout)
-            .density(self.density)
-            .required(self.required)
-            .size(self.size)
-            .enabled(self.combobox.enabled);
-        if let Some(description) = &self.description {
-            field = field.description(description.clone());
-        }
-        field = field.with_help(&self.help);
-        if let Some(width) = self.width {
-            field = field.width(width);
-        }
+    pub fn show(mut self, ui: &mut Ui) -> ComboboxFieldResponse {
+        // The combobox says whether the field is enabled and read-only, and names its state.
+        self.options.enabled = self.combobox.enabled;
+        self.options.read_only = self.combobox.read_only;
+        self.options.id_salt = Some(self.combobox.id_salt);
+        let (field, _) = self.options.field(ui);
         let salt = self.combobox.id_salt;
         let memory_id = ui.make_persistent_id(salt).with("field");
         let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_default();
         let ids = self.combobox.value.ids();
         let dirty = ids != memory.baseline.begin(&ids, self.committed.as_ref());
-        let label = self.label.clone();
-        let required = self.required;
+        let label = self.options.label.clone();
+        let required = self.options.required;
         let issues: Vec<Issue> = self.error.iter().map(Issue::error).collect();
-        let mode = crate::form::field_mode(ui, self.validation_mode);
+        let mode = crate::form::field_mode(ui, self.options.validation_mode);
         let was_shown = crate::form::shows(ui, mode, memory.shown);
-        let size = self.size;
-        let read_only = self.combobox.read_only || crate::form::read_only(ui);
+        let size = self.options.size;
+        let read_only = self.options.read_only;
         let combobox = self.combobox;
         let response = field.show(ui, (salt, "field"), |ui, context| {
             let width = ui.available_width();

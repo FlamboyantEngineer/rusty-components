@@ -7,9 +7,9 @@ use egui::{Id, Response, Sense, Shape, Ui, accesskit::Role, vec2};
 use rusty_theme::Theme;
 
 use super::{
-    calendar::Calendar,
+    calendar::{Calendar, start_day},
     clock_date,
-    value::{date_bound, display_date},
+    value::{date_bounds, display_date},
 };
 use crate::common::access::accesskit_node;
 use crate::common::memory;
@@ -17,7 +17,7 @@ use crate::common::sort::OrderOnce as _;
 use crate::{
     Date, FieldReport, Issue, Tag, TagGroup, Validation, Validity,
     common::setters,
-    field::{FrameState, control_frame_shapes},
+    field::{FrameState, set_control_frame},
     field_value::{self, FieldOptions, field_option_setters},
     strings,
 };
@@ -100,19 +100,12 @@ impl<'a> MultiDateField<'a> {
         error(message: Option<&str>) = message.map(str::to_owned);
     }
 
-    fn bound(&self, maximum: bool) -> Option<Date> {
-        date_bound(
-            if maximum { &self.max } else { &self.min }.as_deref(),
-            maximum,
-        )
-    }
-
     /// The first reason the set is refused (RC-MULTI-DATE-FIELD-1.2, RC-MULTI-DATE-FIELD-1.4).
     fn issue(&self, dates: &[Date], unreadable: bool) -> Option<Issue> {
         if unreadable {
             return Some(Issue::error(strings::DATE_UNREADABLE).with_validity(Validity::BadInput));
         }
-        let bounds = (self.bound(false), self.bound(true));
+        let bounds = date_bounds(self.min.as_deref(), self.max.as_deref());
         if let Some(issue) = field_value::bound_issue(dates, bounds, display_date) {
             return Some(issue);
         }
@@ -168,27 +161,20 @@ impl<'a> MultiDateField<'a> {
 
         // Each date once, earliest first; a text that is no date is reported, never kept.
         let mut unreadable = false;
-        let set: BTreeSet<Date> = self
-            .value
-            .iter()
-            .filter_map(|text| {
-                let date = Date::parse(text);
-                unreadable |= date.is_none();
-                date
-            })
-            .collect();
+        let read = self.value.iter().filter_map(|text| {
+            let date = Date::parse(text);
+            unreadable |= date.is_none();
+            date
+        });
+        let set: BTreeSet<Date> = crate::common::sort::ordered(read);
         let dates: Vec<Date> = set.iter().copied().collect();
         let today = self.now.map(clock_date);
-        let focus = *memory.focus.get_or_insert_with(|| {
-            dates
-                .first()
-                .copied()
-                .or(today)
-                .unwrap_or_else(|| Date::new(2000, 1, 1).unwrap_or(Date::from_days(0)))
-        });
+        let focus = *memory
+            .focus
+            .get_or_insert_with(|| dates.first().copied().or(today).unwrap_or_else(start_day));
         let view = *memory.view.get_or_insert(focus.month_start(0));
         let full = self.max_values.is_some_and(|max| dates.len() >= max);
-        let (min, max) = (self.bound(false), self.bound(true));
+        let (min, max) = date_bounds(self.min.as_deref(), self.max.as_deref());
         let unavailable = self.unavailable.as_deref();
         // A read-only calendar draws its days as available but picks none.
         let allowed = |date: Date| {
@@ -303,19 +289,18 @@ impl<'a> MultiDateField<'a> {
             self.issue(&current, unreadable).into_iter().collect(),
             self.error.as_ref(),
         );
-        ui.painter().set(
+        set_control_frame(
+            ui,
+            &theme,
             frame_slot,
-            control_frame_shapes(
-                frame,
-                &theme,
-                FrameState {
-                    focused: false,
-                    dirty: false,
-                    status: validation.status,
-                    read_only: false,
-                    disabled,
-                },
-            ),
+            frame,
+            FrameState {
+                focused: false,
+                dirty: false,
+                status: validation.status,
+                read_only: false,
+                disabled,
+            },
         );
         memory::store(ui.ctx(), memory_id, memory);
         let stop = super::calendar::day_id(id, inner.focus);

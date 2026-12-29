@@ -3,7 +3,7 @@
 
 use super::catalog::{EmojiEntry, plain_glyph};
 use crate::common::sort::OrderOnce as _;
-use crate::text_match::{MatchOptions, normalize_match_text};
+use crate::text_match::fold_loose;
 
 /// How many matches the picker's search shows at most (RC-EMOJI-PICKER-2.1).
 pub const EMOJI_SEARCH_LIMIT: usize = 60;
@@ -12,16 +12,6 @@ const GLYPH_WEIGHT: u32 = 120;
 const SHORTCODE_WEIGHTS: [u32; 3] = [100, 80, 50];
 const LABEL_WEIGHTS: [u32; 3] = [70, 60, 40];
 const KEYWORD_WEIGHTS: [u32; 3] = [30, 25, 10];
-
-fn fold(text: &str) -> String {
-    normalize_match_text(
-        text,
-        MatchOptions {
-            ignore_accents: true,
-            ..MatchOptions::default()
-        },
-    )
-}
 
 /// One entry with the fields the search matches, folded once (no case, no accents).
 #[derive(Clone, Debug)]
@@ -40,21 +30,21 @@ pub fn index_emoji(entries: &[EmojiEntry]) -> Vec<IndexedEmoji> {
     entries
         .iter()
         .map(|entry| {
-            let label = fold(&entry.label());
+            let label = fold_loose(&entry.label());
             match entry {
                 EmojiEntry::Native(emoji) => IndexedEmoji {
                     entry: entry.clone(),
                     glyph: Some(plain_glyph(&emoji.unicode)),
-                    shortcodes: emoji.shortcodes.iter().map(|s| fold(s)).collect(),
+                    shortcodes: emoji.shortcodes.iter().map(|s| fold_loose(s)).collect(),
                     label,
-                    keywords: emoji.keywords.iter().map(|s| fold(s)).collect(),
+                    keywords: emoji.keywords.iter().map(|s| fold_loose(s)).collect(),
                 },
                 EmojiEntry::Custom(emoji) => IndexedEmoji {
                     entry: entry.clone(),
                     glyph: None,
-                    shortcodes: vec![fold(&emoji.shortcode)],
+                    shortcodes: vec![fold_loose(&emoji.shortcode)],
                     label,
-                    keywords: emoji.keywords.iter().map(|s| fold(s)).collect(),
+                    keywords: emoji.keywords.iter().map(|s| fold_loose(s)).collect(),
                 },
             }
         })
@@ -96,7 +86,7 @@ fn score(item: &IndexedEmoji, query: &str, glyph: &str) -> u32 {
 /// blank query matches nothing (`searchEmojiIndex`).
 pub fn search_emoji_index(index: &[IndexedEmoji], query: &str, limit: usize) -> Vec<EmojiEntry> {
     let trimmed = query.trim().trim_matches(':');
-    let normalized = fold(trimmed);
+    let normalized = fold_loose(trimmed);
     if normalized.trim().is_empty() {
         return Vec::new();
     }

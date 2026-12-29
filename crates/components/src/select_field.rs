@@ -15,13 +15,14 @@ use crate::common::text_edit::BareText;
 use crate::common::{access::Describe as _, setters};
 use crate::fit::{TYPEAHEAD_PAUSE, Typeahead};
 use crate::{
-    FieldReport, Glyph, Issue, PickerEntry, PickerOption, TreeNode, Validation,
+    FieldReport, Glyph, PickerEntry, PickerOption, TreeNode, Validation,
     common::{focus_visible, galley, paint_focus_halo},
-    field::{FrameState, control_frame_shapes},
+    field::{FrameState, control_frame_shapes, set_control_frame},
     field_value::{FieldOptions, PickBaseline, field_option_setters},
     overlay::left_popup,
     picker::{
-        Row, RowKey, chips, entry_rows, keep_entries, list, picker_options, step_key, toggle_id,
+        self, Row, RowKey, chips, entry_rows, keep_entries, list, picker_options, step_key,
+        toggle_id,
         tree::{TreeIndex, TreeLook, ValueDisplay},
     },
     strings,
@@ -227,34 +228,23 @@ fn filter_entries<'e>(
     }))
 }
 
-/// What the control decided, for the field's response.
-struct Outcome {
-    response: Response,
-    changed: bool,
-    open_changed: Option<bool>,
-    open: bool,
-    value: Vec<String>,
-}
-
 impl SelectField<'_> {
     /// Draws the field.
     pub fn show(mut self, ui: &mut Ui) -> SelectFieldResponse {
         let (field, salt) = self.options.field(ui);
-        let response = field.show(ui, salt, |ui, context| {
-            let read_only = self.options.read_only;
-            let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
-            let report = FieldReport::of(context.control_id, validation, read_only, actual);
-            (outcome, report)
-        });
-        let outcome = response.inner;
-        SelectFieldResponse {
-            response: crate::common::marked(outcome.response, outcome.changed),
-            changed: outcome.changed,
-            open_changed: outcome.open_changed,
-            open: outcome.open,
-            value: outcome.value,
-            validation: response.validation,
-        }
+        field
+            .show(ui, salt, |ui, context| {
+                let read_only = self.options.read_only;
+                let (out, actual) = self.control(ui, context.id, context.control_id);
+                let report = FieldReport::of(
+                    context.control_id,
+                    out.validation.clone(),
+                    read_only,
+                    actual,
+                );
+                (out, report)
+            })
+            .inner
     }
 
     /// The select: its trigger, clear button, chips and open list.
@@ -263,7 +253,7 @@ impl SelectField<'_> {
         ui: &mut Ui,
         id: Id,
         trigger_id: Id,
-    ) -> (Outcome, Validation, Option<Validation>) {
+    ) -> (SelectFieldResponse, Option<Validation>) {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let memory_id = id.with("select");
@@ -398,18 +388,18 @@ impl SelectField<'_> {
             removed = chip;
         }
         // The trigger takes presses on the frame not taken by a chip.
-        let trigger = crate::common::press::once(ui.interact(
-            frame_rect,
-            trigger_id,
-            crate::common::click_sense(enabled),
-        ));
-        let label = self.options.label.clone();
-        trigger.describe(&|| {
-            let mut info =
-                WidgetInfo::labeled(Role::ComboBox, editable || self.options.read_only, &label);
-            info.current_text_value = Some(shown.text.clone());
-            info
-        });
+        let reads_enabled = editable || self.options.read_only;
+        let trigger = picker::trigger(
+            ui,
+            (frame_rect, trigger_id),
+            enabled,
+            (
+                Role::ComboBox,
+                reads_enabled,
+                &self.options.label,
+                &shown.text,
+            ),
+        );
         if trigger.clicked() {
             // A press focuses the trigger, as a button on the web, so the keys work in the list it
             // opens (RC-SELECT-FIELD-3.1).
@@ -510,27 +500,34 @@ impl SelectField<'_> {
         }
         hold_arrows(ui, trigger_id, run.memory.open);
 
-        // Validation (RC-SELECT-FIELD-1.3). Focus moving into the open list stays in the field.
+        // The problems show once the mode says so, after a change or once the field is left
+        // (RC-SELECT-FIELD-1.3). Focus moving into the open list stays in the field.
         let value = self.value.ids();
         let left = run.open_changed == Some(false) || (trigger.lost_focus() && !run.memory.open);
-        let (validation, actual) = self.validate(ui, &mut run, &value, left);
+        let (validation, actual) = crate::field_value::settle(
+            ui,
+            &self.options,
+            &mut run.memory.shown,
+            (run.changed, left),
+            value.is_empty(),
+            Vec::new(),
+            self.error.as_ref(),
+        );
 
         // Painting the trigger: the chips of a disabled field keep their strength.
         crate::common::text_control(ui, enabled, |ui| {
-            ui.painter().set(
+            set_control_frame(
+                ui,
+                &theme,
                 frame_shape,
-                Shape::Vec(control_frame_shapes(
-                    frame_rect,
-                    &theme,
-                    FrameState {
-                        focused: run.memory.open
-                            || (focus_visible(&trigger) && trigger.has_focus()),
-                        dirty: value != committed,
-                        status: validation.status,
-                        read_only: self.options.read_only,
-                        disabled: !enabled,
-                    },
-                )),
+                frame_rect,
+                FrameState {
+                    focused: run.memory.open || (focus_visible(&trigger) && trigger.has_focus()),
+                    dirty: value != committed,
+                    status: validation.status,
+                    read_only: self.options.read_only,
+                    disabled: !enabled,
+                },
             );
             let line = Rect::from_min_size(frame_rect.min, vec2(frame_rect.width(), height));
             shown.paint(ui, line, font, (!enabled, !inside || named.is_empty()));
@@ -555,33 +552,15 @@ impl SelectField<'_> {
         run.memory.baseline.end(&value, focused);
         memory::store(ui.ctx(), memory_id, run.memory);
         (
-            Outcome {
-                response: trigger,
+            SelectFieldResponse {
+                response: crate::common::marked(trigger, run.changed),
                 changed: run.changed,
                 open_changed: run.open_changed,
                 open,
                 value,
+                validation,
             },
-            validation,
             actual,
-        )
-    }
-
-    /// Validates the `value` (RC-SELECT-FIELD-1.3): the problems show once the mode says so,
-    /// after a change or once the field is `left`. Gives what shows and what holds.
-    fn validate(
-        &self,
-        ui: &Ui,
-        run: &mut Run,
-        value: &[String],
-        left: bool,
-    ) -> (Validation, Option<Validation>) {
-        let mode = crate::form::field_mode(ui, self.options.validation_mode);
-        run.memory.shown |= crate::form::starts_showing(mode, run.changed, left);
-        let issues: Vec<Issue> = self.error.iter().map(Issue::error).collect();
-        crate::form::split(
-            crate::form::shows(ui, mode, run.memory.shown),
-            Validation::decide(self.options.required, value.is_empty(), issues, false),
         )
     }
 
@@ -885,7 +864,7 @@ impl Run {
         self.memory.highlight = ids
             .first()
             .map(|chosen| RowKey::Option(chosen.clone()))
-            .filter(|key| navigable.iter().any(|row| row.key().as_ref() == Some(key)))
+            .filter(|key| navigable.iter().any(|row| row.is_at(key)))
             .or_else(|| step_key(navigable, None, 1));
         self.memory.scroll = true;
         self.memory.focus_search = search.is_some();
@@ -1246,11 +1225,7 @@ fn search_box(ui: &mut Ui, id: Id, text: &mut String, label: &str) -> bool {
         },
     ));
     let font = theme.control_font(Size::Md, Weight::Regular);
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(rect.shrink2(vec2(8.0, 0.0)))
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-    );
+    let mut child = ui.new_child(crate::common::row_in(rect.shrink2(vec2(8.0, 0.0))));
     let look = BareText {
         placeholder: Some(strings::SEARCH),
         min_size: vec2(width - 16.0, height),

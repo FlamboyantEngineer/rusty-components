@@ -1,8 +1,11 @@
 //! Behaviour of text matches, pagination, load more, segmented bars, prose tables and images,
 //! driven through their accessibility tree.
 
-use crate::drawing::painted_text;
-use egui::Role;
+use crate::drawing::{flat, painted_text, paths, rects, segments, texts};
+use egui::{
+    Role,
+    load::{ImageLoadResult, ImagePoll, LoadError},
+};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -15,7 +18,7 @@ use rusty_components::{
     with_text_match,
 };
 
-use super::support::Drive as _;
+use super::support::{Drive as _, Pictures, filled, page_of, window, window_of};
 
 const NO_HITS: [(String, usize); 0] = [];
 
@@ -172,12 +175,9 @@ fn page_lists() {
 // previous is disabled on the first page; pressing pages moves.
 #[test]
 fn pagination_moves_between_pages() {
-    let mut harness = Harness::new_ui_state(
-        |ui, page: &mut usize| {
-            Pagination::new(page, 12).label("Results pages").show(ui);
-        },
-        1_usize,
-    );
+    let mut harness = page_of(1_usize, |ui, page: &mut usize| {
+        Pagination::new(page, 12).label("Results pages").show(ui);
+    });
     harness.run();
     harness.get_by_role_and_label(Role::Navigation, "Results pages");
     assert!(harness.is_disabled(Role::Button, "Previous page"));
@@ -206,19 +206,16 @@ fn load_more_loads_on_press() {
         load_more_text("Load more", Some(12_345)),
         "Load more (12,345 remaining)"
     );
-    let mut harness = Harness::new_ui_state(
-        |ui, loads: &mut Loads| {
-            let response = LoadMore::new("messages")
-                .remaining(12)
-                .item_label(" messages ")
-                .pending(loads.pending)
-                .show(ui);
-            if response.load {
-                loads.count += 1;
-            }
-        },
-        Loads::default(),
-    );
+    let mut harness = page_of(Loads::default(), |ui, loads| {
+        let response = LoadMore::new("messages")
+            .remaining(12)
+            .item_label(" messages ")
+            .pending(loads.pending)
+            .show(ui);
+        if response.load {
+            loads.count += 1;
+        }
+    });
     harness.run();
     let name = "Load more (12 remaining) messages";
     harness.click(Role::Button, name).run();
@@ -238,14 +235,11 @@ fn load_more_loads_on_press() {
 // page adds nothing.
 #[test]
 fn load_more_loads_in_view_until_no_progress() {
-    let mut harness = Harness::new_ui_state(
-        |ui, loads: &mut Loads| {
-            if LoadMore::new("auto").auto_load(true).show(ui).load {
-                loads.count += 1;
-            }
-        },
-        Loads::default(),
-    );
+    let mut harness = page_of(Loads::default(), |ui, loads| {
+        if LoadMore::new("auto").auto_load(true).show(ui).load {
+            loads.count += 1;
+        }
+    });
     harness.run_steps(6);
     assert_eq!(harness.state().count, 1, "nothing new arrived, so it stops");
 }
@@ -324,19 +318,17 @@ fn prose_table_keeps_table_semantics() {
 // every border, the outer right and bottom ones included, is drawn inside the clip.
 #[test]
 fn prose_table_borders_stay_inside_a_clipping_frame() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(320.0, 240.0))
-        .build_ui(|ui| {
-            egui::ScrollArea::horizontal()
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    ui.add(
-                        ProseTable::new([ProseColumn::new("Pad"), ProseColumn::new("Net")])
-                            .row(ProseRow::new(["left column", "SDA"]))
-                            .row(ProseRow::new(["right column", "+3V3"])),
-                    );
-                });
-        });
+    let mut harness = window(egui::vec2(320.0, 240.0), |ui| {
+        egui::ScrollArea::horizontal()
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.add(
+                    ProseTable::new([ProseColumn::new("Pad"), ProseColumn::new("Net")])
+                        .row(ProseRow::new(["left column", "SDA"]))
+                        .row(ProseRow::new(["right column", "+3V3"])),
+                );
+            });
+    });
     harness.run();
     let mut strokes = 0;
     for clipped in &harness.output().shapes {
@@ -364,17 +356,14 @@ struct Shown {
 // alt, with a retry.
 #[test]
 fn image_falls_back_when_every_source_fails() {
-    let mut harness = Harness::new_ui_state(
-        |ui, shown: &mut Shown| {
-            let response = Image::new("photo", "nowhere://photo.png", "A lighthouse at dusk")
-                .fallback_source("nowhere://backup.png")
-                .fallback("No picture")
-                .show_retry(true)
-                .show(ui);
-            shown.status = Some(response.status);
-        },
-        Shown::default(),
-    );
+    let mut harness = page_of(Shown::default(), |ui, shown| {
+        let response = Image::new("photo", "nowhere://photo.png", "A lighthouse at dusk")
+            .fallback_source("nowhere://backup.png")
+            .fallback("No picture")
+            .show_retry(true)
+            .show(ui);
+        shown.status = Some(response.status);
+    });
     harness.run();
     assert_eq!(harness.state().status, Some(ImageStatus::Error));
     harness.get_by_role_and_label(Role::Image, "A lighthouse at dusk");
@@ -384,24 +373,20 @@ fn image_falls_back_when_every_source_fails() {
 // RC-IMAGE-1.2, RC-IMAGE-1.3: a loaded image is named by alt; an empty alt is decorative.
 #[test]
 fn image_loads_from_a_texture() {
-    let mut harness = Harness::new_ui_state(
-        |ui, shown: &mut Shown| {
-            let texture = ui.ctx().load_texture(
-                "square",
-                egui::ColorImage::filled([4, 4], egui::Color32::GRAY),
-                egui::TextureOptions::default(),
-            );
-            let source =
-                egui::ImageSource::Texture((texture.id(), texture.resolution_vec2()).into());
-            shown.status = Some(
-                Image::new("a", source.clone(), "A gray square")
-                    .show(ui)
-                    .status,
-            );
-            Image::new("b", source, "").show(ui);
-        },
-        Shown::default(),
-    );
+    let mut harness = page_of(Shown::default(), |ui, shown| {
+        let texture = ui.ctx().load_texture(
+            "square",
+            egui::ColorImage::filled([4, 4], egui::Color32::GRAY),
+            egui::TextureOptions::default(),
+        );
+        let source = egui::ImageSource::Texture((texture.id(), texture.resolution_vec2()).into());
+        shown.status = Some(
+            Image::new("a", source.clone(), "A gray square")
+                .show(ui)
+                .status,
+        );
+        Image::new("b", source, "").show(ui);
+    });
     harness.run();
     assert_eq!(harness.state().status, Some(ImageStatus::Loaded));
     harness.get_by_role_and_label(Role::Image, "A gray square");
@@ -411,15 +396,14 @@ fn image_loads_from_a_texture() {
 // RC-PAGINATION-1.6: in a column narrower than its buttons, the pagination wraps.
 #[test]
 fn pagination_wraps_in_a_narrow_column() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(240.0, 200.0))
-        .build_ui_state(
-            |ui, (page, room): &mut (usize, f32)| {
-                Pagination::new(page, 20).show(ui);
-                *room = ui.available_width();
-            },
-            (10, 0.0),
-        );
+    let mut harness = window_of(
+        egui::vec2(240.0, 200.0),
+        (10, 0.0),
+        |ui, (page, room): &mut (usize, f32)| {
+            Pagination::new(page, 20).show(ui);
+            *room = ui.available_width();
+        },
+    );
     harness.run();
     assert!(harness.state().1 < 240.0, "{}", harness.state().1);
     let next = harness.get_by_role_and_label(Role::Button, "Next page");
@@ -433,23 +417,18 @@ fn pagination_wraps_in_a_narrow_column() {
 // others at their own place.
 #[test]
 fn a_long_prose_table_draws_what_is_in_view() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(500.0, 300.0))
-        .build_ui_state(
-            |ui, offset: &mut f32| {
-                egui::ScrollArea::vertical()
-                    .vertical_scroll_offset(*offset)
-                    .show(ui, |ui| {
-                        let columns = ["First", "Second", "Third"].map(ProseColumn::new);
-                        let rows = (0..2_000).map(|row| {
-                            ProseRow::new([format!("row {row}"), "b".to_owned(), "c".to_owned()])
-                        });
-                        ui.add(ProseTable::new(columns).rows(rows));
-                        ui.label("after");
-                    });
-            },
-            0.0,
-        );
+    let mut harness = window_of(egui::vec2(500.0, 300.0), 0.0, |ui, offset: &mut f32| {
+        egui::ScrollArea::vertical()
+            .vertical_scroll_offset(*offset)
+            .show(ui, |ui| {
+                let columns = ["First", "Second", "Third"].map(ProseColumn::new);
+                let rows = (0..2_000).map(|row| {
+                    ProseRow::new([format!("row {row}"), "b".to_owned(), "c".to_owned()])
+                });
+                ui.add(ProseTable::new(columns).rows(rows));
+                ui.label("after");
+            });
+    });
     harness.run();
     let cells = harness.query_all_by_role(Role::Cell).count();
     assert!((3..100).contains(&cells), "{cells} cells");
@@ -467,35 +446,30 @@ fn a_long_prose_table_draws_what_is_in_view() {
 
 // RC-IMAGE-1.6: a loaded picture fades in once, not again when it is scrolled back into view.
 #[test]
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only the named variants act here, and egui adds more"
-)]
 fn a_picture_scrolled_back_into_view_is_there_at_once() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(300.0, 200.0))
-        .build_ui_state(
-            |ui, (offset, texture): &mut (f32, Option<egui::TextureHandle>)| {
-                let texture = texture.get_or_insert_with(|| {
-                    ui.ctx().load_texture(
-                        "square",
-                        egui::ColorImage::filled([4, 4], egui::Color32::GRAY),
-                        egui::TextureOptions::default(),
-                    )
+    let mut harness = window_of(
+        egui::vec2(300.0, 200.0),
+        (0.0, None),
+        |ui, (offset, texture): &mut (f32, Option<egui::TextureHandle>)| {
+            let texture = texture.get_or_insert_with(|| {
+                ui.ctx().load_texture(
+                    "square",
+                    egui::ColorImage::filled([4, 4], egui::Color32::GRAY),
+                    egui::TextureOptions::default(),
+                )
+            });
+            let source =
+                egui::ImageSource::Texture((texture.id(), texture.resolution_vec2()).into());
+            egui::ScrollArea::vertical()
+                .vertical_scroll_offset(*offset)
+                .show(ui, |ui| {
+                    Image::new("a", source, "A gray square")
+                        .size(egui::vec2(100.0, 100.0))
+                        .show(ui);
+                    ui.add_space(2000.0);
                 });
-                let source =
-                    egui::ImageSource::Texture((texture.id(), texture.resolution_vec2()).into());
-                egui::ScrollArea::vertical()
-                    .vertical_scroll_offset(*offset)
-                    .show(ui, |ui| {
-                        Image::new("a", source, "A gray square")
-                            .size(egui::vec2(100.0, 100.0))
-                            .show(ui);
-                        ui.add_space(2000.0);
-                    });
-            },
-            (0.0, None),
-        );
+        },
+    );
     // `egui_kittest` turns motion off; this turns it back on.
     harness
         .ctx
@@ -503,22 +477,15 @@ fn a_picture_scrolled_back_into_view_is_there_at_once() {
     // How opaque the picture is, if it is drawn.
     let alpha = |harness: &Harness<'_, (f32, Option<egui::TextureHandle>)>| {
         let texture = harness.state().1.as_ref()?.id();
-        let mut shapes: Vec<&egui::Shape> = harness
-            .output()
-            .shapes
-            .iter()
-            .map(|clipped| &clipped.shape)
-            .collect();
-        while let Some(shape) = shapes.pop() {
-            match shape {
-                egui::Shape::Vec(inner) => shapes.extend(inner),
-                egui::Shape::Rect(rect) if shape.texture_id() == texture => {
-                    return Some(rect.fill.a());
-                }
-                _ => {}
+        flat(&harness.output().shapes).rev().find_map(|shape| {
+            if let egui::Shape::Rect(rect) = shape
+                && shape.texture_id() == texture
+            {
+                Some(rect.fill.a())
+            } else {
+                None
             }
-        }
-        None
+        })
     };
     harness.run_steps(60);
     assert_eq!(alpha(&harness), Some(255));
@@ -598,11 +565,8 @@ fn segmented_bar_total_and_no_focus() {
         let _after = ui.button("After");
     });
     harness.run();
-    let painted = |text: &str| {
-        harness.output().shapes.iter().any(|clipped| {
-            matches!(&clipped.shape, egui::Shape::Text(shape) if shape.galley.text() == text)
-        })
-    };
+    let painted =
+        |text: &str| texts(&harness.output().shapes).any(|shape| shape.galley.text() == text);
     assert!(painted("30.0 total"));
     assert!(!painted("2.0 total"));
     harness.get_by_role_and_label(Role::ListItem, "Passed 24.0 80%");
@@ -614,15 +578,12 @@ fn segmented_bar_total_and_no_focus() {
 // disabled and do nothing.
 #[test]
 fn disabled_pagination_and_load_more_do_nothing() {
-    let mut harness = Harness::new_ui_state(
-        |ui, (page, loads): &mut (usize, u32)| {
-            Pagination::new(page, 5).enabled(false).show(ui);
-            if LoadMore::new("messages").enabled(false).show(ui).load {
-                *loads += 1;
-            }
-        },
-        (2_usize, 0),
-    );
+    let mut harness = page_of((2_usize, 0), |ui, (page, loads): &mut (usize, u32)| {
+        Pagination::new(page, 5).enabled(false).show(ui);
+        if LoadMore::new("messages").enabled(false).show(ui).load {
+            *loads += 1;
+        }
+    });
     harness.run();
     let buttons: Vec<_> = harness.query_all_by_role(Role::Button).collect();
     assert!(
@@ -641,25 +602,18 @@ fn disabled_pagination_and_load_more_do_nothing() {
 
 /// The text the frame painted, with its color and box.
 fn painted_boxes<S>(harness: &Harness<'_, S>) -> Vec<(String, egui::Color32, egui::Rect)> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Text(text) = &clipped.shape {
-                let color = text
-                    .galley
-                    .job
-                    .sections
-                    .first()
-                    .map(|section| section.format.color)
-                    .filter(|color| *color != egui::Color32::PLACEHOLDER)
-                    .unwrap_or(text.fallback_color);
-                let rect = egui::Rect::from_min_size(text.pos, text.galley.size());
-                Some((text.galley.text().to_owned(), color, rect))
-            } else {
-                None
-            }
+    texts(&harness.output().shapes)
+        .map(|text| {
+            let color = text
+                .galley
+                .job
+                .sections
+                .first()
+                .map(|section| section.format.color)
+                .filter(|color| *color != egui::Color32::PLACEHOLDER)
+                .unwrap_or(text.fallback_color);
+            let rect = egui::Rect::from_min_size(text.pos, text.galley.size());
+            (text.galley.text().to_owned(), color, rect)
         })
         .collect()
 }
@@ -705,13 +659,11 @@ fn prose_table_footer_follows_the_body() {
     let saturn = harness.rect_of(Role::Cell, "Saturn");
     let total = harness.rect_of(Role::Cell, "Total");
     assert!(total.top() >= saturn.bottom() - 0.5, "{saturn:?} {total:?}");
-    let thick = harness.output().shapes.iter().any(|clipped| {
-        let line = matches!(&clipped.shape, egui::Shape::LineSegment { points, stroke }
-            if (stroke.width - 2.0).abs() < 0.01 && (points[0].y - total.top()).abs() < 2.0);
-        let bar = matches!(&clipped.shape, egui::Shape::Rect(rect)
-            if (rect.rect.height() - 2.0).abs() < 0.01
-                && (rect.rect.center().y - total.top()).abs() < 2.0);
-        line || bar
+    let shapes = &harness.output().shapes;
+    let thick = segments(shapes).any(|(points, stroke)| {
+        (stroke.width - 2.0).abs() < 0.01 && (points[0].y - total.top()).abs() < 2.0
+    }) || rects(shapes).any(|rect| {
+        (rect.rect.height() - 2.0).abs() < 0.01 && (rect.rect.center().y - total.top()).abs() < 2.0
     });
     assert!(thick, "a 2 px rule over the footer");
 }
@@ -793,13 +745,9 @@ fn painted_rects(harness: &Harness<'_>) -> Vec<(egui::Rect, egui::Color32, egui:
 
 /// The open lines painted in the last frame: their points and stroke.
 fn painted_lines(harness: &Harness<'_>) -> Vec<(Vec<egui::Pos2>, egui::Stroke)> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Path(path) = &clipped.shape
-                && !path.closed
+    paths(&harness.output().shapes)
+        .filter_map(|path| {
+            if !path.closed
                 && let egui::epaint::ColorMode::Solid(color) = path.stroke.color
             {
                 Some((
@@ -982,22 +930,21 @@ fn load_more_reach_widens_with_scroll_offset() {
         (1.0, 260.0, 0),
         (2.0, 260.0, 1),
     ] {
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(300.0, 200.0))
-            .build_ui_state(
-                move |ui, loads: &mut Loads| {
-                    ui.add_space(200.0 + below);
-                    if LoadMore::new("pages")
-                        .auto_load(true)
-                        .scroll_offset(offset)
-                        .show(ui)
-                        .load
-                    {
-                        loads.count += 1;
-                    }
-                },
-                Loads::default(),
-            );
+        let mut harness = window_of(
+            egui::vec2(300.0, 200.0),
+            Loads::default(),
+            move |ui, loads| {
+                ui.add_space(200.0 + below);
+                if LoadMore::new("pages")
+                    .auto_load(true)
+                    .scroll_offset(offset)
+                    .show(ui)
+                    .load
+                {
+                    loads.count += 1;
+                }
+            },
+        );
         harness.run_steps(3);
         assert_eq!(
             harness.state().count,
@@ -1008,53 +955,14 @@ fn load_more_reach_widens_with_scroll_offset() {
 }
 
 /// Serves `pic://wide` (600 by 200) and `pic://small` (40 by 30), keeps `slow://` addresses
-/// loading forever, fails other `pic://` addresses, and records every address it is asked for.
-#[derive(Default)]
-pub(crate) struct TestPictures {
-    pub(crate) asked: std::sync::Mutex<Vec<String>>,
-}
-
-impl egui::load::ImageLoader for TestPictures {
-    fn id(&self) -> &'static str {
-        "collections-test-pictures"
-    }
-
-    fn load(
-        &self,
-        _ctx: &egui::Context,
-        uri: &str,
-        _size_hint: egui::load::SizeHint,
-    ) -> egui::load::ImageLoadResult {
-        if let Ok(mut asked) = self.asked.lock() {
-            asked.push(uri.to_owned());
-        }
-        let picture = |width, height| {
-            Ok(egui::load::ImagePoll::Ready {
-                image: std::sync::Arc::new(egui::ColorImage::filled(
-                    [width, height],
-                    egui::Color32::GRAY,
-                )),
-            })
-        };
-        match uri {
-            "pic://wide" => picture(600, 200),
-            "pic://small" => picture(40, 30),
-            slow if slow.starts_with("slow://") => {
-                Ok(egui::load::ImagePoll::Pending { size: None })
-            }
-            other if other.starts_with("pic://") => {
-                Err(egui::load::LoadError::Loading("missing".to_owned()))
-            }
-            _ => Err(egui::load::LoadError::NotSupported),
-        }
-    }
-
-    fn forget(&self, _uri: &str) {}
-
-    fn forget_all(&self) {}
-
-    fn byte_size(&self) -> usize {
-        0
+/// loading forever and fails other `pic://` addresses.
+pub(crate) fn pictures(uri: &str) -> ImageLoadResult {
+    match uri {
+        "pic://wide" => Ok(filled([600, 200], egui::Color32::GRAY)),
+        "pic://small" => Ok(filled([40, 30], egui::Color32::GRAY)),
+        slow if slow.starts_with("slow://") => Ok(ImagePoll::Pending { size: None }),
+        other if other.starts_with("pic://") => Err(LoadError::Loading("missing".to_owned())),
+        _ => Err(LoadError::NotSupported),
     }
 }
 
@@ -1063,37 +971,35 @@ struct Picture {
     source: String,
     size: Option<egui::Vec2>,
     status: Option<ImageStatus>,
-    loader: std::sync::Arc<TestPictures>,
+    loader: std::sync::Arc<Pictures>,
     installed: bool,
 }
 
-/// An image of `source` in a column 300 px wide, under `TestPictures`.
+/// An image of `source` in a column 300 px wide, under `pictures`.
 fn picture(source: &str, size: Option<egui::Vec2>) -> Harness<'static, Picture> {
-    let loader = std::sync::Arc::new(TestPictures::default());
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(316.0, 400.0))
-        .build_ui_state(
-            |ui, picture: &mut Picture| {
-                if !picture.installed {
-                    ui.ctx().add_image_loader(picture.loader.clone());
-                    picture.installed = true;
-                }
-                let mut image = Image::new("picture", picture.source.clone(), "A harbor")
-                    .placeholder("Loading the harbor")
-                    .fallback("No harbor");
-                if let Some(size) = picture.size {
-                    image = image.size(size);
-                }
-                picture.status = Some(image.show(ui).status);
-            },
-            Picture {
-                source: source.to_owned(),
-                size,
-                status: None,
-                loader,
-                installed: false,
-            },
-        );
+    let mut harness = window_of(
+        egui::vec2(316.0, 400.0),
+        Picture {
+            source: source.to_owned(),
+            size,
+            status: None,
+            loader: Pictures::new(pictures),
+            installed: false,
+        },
+        |ui, picture| {
+            if !picture.installed {
+                ui.ctx().add_image_loader(picture.loader.clone());
+                picture.installed = true;
+            }
+            let mut image = Image::new("picture", picture.source.clone(), "A harbor")
+                .placeholder("Loading the harbor")
+                .fallback("No harbor");
+            if let Some(size) = picture.size {
+                image = image.size(size);
+            }
+            picture.status = Some(image.show(ui).status);
+        },
+    );
     harness.run_steps(2);
     harness
 }
@@ -1145,19 +1051,9 @@ fn image_boxes_follow_size_width_and_picture() {
     let harness = picture("pic://small", None);
     assert_eq!(harness.state().status, Some(ImageStatus::Loaded));
     let radius = rusty_theme::radius(rusty_theme::Theme::of_ctx(&harness.ctx).tokens.radius_sm);
-    let drawn: Vec<egui::CornerRadius> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape
-                && rect.brush.is_some()
-            {
-                Some(rect.corner_radius)
-            } else {
-                None
-            }
-        })
+    let drawn: Vec<egui::CornerRadius> = rects(&harness.output().shapes)
+        .filter(|rect| rect.brush.is_some())
+        .map(|rect| rect.corner_radius)
         .collect();
     assert_eq!(drawn, [radius], "the picture has the small radius");
 }
@@ -1174,13 +1070,7 @@ fn image_source_change_starts_a_new_request() {
         Some(ImageStatus::Loading),
         "the failed request does not carry over"
     );
-    let asked = harness
-        .state()
-        .loader
-        .asked
-        .lock()
-        .map(|asked| asked.clone())
-        .unwrap_or_default();
+    let asked = harness.state().loader.asked();
     assert!(asked.iter().any(|uri| uri == "slow://harbor"), "{asked:?}");
     harness.state_mut().source = "pic://small".to_owned();
     harness.run_steps(2);
@@ -1190,24 +1080,21 @@ fn image_source_change_starts_a_new_request() {
 /// Where the heading "Planet" of a 30-row table is painted, scrolled `offset` down in a 200 px
 /// view, and the top of the view.
 fn planet_heading(sticky: bool, offset: f32) -> (Vec<f32>, f32) {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(400.0, 216.0))
-        .build_ui(move |ui| {
-            egui::ScrollArea::vertical()
-                .vertical_scroll_offset(offset)
-                .show(ui, |ui| {
-                    let mut table = ProseTable::new([
-                        ProseColumn::new("Planet").row_header(true),
-                        ProseColumn::new("Moons"),
-                    ])
-                    .sticky_header(sticky);
-                    for index in 0..30 {
-                        table =
-                            table.row(ProseRow::new([format!("World {index}"), index.to_string()]));
-                    }
-                    ui.add(table);
-                });
-        });
+    let mut harness = window(egui::vec2(400.0, 216.0), move |ui| {
+        egui::ScrollArea::vertical()
+            .vertical_scroll_offset(offset)
+            .show(ui, |ui| {
+                let mut table = ProseTable::new([
+                    ProseColumn::new("Planet").row_header(true),
+                    ProseColumn::new("Moons"),
+                ])
+                .sticky_header(sticky);
+                for index in 0..30 {
+                    table = table.row(ProseRow::new([format!("World {index}"), index.to_string()]));
+                }
+                ui.add(table);
+            });
+    });
     harness.run_steps(2);
     let tops = crate::drawing::painted_texts(&harness)
         .into_iter()
@@ -1408,17 +1295,15 @@ fn a_sticky_heading_stays_on_its_tables_layer() {
     assert!(heading < content, "under the window");
 
     let mut scene = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(200.0, 150.0));
-    let mut zoomed = Harness::builder()
-        .with_size(egui::vec2(400.0, 300.0))
-        .build_ui(move |ui| {
-            egui::Scene::new()
-                .zoom_range(0.5..=2.0)
-                .show(ui, &mut scene, |ui| {
-                    ui.set_width(180.0);
-                    ui.add_space(30.0);
-                    sticky_table(ui);
-                });
-        });
+    let mut zoomed = window(egui::vec2(400.0, 300.0), move |ui| {
+        egui::Scene::new()
+            .zoom_range(0.5..=2.0)
+            .show(ui, &mut scene, |ui| {
+                ui.set_width(180.0);
+                ui.add_space(30.0);
+                sticky_table(ui);
+            });
+    });
     zoomed.run();
     let (_, heading) = painted(&zoomed, "Pad")[0];
     let (_, row) = painted(&zoomed, "a0")[0];
@@ -1430,32 +1315,10 @@ fn a_sticky_heading_stays_on_its_tables_layer() {
 }
 
 /// The parts of the painted `text` drawn on a background: its marks.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only text carries marks, and egui adds more"
-)]
 fn marks_in(harness: &Harness<'_>, text: &str) -> Vec<String> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(shape) if shape.galley.job.text == text => Some(
-                shape
-                    .galley
-                    .job
-                    .sections
-                    .iter()
-                    .filter(|section| section.format.background != egui::Color32::TRANSPARENT)
-                    .filter_map(|section| {
-                        text.get(section.byte_range.start.0..section.byte_range.end.0)
-                    })
-                    .map(str::to_owned)
-                    .collect::<Vec<_>>(),
-            ),
-            _ => None,
-        })
-        .unwrap_or_else(|| panic!("{text} is painted"))
+    crate::drawing::assert_painted(harness, text);
+    let marks = crate::drawing::marks_in(harness, text);
+    marks.into_iter().map(|(part, _)| part).collect()
 }
 
 // RC-TEXT-MATCH-2.2: without a query, or without a hit, the text draws plain.
@@ -1524,68 +1387,28 @@ fn rc_text_match_2_3_queries_nest_and_override() {
     assert!(!query.matches("Line spacing"));
 }
 
-/// The stroked circles painted in the last frame: radius and stroke.
-fn painted_rings(harness: &Harness<'_>) -> Vec<(egui::Pos2, f32, egui::Stroke)> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Circle(circle) = &clipped.shape
-                && circle.stroke.width > 0.0
-            {
-                Some((circle.center, circle.radius, circle.stroke))
-            } else {
-                None
-            }
-        })
-        .collect()
-}
-
-// RC-STEPS-1.3: a marker is 20 px across with its edge inside, whatever the width of the edge;
-// egui strokes a circle outside the radius it is given.
-#[test]
-fn step_markers_are_twenty_pixels_across() {
-    let mut harness = Harness::new_ui(|ui| {
-        rusty_components::Steps::new([
-            rusty_components::Step::new("upload", "Upload"),
-            rusty_components::Step::new("map", "Map"),
-            rusty_components::Step::new("confirm", "Confirm"),
-        ])
-        .current("map")
-        .show(ui);
-    });
-    harness.run();
-    let rings = painted_rings(&harness);
-    assert_eq!(rings.len(), 3);
-    for (_, radius, stroke) in rings {
-        assert_eq!(radius + stroke.width, 10.0, "{stroke:?}");
-    }
-}
-
 // RC-MESSAGE-1.2: a footer that wrapped goes back to the message's end edge once it is short again.
 #[test]
 fn a_footer_that_wrapped_goes_back_to_the_end() {
     use rusty_components::{Button, Message, MessageAlign};
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(216.0, 300.0))
-        .build_ui_state(
-            |ui, count: &mut usize| {
-                let count = *count;
-                let _ = Message::new("Message from Ada")
-                    .align(MessageAlign::End)
-                    .footer(move |ui| {
-                        for at in 0..count {
-                            let button = Button::new(format!("Copy {at}"));
-                            ui.add_sized(egui::vec2(115.0, 28.0), button);
-                        }
-                    })
-                    .show(ui, |ui| {
-                        ui.label("Hello");
-                    });
-            },
-            1_usize,
-        );
+    let mut harness = window_of(
+        egui::vec2(216.0, 300.0),
+        1_usize,
+        |ui, count: &mut usize| {
+            let count = *count;
+            let _ = Message::new("Message from Ada")
+                .align(MessageAlign::End)
+                .footer(move |ui| {
+                    for at in 0..count {
+                        let button = Button::new(format!("Copy {at}"));
+                        ui.add_sized(egui::vec2(115.0, 28.0), button);
+                    }
+                })
+                .show(ui, |ui| {
+                    ui.label("Hello");
+                });
+        },
+    );
     harness.run_steps(4);
     let at_end = harness.rect_of(Role::Button, "Copy 0");
     assert!(at_end.left() > 80.0, "{at_end:?}");

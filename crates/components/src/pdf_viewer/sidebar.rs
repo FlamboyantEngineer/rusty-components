@@ -41,10 +41,12 @@ enum SidebarTab {
 }
 
 /// What the sidebar keeps between frames.
+#[derive(Default)]
 pub(super) struct SidebarState {
     pub(super) open: bool,
-    /// The committed width; the panel shows it limited to what the stage allows.
-    width: f32,
+    /// The committed width, [`DEFAULT_WIDTH`] while `None`; the panel shows it limited to what
+    /// the stage allows.
+    width: Option<f32>,
     /// The reader's tab; `None` picks the outline when the document has one.
     tab: Option<SidebarTab>,
     /// The outline as tree rows, built for the document lifetime it names.
@@ -67,39 +69,17 @@ pub(super) struct SidebarState {
     pub(super) seeded: bool,
 }
 
-impl Default for SidebarState {
-    fn default() -> Self {
-        Self {
-            open: false,
-            width: DEFAULT_WIDTH,
-            tab: None,
-            built_for: 0,
-            nodes: Vec::new(),
-            targets: HashMap::new(),
-            tree: TreeState::default(),
-            thumbs: HashMap::new(),
-            failed: HashMap::new(),
-            focus_thumb: None,
-            followed: None,
-            scroll_to: None,
-            seeded: false,
-        }
-    }
-}
-
 impl SidebarState {
     /// A new document starts on its default tab, with no thumbnails and its own outline; the
     /// sidebar stays open or closed and keeps its width (RC-PDF-VIEWER-10.4).
     pub(super) fn reset(&mut self) {
-        self.tab = None;
-        self.thumbs.clear();
-        self.failed.clear();
-        self.focus_thumb = None;
-        self.followed = None;
-        self.nodes.clear();
-        self.targets.clear();
-        self.tree = TreeState::default();
-        self.built_for = 0;
+        *self = Self {
+            open: self.open,
+            width: self.width,
+            scroll_to: self.scroll_to,
+            seeded: self.seeded,
+            ..Self::default()
+        };
     }
 }
 
@@ -154,21 +134,17 @@ impl PdfViewer<'_> {
         let width = inner
             .sidebar
             .width
+            .unwrap_or(DEFAULT_WIDTH)
             .clamp(MIN_WIDTH, most)
             .min(stage.width());
         let panel = Rect::from_min_size(stage.min, vec2(width, stage.height()));
         // `.ui-pdf-viewer__sidebar { background: canvas; border-inline-end: 1px solid border }`
         ui.painter().rect_filled(panel, 0.0, theme.canvas());
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .id_salt(id.with("sidebar"))
-                .max_rect(panel)
-                .layout(Layout::top_down(Align::Min)),
-        );
+        let mut child = ui.new_child(crate::common::column_in(panel).id_salt(id.with("sidebar")));
         child.set_clip_rect(panel.intersect(ui.clip_rect()));
         child.spacing_mut().item_spacing = Vec2::ZERO;
-        let has_outline = !inner.outline.is_empty();
-        let has_files = !inner.attachments.is_empty();
+        let has_outline = !inner.navigation.outline.is_empty();
+        let has_files = !inner.navigation.attachments.is_empty();
         let mut tab = match inner.sidebar.tab {
             Some(SidebarTab::Outline) if !has_outline => SidebarTab::Pages,
             Some(SidebarTab::Attachments) if !has_files => SidebarTab::Pages,
@@ -221,7 +197,7 @@ impl PdfViewer<'_> {
                 .length(stage.height()),
         );
         if response.changed() {
-            inner.sidebar.width = value;
+            inner.sidebar.width = Some(value);
         }
         response.rect.right()
     }
@@ -428,7 +404,12 @@ impl PdfViewer<'_> {
         if sidebar.built_for != inner.lifetime {
             sidebar.targets.clear();
             let mut expanded = BTreeSet::new();
-            sidebar.nodes = outline_rows(&inner.outline, "", &mut sidebar.targets, &mut expanded);
+            sidebar.nodes = outline_rows(
+                &inner.navigation.outline,
+                "",
+                &mut sidebar.targets,
+                &mut expanded,
+            );
             sidebar.tree = TreeState {
                 expanded,
                 selected: BTreeSet::new(),

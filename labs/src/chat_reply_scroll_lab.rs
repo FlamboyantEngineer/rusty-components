@@ -10,11 +10,9 @@ use rusty_components::{
     ChatStreamEvent, ScrollMode, Size, Switch, Variant,
 };
 
+use crate::chat_controller_lab::LAB_START;
 use crate::chat_lab::agent::{ScriptedAgent, Step, last_words, words};
 use crate::section::{caption, section};
-
-/// 2026-03-02 10:05 UTC, in seconds: the lab's wall clock starts here.
-const LAB_START: f64 = 1_772_445_900.0;
 
 const SHORT: &str = "Sure: take the morning ferry.";
 const MEDIUM: &str = "The coastal path is about twelve kilometres a day, with a café at each end. \

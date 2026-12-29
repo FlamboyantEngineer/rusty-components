@@ -13,7 +13,7 @@ use crate::common::memory;
 
 use egui::{Context, Id, LayerId, Pos2, Rect, Ui};
 
-use super::layer::on_top;
+use super::layer::{on_screen, on_top};
 
 /// A widget that takes files.
 #[derive(Clone, Copy, Debug)]
@@ -47,10 +47,7 @@ fn zones_id(ctx: &Context) -> Id {
 pub(crate) fn is_file_target(ui: &Ui, id: Id, rect: Rect) -> bool {
     let ctx = ui.ctx();
     let layer = ui.layer_id();
-    let clipped = rect.intersect(ui.clip_rect());
-    let visible = ctx
-        .layer_transform_to_global(layer)
-        .map_or(clipped, |to_global| to_global * clipped);
+    let visible = on_screen(ctx, layer, rect.intersect(ui.clip_rect()));
     let pass = ctx.cumulative_pass_nr();
     let zones_id = zones_id(ctx);
     let mut page: Zones = memory::load(ctx, zones_id).unwrap_or_default();
@@ -136,9 +133,7 @@ fn zone_without_pointer(ctx: &Context, page: &Zones) -> Option<Id> {
         candidates
             .iter()
             .filter(|zone| {
-                let rect = ctx
-                    .layer_transform_to_global(focused.layer_id)
-                    .map_or(focused.rect, |to_global| to_global * focused.rect);
+                let rect = on_screen(ctx, focused.layer_id, focused.rect);
                 zone.layer == focused.layer_id && zone.visible.contains(rect.center())
             })
             .min_by(|a, b| innermost_first(a, b))

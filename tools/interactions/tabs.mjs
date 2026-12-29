@@ -5,9 +5,9 @@ const at = {
   shadcn: { later: [322, 386], shared: [390, 386], strip: [200, 622] },
 };
 
-export default async function interact(page, lab) {
+export default async function interact(page, lab, flavor) {
   if (lab !== 'tabs') return;
-  const spot = page.url().includes('flavor=shadcn') ? at.shadcn : at.reference;
+  const spot = at[flavor];
   await page.mouse.click(...spot.later);
   await page.waitForTimeout(300);
   await page.mouse.move(...spot.strip);

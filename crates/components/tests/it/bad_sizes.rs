@@ -4,21 +4,16 @@
 use std::collections::BTreeSet;
 
 use egui::Ui;
-use egui_kittest::{
-    Harness,
-    kittest::{NodeT as _, Queryable as _},
-};
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use rusty_components::{Tree, TreeNode, TreeState};
 
-use super::support::TestImages;
+use super::support::{Pictures, test_images, window};
 
 const BAD: [f32; 4] = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -20.0];
 
 /// Every named node `show` draws, and where.
 fn drawn(show: impl FnMut(&mut Ui)) -> Vec<(String, String)> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 500.0))
-        .build_ui(show);
+    let mut harness = window(egui::vec2(600.0, 500.0), show);
     for _ in 0..4 {
         harness.step();
     }
@@ -151,7 +146,7 @@ fn a_media_viewer_zooms_by_a_percentage() {
     let items = [MediaItem::new("wide", "wide.png", "test://400x200")];
     for own in [true, false] {
         assert_default("zoom", &BAD, |ui, value| {
-            ui.ctx().add_image_loader(std::sync::Arc::new(TestImages));
+            ui.ctx().add_image_loader(Pictures::new(test_images));
             let mut zoom = f64::from(value.unwrap_or(100.0));
             let viewer = MediaViewer::new("viewer", &items);
             let viewer = if own {
@@ -166,7 +161,7 @@ fn a_media_viewer_zooms_by_a_percentage() {
 
 #[cfg(feature = "canvas")]
 mod canvas {
-    use super::{BAD, TestImages, assert_default};
+    use super::{BAD, Pictures, assert_default, test_images};
     use egui::{Rect, pos2, vec2};
     use rusty_components::{
         Annotation, AnnotationLayer, DiagramCanvas, DiagramEdge, DiagramEdgeEnd,
@@ -179,7 +174,7 @@ mod canvas {
         // RC-IMAGE-HOTSPOTS-1.1
         let hotspots = [Hotspot::new("a", "Corner", [10.0, 10.0, 20.0, 20.0])];
         let show = |ui: &mut egui::Ui, height: Option<f32>, zoom: Option<f32>| {
-            ui.ctx().add_image_loader(std::sync::Arc::new(TestImages));
+            ui.ctx().add_image_loader(Pictures::new(test_images));
             let mut zoom = f64::from(zoom.unwrap_or(100.0));
             let mut image =
                 ImageHotspots::new("test://400x200", "A card", vec2(400.0, 200.0), &hotspots)

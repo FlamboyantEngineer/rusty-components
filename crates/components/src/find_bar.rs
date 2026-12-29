@@ -6,15 +6,15 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use egui::{
-    Align, Id, IdSalt, Key, Layout, Modifiers, Popup, Rect, Response, Sense, Shape, Ui, UiBuilder,
-    WidgetInfo, accesskit, pos2, vec2,
+    Id, IdSalt, Key, Modifiers, Popup, Rect, Response, Sense, Shape, Ui, WidgetInfo, accesskit,
+    pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::memory;
 use crate::common::text_edit::{BareText, select_all};
 use crate::common::{
-    access::{accesskit_node, widget_info},
+    access::{accesskit_node, name_node, widget_info},
     setters,
 };
 use crate::{
@@ -435,10 +435,8 @@ impl<'a> FindBar<'a> {
         let width = ui.available_width();
         let top_left = ui.cursor().min;
         ui.scope_builder(
-            UiBuilder::new()
-                .id_salt(salt)
-                .max_rect(Rect::from_min_size(top_left, vec2(width, 10_000.0)))
-                .layout(Layout::top_down(Align::Min)),
+            crate::common::column_in(Rect::from_min_size(top_left, vec2(width, 10_000.0)))
+                .id_salt(salt),
             |ui| self.show_inside(ui, &label, width),
         )
         .inner
@@ -527,11 +525,7 @@ impl<'a> FindBar<'a> {
         let tokens = theme.tokens;
         let id = ui.scope_id();
         if self.landmark {
-            let name = label.to_owned();
-            accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                node.set_role(accesskit::Role::Search);
-                node.set_label(name.as_str());
-            });
+            name_node(ui.ctx(), ui.unique_id(), accesskit::Role::Search, label);
         }
         let memory_id = id.with("memory");
         let mut memory: BarMemory = memory::load(ui.ctx(), memory_id).unwrap_or_default();
@@ -575,12 +569,7 @@ impl<'a> FindBar<'a> {
                 .map(|(_, rect)| rect.translate(origin))
         };
         let child = |ui: &mut Ui, rect: Rect, salt: &str| {
-            ui.new_child(
-                UiBuilder::new()
-                    .id_salt(salt)
-                    .max_rect(rect)
-                    .layout(Layout::left_to_right(Align::Center)),
-            )
+            ui.new_child(crate::common::row_in(rect).id_salt(salt))
         };
 
         // The find box.
@@ -649,20 +638,14 @@ impl<'a> FindBar<'a> {
             "steps",
         );
         step_ui.spacing_mut().item_spacing.x = 4.0;
-        let previous_button = step_ui.add(
-            Button::icon(Glyph::ArrowUp, strings::PREVIOUS_MATCH)
-                .size(Size::Sm)
-                .enabled(has_matches),
-        );
-        let next_button = step_ui.add(
-            Button::icon(Glyph::ArrowDown, strings::NEXT_MATCH)
-                .size(Size::Sm)
-                .enabled(has_matches),
-        );
-        previous |= previous_button.clicked();
-        next |= next_button.clicked();
-        buttons.push((previous_button.id, has_matches));
-        buttons.push((next_button.id, has_matches));
+        let mut step = |glyph: Glyph, label: &str| {
+            let button = Button::icon(glyph, label).size(Size::Sm);
+            let button = step_ui.add(button.enabled(has_matches));
+            buttons.push((button.id, has_matches));
+            button.clicked()
+        };
+        previous |= step(Glyph::ArrowUp, strings::PREVIOUS_MATCH);
+        next |= step(Glyph::ArrowDown, strings::NEXT_MATCH);
 
         // The options menu.
         let mut options_changed = false;
@@ -769,30 +752,18 @@ impl<'a> FindBar<'a> {
                 "replace-buttons",
             );
             button_ui.spacing_mut().item_spacing.x = GAP;
-            if self.replace {
-                let button = button_ui.add(
-                    Button::new(strings::REPLACE)
-                        .size(Size::Sm)
-                        .variant(Variant::Ghost)
-                        .enabled(can_replace),
-                );
-                if button.clicked() {
-                    replace = Some(replacement.clone());
-                }
-                buttons.push((button.id, can_replace));
-            }
-            if self.replace_all {
-                let enabled = has_matches && !self.replace_all_disabled;
-                let button = button_ui.add(
-                    Button::new(strings::REPLACE_ALL)
-                        .size(Size::Sm)
-                        .variant(Variant::Ghost)
-                        .enabled(enabled),
-                );
-                if button.clicked() {
-                    replace_all = Some(replacement.clone());
-                }
+            let mut press = |label: &str, enabled: bool| {
+                let button = Button::new(label).size(Size::Sm).variant(Variant::Ghost);
+                let button = button_ui.add(button.enabled(enabled));
                 buttons.push((button.id, enabled));
+                button.clicked()
+            };
+            if self.replace && press(strings::REPLACE, can_replace) {
+                replace = Some(replacement.clone());
+            }
+            let can_replace_all = has_matches && !self.replace_all_disabled;
+            if self.replace_all && press(strings::REPLACE_ALL, can_replace_all) {
+                replace_all = Some(replacement.clone());
             }
         }
 

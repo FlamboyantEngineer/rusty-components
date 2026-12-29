@@ -9,7 +9,7 @@ use rusty_components::{
     Pane, ResizeHandle, SplitView, Tabs, ZoomControl,
 };
 
-use super::support::{Drive as _, button_event, primary};
+use super::support::{Drive as _, button_event, primary, window_of};
 
 /// Which buttons drag.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -128,9 +128,7 @@ pub(super) fn assert_a_drag_let_go_unseen_is_over<S>(
 }
 
 fn page<S: 'static>(state: S, show: fn(&mut Ui, &mut S)) -> Harness<'static, S> {
-    Harness::builder()
-        .with_size(vec2(800.0, 500.0))
-        .build_ui_state(show, state)
+    window_of(vec2(800.0, 500.0), state, show)
 }
 
 fn center<S>(harness: &Harness<'_, S>, role: Role, label: &str) -> Pos2 {

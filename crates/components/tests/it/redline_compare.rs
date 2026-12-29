@@ -12,7 +12,7 @@ use rusty_components::{
     RedlineDecision, RedlineDecisions, RedlineResolution,
 };
 
-use super::support::{Drive as _, focused_label, wheel_event};
+use super::support::{Drive as _, focused_label, wheel_event, window_of};
 
 struct Host {
     old: Vec<DocumentBlock>,
@@ -53,22 +53,17 @@ fn host(layout: RedlineCompareLayout, decide: bool) -> Host {
 }
 
 fn harness(host: Host) -> Harness<'static, Host> {
-    Harness::builder()
-        .with_size(egui::vec2(720.0, 900.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                let mut compare = RedlineCompare::new("compare", &host.old, &host.new)
-                    .layout(host.layout)
-                    .label("Handbook changes");
-                if host.decide {
-                    compare = compare.decisions(&mut host.decisions);
-                }
-                let response = compare.show(ui);
-                host.current = response.current;
-                host.resolved.extend(response.resolved);
-            },
-            host,
-        )
+    window_of(egui::vec2(720.0, 900.0), host, |ui, host: &mut Host| {
+        let mut compare = RedlineCompare::new("compare", &host.old, &host.new)
+            .layout(host.layout)
+            .label("Handbook changes");
+        if host.decide {
+            compare = compare.decisions(&mut host.decisions);
+        }
+        let response = compare.show(ui);
+        host.current = response.current;
+        host.resolved.extend(response.resolved);
+    })
 }
 
 // RC-REDLINE-COMPARE-2.1, 2.4, 3.1, 4.1: a named group with a summary and one list item per
@@ -212,24 +207,19 @@ fn paragraphs(count: usize, changed: usize) -> Host {
 }
 
 fn scrolled(host: Host) -> Harness<'static, Host> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(720.0, 600.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                egui::ScrollArea::vertical()
-                    .max_height(400.0)
-                    .show(ui, |ui| {
-                        let mut compare =
-                            RedlineCompare::new("long", &host.old, &host.new).label("Long changes");
-                        if host.decide {
-                            compare = compare.decisions(&mut host.decisions);
-                        }
-                        let response = compare.show(ui);
-                        host.current = response.current;
-                    });
-            },
-            host,
-        );
+    let mut harness = window_of(egui::vec2(720.0, 600.0), host, |ui, host: &mut Host| {
+        egui::ScrollArea::vertical()
+            .max_height(400.0)
+            .show(ui, |ui| {
+                let mut compare =
+                    RedlineCompare::new("long", &host.old, &host.new).label("Long changes");
+                if host.decide {
+                    compare = compare.decisions(&mut host.decisions);
+                }
+                let response = compare.show(ui);
+                host.current = response.current;
+            });
+    });
     harness.run();
     harness.run();
     harness
@@ -277,6 +267,7 @@ fn rows_out_of_view_take_their_new_heights() {
         let blocks = blocks.clone();
         let mut harness = Harness::builder()
             .with_size(egui::vec2(720.0, 400.0))
+            .with_max_steps(120)
             .build_ui_state(
                 move |ui, (width, layout): &mut Shape| {
                     ui.set_max_width(*width);
@@ -294,7 +285,7 @@ fn rows_out_of_view_take_their_new_heights() {
     let below = |harness: &mut Harness<'_, Shape>| {
         harness.event(egui::Event::PointerMoved(egui::pos2(100.0, 200.0)));
         harness.event(wheel_event(egui::vec2(0.0, -4000.0)));
-        harness.run_steps(120);
+        harness.run();
         harness
             .query_all_by_role(Role::ListItem)
             .map(|row| {

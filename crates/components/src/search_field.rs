@@ -3,10 +3,7 @@
 
 use std::fmt;
 
-use egui::{
-    Align, Id, IdSalt, Key, Layout, Modifiers, Rect, Response, Sense, Shape, Ui, UiBuilder,
-    accesskit, pos2, vec2,
-};
+use egui::{Id, IdSalt, Key, Modifiers, Rect, Response, Sense, Shape, Ui, accesskit, pos2, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::accesskit_node;
@@ -285,11 +282,7 @@ impl<'a> SearchField<'a> {
             pos2(text_left, rect.center().y - line / 2.0),
             vec2((text_right - text_left).max(0.0), line),
         );
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .max_rect(text_rect)
-                .layout(Layout::top_down(Align::Min)),
-        );
+        let mut child = ui.new_child(crate::common::column_in(text_rect));
         let color = if enabled { theme.text() } else { theme.muted() };
         let look = BareText {
             color: Some(color),

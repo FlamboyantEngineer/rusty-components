@@ -7,7 +7,7 @@ use egui_kittest::{
 };
 use rusty_components::{FacetList, FacetOption, Form, list_facet_options, order_ticked};
 
-use super::support::{Drive as _, names_of};
+use super::support::{Drive as _, key_held, names_of, page_of};
 
 fn statuses() -> Vec<FacetOption> {
     vec![
@@ -31,11 +31,11 @@ fn harness(
     value: &[&str],
     configure: fn(FacetList<'_>) -> FacetList<'_>,
 ) -> Harness<'static, Vec<String>> {
-    Harness::new_ui_state(
+    page_of(
+        value.iter().map(|entry| (*entry).to_owned()).collect(),
         move |ui, value: &mut Vec<String>| {
             let _ = configure(FacetList::new("facet", "Status", &options)).show(ui, value);
         },
-        value.iter().map(|entry| (*entry).to_owned()).collect(),
     )
 }
 
@@ -159,14 +159,14 @@ fn query_pages_by_hundred() {
 #[test]
 fn enter_on_a_value_submits_the_form() {
     let options = statuses();
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        (Vec::new(), 0),
         move |ui, (value, submitted): &mut (Vec<String>, u32)| {
             let form = Form::new("filters").show(ui, |ui, _| {
                 let _ = FacetList::new("facet", "Status", &options).show(ui, value);
             });
             *submitted += u32::from(form.submitted);
         },
-        (Vec::new(), 0),
     );
     harness.run();
     harness.focus(Role::CheckBox, "Done").run();
@@ -181,14 +181,8 @@ fn enter_on_a_value_submits_the_form() {
 fn a_held_space_ticks_a_value_once() {
     let mut harness = harness_small();
     harness.focus(Role::CheckBox, "Done").run();
-    for repeat in [false, true] {
-        harness.event(egui::Event::Key {
-            key: egui::Key::Space,
-            physical_key: None,
-            pressed: true,
-            repeat,
-            modifiers: egui::Modifiers::NONE,
-        });
+    for step in 0..2 {
+        harness.event(key_held(egui::Key::Space, egui::Modifiers::NONE, step));
         harness.run();
     }
     assert_eq!(*harness.state(), ["done"]);

@@ -12,7 +12,7 @@ use rusty_components::{
     inline_text_diff_excerpt, inline_word_diff,
 };
 
-use crate::section::{caption, section};
+use crate::section::{caption, listed, reported, section};
 
 /// What the text samples keep between frames.
 #[derive(Debug)]
@@ -312,12 +312,10 @@ pub fn math_preview(ui: &mut Ui, state: &mut TextState) {
             if response.cancelled {
                 state.math_event = Some("Cancelled".to_owned());
             }
-            caption(
+            reported(
                 ui,
-                state
-                    .math_event
-                    .as_deref()
-                    .unwrap_or("Enter submits the inline field; Escape cancels it."),
+                state.math_event.as_ref(),
+                "Enter submits the inline field; Escape cancels it.",
             );
         },
     );
@@ -444,12 +442,10 @@ pub fn attachment(ui: &mut Ui, state: &mut TextState) {
             if ui.button("Reset").clicked() {
                 state.composer = composer_files();
             }
-            caption(
+            reported(
                 ui,
-                state
-                    .attachment_event
-                    .as_deref()
-                    .unwrap_or("Press a control to see what it reports."),
+                state.attachment_event.as_ref(),
+                "Press a control to see what it reports.",
             );
         },
     );
@@ -537,11 +533,7 @@ pub fn image_hotspots(ui: &mut Ui, state: &mut TextState) {
                 }
                 state.hotspot_event = Some(format!("Pressed {id}"));
             }
-            let picked = if state.picked_parts.is_empty() {
-                "nothing".to_owned()
-            } else {
-                state.picked_parts.join(", ")
-            };
+            let picked = listed(&state.picked_parts, "nothing");
             caption(
                 ui,
                 &format!(
@@ -905,12 +897,10 @@ pub fn merge_view(ui: &mut Ui, state: &mut TextState) {
                     result.text.lines().count()
                 ));
             }
-            caption(
+            reported(
                 ui,
-                state
-                    .merge_event
-                    .as_deref()
-                    .unwrap_or("Resolve a conflict to see the result reported."),
+                state.merge_event.as_ref(),
+                "Resolve a conflict to see the result reported.",
             );
         },
     );
@@ -990,12 +980,10 @@ pub fn redline_compare(ui: &mut Ui, state: &mut TextState) {
                     response.counts.total()
                 ));
             }
-            caption(
+            reported(
                 ui,
-                state
-                    .redline_event
-                    .as_deref()
-                    .unwrap_or("Accept or reject a change to see the decision reported."),
+                state.redline_event.as_ref(),
+                "Accept or reject a change to see the decision reported.",
             );
         },
     );
@@ -1073,12 +1061,10 @@ pub fn markdown(ui: &mut Ui, state: &mut TextState) {
             if let Some(link) = response.clicked_link {
                 state.markdown_event = Some(format!("Followed {link}."));
             }
-            caption(
+            reported(
                 ui,
-                state
-                    .markdown_event
-                    .as_deref()
-                    .unwrap_or("Follow a link to see it reported."),
+                state.markdown_event.as_ref(),
+                "Follow a link to see it reported.",
             );
         },
     );
@@ -1098,12 +1084,10 @@ pub fn markdown(ui: &mut Ui, state: &mut TextState) {
             if let Some(link) = response.clicked_link {
                 state.markdown_event = Some(format!("Reported {link}; nothing opened."));
             }
-            caption(
+            reported(
                 ui,
-                state
-                    .markdown_event
-                    .as_deref()
-                    .unwrap_or("Follow a link or a chip's link to see it reported."),
+                state.markdown_event.as_ref(),
+                "Follow a link or a chip's link to see it reported.",
             );
         },
     );

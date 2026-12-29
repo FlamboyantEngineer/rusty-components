@@ -141,6 +141,16 @@ read-fonts.opt-level = 2
 skrifa.opt-level = 2
 vello_common.opt-level = 2
 vello_cpu.opt-level = 2
+# The accessibility tree and the test harness, on every frame of every test, and the emoji images.
+accesskit.opt-level = 2
+accesskit_consumer.opt-level = 2
+crc32fast.opt-level = 2
+egui_kittest.opt-level = 2
+fdeflate.opt-level = 2
+font-types.opt-level = 2
+kittest.opt-level = 2
+png.opt-level = 2
+simd-adler32.opt-level = 2
 
 # The web labs' build (`tools/build-web.sh`): small code, one codegen unit, no unwinding. A
 # workspace profile does not reach applications that depend on these crates.

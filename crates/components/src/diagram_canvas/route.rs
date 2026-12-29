@@ -4,6 +4,8 @@
 
 use egui::{Pos2, Rect, Vec2, pos2, vec2};
 
+use crate::glyph::path::cubic_at;
+
 /// The side of a node a port sits on (`DiagramPortSide`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "persistence", derive(serde::Serialize, serde::Deserialize))]
@@ -122,12 +124,7 @@ impl DiagramRoute {
                 RouteSegment::Cubic(a, b, to) => {
                     for index in 1..=steps.max(1) {
                         let t = index as f32 / steps.max(1) as f32;
-                        let u = 1.0 - t;
-                        let point = at.to_vec2() * (u * u * u)
-                            + a.to_vec2() * (3.0 * u * u * t)
-                            + b.to_vec2() * (3.0 * u * t * t)
-                            + to.to_vec2() * (t * t * t);
-                        points.push(point.to_pos2());
+                        points.push(cubic_at([at, a, b, to], t));
                     }
                     at = to;
                 }

@@ -1,9 +1,7 @@
 //! `BlockHandle` (RC-RICH-TEXT-EDITOR-9): the grip and menu button beside the top-level block
 //! under the pointer or holding the selection, as ui-components' `block-handle.tsx`.
 
-use egui::{
-    CursorIcon, Id, Key, Layout, Order, Pos2, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2,
-};
+use egui::{CursorIcon, Id, Key, Order, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use rusty_theme::{Size, Theme};
 
 use super::engine::BlockId;
@@ -157,12 +155,7 @@ impl BlockHandle {
         if !surface.intersects(rect) {
             return memory;
         }
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .id_salt(id)
-                .max_rect(rect)
-                .layout(Layout::left_to_right(egui::Align::Center)),
-        );
+        let mut child = ui.new_child(crate::common::row_in(rect).id_salt(id));
         child.spacing_mut().item_spacing = vec2(0.0, 0.0);
         if memory.drag.is_some() {
             // `.ui-block-handle[data-dragging] { opacity: var(--ref-dragging-opacity) }`.

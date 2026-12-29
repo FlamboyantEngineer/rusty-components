@@ -35,7 +35,7 @@ use crate::{
     Date, FieldReport, Glyph, Issue, Validation, Validity,
     ascii_digits::to_ascii_digit,
     common::{focus_visible, galley, paint_focus_halo, setters},
-    field::{FrameState, control_frame_shapes},
+    field::{FrameState, set_control_frame},
     field_value::{self, FieldOptions, field_option_setters},
     overlay::left_popup,
     strings,
@@ -235,15 +235,6 @@ impl<'a> DateTimeField<'a> {
     }
 }
 
-/// What the control decided, for the field's response.
-struct Outcome {
-    response: Response,
-    changed: bool,
-    committed: bool,
-    open_changed: Option<bool>,
-    open: bool,
-}
-
 /// The day of a wall clock reading in seconds since 1970.
 fn clock_date(now: f64) -> Date {
     Date::of_seconds(now.floor() as i64)
@@ -288,30 +279,23 @@ impl DateTimeField<'_> {
     /// Draws the field.
     pub fn show(mut self, ui: &mut Ui) -> DateTimeFieldResponse {
         let (field, salt) = self.options.field(ui);
-        let response = field.show(ui, salt, |ui, context| {
-            let read_only = self.options.read_only;
-            let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
-            let report = FieldReport {
-                validation,
-                note: None,
-                // Each segment is named and described by the control itself.
-                control_id: None,
-                read_only,
-                actual,
-                // A form focuses the first segment.
-                focus_id: Some(context.control_id),
-            };
-            (outcome, report)
-        });
-        let outcome = response.inner;
-        DateTimeFieldResponse {
-            response: crate::common::marked(outcome.response, outcome.changed),
-            changed: outcome.changed,
-            committed: outcome.committed,
-            open_changed: outcome.open_changed,
-            open: outcome.open,
-            validation: response.validation,
-        }
+        field
+            .show(ui, salt, |ui, context| {
+                let read_only = self.options.read_only;
+                let (out, actual) = self.control(ui, context.id, context.control_id);
+                let report = FieldReport {
+                    validation: out.validation.clone(),
+                    note: None,
+                    // Each segment is named and described by the control itself.
+                    control_id: None,
+                    read_only,
+                    actual,
+                    // A form focuses the first segment.
+                    focus_id: Some(context.control_id),
+                };
+                (out, report)
+            })
+            .inner
     }
 
     fn bound(&self, maximum: bool) -> Option<Moment> {
@@ -476,7 +460,7 @@ impl DateTimeField<'_> {
         ui: &mut Ui,
         id: Id,
         first_id: Id,
-    ) -> (Outcome, Validation, Option<Validation>) {
+    ) -> (DateTimeFieldResponse, Option<Validation>) {
         let theme = Theme::of(ui);
         let memory_id = id.with("date-time");
         let pass = self.pass(ui, id, first_id);
@@ -536,19 +520,18 @@ impl DateTimeField<'_> {
         self.describe_segments(ui, segment_ids, &validation);
 
         let dirty = self.value.key() != committed;
-        ui.painter().set(
+        set_control_frame(
+            ui,
+            &theme,
             frame_shape,
-            Shape::Vec(control_frame_shapes(
-                frame_rect,
-                &theme,
-                FrameState {
-                    focused: run.field_focus || run.memory.open,
-                    dirty,
-                    status: validation.status,
-                    read_only: self.options.read_only,
-                    disabled: pass.disabled,
-                },
-            )),
+            frame_rect,
+            FrameState {
+                focused: run.field_focus || run.memory.open,
+                dirty,
+                status: validation.status,
+                read_only: self.options.read_only,
+                disabled: pass.disabled,
+            },
         );
         ui.allocate_rect(frame_rect, Sense::hover());
         let open = run.memory.open;
@@ -563,14 +546,14 @@ impl DateTimeField<'_> {
         let response =
             first_response.unwrap_or_else(|| ui.interact(frame_rect, id, Sense::hover()));
         (
-            Outcome {
-                response,
+            DateTimeFieldResponse {
+                response: crate::common::marked(response, run.changed),
                 changed: run.changed,
                 committed: did_commit,
                 open_changed: run.open_changed,
                 open,
+                validation,
             },
-            validation,
             actual,
         )
     }
@@ -760,13 +743,7 @@ impl DateTimeField<'_> {
             .take(pass.part_count)
             .map(|part| part.fill(&pass.kinds, pass.cycle))
             .collect();
-        let complete: Option<Vec<Moment>> = fills
-            .iter()
-            .map(|fill| match fill {
-                Fill::Complete(moment) => Some(*moment),
-                Fill::Empty | Fill::Partial => None,
-            })
-            .collect();
+        let complete: Option<Vec<Moment>> = fills.iter().map(|fill| fill.moment()).collect();
         let all_empty = fills.iter().all(|fill| *fill == Fill::Empty);
         let incomplete = !all_empty && complete.is_none();
         if run.edited {
@@ -862,7 +839,7 @@ impl DateTimeField<'_> {
         let start = chosen
             .or_else(|| pass.now.and_then(|now| now.date))
             .or_else(|| self.bound(false).and_then(|bound| bound.date))
-            .unwrap_or_else(|| Date::new(2000, 1, 1).unwrap_or(Date::from_days(0)));
+            .unwrap_or_else(calendar::start_day);
         run.memory.view = Some(start.month_start(0));
         run.memory.focus_day = Some(start);
         run.memory.focus_day_now = true;
@@ -909,10 +886,7 @@ impl DateTimeField<'_> {
             DateTimeMode::Time | DateTimeMode::DateRange => None,
         };
         let quick_moment = pass.now.map(|now| match self.mode {
-            DateTimeMode::Date => Moment {
-                date: now.date,
-                time: None,
-            },
+            DateTimeMode::Date => Moment { time: None, ..now },
             DateTimeMode::Time | DateTimeMode::DateTime | DateTimeMode::DateRange => now,
         });
         if let (Some(label), Some(moment)) = (quick, quick_moment) {
@@ -970,10 +944,6 @@ impl DateTimeField<'_> {
 
     /// The moments a picked day sets: a range's first day only anchors it.
     fn pick_day(&self, pass: &Pass, memory: &mut Memory, day: Date) -> Option<Vec<Moment>> {
-        let at = |date: Date| Moment {
-            date: Some(date),
-            time: None,
-        };
         match (&self.value, memory.anchor) {
             (Value::Range(_), None) => {
                 memory.anchor = Some(day);
@@ -981,7 +951,10 @@ impl DateTimeField<'_> {
             }
             (Value::Range(_), Some(anchor)) => {
                 memory.anchor = None;
-                Some(vec![at(anchor.min(day)), at(anchor.max(day))])
+                Some(vec![
+                    Moment::day(anchor.min(day)),
+                    Moment::day(anchor.max(day)),
+                ])
             }
             (Value::Single(_), _) => {
                 let time = self
@@ -1618,14 +1591,7 @@ impl Fill {
 
 /// What an empty segment steps to first: the clock's part.
 fn start_of(kind: Kind, now: Moment, cycle: HourCycle) -> u32 {
-    let mut part = Part::default();
-    if let Some(date) = now.date {
-        part.set_date(date);
-    }
-    if let Some(time) = now.time {
-        part.set_time(time, cycle);
-    }
-    part.get(kind).unwrap_or(0)
+    Part::of(now, cycle).get(kind).unwrap_or(0)
 }
 
 /// The segment `step` places after `at` in `order`, not wrapping.

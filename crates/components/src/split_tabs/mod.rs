@@ -5,7 +5,7 @@
 mod layout;
 
 use egui::{
-    Align2, CornerRadius, Id, Layout, Order, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui,
+    Align2, CornerRadius, Id, Order, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui,
     UiBuilder, WidgetText, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
@@ -401,12 +401,7 @@ impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
 
     fn group(&mut self, ui: &mut Ui, group: &SplitTabsGroup<T>) {
         let rect = ui.available_rect_before_wrap();
-        let mut view = ui.new_child(
-            UiBuilder::new()
-                .max_rect(rect)
-                .id_salt(("group", &group.id))
-                .layout(Layout::top_down(egui::Align::Min)),
-        );
+        let mut view = ui.new_child(crate::common::column_in(rect).id_salt(("group", &group.id)));
         let mut strip = None;
         let mut tabs = Vec::new();
         if let Some(shown) = group.shown() {
@@ -520,12 +515,7 @@ impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
         let inner = body.shrink(12.0);
         // The panel is its tab's: another tab shown in its place has state of its own.
         let salt = group.shown().map(|key| self.salt(key));
-        let mut panel = view.new_child(
-            UiBuilder::new()
-                .max_rect(inner)
-                .id_salt(("panel", salt))
-                .layout(Layout::top_down(egui::Align::Min)),
-        );
+        let mut panel = view.new_child(crate::common::column_in(inner).id_salt(("panel", salt)));
         panel.set_clip_rect(body.intersect(view.clip_rect()));
         if let Some(key) = group.shown() {
             (self.panel)(&mut panel, key);

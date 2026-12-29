@@ -707,12 +707,8 @@ fn file_stage(
 ) -> bool {
     let theme = Theme::of(ui);
     let rect = viewport_frame(ui, view_id, label, height, &theme);
-    let mut child = ui.new_child(
-        UiBuilder::new()
-            .max_rect(rect)
-            .id_salt(view_id.with(("content", &item.id)))
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
+    let mut child =
+        ui.new_child(crate::common::column_in(rect).id_salt(view_id.with(("content", &item.id))));
     child.set_clip_rect(rect.intersect(ui.clip_rect()));
     let drew = render.is_some_and(|render| render(&mut child, item));
     if !drew {

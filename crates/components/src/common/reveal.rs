@@ -331,6 +331,11 @@ fn by_key(ctx: &Context) -> Option<bool> {
     })
 }
 
+/// Whether Tab, or focus handed on, may land on `widget`.
+pub(crate) fn takes_focus(widget: &egui::WidgetRect) -> bool {
+    widget.enabled && widget.sense.is_focusable()
+}
+
 /// The first (or last) control of `layer` that takes focus.
 fn end_of(ctx: &Context, layer: LayerId, turn: Turn) -> Option<Id> {
     ctx.viewport(|viewport| {
@@ -338,7 +343,7 @@ fn end_of(ctx: &Context, layer: LayerId, turn: Turn) -> Option<Id> {
             .this_pass
             .widgets
             .get_layer(layer)
-            .filter(|widget| widget.enabled && widget.sense.is_focusable())
+            .filter(|widget| takes_focus(widget))
             .map(|widget| widget.id);
         match turn {
             Turn::Forward => controls.next(),

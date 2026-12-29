@@ -1,16 +1,18 @@
 //! What the behaviour tests share: acting on a widget by its role and name and reading it back, as
 //! a reader does, and the input events and helpers more than one file needs.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use egui::{
-    ColorImage, Context, Event, Key, Modifiers, PointerButton, Pos2, Rect, Ui, Vec2,
+    Color32, ColorImage, Context, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, Rect,
+    Ui, Vec2,
     accesskit::{Role, Toggled},
+    emath::TSTransform,
     load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint},
     pos2, vec2,
 };
 use egui_kittest::{
-    Harness,
+    Harness, HarnessBuilder,
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{Date, PickerOption, Validation, ValidationStatus, Validity};
@@ -32,6 +34,10 @@ pub(super) trait Drive {
     /// These fail the test when it is not there.
     fn has_focus(&self, role: Role, label: &str) -> bool;
     fn is_disabled(&self, role: Role, label: &str) -> bool;
+    fn is_disabled_label(&self, label: &str) -> bool;
+    fn is_invalid(&self, role: Role, label: &str) -> bool;
+    fn is_selected(&self, role: Role, label: &str) -> Option<bool>;
+    fn is_busy(&self, role: Role, label: &str) -> bool;
     fn is_expanded(&self, role: Role, label: &str) -> Option<bool>;
     fn toggled(&self, role: Role, label: &str) -> Option<Toggled>;
     fn value_of(&self, role: Role, label: &str) -> Option<String>;
@@ -109,6 +115,29 @@ impl<S> Drive for Harness<'_, S> {
     }
 
     #[track_caller]
+    fn is_disabled_label(&self, label: &str) -> bool {
+        self.get_by_label(label).accesskit_node().is_disabled()
+    }
+
+    #[track_caller]
+    fn is_invalid(&self, role: Role, label: &str) -> bool {
+        let node = self.get_by_role_and_label(role, label);
+        node.accesskit_node().data().invalid().is_some()
+    }
+
+    #[track_caller]
+    fn is_selected(&self, role: Role, label: &str) -> Option<bool> {
+        let node = self.get_by_role_and_label(role, label);
+        node.accesskit_node().is_selected()
+    }
+
+    #[track_caller]
+    fn is_busy(&self, role: Role, label: &str) -> bool {
+        let node = self.get_by_role_and_label(role, label);
+        node.accesskit_node().is_busy()
+    }
+
+    #[track_caller]
     fn is_expanded(&self, role: Role, label: &str) -> Option<bool> {
         let node = self.get_by_role_and_label(role, label);
         node.accesskit_node().data().is_expanded()
@@ -136,6 +165,59 @@ impl<S> Drive for Harness<'_, S> {
     }
 }
 
+/// A window of `size` that shows `page`; the test says how many frames follow.
+pub(super) fn window<'a>(size: Vec2, page: impl FnMut(&mut Ui) + 'a) -> Harness<'a> {
+    Harness::builder().with_size(size).build_ui(page)
+}
+
+/// A window of `size` that shows `page` with `state`.
+pub(super) fn window_of<'a, S>(
+    size: Vec2,
+    state: S,
+    page: impl FnMut(&mut Ui, &mut S) + 'a,
+) -> Harness<'a, S> {
+    Harness::builder()
+        .with_size(size)
+        .build_ui_state(page, state)
+}
+
+/// A window of the usual size that shows `page` with `state`.
+pub(super) fn page_of<'a, S>(state: S, page: impl FnMut(&mut Ui, &mut S) + 'a) -> Harness<'a, S> {
+    Harness::new_ui_state(page, state)
+}
+
+/// A window of 900 by 700 built by `builder` whose page is a zoomed layer: `draw` at most `inner`
+/// large, where `to_screen` puts it.
+pub(super) fn zoomed_scene<S: 'static>(
+    builder: HarnessBuilder<S>,
+    (to_screen, inner): (TSTransform, Vec2),
+    state: S,
+    mut draw: impl FnMut(&mut Ui, &mut S) + 'static,
+) -> Harness<'static, S> {
+    let page = move |ui: &mut Ui, state: &mut S| {
+        let mut shown = to_screen.inverse() * ui.max_rect();
+        egui::Scene::new()
+            .zoom_range(0.1..=4.0)
+            .sense(egui::Sense::hover())
+            .max_inner_size(inner)
+            .show(ui, &mut shown, |ui| draw(ui, state));
+    };
+    let builder = builder.with_size(vec2(900.0, 700.0));
+    let mut harness = builder.build_ui_state(page, state);
+    harness.run_steps(10);
+    harness
+}
+
+/// The buttons "First" and "Second", which choose the one of two records `shown`.
+#[cfg(feature = "code")]
+pub(super) fn record_buttons(ui: &mut Ui, shown: &mut usize) {
+    for (index, name) in ["First", "Second"].into_iter().enumerate() {
+        if ui.add(rusty_components::Button::new(name)).clicked() {
+            *shown = index;
+        }
+    }
+}
+
 /// `button` going down or up at `pos`, no modifier held.
 pub(super) fn button_event(pos: Pos2, button: PointerButton, pressed: bool) -> Event {
     Event::PointerButton {
@@ -153,24 +235,23 @@ pub(super) fn primary(pos: Pos2, pressed: bool) -> Event {
 
 /// A wheel turned by `delta` points.
 pub(super) fn wheel_event(delta: Vec2) -> Event {
+    wheel_turn(MouseWheelUnit::Point, delta, Modifiers::NONE)
+}
+
+/// A wheel turned by `delta` of `unit` with `modifiers` held.
+pub(super) fn wheel_turn(unit: MouseWheelUnit, delta: Vec2, modifiers: Modifiers) -> Event {
     Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
+        unit,
         delta,
         phase: egui::TouchPhase::Move,
         source: egui::MouseWheelSource::Wheel,
-        modifiers: Modifiers::NONE,
+        modifiers,
     }
 }
 
 /// `key` going down.
 pub(super) fn key_event(key: Key, modifiers: Modifiers) -> Event {
-    Event::Key {
-        key,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers,
-    }
+    key_held(key, modifiers, 0)
 }
 
 /// Sends `event` and shows the frames it asks for.
@@ -184,15 +265,36 @@ pub(super) fn press_at<S>(harness: &mut Harness<'_, S>, at: Pos2, pressed: bool)
     send(harness, primary(at, pressed));
 }
 
-/// Drags with the primary button in `steps` equal moves, showing the frames after each event.
-pub(super) fn drag<S>(harness: &mut Harness<'_, S>, from: Pos2, to: Pos2, steps: u8) {
+/// Presses the primary button at `from` and moves to `to` in `steps` equal moves, showing the
+/// frames after each event and leaving the button down.
+pub(super) fn carry<S>(harness: &mut Harness<'_, S>, from: Pos2, to: Pos2, steps: u8) {
     send(harness, Event::PointerMoved(from));
     press_at(harness, from, true);
     for step in 1..=steps {
         let at = from + (to - from) * (f32::from(step) / f32::from(steps));
         send(harness, Event::PointerMoved(at));
     }
+}
+
+/// Drags with the primary button in `steps` equal moves, showing the frames after each event.
+pub(super) fn drag<S>(harness: &mut Harness<'_, S>, from: Pos2, to: Pos2, steps: u8) {
+    carry(harness, from, to, steps);
     press_at(harness, to, false);
+}
+
+/// Presses `key`, and shows the frames after as well as those a moved focus asks for.
+#[cfg(feature = "data-views")]
+pub(super) fn press_settled<S>(harness: &mut Harness<'_, S>, modifiers: Modifiers, key: Key) {
+    harness.press_with(modifiers, key).run();
+    harness.run();
+}
+
+/// Those of the rows `names` that show, from the top down.
+#[cfg(feature = "data-views")]
+pub(super) fn rows_down<S>(harness: &Harness<'_, S>, names: &[&str]) -> Vec<String> {
+    let mut found = names_down(harness, Role::Row);
+    found.retain(|name| names.contains(&name.as_str()));
+    found
 }
 
 /// Clicks the secondary button at `at`.
@@ -257,6 +359,14 @@ pub(super) fn names_of<S>(harness: &Harness<'_, S>, role: Role) -> Vec<String> {
         .collect()
 }
 
+/// The names of the widgets of `role` from top to bottom.
+pub(super) fn names_down<S>(harness: &Harness<'_, S>, role: Role) -> Vec<String> {
+    let mut nodes: Vec<_> = harness.query_all_by_role(role).collect();
+    nodes.sort_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y));
+    let names = nodes.iter().map(|node| node.accesskit_node().label());
+    names.map(Option::unwrap_or_default).collect()
+}
+
 /// The texts the last frame copied.
 #[cfg(any(feature = "code", feature = "conversation", feature = "pdf"))]
 pub(super) fn copied_texts<S>(harness: &Harness<'_, S>) -> Vec<String> {
@@ -272,25 +382,38 @@ pub(super) fn copied_texts<S>(harness: &Harness<'_, S>) -> Vec<String> {
         .collect()
 }
 
-/// Serves `test://<w>x<h>` as a picture of that size; anything else under `test://` fails.
-pub(super) struct TestImages;
+/// Answers what `serve` says for an address, and keeps the addresses it was asked for.
+pub(super) struct Pictures {
+    serve: fn(&str) -> ImageLoadResult,
+    asked: Mutex<Vec<String>>,
+}
 
-impl ImageLoader for TestImages {
+impl Pictures {
+    pub(super) const ID: &'static str = "test-pictures";
+
+    pub(super) fn new(serve: fn(&str) -> ImageLoadResult) -> Arc<Self> {
+        let asked = Mutex::default();
+        Arc::new(Self { serve, asked })
+    }
+
+    /// The addresses asked for so far, in order and with repeats.
+    pub(super) fn asked(&self) -> Vec<String> {
+        let asked = self.asked.lock();
+        asked.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+}
+
+impl ImageLoader for Pictures {
     fn id(&self) -> &'static str {
-        "test-images"
+        Self::ID
     }
 
     fn load(&self, _ctx: &Context, uri: &str, _size_hint: SizeHint) -> ImageLoadResult {
-        let Some(size) = uri.strip_prefix("test://") else {
-            return Err(LoadError::NotSupported);
-        };
-        let mut sides = size.split('x').map(str::parse::<usize>);
-        match (sides.next(), sides.next()) {
-            (Some(Ok(w)), Some(Ok(h))) => Ok(ImagePoll::Ready {
-                image: Arc::new(ColorImage::filled([w, h], egui::Color32::BLUE)),
-            }),
-            _ => Err(LoadError::Loading("missing".to_owned())),
-        }
+        let asked = self.asked.lock();
+        asked
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(uri.to_owned());
+        (self.serve)(uri)
     }
 
     fn forget(&self, _uri: &str) {}
@@ -299,6 +422,24 @@ impl ImageLoader for TestImages {
 
     fn byte_size(&self) -> usize {
         0
+    }
+}
+
+/// A picture of one color.
+pub(super) fn filled(size: [usize; 2], color: Color32) -> ImagePoll {
+    let image = Arc::new(ColorImage::filled(size, color));
+    ImagePoll::Ready { image }
+}
+
+/// Serves `test://<w>x<h>` as a picture of that size; anything else under `test://` fails.
+pub(super) fn test_images(uri: &str) -> ImageLoadResult {
+    let Some(size) = uri.strip_prefix("test://") else {
+        return Err(LoadError::NotSupported);
+    };
+    let mut sides = size.split('x').map(str::parse::<usize>);
+    match (sides.next(), sides.next()) {
+        (Some(Ok(w)), Some(Ok(h))) => Ok(filled([w, h], Color32::BLUE)),
+        _ => Err(LoadError::Loading("missing".to_owned())),
     }
 }
 
@@ -378,4 +519,120 @@ pub(super) fn calendar_button<'h>(harness: &'h Harness<'_, impl Sized>) -> egui_
         let label = node.label().unwrap_or_default();
         node.role() == Role::Button && label.starts_with("Calendar, ")
     })
+}
+
+/// The links `commands` ask the platform to open: each address and whether in a new tab.
+fn links(commands: &[egui::OutputCommand]) -> Vec<(String, bool)> {
+    let opened = commands.iter().filter_map(|command| {
+        if let egui::OutputCommand::OpenUrl(open) = command {
+            Some((open.url.clone(), open.new_tab))
+        } else {
+            None
+        }
+    });
+    opened.collect()
+}
+
+/// The links the page asked to open so far in this pass.
+pub(super) fn opened_so_far(ui: &Ui) -> Vec<(String, bool)> {
+    ui.ctx().output(|output| links(&output.commands))
+}
+
+/// The links the last frame opened.
+pub(super) fn opened_links<S>(harness: &Harness<'_, S>) -> Vec<(String, bool)> {
+    links(&harness.output().platform_output.commands)
+}
+
+/// `key` held down at `step`: the press at step 0, a repeat after it.
+pub(super) fn key_held(key: Key, modifiers: Modifiers, step: usize) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: step > 0,
+        modifiers,
+    }
+}
+
+/// `key` let go.
+pub(super) fn key_up(key: Key, modifiers: Modifiers) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed: false,
+        repeat: false,
+        modifiers,
+    }
+}
+
+/// Holds `key` for five frames, one press and four repeats, and gives `read` after each.
+pub(super) fn hold<S, T>(
+    harness: &mut Harness<'_, S>,
+    modifiers: Modifiers,
+    key: Key,
+    read: impl Fn(&Harness<'_, S>) -> T,
+) -> Vec<T> {
+    let mut seen = Vec::new();
+    for step in 0..5 {
+        harness.event(key_held(key, modifiers, step));
+        harness.step();
+        seen.push(read(harness));
+    }
+    seen
+}
+
+/// Holds the row `label` at the lower edge of the 200 points a page shows of what `show` draws,
+/// which has no height of its own: the page scrolls.
+pub(super) fn assert_edge_scrolls_the_page(
+    (role, label): (Role, &str),
+    mut show: impl FnMut(&mut Ui) + 'static,
+) {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(400.0, 300.0))
+        .build_ui_state(
+            move |ui, offset: &mut f32| {
+                let page = egui::ScrollArea::vertical().max_height(200.0);
+                let shown = page.show(ui, |ui| {
+                    ui.set_max_height(3000.0);
+                    show(ui);
+                });
+                *offset = shown.state.clamped_offset().y;
+            },
+            0.0,
+        );
+    harness.run();
+    let from = harness.rect_of(role, label).center();
+    harness.event(Event::PointerMoved(from));
+    harness.step();
+    harness.event(primary(from, true));
+    harness.step();
+    let edge = egui::pos2(from.x, 204.0);
+    harness.event(Event::PointerMoved(edge));
+    harness.run_steps(120);
+    assert!(*harness.state() > 100.0, "scrolled {}", harness.state());
+    harness.event(primary(edge, false));
+    harness.run();
+}
+
+/// The box named `label` has the focus and is framed as at rest: its border has not the focus color,
+/// and no ring stands around it.
+#[cfg(feature = "conversation")]
+pub(super) fn assert_no_focus_frame<S>(harness: &Harness<'_, S>, label: &str) {
+    assert!(
+        harness.has_focus(Role::MultilineTextInput, label),
+        "{label} has the focus"
+    );
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let field = harness.rect_of(Role::MultilineTextInput, label);
+    let mut frames = crate::drawing::painted_rects(&harness.output().shapes);
+    frames.retain(|frame| frame.rect.contains_rect(field) && frame.stroke.width > 0.0);
+    let bordered = |color| frames.iter().any(|frame| frame.stroke.color == color);
+    assert!(
+        bordered(theme.tokens.field_border.color()),
+        "the rest border: {frames:?}"
+    );
+    assert!(
+        !bordered(theme.focus()),
+        "no focus color or ring: {frames:?}"
+    );
 }

@@ -5,9 +5,8 @@ const positions = {
   shadcn: { message: [220, 387] },
 };
 
-export default async function interact(page, lab) {
+export default async function interact(page, lab, flavor) {
   if (lab !== 'chat-transcript') return;
-  const flavor = page.url().includes('flavor=shadcn') ? 'shadcn' : 'reference';
   await page.mouse.move(...positions[flavor].message);
   await page.waitForTimeout(300);
 }

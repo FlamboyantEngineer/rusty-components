@@ -4,8 +4,7 @@
 use std::fmt;
 
 use egui::{
-    Align, Id, IdSalt, Layout, Rect, Response, Sense, Shape, Ui, UiBuilder, Widget, WidgetText,
-    accesskit, pos2, vec2,
+    Id, IdSalt, Rect, Response, Sense, Shape, Ui, Widget, WidgetText, accesskit, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -230,11 +229,7 @@ impl InputGroup<'_> {
         let state = FrameState {
             // `:has(> .ui-input-group__control:focus)`: any focus in the control.
             focused: response.has_focus(),
-            status: if self.invalid {
-                ValidationStatus::Invalid
-            } else {
-                ValidationStatus::Valid
-            },
+            status: ValidationStatus::invalid_if(self.invalid),
             disabled: !enabled,
             ..FrameState::default()
         };
@@ -268,11 +263,7 @@ impl InputGroup<'_> {
                 vec2(inner.width(), line),
             )
         };
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .max_rect(text_rect)
-                .layout(Layout::top_down(Align::Min)),
-        );
+        let mut child = ui.new_child(crate::common::column_in(text_rect));
         let look = BareText {
             color: Some(color),
             placeholder: self.placeholder.as_deref(),
@@ -317,11 +308,7 @@ fn block_addons(
 /// One inline addon from the left of `rect`, centered on its row; returns the rect it used,
 /// padding included.
 fn addon_child(ui: &mut Ui, rect: Rect, add: &mut Box<dyn FnMut(&mut Ui) + '_>) -> Rect {
-    let mut child = ui.new_child(
-        UiBuilder::new()
-            .max_rect(rect.shrink(ADDON_PAD))
-            .layout(Layout::left_to_right(Align::Center)),
-    );
+    let mut child = ui.new_child(crate::common::row_in(rect.shrink(ADDON_PAD)));
     child.spacing_mut().item_spacing = vec2(ADDON_PAD, 0.0);
     add(&mut child);
     let used = child.min_rect();

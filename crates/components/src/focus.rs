@@ -4,9 +4,9 @@
 //! of the window. A widget that takes away its own button, such as a restore button or a removed
 //! row's, watches it with [`watch`] and hands its focus on with [`recover`].
 
-use crate::common::memory;
+use crate::common::{memory, reveal::takes_focus};
 
-use egui::{Id, Rect, Response, Ui};
+use egui::{Id, Pos2, Rect, Response, Ui};
 
 /// The control that had focus when its group last drew.
 #[derive(Clone, Copy, Debug)]
@@ -38,10 +38,7 @@ pub(crate) fn first_in(ui: &Ui, area: Rect) -> Option<Id> {
     ui.ctx().viewport(|viewport| {
         let mut widgets = viewport.this_pass.widgets.get_layer(ui.layer_id());
         widgets
-            .find(|widget| {
-                let takes_focus = widget.enabled && widget.sense.is_focusable();
-                takes_focus && area.contains(widget.rect.center())
-            })
+            .find(|widget| takes_focus(widget) && area.contains(widget.rect.center()))
             .map(|widget| widget.id)
     })
 }
@@ -97,41 +94,39 @@ pub(crate) fn recover(ui: &Ui, key: Id, area: Rect, heir: Option<Id>) -> bool {
     let Some(held) = memory::load::<Held>(ui.ctx(), key) else {
         return true;
     };
-    let focused = ui.memory(egui::Memory::focused);
-    let heir = (focused == Some(held.id))
-        .then(|| {
+    let mut found = true;
+    if ui.memory(egui::Memory::focused) == Some(held.id) {
+        let takes = |id: Id| {
             ui.ctx().viewport(|viewport| {
-                let widgets = &viewport.this_pass.widgets;
-                let takes_focus =
-                    |widget: &egui::WidgetRect| widget.enabled && widget.sense.is_focusable();
-                if widgets.get(held.id).is_some_and(takes_focus) {
-                    return None;
-                }
-                let lost = held.rect.center();
-                Some(
-                    heir.filter(|id| widgets.get(*id).is_some_and(takes_focus))
-                        .or_else(|| {
-                            widgets
-                                .get_layer(ui.layer_id())
-                                .filter(|widget| {
-                                    takes_focus(widget) && area.contains(widget.rect.center())
-                                })
-                                .min_by(|a, b| {
-                                    let far = |rect: Rect| rect.distance_sq_to_pos(lost);
-                                    far(a.rect).total_cmp(&far(b.rect))
-                                })
-                                .map(|widget| widget.id)
-                        }),
-                )
+                let widget = viewport.this_pass.widgets.get(id);
+                widget.is_some_and(takes_focus)
             })
-        })
-        .flatten();
-    match heir {
-        // It still holds the focus.
-        None if focused == Some(held.id) => return true,
-        Some(Some(heir)) => ui.memory_mut(|memory| memory.request_focus(heir)),
-        _ => {}
+        };
+        if takes(held.id) {
+            return true;
+        }
+        let heir = heir
+            .filter(|id| takes(*id))
+            .or_else(|| nearest(ui, area, held.rect.center()));
+        found = heir.is_some();
+        if let Some(heir) = heir {
+            ui.memory_mut(|memory| memory.request_focus(heir));
+        }
     }
     ui.data_mut(|data| data.remove::<Held>(key));
-    heir != Some(None)
+    found
+}
+
+/// The control drawn inside `area` that takes focus and is nearest to `to`.
+fn nearest(ui: &Ui, area: Rect, to: Pos2) -> Option<Id> {
+    ui.ctx().viewport(|viewport| {
+        let widgets = viewport.this_pass.widgets.get_layer(ui.layer_id());
+        widgets
+            .filter(|widget| takes_focus(widget) && area.contains(widget.rect.center()))
+            .min_by(|a, b| {
+                let far = |rect: Rect| rect.distance_sq_to_pos(to);
+                far(a.rect).total_cmp(&far(b.rect))
+            })
+            .map(|widget| widget.id)
+    })
 }

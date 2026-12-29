@@ -9,9 +9,8 @@ const positions = {
 
 export const height = 1900;
 
-export default async function (page, lab) {
+export default async function (page, lab, flavor) {
   if (lab !== 'rich-text-editor') return;
-  const flavor = page.url().includes('flavor=shadcn') ? 'shadcn' : 'reference';
   const { end, early } = positions[flavor];
   await page.mouse.click(...end);
   await page.waitForTimeout(200);

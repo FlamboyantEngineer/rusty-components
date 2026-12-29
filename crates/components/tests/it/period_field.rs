@@ -8,7 +8,7 @@ use egui_kittest::{
 };
 use rusty_components::{PeriodField, ValidationStatus, Validity};
 
-use super::support::{Drive as _, Seen, focused_label, now};
+use super::support::{Drive as _, Seen, focused_label, now, page_of};
 
 #[derive(Default)]
 struct State {
@@ -21,16 +21,16 @@ fn field(
     make: fn(&mut Option<String>) -> PeriodField<'_>,
     build: impl Fn(PeriodField<'_>) -> PeriodField<'_> + 'static,
 ) -> Harness<'static, State> {
-    Harness::new_ui_state(
-        move |ui, state: &mut State| {
+    page_of(
+        State {
+            value: value.map(str::to_owned),
+            ..State::default()
+        },
+        move |ui, state| {
             let response = build(make(&mut state.value).now(now())).show(ui);
             state.seen.changes += usize::from(response.changed);
             state.seen.open = response.open;
             state.seen.validation(&response.validation);
-        },
-        State {
-            value: value.map(str::to_owned),
-            ..State::default()
         },
     )
 }

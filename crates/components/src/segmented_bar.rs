@@ -10,7 +10,7 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
-use crate::common::access::accesskit_node;
+use crate::common::access::describe_node;
 use crate::common::part::slice_part;
 use crate::common::{Tone, galley};
 use crate::common::{memory, setters};
@@ -139,22 +139,16 @@ pub fn segment_shares(values: &[f64], total: Option<f64>) -> (f64, Vec<f64>) {
         Some(total) if total > sum => total,
         _ => sum,
     };
-    let shares = values
-        .iter()
-        .map(|value| {
-            if whole > 0.0 && whole.is_finite() {
-                clean(*value) / whole
-            } else if whole.is_infinite() {
-                // An unrepresentable sum keeps the proportions of the finite amounts.
-                let largest = values.iter().copied().map(clean).fold(0.0, f64::max);
-                let scaled: f64 = values.iter().map(|value| clean(*value) / largest).sum();
-                clean(*value) / largest / scaled
-            } else {
-                0.0
-            }
-        })
-        .collect();
-    (whole, shares)
+    // An unrepresentable sum keeps the proportions of the finite amounts.
+    let (unit, parts) = if whole.is_infinite() {
+        let largest = values.iter().copied().map(clean).fold(0.0, f64::max);
+        let scaled: f64 = values.iter().map(|value| clean(*value) / largest).sum();
+        (largest, scaled)
+    } else {
+        (if whole > 0.0 { whole } else { 1.0 }, 1.0)
+    };
+    let shares = values.iter().map(|value| clean(*value) / unit / parts);
+    (whole, shares.collect())
 }
 
 /// A count in English: grouped thousands, at most three decimals.
@@ -258,7 +252,6 @@ struct Entry {
     label: Arc<Galley>,
     value: Arc<Galley>,
     share: Arc<Galley>,
-    name: String,
 }
 
 impl SegmentedBar {
@@ -283,7 +276,6 @@ impl SegmentedBar {
                 let share = format_share(*share);
                 Entry {
                     swatch: segment_fill(segment.tone, theme),
-                    name: format!("{} {value} {share}", segment.label),
                     label: galley(
                         ui,
                         segment.label.as_str(),
@@ -298,7 +290,7 @@ impl SegmentedBar {
 }
 
 /// A segment's color in the track, the ring and the legend.
-fn segment_fill(tone: Tone, theme: &Theme) -> Color32 {
+pub(crate) fn segment_fill(tone: Tone, theme: &Theme) -> Color32 {
     match tone {
         Tone::Neutral => theme.border_strong(),
         Tone::Info | Tone::Success | Tone::Warning | Tone::Danger => tone.fill(theme),
@@ -402,7 +394,12 @@ impl SegmentedBar {
         let total = total_text
             .as_deref()
             .map(|text| galley(ui, text, theme.font(small, Weight::Regular)));
-        let entries = self.legend(ui, &theme, &shares, counts);
+        let show_legend = self.show_legend;
+        let entries = if show_legend {
+            self.legend(ui, &theme, &shares, counts)
+        } else {
+            Vec::new()
+        };
         let mut builder = UiBuilder::new().accessibility_role(Role::Group);
         if let Some(label) = &self.label {
             builder = builder.accessibility_label(label.clone());
@@ -412,13 +409,10 @@ impl SegmentedBar {
         let shape = self.shape;
         let size = self.size;
         let animated = self.animated;
-        let show_legend = self.show_legend;
         let width = self.width;
         crate::common::access::scope(ui, builder, |ui| {
             if let Some(total) = total_text {
-                accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                    node.set_description(total.as_str());
-                });
+                describe_node(ui.ctx(), ui.unique_id(), &total);
             }
             let available = width.unwrap_or_else(|| ui.available_width()).max(80.0);
             let painter = ui.painter().clone();
@@ -577,11 +571,7 @@ impl SegmentedBar {
             };
             // The list every segment reads in; painted only with `show_legend`.
             let rects = legend_rects(&entries, legend_origin, legend_width.max(1.0));
-            let bottom = if show_legend {
-                rects.iter().map(Rect::bottom).fold(rect.bottom(), f32::max)
-            } else {
-                rect.bottom()
-            };
+            let bottom = rects.iter().map(Rect::bottom).fold(rect.bottom(), f32::max);
             let list = UiBuilder::new()
                 .max_rect(Rect::from_min_max(
                     legend_origin,
@@ -593,27 +583,26 @@ impl SegmentedBar {
                 .accessibility_role(Role::List)
                 .layout(egui::Layout::left_to_right(Align::Min));
             crate::common::access::scope(ui, list, |ui| {
-                for (entry, item) in entries.iter().zip(&rects) {
-                    let area = if show_legend {
-                        *item
-                    } else {
-                        Rect::from_min_size(legend_origin, Vec2::ZERO)
-                    };
+                let mut legend = entries.iter().zip(&rects);
+                for (segment, share) in self.segments.iter().zip(&shares) {
+                    let entry = legend.next();
+                    let hidden = Rect::from_min_size(legend_origin, Vec2::ZERO);
+                    let area = entry.map_or(hidden, |(_, area)| *area);
                     let response = ui.allocate_rect(area, Sense::hover());
                     crate::common::access::widget_info(&response, &|| {
-                        WidgetInfo::labeled(Role::ListItem, true, &entry.name)
+                        let value = counts(segment.value.max(0.0));
+                        let name = format!("{} {value} {}", segment.label, format_share(*share));
+                        WidgetInfo::labeled(Role::ListItem, true, name)
                     });
-                    if show_legend && ui.is_rect_visible(*item) {
-                        paint_entry(ui, &theme, entry, *item);
+                    if let Some((entry, _)) = entry.filter(|_| ui.is_rect_visible(area)) {
+                        paint_entry(ui, &theme, entry, area);
                     }
                 }
             });
             let right = if shape == SegmentShape::Linear {
                 origin.x + available
-            } else if show_legend {
-                rects.iter().map(Rect::right).fold(rect.right(), f32::max)
             } else {
-                rect.right()
+                rects.iter().map(Rect::right).fold(rect.right(), f32::max)
             };
             ui.allocate_rect(
                 Rect::from_min_max(origin, pos2(right, bottom)),

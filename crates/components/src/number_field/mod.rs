@@ -1,5 +1,5 @@
 //! Number field (`specs/NUMBER-FIELD.md`): ui-components' `NumberField` with
-//! `valueType="decimal"`, an exact decimal in a [`Field`], typed into a draft that becomes the
+//! `valueType="decimal"`, an exact decimal in a [`crate::Field`], typed into a draft that becomes the
 //! value on Enter, Tab or focus leaving, and stepped by the arrow keys and optional buttons.
 
 mod decimal;
@@ -25,9 +25,10 @@ use crate::common::{
 };
 use crate::{
     field::{
-        Density, Field, FieldReport, FrameState, Issue, LabelLayout, Validation, Validity,
-        control_frame_shapes,
+        Density, FieldReport, FrameState, Issue, LabelLayout, Validation, Validity,
+        set_control_frame,
     },
+    field_value::{FieldOptions, Saved},
     strings,
 };
 use rules::{Breach, Rules};
@@ -50,17 +51,7 @@ struct Draft {
     /// The value and text the draft last showed; another value replaces the draft.
     shown: Option<(Option<Decimal>, String)>,
     /// The committed value while the caller passes none (RC-NUMBER-FIELD-4.3).
-    own_committed: Committed,
-}
-
-/// A committed value, given or kept.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Committed {
-    /// The field keeps its own, starting at the value.
-    #[default]
-    Own,
-    /// This one.
-    Is(Option<Decimal>),
+    own_committed: Option<Saved<Option<Decimal>>>,
 }
 
 /// What [`NumberField::show`] returns.
@@ -115,9 +106,8 @@ type Expression<'a> = &'a dyn Fn(&str) -> Result<Decimal, String>;
 #[must_use = "draw it with `.show(ui)`"]
 pub struct NumberField<'a> {
     value: &'a mut Option<Decimal>,
-    label: String,
-    id_salt: Option<egui::IdSalt>,
-    committed: Committed,
+    options: FieldOptions,
+    committed: Option<Saved<Option<Decimal>>>,
     rules: Rules,
     behavior: CommitBehavior,
     format: Format,
@@ -129,16 +119,7 @@ pub struct NumberField<'a> {
     start_adornment: Option<String>,
     end_adornment: Option<String>,
     placeholder: Option<String>,
-    description: Option<String>,
-    help: crate::FieldHelp,
     issues: Vec<Issue>,
-    required: bool,
-    read_only: bool,
-    enabled: bool,
-    size: Size,
-    layout: LabelLayout,
-    density: Density,
-    width: Option<f32>,
 }
 
 impl<'a> NumberField<'a> {
@@ -146,9 +127,8 @@ impl<'a> NumberField<'a> {
     pub fn new(label: impl Into<String>, value: &'a mut Option<Decimal>) -> Self {
         Self {
             value,
-            label: label.into(),
-            id_salt: None,
-            committed: Committed::Own,
+            options: FieldOptions::new(label.into()),
+            committed: None,
             rules: Rules::default(),
             behavior: CommitBehavior::default(),
             format: Format::default(),
@@ -160,25 +140,16 @@ impl<'a> NumberField<'a> {
             start_adornment: None,
             end_adornment: None,
             placeholder: None,
-            description: None,
-            help: crate::FieldHelp::default(),
             issues: Vec::new(),
-            required: false,
-            read_only: false,
-            enabled: true,
-            size: Size::default(),
-            layout: LabelLayout::default(),
-            density: Density::default(),
-            width: None,
         }
     }
 
     setters! {
         /// Names the field's state, which keeps the draft; the label names it by default.
-        id_salt(id_salt: impl egui::AsIdSalt) = Some(egui::IdSalt::new(id_salt));
+        id_salt(id_salt: impl egui::AsIdSalt) => options.id_salt = Some(egui::IdSalt::new(id_salt));
         /// The committed value (`committedValue`), which the field is dirty against. Without it the
         /// field keeps its own, starting at the value and moving on each commit.
-        committed_value(committed: Option<Decimal>) => committed = Committed::Is(committed);
+        committed_value(committed: Option<Decimal>) => committed = Some(Saved(committed));
         /// The smallest value (`minValue`), also the origin of the step grid.
         min(min: impl Into<Decimal>) => rules.min = Some(min.into());
         /// The largest value (`maxValue`).
@@ -224,12 +195,12 @@ impl<'a> NumberField<'a> {
         /// Text shown while the input is empty.
         placeholder(text: impl Into<String>) = Some(text.into());
         /// Help under the control.
-        description(text: impl Into<String>) = Some(text.into());
+        description(text: impl Into<String>) => options.description = Some(text.into());
         /// Help for the control, inline under it unless [`Self::help_button`] puts it in a help
         /// button's tooltip (RC-FIELD-1.7).
-        help(help: impl Into<String>) => help.text = Some(help.into());
+        help(help: impl Into<String>) => options.help.text = Some(help.into());
         /// Shows the help from a help button after the control; off by default (RC-FIELD-1.7).
-        help_button(show: bool) => help.button = show;
+        help_button(show: bool) => options.help.button = show;
     }
 
     /// An issue of the caller's (its `validate` or an external error), shown after the field's
@@ -249,47 +220,31 @@ impl<'a> NumberField<'a> {
 
     setters! {
         /// Requires a value: an empty field reports `valueRequired`.
-        required(required: bool) = required;
+        required(required: bool) => options.required = required;
         /// Keeps the value readable and selectable but refuses edits and steps.
-        read_only(read_only: bool) = read_only;
+        read_only(read_only: bool) => options.read_only = read_only;
         /// Disables the field: dimmed, unfocusable, refusing edits and steps. The draft is kept.
-        enabled(enabled: bool) = enabled;
+        enabled(enabled: bool) => options.enabled = enabled;
         /// The control size.
-        size(size: Size) = size;
+        size(size: Size) => options.size = size;
         /// Where the label sits.
-        label_layout(layout: LabelLayout) => layout = layout;
+        label_layout(layout: LabelLayout) => options.layout = layout;
         /// How much room the field keeps for its message.
-        density(density: Density) = density;
+        density(density: Density) => options.density = density;
         /// The field's width; 280 by default, as ui-components' `.ui-field`.
-        width(width: f32) = crate::layout::bound(width);
+        width(width: f32) => options.width = crate::layout::bound(width);
     }
 
     /// Draws the field.
     pub fn show(mut self, ui: &mut Ui) -> NumberFieldResponse {
-        self.read_only |= crate::form::read_only(ui);
-        let mut field = Field::new(self.label.clone())
-            .enabled(self.enabled)
-            .label_layout(self.layout)
-            .required(self.required)
-            .size(self.size)
-            .density(self.density);
-        if let Some(description) = self.description.take() {
-            field = field.description(description);
-        }
-        field = field.with_help(&self.help);
-        if let Some(width) = self.width {
-            field = field.width(width);
-        }
-        let salt = self
-            .id_salt
-            .unwrap_or_else(|| crate::common::memory::own_salt(ui, &self.label));
+        let (field, salt) = self.options.field(ui);
         field
             .show(ui, salt, |ui, context| {
                 let (out, actual) = self.control(ui, context.id, context.control_id);
                 let report = FieldReport::of(
                     context.control_id,
                     out.validation.clone(),
-                    self.read_only,
+                    self.options.read_only,
                     actual,
                 );
                 (out, report)
@@ -325,24 +280,21 @@ impl<'a> NumberField<'a> {
     ) -> (NumberFieldResponse, Option<Validation>) {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
-        let editable = ui.is_enabled() && !self.read_only;
+        let editable = ui.is_enabled() && !self.options.read_only;
         let draft_id = id.with("draft");
         let mut draft: Draft = crate::form::kept(ui, draft_id).unwrap_or_default();
         let given = self.committed;
         // A value that changed while no edit was under way (another record, a late load) is the
         // committed one from then on (RC-NUMBER-FIELD-4.3).
         let idle = !draft.focused && !ui.memory(|memory| memory.has_focus(control_id));
-        if idle || draft.own_committed == Committed::Own {
-            draft.own_committed = Committed::Is(*self.value);
+        if idle || draft.own_committed.is_none() {
+            draft.own_committed = Some(Saved(*self.value));
         }
-        let committed_of = |draft: &Draft| match (given, draft.own_committed) {
-            (Committed::Is(value), _) | (Committed::Own, Committed::Is(value)) => value,
-            (Committed::Own, Committed::Own) => None,
-        };
+        let committed_of = |draft: &Draft| given.or(draft.own_committed).and_then(|saved| saved.0);
         let committed = committed_of(&draft);
         self.follow_value(ui, control_id, &mut draft);
 
-        let height = self.size.control_height(tokens);
+        let height = self.options.size.control_height(tokens);
         let (group, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         // Square buttons inside the frame (`width: calc(var(--ref-control-height) - 2px)`).
         let button = height - 2.0;
@@ -380,7 +332,7 @@ impl<'a> NumberField<'a> {
         };
 
         // The adornments, in the number's type (`margin-inline: 8px`).
-        let font = theme.control_font(self.size, Weight::Regular);
+        let font = theme.control_font(self.options.size, Weight::Regular);
         // `.ui-number-field[data-disabled] .ui-number-field__group { color: var(--ref-muted) }`.
         let text_color = if ui.is_enabled() {
             theme.text()
@@ -436,8 +388,8 @@ impl<'a> NumberField<'a> {
                 escape: true,
                 tab: false,
             }),
-            enabled: editable || self.read_only && ui.is_enabled(),
-            locked: self.read_only,
+            enabled: editable || self.options.read_only && ui.is_enabled(),
+            locked: self.options.read_only,
             min_size: text_rect.size(),
             align: Some(egui::Align2::LEFT_CENTER),
             frame: Some(group),
@@ -468,7 +420,7 @@ impl<'a> NumberField<'a> {
         let commit = |value: Option<Decimal>, draft: &mut Draft, committed_now: &mut bool| {
             if value != committed {
                 *committed_now = true;
-                draft.own_committed = Committed::Is(value);
+                draft.own_committed = Some(Saved(value));
             }
         };
 
@@ -543,7 +495,7 @@ impl<'a> NumberField<'a> {
                 (decrement_rect, start_up, true),
                 (increment_rect, !start_up, false),
             ] {
-                let name = self.stepper.name(&self.label, up);
+                let name = self.stepper.name(&self.options.label, up);
                 let active = editable && rules.move_from(shown, up, increment).is_some();
                 // Out of the tab order, as a spinbutton's buttons are.
                 let sense = crate::common::mark_sense(active);
@@ -553,7 +505,7 @@ impl<'a> NumberField<'a> {
                     glyph: self.stepper.glyph(up),
                     at_start,
                     active,
-                    size: self.size,
+                    size: self.options.size,
                 };
                 look.paint(ui, &theme, &button, rect);
                 let button = match self.increment.filter(|_| active) {
@@ -590,18 +542,19 @@ impl<'a> NumberField<'a> {
         let shown = crate::field_value::validation_shown(ui, id, None, changed, focused);
         let (validation, actual) =
             crate::form::split(shown, self.validate(&draft, parsed, problem, focused));
-        let frame = control_frame_shapes(
-            group,
+        set_control_frame(
+            ui,
             &theme,
+            frame_slot,
+            group,
             FrameState {
                 focused,
                 dirty,
                 status: validation.status,
-                read_only: self.read_only,
+                read_only: self.options.read_only,
                 disabled: !ui.is_enabled(),
             },
         );
-        ui.painter().set(frame_slot, egui::Shape::Vec(frame));
         // The unit goes or comes back in the next frame.
         if self.is_typing_expression(&draft) != own_units {
             ui.ctx().request_repaint();
@@ -609,8 +562,7 @@ impl<'a> NumberField<'a> {
         draft.shown = Some((*self.value, self.write(*self.value)));
         draft.focused = focused;
         // Nothing to come back to: the field would start the same (RC-FIELD-6.6).
-        let settled =
-            !draft.edited && !focused && draft.own_committed == Committed::Is(*self.value);
+        let settled = !draft.edited && !focused && draft.own_committed == Some(Saved(*self.value));
         crate::common::memory::keep_settled(ui.ctx(), draft_id, draft, settled);
         if changed {
             response.mark_changed();
@@ -700,7 +652,7 @@ impl<'a> NumberField<'a> {
         }
         issues.extend(self.issues.iter().cloned());
         let empty = self.value.is_none() && draft.text.trim().is_empty();
-        Validation::decide(self.required, empty, issues, false)
+        Validation::decide(self.options.required, empty, issues, false)
     }
 }
 

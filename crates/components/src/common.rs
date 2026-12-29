@@ -42,7 +42,7 @@ pub(crate) mod typing;
 pub(crate) mod web_picture;
 
 use self::access::accesskit_node;
-pub(crate) use self::builder::{set_field, setters};
+pub(crate) use self::builder::{forward_setters, set_field, setters};
 pub(crate) use self::reveal::{
     focus_by_key, focus_in_place, focused_in_place, reveal_focus, reveal_focus_at,
 };
@@ -72,6 +72,15 @@ pub(crate) fn click_sense(enabled: bool) -> Sense {
     }
 }
 
+/// The number `value` hashes to, the same for as long as the program runs.
+#[cfg(any(feature = "conversation", feature = "canvas"))]
+pub(crate) fn hash_of(value: impl std::hash::Hash) -> u64 {
+    use std::hash::Hasher as _;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
 /// How an item of a group that is one Tab stop takes the pointer: every item presses, and Tab
 /// reaches only the one that `is_stop`.
 pub(crate) fn stop_sense(is_stop: bool) -> Sense {
@@ -79,6 +88,15 @@ pub(crate) fn stop_sense(is_stop: bool) -> Sense {
         Sense::click()
     } else {
         Sense::CLICK
+    }
+}
+
+/// [`stop_sense`] of an item that may be disabled, which only shows the pointer.
+pub(crate) fn item_sense(enabled: bool, is_stop: bool) -> Sense {
+    if enabled {
+        stop_sense(is_stop)
+    } else {
+        Sense::hover()
     }
 }
 
@@ -301,6 +319,20 @@ pub fn overlay_frame(theme: &Theme) -> Frame {
         rusty_theme::radius(theme.tokens.radius),
         Margin::same(4),
     )
+}
+
+/// A child in `rect` whose parts stand under one another from its top left.
+pub(crate) fn column_in(rect: Rect) -> egui::UiBuilder {
+    egui::UiBuilder::new()
+        .max_rect(rect)
+        .layout(egui::Layout::top_down(egui::Align::Min))
+}
+
+/// A child in `rect` whose parts stand in a row, centred up and down.
+pub(crate) fn row_in(rect: Rect) -> egui::UiBuilder {
+    egui::UiBuilder::new()
+        .max_rect(rect)
+        .layout(egui::Layout::left_to_right(egui::Align::Center))
 }
 
 /// A raised surface: `--ref-raised` fill, a 1 px `--ref-border`, `corner` and the token shadow,
@@ -583,12 +615,7 @@ impl Trail {
     }
 
     fn show_dyn(self, ui: &mut Ui, rect: Rect, gap: f32, draw: &mut dyn FnMut(&mut Ui)) {
-        let mut trail = ui.new_child(
-            egui::UiBuilder::new()
-                .id_salt(self.key)
-                .max_rect(rect)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
+        let mut trail = ui.new_child(crate::common::row_in(rect).id_salt(self.key));
         trail.spacing_mut().item_spacing.x = gap;
         draw(&mut trail);
         let used = trail.min_rect().width();
@@ -703,15 +730,10 @@ fn row_with_trail_dyn(
             egui::pos2(origin.x + lead_room, top),
             egui::vec2(main_width, f32::INFINITY),
         );
-        let column = ui.scope_builder(
-            egui::UiBuilder::new()
-                .max_rect(main_rect)
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-            |ui| {
-                ui.set_width(main_width);
-                main(ui);
-            },
-        );
+        let column = ui.scope_builder(crate::common::column_in(main_rect), |ui| {
+            ui.set_width(main_width);
+            main(ui);
+        });
         let main_height = column.response.rect.height();
         let start = ui.cursor().min.x;
         let before = ui.min_rect().max.x;
@@ -806,9 +828,34 @@ pub(crate) fn list_bullet(
 /// cursor starts with this.
 #[expect(clippy::expect_used, reason = "the widget is laid out exactly once")]
 pub(crate) fn upright<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let (mut add, mut inner) = (Some(add), None);
-    upright_dyn(ui, &mut |ui| inner = add.take().map(|add| add(ui)));
-    inner.expect("the widget is laid out once")
+    erased(add, |add| upright_dyn(ui, add)).expect("the widget is laid out once")
+}
+
+/// Hands `run` the one-shot `content` as a `dyn` closure without its result, and gives the result
+/// back: `run`'s body is compiled once, not again for each content. `None` when `run` does not call it.
+pub(crate) fn erased<R>(
+    content: impl FnOnce(&mut Ui) -> R,
+    run: impl FnOnce(&mut dyn FnMut(&mut Ui)),
+) -> Option<R> {
+    let (mut content, mut inner) = (Some(content), None);
+    run(&mut |ui| inner = content.take().map(|content| content(ui)));
+    inner
+}
+
+/// What `show` answers for `content` that it draws through a closure without its result.
+#[expect(
+    clippy::expect_used,
+    reason = "a layout draws its content exactly once"
+)]
+pub(crate) fn with_response<R>(
+    content: impl FnOnce(&mut Ui) -> R,
+    show: impl FnOnce(&mut dyn FnMut(&mut Ui)) -> egui::Response,
+) -> egui::InnerResponse<R> {
+    let mut response = None;
+    let inner = erased(content, |content| response = Some(show(content)));
+    let drawn = inner.zip(response);
+    let (inner, response) = drawn.expect("the layout draws its content once");
+    egui::InnerResponse { inner, response }
 }
 
 /// [`upright`]'s body, compiled once.
@@ -820,9 +867,7 @@ fn upright_dyn(ui: &mut Ui, add: &mut dyn FnMut(&mut Ui)) {
         .unique_id()
         .with(("rusty-components/upright", ui.next_auto_id()));
     let last: Option<Vec2> = memory::load(ui.ctx(), key);
-    let builder = egui::UiBuilder::new()
-        .max_rect(upright_rect(ui, last))
-        .layout(egui::Layout::top_down(egui::Align::Min));
+    let builder = crate::common::column_in(upright_rect(ui, last));
     let size = ui.scope_builder(builder, add).response.rect.size();
     if last.is_none_or(|last| (last - size).abs().max_elem() > 0.5) {
         memory::store(ui.ctx(), key, size);

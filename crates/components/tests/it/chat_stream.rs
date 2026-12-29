@@ -32,6 +32,14 @@ fn call(id: &str, name: &str, args: Option<&str>) -> ChatStreamEvent {
     })
 }
 
+fn approval(id: &str, scope: Option<&str>) -> ChatStreamEvent {
+    ChatStreamEvent::ApprovalRequest {
+        id: id.to_owned(),
+        scope_label: scope.map(str::to_owned),
+        awaits: false,
+    }
+}
+
 fn kinds(reply: &ChatMessageData) -> Vec<&'static str> {
     reply.parts.iter().map(ChatPart::kind).collect()
 }
@@ -40,18 +48,12 @@ fn texts(reply: &ChatMessageData) -> Vec<(String, TextStatus)> {
     reply
         .parts
         .iter()
-        .filter_map(|part| match part {
-            ChatPart::Text(text) => Some((text.text.clone(), text.status)),
-            ChatPart::Reasoning(_)
-            | ChatPart::ToolCall(_)
-            | ChatPart::Question(_)
-            | ChatPart::Plan(_)
-            | ChatPart::Compaction(_)
-            | ChatPart::Sources(_)
-            | ChatPart::Files(_)
-            | ChatPart::Code(_)
-            | ChatPart::Diff(_)
-            | ChatPart::Custom(_) => None,
+        .filter_map(|part| {
+            if let ChatPart::Text(text) = part {
+                Some((text.text.clone(), text.status))
+            } else {
+                None
+            }
         })
         .collect()
 }
@@ -60,19 +62,14 @@ fn tool(reply: &ChatMessageData, id: &str) -> rusty_components::ToolCallData {
     reply
         .parts
         .iter()
-        .find_map(|part| match part {
-            ChatPart::ToolCall(tool) if tool.call.id == id => Some(tool.call.clone()),
-            ChatPart::Text(_)
-            | ChatPart::Reasoning(_)
-            | ChatPart::ToolCall(_)
-            | ChatPart::Question(_)
-            | ChatPart::Plan(_)
-            | ChatPart::Compaction(_)
-            | ChatPart::Sources(_)
-            | ChatPart::Files(_)
-            | ChatPart::Code(_)
-            | ChatPart::Diff(_)
-            | ChatPart::Custom(_) => None,
+        .find_map(|part| {
+            if let ChatPart::ToolCall(tool) = part
+                && tool.call.id == id
+            {
+                Some(tool.call.clone())
+            } else {
+                None
+            }
         })
         .expect("the call is in the reply")
 }
@@ -183,18 +180,12 @@ fn rc_chat_stream_2_2_reasoning_streams_and_completes() {
     let reasoning: Vec<_> = r
         .parts
         .iter()
-        .filter_map(|part| match part {
-            ChatPart::Reasoning(part) => Some((part.text.clone(), part.status, part.duration_ms)),
-            ChatPart::Text(_)
-            | ChatPart::ToolCall(_)
-            | ChatPart::Question(_)
-            | ChatPart::Plan(_)
-            | ChatPart::Compaction(_)
-            | ChatPart::Sources(_)
-            | ChatPart::Files(_)
-            | ChatPart::Code(_)
-            | ChatPart::Diff(_)
-            | ChatPart::Custom(_) => None,
+        .filter_map(|part| {
+            if let ChatPart::Reasoning(part) = part {
+                Some((part.text.clone(), part.status, part.duration_ms))
+            } else {
+                None
+            }
         })
         .collect();
     assert_eq!(
@@ -262,11 +253,7 @@ fn rc_chat_stream_2_3_approved_inputs_are_fixed() {
         &mut r,
         &[
             call("c1", "delete_file", Some("{\"path\":\"a.txt\"}")),
-            ChatStreamEvent::ApprovalRequest {
-                id: "c1".to_owned(),
-                scope_label: None,
-                awaits: false,
-            },
+            approval("c1", None),
         ],
     );
     let changed = reduce_chat_stream(
@@ -304,17 +291,9 @@ fn rc_chat_stream_2_4_approvals_ask_or_pass() {
     let mut r = reply();
     for event in [
         call("c1", "search", None),
-        ChatStreamEvent::ApprovalRequest {
-            id: "c1".to_owned(),
-            scope_label: None,
-            awaits: false,
-        },
+        approval("c1", None),
         call("c2", "send_mail", None),
-        ChatStreamEvent::ApprovalRequest {
-            id: "c2".to_owned(),
-            scope_label: Some("Sending mail".to_owned()),
-            awaits: false,
-        },
+        approval("c2", Some("Sending mail")),
     ] {
         reduce_chat_stream(&mut r, &event, &context).expect("folds");
     }
@@ -444,11 +423,7 @@ fn rc_chat_stream_2_7_finish_settles_the_reply() {
         &[
             ChatStreamEvent::Status("Searching…".to_owned()),
             call("approved", "search", None),
-            ChatStreamEvent::ApprovalRequest {
-                id: "approved".to_owned(),
-                scope_label: None,
-                awaits: false,
-            },
+            approval("approved", None),
             call("running", "fetch", None),
             text("Done"),
         ],
@@ -484,11 +459,7 @@ fn rc_chat_stream_2_7_a_cut_stream_cancels_waiting_requests() {
         &mut r,
         &[
             call("c1", "send_mail", None),
-            ChatStreamEvent::ApprovalRequest {
-                id: "c1".to_owned(),
-                scope_label: None,
-                awaits: false,
-            },
+            approval("c1", None),
             ChatStreamEvent::Question {
                 id: "card".to_owned(),
                 questions: Vec::new(),

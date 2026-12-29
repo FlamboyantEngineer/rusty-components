@@ -11,7 +11,7 @@ use rusty_components::{
     Variant,
 };
 
-use crate::section::{caption, column, log, row_top as row, section};
+use crate::section::{caption, chosen, column, log, row_top as row, section};
 
 /// What the simple field samples keep between frames.
 #[derive(Debug)]
@@ -36,32 +36,20 @@ impl Default for SimpleFieldState {
     fn default() -> Self {
         Self {
             notes: [
-                String::new(),
-                "Two lines of notes,\nwrapped in the frame.".to_owned(),
-                "Read-only notes".to_owned(),
-                "Disabled notes".to_owned(),
-            ],
-            group: [
-                "120".to_owned(),
-                "example".to_owned(),
-                String::new(),
-                "Draft a reply".to_owned(),
-                "4".to_owned(),
-                String::new(),
-            ],
+                "",
+                "Two lines of notes,\nwrapped in the frame.",
+                "Read-only notes",
+                "Disabled notes",
+            ]
+            .map(str::to_owned),
+            group: ["120", "example", "", "Draft a reply", "4", ""].map(str::to_owned),
             captions: [
-                "A quiet lake at dawn".to_owned(),
-                "Figure 2: sample layout".to_owned(),
-                "Read-only caption".to_owned(),
-            ],
-            queries: [
-                String::new(),
-                "report".to_owned(),
-                "pending query".to_owned(),
-                "read only".to_owned(),
-                String::new(),
-                "x".to_owned(),
-            ],
+                "A quiet lake at dawn",
+                "Figure 2: sample layout",
+                "Read-only caption",
+            ]
+            .map(str::to_owned),
+            queries: ["", "report", "pending query", "read only", "", "x"].map(str::to_owned),
             booleans: [
                 Some(true),
                 None,
@@ -80,29 +68,18 @@ impl Default for SimpleFieldState {
             toppings: vec!["olives"],
             days: vec!["mon", "wed"],
             ratings: [Some(3.0), Some(3.5), None, Some(4.0), Some(2.0), Some(5.0)],
-            pins: [
-                String::new(),
-                "4821".to_owned(),
-                "AB12".to_owned(),
-                "123".to_owned(),
-                "246810".to_owned(),
-                "9184".to_owned(),
-                "5512".to_owned(),
-            ],
+            pins: ["", "4821", "AB12", "123", "246810", "9184", "5512"].map(str::to_owned),
             masked: [
-                String::new(),
-                "abc1234".to_owned(),
-                "K1A0B1".to_owned(),
-                "55512".to_owned(),
-                "4155550123".to_owned(),
-                "2025550147".to_owned(),
-                "6175550199".to_owned(),
-            ],
-            swatches: [
-                Some("#2563eb".to_owned()),
-                Some("rgb(22, 163, 74)".to_owned()),
-                None,
-            ],
+                "",
+                "abc1234",
+                "K1A0B1",
+                "55512",
+                "4155550123",
+                "2025550147",
+                "6175550199",
+            ]
+            .map(str::to_owned),
+            swatches: chosen(["#2563eb", "rgb(22, 163, 74)", ""]),
             table: None,
         }
     }

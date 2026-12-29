@@ -6,9 +6,8 @@ const positions = {
   shadcn: { failed: [150, 628], first: [150, 297] },
 };
 
-export default async function interact(page, lab) {
+export default async function interact(page, lab, flavor) {
   if (lab !== 'chat-tool-call') return;
-  const flavor = page.url().includes('flavor=shadcn') ? 'shadcn' : 'reference';
   await page.mouse.click(...positions[flavor].failed);
   await page.waitForTimeout(300);
   await page.mouse.click(...positions[flavor].first);

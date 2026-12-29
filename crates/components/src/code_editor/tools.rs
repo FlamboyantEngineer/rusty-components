@@ -4,8 +4,8 @@
 use std::ops::Range;
 
 use egui::{
-    Align, Area, Color32, Galley, Id, Key, Layout, Modifiers, Order, Pos2, Rect, Ui, UiBuilder,
-    accesskit, pos2, text::CCursor, vec2,
+    Align, Area, Color32, Galley, Id, Key, Layout, Modifiers, Order, Pos2, Rect, Ui, accesskit,
+    pos2, text::CCursor, vec2,
 };
 use rusty_theme::Theme;
 
@@ -353,11 +353,7 @@ impl CodeEditor<'_> {
         width: f32,
     ) -> f32 {
         let rect = Rect::from_min_size(top_left, vec2(width, f32::INFINITY));
-        let mut list = ui.new_child(
-            UiBuilder::new()
-                .max_rect(rect.shrink2(vec2(8.0, 4.0)))
-                .layout(Layout::top_down(Align::Min)),
-        );
+        let mut list = ui.new_child(crate::common::column_in(rect.shrink2(vec2(8.0, 4.0))));
         list.spacing_mut().item_spacing.y = 2.0;
         accesskit_node(list.ctx(), list.unique_id(), &mut |node| {
             node.set_role(accesskit::Role::List);

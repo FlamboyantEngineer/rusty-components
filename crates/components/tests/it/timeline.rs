@@ -14,7 +14,8 @@ use rusty_components::{
     TimelineItem, TimelineRow, TimelineScale, TimelineView,
 };
 
-use super::support::{Drive as _, drag, primary};
+use super::drawing::segments;
+use super::support::{Drive as _, carry, drag, names_down, page_of, primary, window_of};
 
 fn day(text: &str) -> Date {
     Date::parse(text).expect("a date")
@@ -85,34 +86,28 @@ fn plan() -> Plan {
 }
 
 fn timeline(plan: Plan) -> Harness<'static, Plan> {
-    Harness::builder()
-        .with_size(egui::vec2(1200.0, 600.0))
-        .build_ui_state(
-            |ui, plan: &mut Plan| {
-                let refuse = plan.refuse_resize;
-                let mut timeline = Timeline::new("Plan", &plan.rows, &plan.items);
-                if let Some((first, last)) = plan.range {
-                    timeline = timeline.range(first, last);
-                }
-                let response = timeline
-                    .dependencies(&plan.dependencies)
-                    .scale(plan.scale)
-                    .today(day("2026-03-04"))
-                    .selection(plan.mode, &mut plan.selection)
-                    .editable(plan.editable)
-                    .view(plan.view)
-                    .can_change(move |_, change| !(refuse && change == TimelineChangeKind::Resize))
-                    .show(ui);
-                if let Some(change) = response.change {
-                    if let Some(item) = plan.items.iter_mut().find(|item| item.id == change.next.id)
-                    {
-                        *item = change.next.clone();
-                    }
-                    plan.changes.push(change);
-                }
-            },
-            plan,
-        )
+    window_of(egui::vec2(1200.0, 600.0), plan, |ui, plan: &mut Plan| {
+        let refuse = plan.refuse_resize;
+        let mut timeline = Timeline::new("Plan", &plan.rows, &plan.items);
+        if let Some((first, last)) = plan.range {
+            timeline = timeline.range(first, last);
+        }
+        let response = timeline
+            .dependencies(&plan.dependencies)
+            .scale(plan.scale)
+            .today(day("2026-03-04"))
+            .selection(plan.mode, &mut plan.selection)
+            .editable(plan.editable)
+            .view(plan.view)
+            .can_change(move |_, change| !(refuse && change == TimelineChangeKind::Resize))
+            .show(ui);
+        if let Some(change) = response.change {
+            if let Some(item) = plan.items.iter_mut().find(|item| item.id == change.next.id) {
+                *item = change.next.clone();
+            }
+            plan.changes.push(change);
+        }
+    })
 }
 
 fn description(harness: &Harness<'_, Plan>, label: &str) -> String {
@@ -305,27 +300,13 @@ fn table_plan() -> Harness<'static, Plan> {
     timeline(plan)
 }
 
-fn row_headers(harness: &Harness<'_, Plan>) -> Vec<String> {
-    let mut headers: Vec<(f32, String)> = harness
-        .query_all_by_role(Role::RowHeader)
-        .map(|node| {
-            (
-                node.rect().top(),
-                node.accesskit_node().label().unwrap_or_default(),
-            )
-        })
-        .collect();
-    headers.sort_by(|a, b| a.0.total_cmp(&b.0));
-    headers.into_iter().map(|(_, label)| label).collect()
-}
-
 #[test]
 fn the_table_view_lists_items_in_row_order_with_their_days() {
     // RC-TIMELINE-3.1
     let mut harness = table_plan();
     harness.run();
     assert_eq!(
-        row_headers(&harness),
+        names_down(&harness, Role::RowHeader),
         ["Interviews", "Sketches", "Release", "Notes"]
     );
     for header in ["Item", "Row", "Start", "End", "Progress"] {
@@ -339,7 +320,7 @@ fn the_table_view_lists_items_in_row_order_with_their_days() {
     harness.click(Role::ColumnHeader, "Item").run();
     harness.run();
     assert_eq!(
-        row_headers(&harness),
+        names_down(&harness, Role::RowHeader),
         ["Interviews", "Notes", "Release", "Sketches"]
     );
 }
@@ -351,12 +332,7 @@ fn the_table_view_shares_the_selection() {
     harness.state_mut().selection.insert("sketches".to_owned());
     harness.run();
     harness.run();
-    let selected = |harness: &Harness<'_, Plan>, name: &str| {
-        harness
-            .get_by_role_and_label(Role::Row, name)
-            .accesskit_node()
-            .is_selected()
-    };
+    let selected = |harness: &Harness<'_, Plan>, name: &str| harness.is_selected(Role::Row, name);
     assert_eq!(selected(&harness, "Sketches"), Some(true));
     harness.click(Role::RowHeader, "Release").run();
     harness.run();
@@ -448,14 +424,7 @@ fn an_unreadable_range_shows_the_items() {
 fn hold_drag(harness: &mut Harness<'_, Plan>, label: &str) -> Pos2 {
     let from = harness.rect_of(Role::Button, label).center();
     let to = from + egui::vec2(96.0, 0.0);
-    harness.event(Event::PointerMoved(from));
-    harness.run();
-    harness.event(primary(from, true));
-    harness.run();
-    for t in [0.5, 1.0] {
-        harness.event(Event::PointerMoved(from.lerp(to, t)));
-        harness.run();
-    }
+    carry(harness, from, to, 2);
     to
 }
 
@@ -545,24 +514,21 @@ fn a_press_gives_an_item_focus_for_its_keys() {
 #[test]
 fn a_timeline_keeps_its_heights_without_a_length() {
     let height = |given: Option<f32>| {
-        let mut harness = Harness::new_ui_state(
-            move |ui, height: &mut f32| {
-                let rows = [TimelineRow::new("a", "Alpha")];
-                let items = [TimelineItem::bar(
-                    "one",
-                    "a",
-                    "One",
-                    day("2026-03-02"),
-                    day("2026-03-04"),
-                )];
-                let mut timeline = Timeline::new("Plan", &rows, &items);
-                if let Some(given) = given {
-                    timeline = timeline.row_height(given).max_height(given);
-                }
-                *height = ui.scope(|ui| timeline.show(ui)).response.rect.height();
-            },
-            0.0,
-        );
+        let mut harness = page_of(0.0, move |ui, height: &mut f32| {
+            let rows = [TimelineRow::new("a", "Alpha")];
+            let items = [TimelineItem::bar(
+                "one",
+                "a",
+                "One",
+                day("2026-03-02"),
+                day("2026-03-04"),
+            )];
+            let mut timeline = Timeline::new("Plan", &rows, &items);
+            if let Some(given) = given {
+                timeline = timeline.row_height(given).max_height(given);
+            }
+            *height = ui.scope(|ui| timeline.show(ui)).response.rect.height();
+        });
         harness.run();
         *harness.state()
     };
@@ -598,31 +564,23 @@ fn a_placeholder_date_does_not_stretch_the_axis() {
 // reports nothing.
 #[test]
 fn a_drag_in_a_timeline_disabled_under_it_reports_nothing() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(1200.0, 600.0))
-        .build_ui_state(
-            |ui, (plan, enabled): &mut (Plan, bool)| {
-                ui.add_enabled_ui(*enabled, |ui| {
-                    let response = Timeline::new("Plan", &plan.rows, &plan.items)
-                        .scale(plan.scale)
-                        .editable(true)
-                        .show(ui);
-                    plan.changes.extend(response.change);
-                });
-            },
-            (plan(), true),
-        );
+    let mut harness = window_of(
+        egui::vec2(1200.0, 600.0),
+        (plan(), true),
+        |ui, (plan, enabled): &mut (Plan, bool)| {
+            ui.add_enabled_ui(*enabled, |ui| {
+                let response = Timeline::new("Plan", &plan.rows, &plan.items)
+                    .scale(plan.scale)
+                    .editable(true)
+                    .show(ui);
+                plan.changes.extend(response.change);
+            });
+        },
+    );
     harness.run();
     let from = harness.rect_of(Role::Button, "Sketches").center();
-    harness.event(Event::PointerMoved(from));
-    harness.run();
-    harness.event(primary(from, true));
-    harness.run();
     let to = from + egui::vec2(64.0, 0.0);
-    for at in [from.lerp(to, 0.5), to] {
-        harness.event(Event::PointerMoved(at));
-        harness.run();
-    }
+    carry(&mut harness, from, to, 2);
     harness.state_mut().1 = false;
     harness.run();
     harness.event(primary(to, false));
@@ -707,22 +665,10 @@ fn only_the_items_in_view_are_drawn() {
 }
 
 /// The vertical lines painted in `color`, with their width.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "egui's shapes: only line segments are read"
-)]
 fn vertical_lines(harness: &Harness<'_, Plan>, color: egui::Color32) -> Vec<(f32, f32)> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| match &clipped.shape {
-            Shape::LineSegment {
-                points: [a, b],
-                stroke,
-            } if stroke.color == color && (a.x - b.x).abs() < 0.01 => Some((a.x, stroke.width)),
-            _ => None,
-        })
+    segments(&harness.output().shapes)
+        .filter(|([a, b], stroke)| stroke.color == color && (a.x - b.x).abs() < 0.01)
+        .map(|([a, _], stroke)| (a.x, stroke.width))
         .collect()
 }
 

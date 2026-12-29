@@ -145,7 +145,7 @@ impl SourceKey {
         Self {
             address: src.as_ptr() as usize,
             len: src.len(),
-            ends: hash_bytes(&[head, tail]),
+            ends: crate::common::hash_of([head, tail]),
         }
     }
 }
@@ -924,7 +924,7 @@ fn registered_image(ui: &Ui, image: &ImageSignature, memory: &mut Memory) -> Opt
     let bytes = image::data_url_bytes(&image.src)?;
     let uri = format!(
         "bytes://signature-{}.{}",
-        hash_bytes(&[image.src.as_bytes()]),
+        crate::common::hash_of([image.src.as_bytes()]),
         extension(&image.mime)
     );
     ui.ctx().include_bytes(uri.clone(), bytes);
@@ -955,13 +955,6 @@ fn mark_shown(ctx: &egui::Context, uri: &str) {
         }
         true
     });
-}
-
-fn hash_bytes(parts: &[&[u8]]) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    parts.hash(&mut hasher);
-    hasher.finish()
 }
 
 fn extension(mime: &str) -> &'static str {

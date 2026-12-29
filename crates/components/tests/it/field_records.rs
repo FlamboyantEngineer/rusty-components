@@ -4,18 +4,18 @@
 use egui::{Event, Key, Role, Ui};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    Button, CascaderField, CascaderOption, CodeField, ColorField, Combobox, ComboboxField,
+    CascaderField, CascaderOption, CodeField, ColorField, Combobox, ComboboxField,
     ConditionBuilder, ConditionGroup, DateTimeField, Decimal, EditorStep, ExpressionField,
     FacetList, FacetOption, FilterBar, FilterCondition, FilterField, FilterFieldType,
-    FilterOperator, FilterValue, FindBar, FormatToolbar, FourSidePropertyStrip, MultiDateField,
-    NumberField, PeriodField, PickerEntry, PickerOption, PinInput, PropertyPanel,
+    FilterOperator, FilterValue, FindBar, FormatToolbar, FourSidePropertyStrip, MaskedTextField,
+    MultiDateField, NumberField, PeriodField, PickerEntry, PickerOption, PinInput, PropertyPanel,
     RelativeDateField, RichTextDocument, RichTextEditor, SelectField, StepColumn, StepListEditor,
     TagsInput, TextField, TransferItem, TransferList, ZoomControl,
 };
-use serde_json::json;
 
 use super::drawing::painted_rects;
-use super::support::{Drive as _, fruits, now};
+use super::support::{Drive as _, fruits, now, page_of, record_buttons, window_of};
+use super::typing::document;
 use Act::{Key as KeyIn, Press};
 
 /// Two records of one value each, one of them shown, and what the field over them reported.
@@ -30,13 +30,15 @@ struct Records<T> {
 type Show<T> = fn(&mut Ui, &mut T) -> (bool, bool);
 
 fn records<T: Clone + 'static>(values: [T; 2], show: Show<T>) -> Harness<'static, Records<T>> {
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        Records {
+            values,
+            shown: 0,
+            commits: Vec::new(),
+            changes: 0,
+        },
         move |ui, records: &mut Records<T>| {
-            for (at, name) in ["First", "Second"].into_iter().enumerate() {
-                if ui.add(Button::new(name)).clicked() {
-                    records.shown = at;
-                }
-            }
+            record_buttons(ui, &mut records.shown);
             let value = &mut records.values[records.shown];
             let (changed, committed) = show(ui, value);
             records.changes += usize::from(changed);
@@ -44,19 +46,13 @@ fn records<T: Clone + 'static>(values: [T; 2], show: Show<T>) -> Harness<'static
                 records.commits.push(value.clone());
             }
         },
-        Records {
-            values,
-            shown: 0,
-            commits: Vec::new(),
-            changes: 0,
-        },
     );
     harness.run();
     harness
 }
 
 /// Shows the second record, which is no edit: nothing to restore, and focusing the field and
-/// leaving it commits nothing.
+/// leaving it commits nothing, with Escape or without.
 fn assert_another_record_is_no_edit<T: Clone + PartialEq + std::fmt::Debug + 'static>(
     values: &[T; 2],
     (role, label): (Role, &str),
@@ -73,6 +69,18 @@ fn assert_another_record_is_no_edit<T: Clone + PartialEq + std::fmt::Debug + 'st
     harness.run();
     assert_eq!(harness.state().commits, [], "leaving commits nothing");
     assert_eq!(harness.state().values, *values, "both records stand");
+    harness.focus(role, label).run();
+    harness.press(Key::Escape).run();
+    harness.focus(Role::Button, "First").run();
+    assert_eq!(harness.state().commits, [], "nor does it after Escape");
+    assert_eq!(harness.state().values, *values, "Escape kept both records");
+}
+
+fn text_field(ui: &mut Ui, value: &mut String) -> (bool, bool) {
+    let shown = TextField::new("Field", value)
+        .show_restore_button(true)
+        .show(ui);
+    (shown.changed, shown.committed.is_some())
 }
 
 fn code_field(ui: &mut Ui, value: &mut String) -> (bool, bool) {
@@ -82,20 +90,52 @@ fn code_field(ui: &mut Ui, value: &mut String) -> (bool, bool) {
     (shown.changed, shown.committed.is_some())
 }
 
-fn document(text: &str) -> RichTextDocument {
-    RichTextDocument::from_json(json!({
-        "type": "doc",
-        "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": text }] }],
-    }))
-    .unwrap_or_default()
-}
-
 fn rich_text(ui: &mut Ui, value: &mut RichTextDocument) -> (bool, bool) {
     let shown = RichTextEditor::new("Field", value)
         .show_restore_button(true)
         .toolbar(|ui, editor| FormatToolbar::new().show(ui, editor))
         .show(ui);
     (shown.changed, shown.committed.is_some())
+}
+
+// RC-TEXT-FIELD-2.1: a text changed while no edit was under way is the committed one, so Escape
+// and leaving never bring back another record's.
+#[test]
+fn a_text_field_takes_another_records_text_as_committed() {
+    assert_another_record_is_no_edit(
+        &["alpha", "beta"].map(str::to_owned),
+        (Role::TextInput, "Field"),
+        text_field,
+    );
+}
+
+// RC-MASKED-TEXT-FIELD-1.1: the same through a mask.
+#[test]
+fn a_masked_field_takes_another_records_text_as_committed() {
+    assert_another_record_is_no_edit(
+        &["12", "34"].map(str::to_owned),
+        (Role::TextInput, "Field"),
+        |ui, value| {
+            let shown = MaskedTextField::new("Field", value, "99")
+                .show_restore_button(true)
+                .show(ui);
+            (shown.text.changed, shown.committed.is_some())
+        },
+    );
+}
+
+// RC-TEXT-FIELD-2.1: Escape still puts back the text the record had when its edit began.
+#[test]
+fn escape_reverts_to_the_shown_records_text() {
+    let mut harness = records(["alpha", "beta"].map(str::to_owned), text_field);
+    harness.click(Role::Button, "Second").run();
+    let field = harness.get_by_role_and_label(Role::TextInput, "Field");
+    field.focus();
+    field.type_text("!");
+    harness.run();
+    assert!(harness.shows(Role::Button, "Restore Field"));
+    harness.press(Key::Escape).run();
+    assert_eq!(harness.state().values, ["alpha", "beta"]);
 }
 
 // RC-CODE-EDITOR-11.1: a text changed while no edit was under way is the committed one.
@@ -202,10 +242,7 @@ fn assert_a_set_text_commits(role: Role, show: Show<String>) {
 // technology sets without focus commits at once.
 #[test]
 fn a_text_set_without_focus_commits() {
-    assert_a_set_text_commits(Role::TextInput, |ui, value| {
-        let shown = TextField::new("Field", value).show(ui);
-        (shown.changed, shown.committed.is_some())
-    });
+    assert_a_set_text_commits(Role::TextInput, text_field);
     assert_a_set_text_commits(Role::TextInput, |ui, value| {
         let shown = ExpressionField::new("Field", value).show(ui);
         (shown.changed, shown.committed.is_some())
@@ -253,17 +290,16 @@ fn assert_a_change_marks_the_response<T: 'static>(
     acts: &[Act],
     show: Tells<T>,
 ) {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(800.0, 700.0))
-        .build_ui_state(
-            move |ui, (value, told): &mut (T, Vec<(bool, bool)>)| {
-                let tells = show(ui, value);
-                if tells != (false, false) {
-                    told.push(tells);
-                }
-            },
-            (value, Vec::new()),
-        );
+    let mut harness = window_of(
+        egui::vec2(800.0, 700.0),
+        (value, Vec::new()),
+        move |ui, (value, told): &mut (T, Vec<(bool, bool)>)| {
+            let tells = show(ui, value);
+            if tells != (false, false) {
+                told.push(tells);
+            }
+        },
+    );
     harness.run();
     for act in acts {
         match act {
@@ -504,7 +540,7 @@ fn select_and_combobox_fields_take_a_loaded_value_as_committed() {
         }),
     ];
     for (name, role, opener, draw) in draws {
-        let mut harness = Harness::new_ui_state(draw, None);
+        let mut harness = page_of(None, draw);
         harness.run();
         let edited = |harness: &Harness<'_, Option<String>>| {
             let dirty = rusty_theme::Theme::of_ctx(&harness.ctx)

@@ -13,12 +13,13 @@ use std::collections::HashMap;
 use std::hash::{Hash as _, Hasher as _};
 use std::sync::Arc;
 
-use egui::{Response, Sense, Ui, UiBuilder, vec2};
+use egui::{Response, Sense, Ui, vec2};
 use rusty_theme::{Theme, Weight};
 
 pub use header::ChatHeader;
 use hint::Placeholder;
 pub use hint::{ChatComposerHint, ChatHintAction};
+pub(crate) use model::to_uploaded;
 pub use model::{
     ChatOutgoingMessage, ChatParticipant, ChatPreset, ChatProgressAction, ChatQueueOperation,
     ChatQueuedMessage, ParticipantKind, ThinkingUntil, chat_prompts,
@@ -1153,25 +1154,32 @@ impl<'a> Chat<'a> {
         now: f64,
     ) {
         if let Some(message) = sent {
-            state.await_answer(Sent::Send, &message);
-            out.sent = Some(ChatOutgoingMessage {
-                attachments: complete_files(self.attachments),
-                ..ChatOutgoingMessage::from_composer(message, state.reply_to.clone())
-            });
             let action = if pending {
                 ChatProgressAction::Queue
             } else {
                 ChatProgressAction::Send
             };
-            state.progress = Some((action, now));
+            out.sent = Some(self.hand_over(state, message, (action, now)));
         }
         if let Some(message) = sent_now {
-            state.await_answer(Sent::Send, &message);
-            out.sent_now = Some(ChatOutgoingMessage {
-                attachments: complete_files(self.attachments),
-                ..ChatOutgoingMessage::from_composer(message, state.reply_to.clone())
-            });
-            state.progress = Some((ChatProgressAction::Steer, now));
+            let steer = (ChatProgressAction::Steer, now);
+            out.sent_now = Some(self.hand_over(state, message, steer));
+        }
+    }
+
+    /// The outgoing message of what the composer sent, with the uploaded files; the chat waits
+    /// for the host's answer and shows `progress` from its time on.
+    fn hand_over(
+        &self,
+        state: &mut State,
+        message: ComposerMessage,
+        progress: (ChatProgressAction, f64),
+    ) -> ChatOutgoingMessage {
+        state.await_answer(Sent::Send, &message);
+        state.progress = Some(progress);
+        ChatOutgoingMessage {
+            attachments: complete_files(self.attachments),
+            ..ChatOutgoingMessage::from_composer(message, state.reply_to.clone())
         }
     }
 
@@ -1360,12 +1368,7 @@ impl<'a> Chat<'a> {
                 .map(|request| (request.id, crate::InsertOutcome::Unavailable))
                 .collect();
         }
-        let mut column = ui.new_child(
-            UiBuilder::new()
-                .id_salt("chat-column")
-                .max_rect(rect)
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        );
+        let mut column = ui.new_child(crate::common::column_in(rect).id_salt("chat-column"));
         // .ui-chat { gap: 8px }
         let gap = 8.0;
         column.spacing_mut().item_spacing.y = gap;

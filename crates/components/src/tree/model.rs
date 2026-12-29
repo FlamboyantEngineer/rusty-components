@@ -128,25 +128,18 @@ pub(crate) fn filter_shown(visits: &[Visit<'_>], filter: &str) -> Option<FilterM
     Some(FilterMatch { shown, ancestors })
 }
 
-/// Selects or deselects `id` and its enabled loaded descendants, then makes every branch
-/// selected exactly when all its enabled children are (RC-TREE-5.2).
-pub(crate) fn propagate(visits: &[Visit<'_>], selected: &mut BTreeSet<String>, id: &str, on: bool) {
+/// Deselects `id` and its enabled loaded descendants; the caller settles the branches after
+/// (RC-TREE-5.2).
+pub(crate) fn deselect_branch(visits: &[Visit<'_>], selected: &mut BTreeSet<String>, id: &str) {
     let Some(at) = visits.iter().position(|visit| visit.node.id == id) else {
         return;
     };
     let end = visits.get(at).map_or(at, |visit| visit.end);
-    let branch = slice_part(visits, at..end).iter().enumerate();
-    for (place, Visit { node, .. }) in branch {
-        if place > 0 && node.disabled {
-            continue;
-        }
-        if on {
-            selected.insert(node.id.clone());
-        } else {
-            selected.remove(&node.id);
+    for (place, visit) in slice_part(visits, at..end).iter().enumerate() {
+        if place == 0 || !visit.node.disabled {
+            selected.remove(&visit.node.id);
         }
     }
-    settle_branches(visits, selected);
 }
 
 /// Selects the loaded, enabled descendants of every selected branch, so children that load under one

@@ -5,13 +5,16 @@ use std::hash::Hash;
 
 use egui::{
     Align, Color32, CornerRadius, Id, Layout, Painter, Rect, RichText, Sense, Shape, Stroke,
-    StrokeKind, Ui, accesskit, vec2,
+    StrokeKind, Ui, accesskit, layers::ShapeIdx, vec2,
 };
 use rusty_theme::{Flavor, Size, Theme, Weight};
 
 use crate::common::memory;
 use crate::common::sort::OrderOnce as _;
-use crate::common::{access::accesskit_node, setters};
+use crate::common::{
+    access::{accesskit_node, describe_node},
+    setters,
+};
 use crate::{common::column, strings};
 
 /// How serious an issue is.
@@ -100,6 +103,13 @@ pub enum ValidationStatus {
     Pending,
     /// A warning.
     Warning,
+}
+
+impl ValidationStatus {
+    /// An error when `invalid`, else nothing.
+    pub(crate) fn invalid_if(invalid: bool) -> Self {
+        if invalid { Self::Invalid } else { Self::Valid }
+    }
 }
 
 /// A field's validation: its status, the message it shows and every issue (RC-FIELD-3.1).
@@ -710,10 +720,7 @@ impl Field {
                     .size(button_size)
                     .tooltip(help),
                 );
-                let help = help.to_owned();
-                accesskit_node(ui.ctx(), response.id, &mut |node| {
-                    node.set_description(help.as_str());
-                });
+                describe_node(ui.ctx(), response.id, help);
             });
             out
         })
@@ -793,6 +800,18 @@ pub fn control_frame_shapes(rect: Rect, theme: &Theme, state: FrameState) -> Vec
     frame_shapes(rect, rusty_theme::radius(theme.tokens.radius), theme, state)
 }
 
+/// Fills the `slot` kept behind a control's content with its frame.
+pub(crate) fn set_control_frame(
+    ui: &Ui,
+    theme: &Theme,
+    slot: ShapeIdx,
+    rect: Rect,
+    state: FrameState,
+) {
+    let shapes = control_frame_shapes(rect, theme, state);
+    ui.painter().set(slot, Shape::Vec(shapes));
+}
+
 /// [`control_frame_shapes`] with another corner, such as a search box's full round.
 pub(crate) fn frame_shapes(
     rect: Rect,
@@ -836,7 +855,7 @@ pub(crate) fn frame_parts(
     let ring = |shapes: &mut Vec<Shape>, out: f32, width: f32, color: Color32| {
         shapes.push(Shape::rect_stroke(
             rect.expand(out),
-            grow(corner, out),
+            corner + out.round() as u8,
             Stroke::new(width, color),
             StrokeKind::Inside,
         ));
@@ -861,31 +880,16 @@ pub(crate) fn frame_parts(
     let mut body = vec![Shape::rect_filled(rect, corner, fill)];
     let stroke = Stroke::new(1.0, border);
     if state.read_only {
-        dashed_frame(&mut body, rect, corner, stroke);
+        body.extend(dashed_frame(rect, corner, stroke));
     } else {
         body.push(Shape::rect_stroke(rect, corner, stroke, StrokeKind::Inside));
     }
     (rings, body)
 }
 
-fn grow(corner: CornerRadius, amount: f32) -> CornerRadius {
-    let add = amount.round() as u8;
-    CornerRadius {
-        nw: corner.nw.saturating_add(add),
-        ne: corner.ne.saturating_add(add),
-        sw: corner.sw.saturating_add(add),
-        se: corner.se.saturating_add(add),
-    }
-}
-
 /// `border-style: dashed`: 3 pixel dashes 3 pixels apart, half a pixel in from the edge
 /// and along its corners.
-pub(crate) fn dashed_frame(
-    shapes: &mut Vec<Shape>,
-    rect: Rect,
-    corner: CornerRadius,
-    stroke: Stroke,
-) {
+pub(crate) fn dashed_frame(rect: Rect, corner: CornerRadius, stroke: Stroke) -> Vec<Shape> {
     let middle = rect.shrink(stroke.width / 2.0);
-    shapes.extend(crate::common::dashed_rect(middle, corner, stroke, 3.0, 3.0));
+    crate::common::dashed_rect(middle, corner, stroke, 3.0, 3.0)
 }

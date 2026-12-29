@@ -126,6 +126,12 @@ impl Search {
         *self = Self::default();
     }
 
+    /// Where the current match is among `matches`.
+    fn place(&self, matches: &[String]) -> Option<usize> {
+        let current = self.current.as_ref()?;
+        matches.iter().position(|m| m == current)
+    }
+
     /// The find bar, while open; steps through `messages`' matches, in their `updates` too when
     /// the chat shows them.
     pub(super) fn bar(&mut self, ui: &mut Ui, id: Id, messages: &[ChatMessageData], updates: bool) {
@@ -133,10 +139,7 @@ impl Search {
             return;
         }
         let matches = kept_matches(ui.ctx(), id, messages, updates, &self.query);
-        let index = self
-            .current
-            .as_ref()
-            .and_then(|current| matches.iter().position(|m| m == current));
+        let index = self.place(&matches);
         let count = (!self.query.trim().is_empty()).then_some(matches.len());
         if self.focus_query > 0 {
             let arrived = self
@@ -158,38 +161,16 @@ impl Search {
         } else {
             matches
         };
-        if out.query_changed {
+        if out.query_changed || (self.current.is_some() && self.place(&matches).is_none()) {
             // The newest match is current first.
             self.current = matches.last().cloned();
-        } else if self
-            .current
-            .as_ref()
-            .is_some_and(|current| !matches.contains(current))
-        {
-            self.current = matches.last().cloned();
         }
-        let index = self
-            .current
-            .as_ref()
-            .and_then(|current| matches.iter().position(|m| m == current));
-        if !matches.is_empty() && (out.next || out.previous) {
-            let last = matches.len() - 1;
-            let next = match (index, out.next) {
-                (None, _) => last,
-                (Some(i), true) => {
-                    if i == last {
-                        0
-                    } else {
-                        i + 1
-                    }
-                }
-                (Some(i), false) => {
-                    if i == 0 {
-                        last
-                    } else {
-                        i - 1
-                    }
-                }
+        let count = matches.len();
+        if count > 0 && (out.next || out.previous) {
+            let next = match self.place(&matches) {
+                None => count - 1,
+                Some(i) if out.next => (i + 1) % count,
+                Some(i) => (i + count - 1) % count,
             };
             self.current = matches.get(next).cloned();
         }

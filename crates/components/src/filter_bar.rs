@@ -4,15 +4,15 @@
 use std::{fmt, sync::Arc};
 
 use egui::{
-    Align, CornerRadius, CursorIcon, Galley, Id, IdSalt, Layout, Rect, Response, Sense, Stroke,
-    StrokeKind, TextFormat, Ui, UiBuilder, Vec2, WidgetInfo, pos2, text::LayoutJob, vec2,
+    CornerRadius, CursorIcon, Galley, Id, IdSalt, Rect, Response, Sense, Stroke, StrokeKind,
+    TextFormat, Ui, UiBuilder, Vec2, WidgetInfo, pos2, text::LayoutJob, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::memory;
 use crate::common::part::slice_part;
 use crate::common::{
-    access::{accesskit_node, widget_info},
+    access::{accesskit_node, name_node, widget_info},
     setters,
 };
 use crate::fit::one_line_job;
@@ -162,10 +162,7 @@ impl<'a> FilterBar<'a> {
 
         let response = ui
             .scope_builder(UiBuilder::new().id_salt(id), |ui| {
-                accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                    node.set_role(egui::accesskit::Role::Group);
-                    node.set_label(label.clone());
-                });
+                name_node(ui.ctx(), ui.unique_id(), egui::Role::Group, &label);
                 ui.horizontal_wrapped(|ui| {
                     // `.ui-filter-bar { gap: 6px }`.
                     ui.spacing_mut().item_spacing = Vec2::splat(6.0);
@@ -515,11 +512,7 @@ fn finish_pill(
 /// `.ui-filter-bar__chip-remove`: a small ghost icon button inside the chip, drawn in a child so
 /// it takes no room from the row.
 fn remove_button(ui: &mut Ui, rect: Rect, label: &str) -> bool {
-    let mut child = ui.new_child(
-        UiBuilder::new()
-            .max_rect(rect)
-            .layout(Layout::left_to_right(Align::Center)),
-    );
+    let mut child = ui.new_child(crate::common::row_in(rect));
     child
         .add_sized(
             rect.size(),
