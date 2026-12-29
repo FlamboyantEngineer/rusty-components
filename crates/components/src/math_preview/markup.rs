@@ -164,18 +164,6 @@ impl MathElement {
     }
 }
 
-/// A parsed element, before the allow-list.
-struct Raw {
-    name: String,
-    attributes: Vec<(String, String)>,
-    children: Vec<RawNode>,
-}
-
-enum RawNode {
-    Element(Raw),
-    Text(String),
-}
-
 /// The first `<math>` element of `markup`, read as forgivingly as an HTML parser reads it and
 /// rebuilt through the allow-list (RC-MATH-PREVIEW-3.1): MathML Core elements with their
 /// presentation attributes and text; any other element is dropped with its content, and
@@ -183,48 +171,34 @@ enum RawNode {
 /// order is never nested in another, so math inside math draws once, inside its parent. `None`
 /// when the markup holds no math, or nests elements more than 128 deep.
 pub fn sanitize_math_markup(markup: &str) -> Option<MathElement> {
-    let root = parse(markup)?;
-    let math = first_math(&root.children)?;
-    match keep(math) {
-        Some(MathNode::Element(element)) => Some(element),
-        _ => None,
-    }
+    keep(first_math(parse(markup)?.children)?)
 }
 
-fn first_math(nodes: &[RawNode]) -> Option<&Raw> {
-    nodes.iter().find_map(|node| match node {
-        RawNode::Element(element) if element.name == "math" => Some(element),
-        RawNode::Element(element) => first_math(&element.children),
-        RawNode::Text(_) => None,
+fn first_math(nodes: Vec<MathNode>) -> Option<MathElement> {
+    nodes.into_iter().find_map(|node| match node {
+        MathNode::Element(element) if element.name == "math" => Some(element),
+        MathNode::Element(element) => first_math(element.children),
+        MathNode::Text(_) => None,
     })
 }
 
-fn keep(raw: &Raw) -> Option<MathNode> {
-    if !ELEMENTS.contains(&raw.name.as_str()) {
+/// The parsed element with what the allow-list keeps of it.
+fn keep(mut element: MathElement) -> Option<MathElement> {
+    if !ELEMENTS.contains(&element.name.as_str()) {
         return None;
     }
-    let attributes = raw
-        .attributes
-        .iter()
-        .filter(|(name, value)| {
-            ATTRIBUTES.contains(&name.as_str())
-                && (!matches!(name.as_str(), "mathcolor" | "mathbackground") || is_color(value))
-        })
-        .cloned()
-        .collect();
-    let children = raw
-        .children
-        .iter()
+    element.attributes.retain(|(name, value)| {
+        ATTRIBUTES.contains(&name.as_str())
+            && (!matches!(name.as_str(), "mathcolor" | "mathbackground") || is_color(value))
+    });
+    element.children = std::mem::take(&mut element.children)
+        .into_iter()
         .filter_map(|child| match child {
-            RawNode::Text(text) => Some(MathNode::Text(text.clone())),
-            RawNode::Element(element) => keep(element),
+            MathNode::Element(child) => keep(child).map(MathNode::Element),
+            text @ MathNode::Text(_) => Some(text),
         })
         .collect();
-    Some(MathNode::Element(MathElement {
-        name: raw.name.clone(),
-        attributes,
-        children,
-    }))
+    Some(element)
 }
 
 /// A color word or a hex value, never a function such as `url()`.
@@ -238,8 +212,8 @@ fn is_color(value: &str) -> bool {
 /// Reads markup into a tree the way an HTML parser forgives it: unclosed elements close at their
 /// parent's end, stray end tags are ignored, comments and declarations are skipped, and raw-text
 /// elements swallow their content. `None` when elements nest past [`MAX_DEPTH`].
-fn parse(markup: &str) -> Option<Raw> {
-    let mut stack = vec![Raw {
+fn parse(markup: &str) -> Option<MathElement> {
+    let mut stack = vec![MathElement {
         name: String::new(),
         attributes: Vec::new(),
         children: Vec::new(),
@@ -275,13 +249,13 @@ fn parse(markup: &str) -> Option<Raw> {
                 });
                 continue;
             }
-            let element = Raw {
+            let element = MathElement {
                 name: tag.name,
                 attributes: tag.attributes,
                 children: Vec::new(),
             };
             if tag.closed || VOID.contains(&element.name.as_str()) {
-                push_child(&mut stack, RawNode::Element(element));
+                push_child(&mut stack, MathNode::Element(element));
             } else {
                 if stack.len() > MAX_DEPTH {
                     return None;
@@ -361,21 +335,21 @@ fn read_tag(text: &str) -> (Tag, &str) {
     }
 }
 
-fn push_text(stack: &mut [Raw], text: &str) {
+fn push_text(stack: &mut [MathElement], text: &str) {
     if text.is_empty() {
         return;
     }
     let text = decode(text);
     if let Some(top) = stack.last_mut() {
-        if let Some(RawNode::Text(last)) = top.children.last_mut() {
+        if let Some(MathNode::Text(last)) = top.children.last_mut() {
             last.push_str(&text);
         } else {
-            top.children.push(RawNode::Text(text));
+            top.children.push(MathNode::Text(text));
         }
     }
 }
 
-fn push_child(stack: &mut [Raw], node: RawNode) {
+fn push_child(stack: &mut [MathElement], node: MathNode) {
     if let Some(top) = stack.last_mut() {
         top.children.push(node);
     }
@@ -383,7 +357,7 @@ fn push_child(stack: &mut [Raw], node: RawNode) {
 
 /// Closes the open element `name` and every element opened inside it; a stray end tag does
 /// nothing.
-fn close(stack: &mut Vec<Raw>, name: &str) {
+fn close(stack: &mut Vec<MathElement>, name: &str) {
     let Some(at) = stack.iter().skip(1).rposition(|open| open.name == name) else {
         return;
     };
@@ -392,9 +366,9 @@ fn close(stack: &mut Vec<Raw>, name: &str) {
     }
 }
 
-fn close_top(stack: &mut Vec<Raw>) {
+fn close_top(stack: &mut Vec<MathElement>) {
     if let Some(done) = stack.pop() {
-        push_child(stack, RawNode::Element(done));
+        push_child(stack, MathNode::Element(done));
     }
 }
 
