@@ -711,6 +711,31 @@ fn the_trigger_fits_the_widest_label_and_follows_new_labels() {
 }
 
 #[test]
+fn a_full_width_trigger_is_as_wide_as_its_field() {
+    // RC-SELECT-FIELD-2.3
+    let mut harness = page_of(Some("Fig".to_owned()), |ui, value| {
+        SelectField::single("Fruit", value)
+            .options([PickerOption::new("Fig", "Fig")])
+            .width(230.0)
+            .full_width(true)
+            .show(ui);
+        SelectField::single("Clearable", value)
+            .options([PickerOption::new("Fig", "Fig")])
+            .width(230.0)
+            .full_width(true)
+            .clearable(true)
+            .show(ui);
+    });
+    harness.run();
+    let alone = harness.rect_of(Role::ComboBox, "Fruit");
+    assert!((alone.width() - 230.0).abs() < 0.01, "{alone:?}");
+    let beside = harness.rect_of(Role::ComboBox, "Clearable");
+    let clear = harness.rect_of(Role::Button, "Clear Clearable");
+    assert!(beside.right() < clear.left(), "{beside:?} {clear:?}");
+    assert!((clear.right() - alone.right()).abs() < 0.01, "{clear:?}");
+}
+
+#[test]
 fn a_long_list_names_every_option_and_keys_reach_the_hidden_ones() {
     // RC-SELECT-FIELD-3.1, RC-SELECT-FIELD-3.3
     let options = numbered(60);
