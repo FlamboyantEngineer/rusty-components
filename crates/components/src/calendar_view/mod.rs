@@ -478,8 +478,7 @@ impl<'a> CalendarView<'a> {
         run.settle_focus(ui);
         let rect = Rect::from_min_max(start, ui.min_rect().max);
         let response = ui.interact(rect, id, Sense::hover());
-        let label = self.label.clone();
-        response.describe(&|| WidgetInfo::labeled(Role::Group, true, &label));
+        response.describe(&|| WidgetInfo::labeled(Role::Group, true, &self.label));
         members.join(&response);
         let Run {
             mut memory,
@@ -589,8 +588,7 @@ fn toolbar(
             galley,
             theme.text(),
         );
-        let text = title.to_owned();
-        response.describe(&|| WidgetInfo::labeled(Role::Label, true, &text));
+        response.describe(&|| WidgetInfo::labeled(Role::Label, true, title));
         live_region(ui, response.id, Role::Status, Live::Polite);
         if views.len() > 1 {
             let mut current = *chosen;

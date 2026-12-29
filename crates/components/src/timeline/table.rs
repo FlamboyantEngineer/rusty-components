@@ -47,7 +47,7 @@ fn entries<'a>(rows: &'a [TimelineRow], items: &'a [TimelineItem]) -> Vec<Entry<
 }
 
 /// A bar's progress as a whole percentage, as the chart reads it (RC-TIMELINE-1.5).
-fn progress_text(item: &TimelineItem) -> Option<String> {
+pub(super) fn progress_text(item: &TimelineItem) -> Option<String> {
     item.shown_progress()
         .map(|share| format!("{:.0}%", share * 100.0))
 }

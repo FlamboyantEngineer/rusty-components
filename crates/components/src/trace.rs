@@ -42,6 +42,17 @@ pub enum TraceIcon {
     Still(AnimatedGlyph),
 }
 
+impl TraceIcon {
+    fn paint(self, ui: &Ui, rect: Rect, color: Color32) {
+        match self {
+            Self::Glyph(glyph) => glyph.paint(ui.painter(), rect, color),
+            Self::Spinner => Spinner::new().color(color).paint(ui, rect),
+            Self::Animated(glyph) => glyph.paint(ui, rect, color),
+            Self::Still(glyph) => glyph.paint_still(ui.painter(), rect, color),
+        }
+    }
+}
+
 /// One step: an icon, a title and a description after it, such as its duration
 /// (RC-TRACE-1.1).
 #[derive(Clone, Debug)]
@@ -154,12 +165,7 @@ impl TraceLine {
             } else {
                 base
             };
-            match icon {
-                TraceIcon::Glyph(glyph) => glyph.paint(painter, rect, color),
-                TraceIcon::Spinner => Spinner::new().size(icon_size).color(color).paint(ui, rect),
-                TraceIcon::Animated(glyph) => glyph.paint(ui, rect, color),
-                TraceIcon::Still(glyph) => glyph.paint_still(painter, rect, color),
-            }
+            icon.paint(ui, rect, color);
             x += icon_size + gap;
         }
         let description = self
@@ -196,15 +202,7 @@ impl TraceLine {
                 egui::pos2(x, min.y + (height - trailing_size) / 2.0),
                 Vec2::splat(trailing_size),
             );
-            match icon {
-                TraceIcon::Glyph(glyph) => glyph.paint(painter, rect, base),
-                TraceIcon::Spinner => Spinner::new()
-                    .size(trailing_size)
-                    .color(base)
-                    .paint(ui, rect),
-                TraceIcon::Animated(glyph) => glyph.paint(ui, rect, base),
-                TraceIcon::Still(glyph) => glyph.paint_still(painter, rect, base),
-            }
+            icon.paint(ui, rect, base);
             x += trailing_size;
         }
         if let Some(description) = description {

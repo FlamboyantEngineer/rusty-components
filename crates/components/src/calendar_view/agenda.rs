@@ -44,8 +44,7 @@ pub(super) fn show(
         run.id.with("agenda"),
         Sense::hover(),
     );
-    let name = title.to_owned();
-    group.describe(&|| WidgetInfo::labeled(Role::Group, true, &name));
+    group.describe(&|| WidgetInfo::labeled(Role::Group, true, title));
     let members = crate::common::access::Members::of(ui);
     let previous_spacing = ui.spacing().item_spacing;
     ui.spacing_mut().item_spacing.y = 0.0;
