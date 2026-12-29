@@ -166,23 +166,6 @@ pub(crate) fn branch_ids(sections: &[SettingsSection]) -> Vec<String> {
     ids
 }
 
-/// The tree cut down to the sections in `keep` and the branches above them.
-pub(crate) fn prune_sections(
-    sections: &[SettingsSection],
-    keep: &BTreeSet<String>,
-) -> Vec<SettingsSection> {
-    sections
-        .iter()
-        .filter_map(|section| {
-            let children = prune_sections(&section.children, keep);
-            (keep.contains(&section.id) || !children.is_empty()).then(|| SettingsSection {
-                children,
-                ..section.clone()
-            })
-        })
-        .collect()
-}
-
 /// A page's settings by group: the ungrouped ones first, then each group in first-seen order.
 pub(crate) fn group_page_settings(
     settings: &[SettingsItem],
@@ -395,10 +378,9 @@ mod tests {
         );
     }
 
-    // RC-SETTINGS-DIALOG-1.2, 2.2: a section without a page stands for its first descendant;
-    // pruning keeps the branches above the matches.
+    // RC-SETTINGS-DIALOG-1.2: a section without a page stands for its first descendant.
     #[test]
-    fn pages_and_pruning_follow_the_tree() {
+    fn pages_follow_the_tree() {
         let sections = tree();
         assert_eq!(
             sections[1].page_section().map(|s| s.id.as_str()),
@@ -408,10 +390,6 @@ mod tests {
             first_page_section(&sections).map(|s| s.id.as_str()),
             Some("network")
         );
-        let keep = BTreeSet::from(["display".to_owned()]);
-        let pruned = prune_sections(&sections, &keep);
-        assert_eq!(pruned.len(), 1);
-        assert_eq!(pruned[0].children[0].id, "display");
         assert_eq!(branch_ids(&sections), ["device"]);
         let path: Vec<_> = section_path(&sections, "display")
             .iter()
