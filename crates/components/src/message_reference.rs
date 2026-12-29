@@ -682,15 +682,14 @@ pub(crate) fn chip_context_menus(
             }
             let at = memory::load::<Pos2>(ui.ctx(), at_key).unwrap_or(place.left_bottom());
             let popup = egui::Popup::menu(&area).at_position(at).open_memory(open);
-            if let Some(inner) = crate::menu::show_menu_closing(
+            if let Some(Some(href)) = crate::menu::show_menu_closing(
                 ui,
                 crate::menu::Trigger::target(&area),
                 popup,
                 (Size::Md, 180.0),
                 egui::PopupCloseBehavior::CloseOnClick,
                 |items| link_items(items, &menu.label, &menu.links),
-            ) && let Some(href) = inner.inner
-            {
+            ) {
                 opened = Some(href);
             }
         }
@@ -800,15 +799,14 @@ pub(crate) fn paint_icons(
             }
             (_, Some((label, links))) => {
                 let popup = egui::Popup::menu(&response).id(menu_id(&response));
-                if let Some(inner) = crate::menu::show_menu_closing(
+                if let Some(Some(href)) = crate::menu::show_menu_closing(
                     ui,
                     crate::menu::Trigger::new(&response),
                     popup,
                     (Size::Sm, 180.0),
                     egui::PopupCloseBehavior::CloseOnClick,
                     |menu| link_items(menu, label, links),
-                ) && let Some(href) = inner.inner
-                {
+                ) {
                     opened = Some(href);
                 }
             }

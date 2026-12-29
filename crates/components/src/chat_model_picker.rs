@@ -508,7 +508,7 @@ impl<'a> ChatModelPicker<'a> {
                 PopupCloseBehavior::CloseOnClickOutside,
                 |menu| view.show(menu),
             )
-            .and_then(|inner| inner.inner);
+            .flatten();
             if let Some(pick) = picked {
                 // The slider keeps the menu open; a row closes it.
                 if !matches!(pick, Pick::Slider(_)) {
