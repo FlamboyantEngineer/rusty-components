@@ -24,8 +24,14 @@ pub(super) fn sized<S>(
     app: impl FnMut(&mut egui::Ui, &mut S) + 'static,
 ) -> Harness<'static, S> {
     let mut harness = window_of(size, state, app);
-    harness.run_steps(PASSES);
+    settle(&mut harness);
     harness
+}
+
+/// Shows frames until nothing asks for another, [`PASSES`] at most.
+pub(super) fn settle<S>(harness: &mut Harness<'_, S>) {
+    // `run_ok` gives up after four.
+    let _settled = (0..PASSES / 4).any(|_| harness.run_ok().is_some());
 }
 
 pub(super) fn press<S>(harness: &mut Harness<'_, S>, key: Key) {

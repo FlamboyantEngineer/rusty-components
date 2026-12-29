@@ -273,10 +273,10 @@ fn gutters(
         let strip = Rect::from_x_y_ranges(right - width..=right, plot.y_range());
         right -= width;
         let axis = y_axis(channel, linked, plot);
-        let shown = |value: f64| channel.y_scale.forward(value).unwrap_or(0.0);
-        let mut current = (shown(axis.domain.0), shown(axis.domain.1));
+        let scale = channel.y_scale;
+        let mut current = (scale.shown(axis.domain.0), scale.shown(axis.domain.1));
         let home = channel.home();
-        let home = (shown(home.0), shown(home.1));
+        let home = (scale.shown(home.0), scale.shown(home.1));
         let response = ui.interact(
             strip,
             id.with(("gutter", index)),
@@ -294,7 +294,7 @@ fn gutters(
             if (zoom - 1.0).abs() > f32::EPSILON
                 && let Some(pos) = response.hover_pos()
             {
-                let anchor = shown(axis.invert(pos.y));
+                let anchor = scale.shown(axis.invert(pos.y));
                 let factor = 1.0 / f64::from(zoom);
                 let wanted = (
                     anchor - (anchor - current.0) * factor,
@@ -347,31 +347,23 @@ fn gutters(
                 let shift = f64::from((pos.y - drag.from) / plot.height()) * span;
                 let mut range = (drag.start.0 + shift, drag.start.1 + shift);
                 let alt = ui.input(|input| input.modifiers.alt);
-                if channel.y_scale == AxisScale::Linear && !alt {
-                    let zero_at =
+                if scale == AxisScale::Linear && !alt {
+                    let place_of_zero =
                         |low: f64| plot.max.y - ((0.0 - low) / span) as f32 * plot.height();
                     let mut targets = vec![plot.center().y];
                     targets.extend(
                         lane.channels
                             .iter()
                             .filter(|&&other| other != index)
-                            .filter_map(|&other| {
-                                let other_channel = chart.channel_at(other)?;
-                                let other_axis = y_axis(other_channel, linked, plot);
-                                (other_channel.y_scale == AxisScale::Linear
-                                    && other_axis.contains(0.0))
-                                .then(|| other_axis.map(0.0))
-                                .flatten()
-                            }),
+                            .filter_map(|&other| zero_of(chart.channel_at(other)?, linked, plot)),
                     );
-                    let at = zero_at(range.0);
+                    let at = place_of_zero(range.0);
                     if let Some(target) = targets
                         .into_iter()
                         .filter(|target| (target - at).abs() <= SNAP)
                         .min_by(|a, b| (a - at).abs().total_cmp(&(b - at).abs()))
                     {
-                        let low = -f64::from((plot.max.y - target) / plot.height()) * span;
-                        range = (low, low + span);
+                        range = zero_at(target, span, plot);
                         let painter = ui.painter_at(plot);
                         let theme = Theme::of(ui);
                         painter.extend(Shape::dashed_line(
@@ -392,6 +384,19 @@ fn gutters(
             axis_menu(chart, menu, lane, index, plot, linked);
         });
     }
+}
+
+/// Where a linear y axis has its zero, when that is in view.
+fn zero_of(channel: &LinkedChannel, linked: &LinkedMemory, plot: Rect) -> Option<f32> {
+    let axis = y_axis(channel, linked, plot);
+    let shows = channel.y_scale == AxisScale::Linear && axis.contains(0.0);
+    shows.then(|| axis.map(0.0)).flatten()
+}
+
+/// The range `span` long of a linear y axis with its zero at `target`.
+fn zero_at(target: f32, span: f64, plot: Rect) -> (f64, f64) {
+    let low = -f64::from((plot.max.y - target) / plot.height()) * span;
+    (low, low + span)
 }
 
 /// Keeps a y range given in the axis's displayed scale, or forgets it at the full range.
@@ -433,19 +438,14 @@ fn axis_menu(
             let Some(other_channel) = chart.channel_at(other) else {
                 continue;
             };
-            let other_axis = y_axis(other_channel, linked, plot);
-            let Some(target) = (other_channel.y_scale == AxisScale::Linear
-                && other_axis.contains(0.0))
-            .then(|| other_axis.map(0.0))
-            .flatten() else {
+            let Some(target) = zero_of(other_channel, linked, plot) else {
                 continue;
             };
             if menu
                 .item(format!("Align zero with {}", other_channel.title()))
                 .clicked()
             {
-                let low = -f64::from((plot.max.y - target) / plot.height()) * span;
-                set_shown(linked, channel, (low, low + span), home);
+                set_shown(linked, channel, zero_at(target, span, plot), home);
             }
         }
     }
@@ -858,8 +858,6 @@ pub(super) fn paint_lane(
 ) {
     let plot = lane.plot;
     let overlay = chart.layout == LinkedLayout::Overlay;
-    let format_x = chart.view.format_x.as_deref();
-    let x_ticks = axis.tick_marks(axis.ticks(format_x));
     let mut offset = 0.0;
     // Rows draw their own names, separators and one x axis (RC-CHART-17.5).
     let y_axes = if chart.layout == LinkedLayout::Rows {
@@ -891,6 +889,7 @@ pub(super) fn paint_lane(
         offset += widths.get(index).copied().unwrap_or_default();
     }
     if chart.layout != LinkedLayout::Rows {
+        let x_ticks = axis.tick_marks(axis.ticks(chart.view.format_x.as_deref()));
         frame::paint_axis(ui, plot, Side::Bottom, &x_ticks, true);
     }
     frame::paint_references(
@@ -1177,16 +1176,16 @@ fn points(
                 Sense::click(),
             )
             .on_hover_cursor(CursorIcon::PointingHand);
-        let name = format!(
-            "{}, {} {}, {} {}",
-            point.label,
-            chart.view.label(),
-            chart.view.write(point.x),
-            channel.label,
-            channel.write(point.y)
-        );
         access::widget_info(&response, &|| {
-            WidgetInfo::selected(Role::Button, true, selected, &name)
+            let name = format!(
+                "{}, {} {}, {} {}",
+                point.label,
+                chart.view.label(),
+                chart.view.write(point.x),
+                channel.label,
+                channel.write(point.y)
+            );
+            WidgetInfo::selected(Role::Button, true, selected, name)
         });
         if response.clicked() {
             linked.selected = if selected { None } else { Some(key.clone()) };
@@ -1321,11 +1320,10 @@ pub(super) fn lines(
             let response = drag::primary(ui.interact(strip, handle, sense))
                 .on_hover_cursor(CursorIcon::ResizeHorizontal);
             if place == 0 {
-                let shown = |value: f64| scale.forward(value).unwrap_or(0.0);
-                let start = shown(axis.domain.0);
+                let start = scale.shown(axis.domain.0);
                 let span =
                     (scale.forward(axis.domain.1).unwrap_or(1.0) - start).max(f64::MIN_POSITIVE);
-                let percent = |value: f64| (shown(value) - start) / span * 100.0;
+                let percent = |value: f64| (scale.shown(value) - start) / span * 100.0;
                 // A step is the hundredth of the view an arrow key moves.
                 let reach = access::Adjustable {
                     min: 0.0,
@@ -1339,13 +1337,12 @@ pub(super) fn lines(
                     linked.move_mark(&mark, now);
                     linked.selected = Some(key.clone());
                 }
-                let text = slider_text(chart, now, lanes, linked);
                 access::widget_info(&response, &|| {
                     WidgetInfo::slider(true, percent(now), mark.0.name(&short))
                 });
                 reach.describe(&response, percent(now));
                 access::accesskit_node(ui.ctx(), slider_id, &mut |node| {
-                    node.set_value(text.clone());
+                    node.set_value(slider_text(chart, now, lanes, linked));
                 });
                 focused = response.has_focus();
             }
@@ -1520,8 +1517,7 @@ fn move_by_keys(
 ) {
     crate::fit::hold_arrows_along(ui, slider, crate::fit::Arrows::Horizontal);
     let scale = axis.scale;
-    let shown = |value: f64| scale.forward(value).unwrap_or(0.0);
-    let span = shown(axis.domain.1) - shown(axis.domain.0);
+    let span = scale.shown(axis.domain.1) - scale.shown(axis.domain.0);
     let (left, right, shift, home, end, delete) = ui.input(|input| {
         let held = input.modifiers;
         let free = !(held.alt || held.ctrl || held.command);
@@ -1536,7 +1532,7 @@ fn move_by_keys(
     });
     let step = span * if shift { 0.1 } else { 0.01 };
     let target = if left || right {
-        let raw = scale.back(shown(value) + if left { -step } else { step });
+        let raw = scale.back(scale.shown(value) + if left { -step } else { step });
         Some(snap_ahead(chart, lanes, axis, extent, (value, raw)))
     } else if home {
         Some(axis.domain.0.max(extent.0))

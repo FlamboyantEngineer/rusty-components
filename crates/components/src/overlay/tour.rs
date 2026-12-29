@@ -198,29 +198,23 @@ impl<'a> Tour<'a> {
         if action.is_none() && take_escape(ctx, self.id) {
             action = Some(Action::Skip);
         }
-        match action {
-            Some(Action::Next) if step_index + 1 < count => {
-                *step += 1;
-                response.step_changed = Some(*step);
-                Focus::new(self.id.with(("step", step_index))).close(ctx);
-            }
-            Some(Action::Back) if step_index > 0 => {
-                *step -= 1;
-                response.step_changed = Some(*step);
-                Focus::new(self.id.with(("step", step_index))).close(ctx);
-            }
-            Some(Action::Next) => {
-                response.finished = true;
-            }
-            Some(Action::Skip) => {
-                response.skipped = Some(step_index);
-            }
-            _ => {}
+        let moved = match action {
+            Some(Action::Next) if step_index + 1 < count => Some(step_index + 1),
+            Some(Action::Back) if step_index > 0 => Some(step_index - 1),
+            _ => None,
+        };
+        if let Some(to) = moved {
+            *step = to;
+            response.step_changed = Some(to);
+            step_focus.close(ctx);
+        } else {
+            response.finished = action == Some(Action::Next);
+            response.skipped = (action == Some(Action::Skip)).then_some(step_index);
         }
         if response.finished || response.skipped.is_some() {
             *open = false;
             *step = 0;
-            Focus::new(self.id.with(("step", step_index))).close(ctx);
+            step_focus.close(ctx);
             focus.close(ctx);
             if let Some(key) = &self.persist_key {
                 memory::store_kept(ctx, completion_id(key), true, true);
@@ -274,38 +268,23 @@ fn dialog(
         );
     }
     let last = index + 1 == count;
+    let button = |ui: &mut Ui, label: &str, variant| {
+        ui.add(Button::new(label).variant(variant).size(Size::Sm))
+            .clicked()
+    };
     // `.ui-tour__footer`: Skip at the start, Back and Next at the end, 8 px apart.
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
-        if !last
-            && ui
-                .add(
-                    Button::new(strings::SKIP)
-                        .variant(Variant::Ghost)
-                        .size(Size::Sm),
-                )
-                .clicked()
-        {
+        if !last && button(ui, strings::SKIP, Variant::Ghost) {
             *action = Some(Action::Skip);
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let next = if last { strings::FINISH } else { strings::NEXT };
-            if ui
-                .add(Button::new(next).variant(Variant::Primary).size(Size::Sm))
-                .clicked()
-            {
+            if button(ui, next, Variant::Primary) {
                 *action = Some(Action::Next);
             }
-            if index > 0
-                && ui
-                    .add(
-                        Button::new(strings::BACK)
-                            .variant(Variant::Secondary)
-                            .size(Size::Sm),
-                    )
-                    .clicked()
-            {
+            if index > 0 && button(ui, strings::BACK, Variant::Secondary) {
                 *action = Some(Action::Back);
             }
         });

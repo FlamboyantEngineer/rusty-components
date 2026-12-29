@@ -593,7 +593,7 @@ impl LinkedLineChart {
         let visible_before = visible(&view);
         let table = || self.table();
         let parts = Parts {
-            summary: self.describe(),
+            summary: &|| self.describe(),
             empty: extent.is_none() || self.channels.is_empty(),
             legend: None,
             table: &table,
@@ -617,12 +617,8 @@ impl LinkedLineChart {
             },
         );
         linked.automatic_cursors = automatic && linked.cursors == before.0;
-        let changed = before
-            != (
-                linked.cursors.clone(),
-                linked.markers.clone(),
-                linked.y_ranges.clone(),
-            );
+        let changed = (&before.0, &before.1, &before.2)
+            != (&linked.cursors, &linked.markers, &linked.y_ranges);
         let range_changed = viewport::moved(visible_before, visible(&view));
         // The reader moved or zoomed the view: it follows the stream again when it reaches the
         // newest sample, at the reader's zoom, and stays where it is otherwise (RC-CHART-18.2).

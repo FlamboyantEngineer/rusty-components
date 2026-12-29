@@ -115,8 +115,7 @@ fn covers(days: &[Date], segment: &Segment, focus: Date) -> bool {
 /// The grid's frame, named by the period on show (RC-CALENDAR-VIEW-4.1).
 fn grid_frame(ui: &mut Ui, run: &Run<'_>, size: egui::Vec2, title: &str) -> Response {
     let (frame, response) = ui.allocate_exact_size(size, Sense::hover());
-    let name = title.to_owned();
-    response.describe(&|| WidgetInfo::labeled(Role::Grid, true, &name));
+    response.describe(&|| WidgetInfo::labeled(Role::Grid, true, title));
     let radius = rusty_theme::radius(run.theme.tokens.radius);
     ui.painter().rect_filled(frame, radius, run.theme.canvas());
     response
@@ -125,8 +124,26 @@ fn grid_frame(ui: &mut Ui, run: &Run<'_>, size: egui::Vec2, title: &str) -> Resp
 /// A column header, named by its weekday or day in full.
 fn column_header(ui: &Ui, run: &Run<'_>, rect: Rect, name: &str, key: i64) {
     let response = ui.interact(rect, run.id.with(("weekday", key)), Sense::hover());
-    let name = name.to_owned();
-    response.describe(&|| WidgetInfo::labeled(Role::ColumnHeader, true, &name));
+    response.describe(&|| WidgetInfo::labeled(Role::ColumnHeader, true, name));
+}
+
+/// Fills the row of column headers, round at the frame's top corners.
+fn header_fill(ui: &Ui, header: Rect, theme: &Theme) {
+    let corner = CornerRadius {
+        sw: 0,
+        se: 0,
+        ..rusty_theme::radius(theme.tokens.radius)
+    };
+    ui.painter().rect_filled(header, corner, theme.surface());
+}
+
+/// The height the days' notes take: a row when any day has one.
+fn note_height(notes: &[Option<String>]) -> f32 {
+    if notes.iter().any(Option::is_some) {
+        NOTE_ROW
+    } else {
+        0.0
+    }
 }
 
 /// The month view (RC-CALENDAR-VIEW-1.1, 2.3, 2.4).
@@ -152,11 +169,7 @@ pub(super) fn month(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
                 .iter()
                 .map(|day| run.note(*day, day.month_start(0) != month))
                 .collect();
-            let note_height = if notes.iter().any(Option::is_some) {
-                NOTE_ROW
-            } else {
-                0.0
-            };
+            let note_height = note_height(&notes);
             let rows = (shown + usize::from(crowded)) as f32;
             // `.ui-calendar-view__day { min-height: 104px; padding-bottom: 4px }`.
             let height = (NUMBER_ROW + note_height + rows * LANE + 4.0).max(104.0);
@@ -169,16 +182,7 @@ pub(super) fn month(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
     let frame = grid.rect;
     let painter = ui.painter().clone();
     let header = Rect::from_min_size(frame.min, vec2(width, header_height));
-    painter.rect_filled(
-        header,
-        CornerRadius {
-            nw: rusty_theme::radius(tokens.radius).nw,
-            ne: rusty_theme::radius(tokens.radius).ne,
-            sw: 0,
-            se: 0,
-        },
-        theme.surface(),
-    );
+    header_fill(ui, header, &theme);
     let head_font = theme.font(tokens.font_size_sm, Weight::Strong);
     for (column, day) in weeks.first().into_iter().flatten().enumerate() {
         let left = frame.min.x + column as f32 * column_width;
@@ -347,11 +351,7 @@ pub(super) fn week(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
     let header_height = 30.0;
     let (segments, lanes) = layout::layout_week(&days, run.events, &run.placed, true);
     let notes: Vec<Option<String>> = days.iter().map(|day| run.note(*day, false)).collect();
-    let note_height = if notes.iter().any(Option::is_some) {
-        NOTE_ROW
-    } else {
-        0.0
-    };
+    let note_height = note_height(&notes);
     // `.ui-calendar-view__all-day { min-height: 24px; padding: 2px 0; gap: 2px }`.
     let all_day_height = (lanes as f32 * LANE + 2.0).max(24.0) + note_height;
     let total = header_height + all_day_height + TIMED_HEIGHT;
@@ -360,16 +360,7 @@ pub(super) fn week(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
     let frame = grid.rect;
     let header = Rect::from_min_size(frame.min, vec2(width, header_height));
     let radius = rusty_theme::radius(tokens.radius);
-    ui.painter().rect_filled(
-        header,
-        CornerRadius {
-            nw: radius.nw,
-            ne: radius.ne,
-            sw: 0,
-            se: 0,
-        },
-        theme.surface(),
-    );
+    header_fill(ui, header, &theme);
     let all_day_top = header.max.y;
     let timed_top = all_day_top + all_day_height;
     let column_left = |column: usize| frame.min.x + GUTTER + column as f32 * column_width;

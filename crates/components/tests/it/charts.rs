@@ -160,21 +160,6 @@ fn legend_highlight_draws_the_series_last() {
     assert_eq!(last_point_stroke(&harness), Some(second), "order restored");
 }
 
-// RC-CHART-1.3: the table view is a prose table named by the chart's title, as wide as the chart.
-#[test]
-fn table_view_is_a_named_prose_table() {
-    let mut harness = bar_harness(BarOrientation::Vertical);
-    harness.click(Role::Button, "Show as table").run();
-    let figure = harness.rect_of(Role::Figure, "Crates sold");
-    let _ = harness.get_by_role_and_label(Role::Table, "Crates sold");
-    let first = harness.rect_of(Role::ColumnHeader, "Category");
-    let last = harness.rect_of(Role::ColumnHeader, "Pears");
-    assert!(
-        (last.max.x - first.min.x - figure.width()).abs() <= 1.0,
-        "the columns span the chart's {figure:?}"
-    );
-}
-
 // RC-CHART-2.1, RC-CHART-2.2: legend toggles hide a series; the last shown one stays.
 #[test]
 fn legend_hides_series_but_keeps_one() {
@@ -205,8 +190,8 @@ fn legend_arrows_move_between_items() {
     assert_eq!(focused_label(&harness).as_deref(), Some("Pears"));
 }
 
-// RC-CHART-1.3, RC-CHART-5.3: the toggle shows a table of every series, its borders whole in the
-// frame, a blank cell for a value that is not finite.
+// RC-CHART-1.3, RC-CHART-5.3: the toggle shows a table of every series, named by the chart's title,
+// as wide as the chart, its borders whole in the frame, a blank cell for a value that is not finite.
 #[test]
 fn table_view_lists_the_values() {
     let mut harness = bar_harness(BarOrientation::Vertical);
@@ -217,6 +202,13 @@ fn table_view_lists_the_values() {
     let _ = harness.get_by_role_and_label(Role::RowHeader, "Q2");
     let _ = harness.get_by_role_and_label(Role::Cell, "55");
     expect_borders_inside_clip(&harness);
+    let figure = harness.rect_of(Role::Figure, "Crates sold");
+    let first = harness.rect_of(Role::ColumnHeader, "Category");
+    let last = harness.rect_of(Role::ColumnHeader, "Pears");
+    assert!(
+        (last.max.x - first.min.x - figure.width()).abs() <= 1.0,
+        "the columns span the chart's {figure:?}"
+    );
     assert_eq!(
         harness.query_all_by_role(Role::Image).count(),
         0,
@@ -320,34 +312,11 @@ fn points_can_be_left_out() {
     assert_eq!(circles(&harness), 2, "the focused value shows its point");
 }
 
-// RC-CHART-6.4: the line chart's table has a row per distinct x, blank where a series has none.
-#[test]
-fn line_table_has_a_row_per_x() {
-    let mut harness = window(vec2(640.0, 360.0), |ui| {
-        let _ = LineChart::new("samples", "Samples")
-            .series(LineSeries::new("a", "First", [(1.0, 3.0), (2.0, 4.0)]))
-            .series(LineSeries::new("b", "Second", [(2.0, 5.0), (4.0, 6.0)]))
-            .default_table_view(true)
-            .show(ui);
-    });
-    harness.run();
-    assert_eq!(harness.get_all_by_role(Role::RowHeader).count(), 3);
-    let _ = harness.get_by_role_and_label(Role::RowHeader, "4");
-    let _ = harness.get_by_role_and_label(Role::Cell, "6");
-}
-
 // RC-CHART-7.1, RC-CHART-4.2: slices are named by label, value and share; the summary names the
 // largest.
 #[test]
 fn donut_slices_are_named_with_their_share() {
-    let mut harness = window(vec2(400.0, 360.0), |ui| {
-        let _ = DonutChart::new("fruit", "Fruit")
-            .segment(DonutSegment::new("apples", "Apples", 60.0))
-            .segment(DonutSegment::new("pears", "Pears", 45.0))
-            .segment(DonutSegment::new("plums", "Plums", 15.0))
-            .show(ui);
-    });
-    harness.run();
+    let mut harness = donut(false);
     let _ = harness.get_by_role_and_label(Role::Image, "Apples: 60, 50%");
     let figure = harness.get_by_role_and_label(Role::Figure, "Fruit");
     assert_eq!(
@@ -1381,20 +1350,23 @@ fn the_category_axis_goes_on_under_the_bars() {
     }
 }
 
-// RC-CHART-6.4: the table's rows stand in the order of x, whichever series has the point.
+// RC-CHART-6.4: the table has a row per distinct x, in the order of x, whichever series has the
+// point.
 #[test]
 fn line_table_orders_its_rows_by_x() {
     let mut harness = window(vec2(640.0, 360.0), |ui| {
         let _ = LineChart::new("samples", "Samples")
             .series(LineSeries::new("a", "First", [(1.0, 10.0), (3.0, 30.0)]))
-            .series(LineSeries::new("b", "Second", [(2.0, 20.0)]))
+            .series(LineSeries::new("b", "Second", [(2.0, 20.0), (3.0, 5.0)]))
             .default_table_view(true)
             .show(ui);
     });
     harness.run();
     let headers = super::support::names_of(&harness, Role::RowHeader);
     assert_eq!(headers, ["1", "2", "3"]);
-    let _ = harness.get_by_role_and_label(Role::Cell, "30");
+    for value in ["30", "20", "5"] {
+        let _ = harness.get_by_role_and_label(Role::Cell, value);
+    }
 }
 
 // RC-CHART-6.2: a point is filled with its series color while it is active, with the canvas

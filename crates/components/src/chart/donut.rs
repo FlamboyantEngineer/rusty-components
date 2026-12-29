@@ -112,20 +112,21 @@ impl DonutChart {
         let (total, shares) = shares(shown.iter().map(|(_, segment)| *segment));
         let amounts = self.segments.iter().map(DonutSegment::amount);
         let span = Spread::of(amounts).span();
-        let summary = shown
-            .iter()
-            .zip(&shares)
-            .max_by(|a, b| a.0.1.amount().total_cmp(&b.0.1.amount()))
-            .map_or_else(String::new, |((_, largest), share)| {
-                format!(
-                    "Total {}, largest {} at {}",
-                    format::number_in(total, span),
-                    largest.label,
-                    format::percent_with(*share, 1)
-                )
-            });
+        let summary = || {
+            shown
+                .iter()
+                .zip(&shares)
+                .max_by(|a, b| a.0.1.amount().total_cmp(&b.0.1.amount()))
+                .map_or_else(String::new, |((_, largest), share)| {
+                    format!(
+                        "Total {}, largest {} at {}",
+                        format::number_in(total, span),
+                        largest.label,
+                        format::percent_with(*share, 1)
+                    )
+                })
+        };
         let legend = self.options.legend(&theme, true, false, &self.segments);
-        let (_, listed) = self::shares(self.segments.iter());
         let table = || Table {
             columns: vec![
                 self.category_label.clone(),
@@ -135,18 +136,18 @@ impl DonutChart {
             rows: self
                 .segments
                 .iter()
-                .zip(&listed)
+                .zip(self::shares(self.segments.iter()).1)
                 .map(|(segment, share)| {
                     vec![
                         segment.label.clone(),
                         format::number_in(segment.amount(), span),
-                        format::percent_with(*share, 1),
+                        format::percent_with(share, 1),
                     ]
                 })
                 .collect(),
         };
         let parts = Parts {
-            summary,
+            summary: &summary,
             empty: shown.is_empty(),
             legend,
             table: &table,
@@ -223,8 +224,10 @@ impl DonutChart {
                     } else {
                         Stroke::new(1.0, theme.canvas())
                     };
-                    let outline = ring_outline(centre, inner, outer, start, end);
-                    painter.add(ring_mesh(centre, inner, outer, start, end, fill));
+                    let mut outline = arc(centre, outer, start, end);
+                    let inside = arc(centre, inner, start, end);
+                    painter.add(ring_mesh(&outline, &inside, fill));
+                    outline.extend(inside.into_iter().rev());
                     painter.add(Shape::closed_line(outline, stroke));
                 }
                 let text = galley(
@@ -258,19 +261,10 @@ fn arc(centre: Pos2, radius: f32, start: f32, end: f32) -> Vec<Pos2> {
         .collect()
 }
 
-fn ring_outline(centre: Pos2, inner: f32, outer: f32, start: f32, end: f32) -> Vec<Pos2> {
-    let mut points = arc(centre, outer, start, end);
-    let mut back = arc(centre, inner, start, end);
-    back.reverse();
-    points.extend(back);
-    points
-}
-
-fn ring_mesh(centre: Pos2, inner: f32, outer: f32, start: f32, end: f32, color: Color32) -> Shape {
-    let outside = arc(centre, outer, start, end);
-    let inside = arc(centre, inner, start, end);
+/// A slice between its two arcs.
+fn ring_mesh(outside: &[Pos2], inside: &[Pos2], color: Color32) -> Shape {
     let mut mesh = Mesh::default();
-    for (a, b) in outside.iter().zip(&inside) {
+    for (a, b) in outside.iter().zip(inside) {
         mesh.colored_vertex(*a, color);
         mesh.colored_vertex(*b, color);
     }

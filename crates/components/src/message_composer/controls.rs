@@ -398,7 +398,7 @@ impl ComposerControls<'_> {
                 chosen
             },
         )
-        .and_then(|inner| inner.inner);
+        .flatten();
         if let Some((event, action)) = chosen {
             if !matches!(event, ComposerMenuEvent::Toggled(..)) {
                 Popup::close_id(ui.ctx(), popup_id);
@@ -523,7 +523,7 @@ impl ComposerControls<'_> {
                 picked
             },
         )
-        .and_then(|inner| inner.inner);
+        .flatten();
         if let Some(id) = picked
             && id != current.id
         {

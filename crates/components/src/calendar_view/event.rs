@@ -310,13 +310,7 @@ fn paint(ui: &Ui, run: &Run<'_>, drawn: &Drawn, look: Look, preview: bool) {
         | crate::Tone::Warning
         | crate::Tone::Danger) => other.color(theme),
     };
-    let fill_tone = match event.tone {
-        crate::Tone::Neutral => theme.border_strong(),
-        other @ (crate::Tone::Info
-        | crate::Tone::Success
-        | crate::Tone::Warning
-        | crate::Tone::Danger) => other.fill(theme),
-    };
+    let fill_tone = crate::segmented_bar::segment_fill(event.tone, theme);
     let mut fill = Theme::mix(canvas, fill_tone, tokens.tint);
     if look.hovered && !preview {
         // `[data-hovered] { filter: brightness(0.96) }`.

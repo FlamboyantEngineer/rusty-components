@@ -9,8 +9,8 @@ use crate::common::{keys::lines_focused, memory};
 use crate::heading::{Heading, with_section_level};
 use crate::strings;
 use egui::{
-    Align2, Area, Color32, Context, Id, Key, Margin, Modifiers, Order, Rect, Response, ScrollArea,
-    Sense, Stroke, Ui, accesskit::Live, accesskit::Role, pos2, vec2,
+    Area, Color32, Context, Id, Key, Margin, Modifiers, Order, Rect, Response, ScrollArea, Sense,
+    Stroke, Ui, accesskit::Live, accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Flavor, Size, Theme, Weight};
 
@@ -427,9 +427,7 @@ impl<'a> Dialog<'a> {
             let area = Area::new(layer_id)
                 .order(Order::Foreground)
                 .fixed_pos(screen.min)
-                .pivot(Align2::LEFT_TOP)
-                .constrain(false)
-                .interactable(true);
+                .constrain(false);
             area.show(ctx, |ui| {
                 // The panel draws in a child that takes no room, so the area learns its size here
                 // and the pointer finds its layer (RC-OVERLAY-1.4).
@@ -542,7 +540,6 @@ impl<'a> Dialog<'a> {
         }
         let footer_id = self.id.with("footer-height");
         let footer_height = memory::load::<f32>(ui.ctx(), footer_id).unwrap_or(0.0);
-        let has_footer = self.has_footer();
         if let Some(fill) = self.fill {
             let bottom = (panel.top() + fill).min(panel.bottom());
             let body = (bottom - ui.cursor().min.y - footer_height).max(48.0);
@@ -556,43 +553,34 @@ impl<'a> Dialog<'a> {
                     content(ui, control);
                 },
             );
-            if has_footer {
-                let start = ui.cursor().min.y;
-                ui.scope(|ui| {
-                    *ui.spacing_mut() = spacing.clone();
-                    self.footer(ui, &theme, focus_button, parts);
+        } else {
+            let body_max = (panel.bottom() - ui.cursor().min.y - footer_height).max(48.0);
+            // Body: `.ui-dialog__body`, padding 8px 16px 16px (4px on top under a header).
+            let top = if has_header { 4 } else { 16 };
+            let column = self.body_layout == BodyLayout::Column;
+            ScrollArea::vertical()
+                .id_salt(self.id.with("body"))
+                .max_height(body_max)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    egui::Frame::new()
+                        .inner_margin(Margin {
+                            left: 16,
+                            right: 16,
+                            top,
+                            bottom: 16,
+                        })
+                        .show(ui, |ui| {
+                            *ui.spacing_mut() = spacing.clone();
+                            ui.set_width(ui.available_width());
+                            if column {
+                                ui.spacing_mut().item_spacing.y = 12.0;
+                            }
+                            content(ui, control);
+                        });
                 });
-                let height = ui.min_rect().bottom() - start;
-                keep_size(ui, footer_id, footer_height, height, "a dialog's footer");
-            }
-            return;
         }
-        let body_max = (panel.bottom() - ui.cursor().min.y - footer_height).max(48.0);
-        // Body: `.ui-dialog__body`, padding 8px 16px 16px (4px on top under a header).
-        let top = if has_header { 4 } else { 16 };
-        let column = self.body_layout == BodyLayout::Column;
-        ScrollArea::vertical()
-            .id_salt(self.id.with("body"))
-            .max_height(body_max)
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                egui::Frame::new()
-                    .inner_margin(Margin {
-                        left: 16,
-                        right: 16,
-                        top,
-                        bottom: 16,
-                    })
-                    .show(ui, |ui| {
-                        *ui.spacing_mut() = spacing.clone();
-                        ui.set_width(ui.available_width());
-                        if column {
-                            ui.spacing_mut().item_spacing.y = 12.0;
-                        }
-                        content(ui, control);
-                    });
-            });
-        if has_footer {
+        if self.has_footer() {
             let start = ui.cursor().min.y;
             ui.scope(|ui| {
                 *ui.spacing_mut() = spacing.clone();
@@ -610,42 +598,38 @@ impl<'a> Dialog<'a> {
         } else {
             self.tone.glyph().filter(|_| self.tone != Tone::Danger)
         };
-        let tone = self.tone;
-        let title = self.title.clone();
-        let description = self.description.clone();
-        let close_button = self.close_button;
-        let dismiss = self.dismiss;
         let actions = self.header_actions.take();
+        let this = &*self;
         // The header is as tall as what it holds, not egui's control height: the body starts
         // 8 + 4 px under the title (RC-DIALOG-1.2).
         let control = ui.spacing().interact_size.y;
         ui.spacing_mut().interact_size.y = 0.0;
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
-            let reserve =
-                if close_button { 36.0 } else { 0.0 } + if actions.is_some() { 120.0 } else { 0.0 };
+            let reserve = if this.close_button { 36.0 } else { 0.0 }
+                + if actions.is_some() { 120.0 } else { 0.0 };
             ui.allocate_ui_with_layout(
                 vec2((ui.available_width() - reserve).max(80.0), 0.0),
                 egui::Layout::top_down(egui::Align::Min),
                 |ui| {
-                    if let Some(title) = &title {
+                    if let Some(title) = &this.title {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 6.0;
                             if let Some(icon) = icon {
                                 let size = tokens.icon_size_lg;
                                 let (rect, _) =
                                     ui.allocate_exact_size(egui::Vec2::splat(size), Sense::hover());
-                                let color = if tone == Tone::Neutral {
+                                let color = if this.tone == Tone::Neutral {
                                     theme.text()
                                 } else {
-                                    tone.color(theme)
+                                    this.tone.color(theme)
                                 };
                                 icon.paint(ui.painter(), rect, color);
                             }
                             ui.add(Heading::new(title, 2));
                         });
                     }
-                    if let Some(description) = &description {
+                    if let Some(description) = &this.description {
                         ui.add_space(2.0);
                         muted_text(ui, description, tokens.font_size);
                     }
@@ -655,8 +639,8 @@ impl<'a> Dialog<'a> {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 // The caller's controls stand in rows of a control's height again.
                 ui.spacing_mut().interact_size.y = control;
-                if close_button {
-                    parts.close_clicked = super::close_button(ui, dismiss);
+                if this.close_button {
+                    parts.close_clicked = super::close_button(ui, this.dismiss);
                 }
                 if let Some(actions) = actions {
                     actions(ui);
@@ -678,12 +662,18 @@ impl<'a> Dialog<'a> {
 
     /// Whether Cancel shows and can be pressed.
     fn cancel_ready(&self) -> bool {
-        let shown = match &self.cancel {
-            CancelSlot::Shown(cancel) => cancel.enabled,
-            CancelSlot::Default => self.primary.is_some() || self.secondary.is_some(),
-            CancelSlot::Hidden => false,
-        };
-        shown && self.dismiss
+        self.dismiss && self.shown_cancel().is_some_and(|cancel| cancel.enabled)
+    }
+
+    /// The Cancel button, when it shows.
+    fn shown_cancel(&self) -> Option<DialogAction> {
+        match &self.cancel {
+            CancelSlot::Shown(cancel) => Some(cancel.clone()),
+            CancelSlot::Default if self.primary.is_some() || self.secondary.is_some() => {
+                Some(DialogAction::new(strings::CANCEL))
+            }
+            CancelSlot::Default | CancelSlot::Hidden => None,
+        }
     }
 
     /// Whether one of its actions is running.
@@ -713,26 +703,12 @@ impl<'a> Dialog<'a> {
         let right = ui.max_rect().right();
         ui.painter()
             .hline(left..=right, top, Stroke::new(1.0, theme.border()));
-        let cancel = match &self.cancel {
-            CancelSlot::Shown(cancel) => Some(cancel.clone()),
-            CancelSlot::Default if self.primary.is_some() || self.secondary.is_some() => {
-                Some(DialogAction::new(strings::CANCEL))
-            }
-            CancelSlot::Default | CancelSlot::Hidden => None,
-        };
-        let primary_pending = self.primary.as_ref().is_some_and(|action| action.pending);
-        let secondary_pending = self.secondary.as_ref().is_some_and(|action| action.pending);
-        let tone = self.tone;
-        let dismiss = self.dismiss;
-        let focus = self.focus;
         let footer_content = self.footer_content.take();
-        let message = self
-            .error
-            .clone()
-            .map(|error| (error, true))
-            .or_else(|| self.status.clone().map(|status| (status, false)));
-        let primary = self.primary.clone();
-        let secondary = self.secondary.clone();
+        let this = &*self;
+        let primary_pending = this.primary.as_ref().is_some_and(|action| action.pending);
+        let secondary_pending = this.secondary.as_ref().is_some_and(|action| action.pending);
+        let error = this.error.as_deref().map(|error| (error, true));
+        let message = error.or(this.status.as_deref().map(|status| (status, false)));
         // `.ui-dialog__footer`: padding 12px 16px, gaps 8px 12px; actions 72 px wide at least.
         egui::Frame::new()
             .inner_margin(Margin::symmetric(16, 12))
@@ -743,8 +719,8 @@ impl<'a> Dialog<'a> {
                     if let Some(content) = footer_content {
                         content(ui);
                     }
-                    if let Some((text, alert)) = &message {
-                        let color = if *alert {
+                    if let Some((text, alert)) = message {
+                        let color = if alert {
                             tokens.danger.color()
                         } else {
                             theme.muted()
@@ -755,7 +731,7 @@ impl<'a> Dialog<'a> {
                             theme.font(tokens.font_size_md, Weight::Regular),
                             color,
                         );
-                        let (role, live) = if *alert {
+                        let (role, live) = if alert {
                             (Role::Alert, Live::Assertive)
                         } else {
                             (Role::Status, Live::Polite)
@@ -767,14 +743,14 @@ impl<'a> Dialog<'a> {
                     // secondary, primary), so they are laid out from the start after a space as
                     // wide as the room they left last pass.
                     let row = vec2(ui.available_width(), tokens.control_height_md);
-                    let width_id = self.id.with("actions-width");
+                    let width_id = this.id.with("actions-width");
                     let last: f32 = memory::load(ui.ctx(), width_id).unwrap_or(0.0);
                     let actions = egui::Layout::left_to_right(egui::Align::Center);
                     ui.allocate_ui_with_layout(row, actions, |ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         ui.add_space((ui.available_width() - last).max(0.0));
                         let start = ui.cursor().min.x;
-                        if let Some(action) = &cancel {
+                        if let Some(action) = this.shown_cancel() {
                             // `.ui-dialog__cancel[data-variant='secondary']` is the outline button in
                             // labs/shadcn/button.css.
                             let plain = match theme.flavor {
@@ -782,30 +758,31 @@ impl<'a> Dialog<'a> {
                                 Flavor::Shadcn => Variant::Outline,
                             };
                             let variant = action.variant.unwrap_or(plain);
-                            let action = action.clone().enabled(action.enabled && dismiss);
+                            let enabled = action.enabled && this.dismiss;
+                            let action = action.enabled(enabled);
                             let response = action_button(ui, &action, variant, false);
-                            if focus_button && focus == DialogFocus::Cancel {
+                            if focus_button && this.focus == DialogFocus::Cancel {
                                 response.request_focus();
                             }
                             if response.clicked() && action.enabled {
                                 parts.action = Some(DialogActionKind::Cancel);
                             }
                         }
-                        if let Some(action) = &secondary {
+                        if let Some(action) = &this.secondary {
                             let variant = action.variant.unwrap_or(Variant::Secondary);
                             let response = action_button(ui, action, variant, primary_pending);
                             if response.clicked() && action.enabled && !action.pending {
                                 parts.action = Some(DialogActionKind::Secondary);
                             }
                         }
-                        if let Some(action) = &primary {
-                            let variant = action.variant.unwrap_or(if tone == Tone::Danger {
+                        if let Some(action) = &this.primary {
+                            let variant = action.variant.unwrap_or(if this.tone == Tone::Danger {
                                 Variant::Destructive
                             } else {
                                 Variant::Primary
                             });
                             let response = action_button(ui, action, variant, secondary_pending);
-                            if focus_button && focus == DialogFocus::Primary {
+                            if focus_button && this.focus == DialogFocus::Primary {
                                 response.request_focus();
                             }
                             if response.clicked() && action.enabled && !action.pending {

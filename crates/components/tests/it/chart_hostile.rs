@@ -406,7 +406,7 @@ fn a_span_the_host_asks_for_draws_whole() {
             }
             harness.press(egui::Key::Tab).run_steps(2);
         }
-        assert_eq!(focused_day(&harness), Some(start));
+        assert_eq!(focused_day(&harness), Some(start.medium()));
         for (key, by) in [
             (egui::Key::ArrowRight, 7),
             (egui::Key::ArrowRight, 14),
@@ -417,21 +417,19 @@ fn a_span_the_host_asks_for_draws_whole() {
             (egui::Key::ArrowLeft, (days - 2) / 7 * 7 - 6),
         ] {
             harness.press(key).run_steps(3);
-            assert_eq!(focused_day(&harness), Some(start.add_days(by)), "{key:?}");
+            let day = start.add_days(by).medium();
+            assert_eq!(focused_day(&harness), Some(day), "{key:?}");
         }
     }
 }
 
-/// The day whose square has the focus.
-fn focused_day(harness: &Harness<'_>) -> Option<Date> {
+/// The day the focused square is named by.
+fn focused_day(harness: &Harness<'_>) -> Option<String> {
     let focused = harness
         .query_all_by_role(Role::Image)
         .find(egui_kittest::Node::is_focused)?;
     let label = focused.accesskit_node().label()?;
-    let name = label.split_once(':')?.0.to_owned();
-    (-720_000..3_000_000)
-        .map(Date::from_days)
-        .find(|date| date.medium() == name)
+    Some(label.split_once(':')?.0.to_owned())
 }
 
 // RC-CHART-11.2: a heatmap shades at most a hundred levels.

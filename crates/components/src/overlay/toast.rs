@@ -10,7 +10,7 @@ use crate::strings;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use egui::{
-    Align2, Area, Color32, Context, Id, Margin, Order, Rect, Sense, Stroke, Ui, UiBuilder,
+    Area, Color32, Context, Id, Margin, Order, Rect, Sense, Stroke, Ui, UiBuilder,
     accesskit::{Live, Role},
     pos2, vec2,
 };
@@ -380,19 +380,13 @@ impl ToastQueue {
         next
     }
 
-    fn entry(&self, key: ToastKey) -> Option<(ToastContent, bool, Option<f64>)> {
+    fn entry(&self, key: ToastKey) -> Option<(ToastContent, bool)> {
         let state = self.lock();
         state
             .entries
             .iter()
             .find(|entry| entry.key == key)
-            .map(|entry| {
-                (
-                    entry.content.clone(),
-                    entry.closing.is_some(),
-                    entry.remaining,
-                )
-            })
+            .map(|entry| (entry.content.clone(), entry.closing.is_some()))
     }
 }
 
@@ -473,9 +467,7 @@ impl<'q> ToastRegion<'q> {
         let area = Area::new(self.id)
             .order(Order::Tooltip)
             .fixed_pos(pos2(right - width, screen.top()))
-            .pivot(Align2::LEFT_TOP)
-            .constrain(false)
-            .interactable(true);
+            .constrain(false);
         let mut new_heights = Vec::new();
         let mut bounds = Rect::NOTHING;
         let mut focus_inside = false;
@@ -494,7 +486,7 @@ impl<'q> ToastRegion<'q> {
                 order.reverse();
             }
             for (index, key) in order {
-                let Some((content, closing, _)) = self.queue.entry(*key) else {
+                let Some((content, closing)) = self.queue.entry(*key) else {
                     continue;
                 };
                 let height = height_of(*key);
@@ -530,7 +522,7 @@ impl<'q> ToastRegion<'q> {
                         vec2(narrow, front),
                     );
                     if index < 3 {
-                        paint_card(ui, rect, &content, &theme, ui.layer_id(), 1.0 - 0.25 * step);
+                        paint_card(ui, rect, &content, &theme, 1.0 - 0.25 * step);
                         bounds = bounds.union(rect);
                         new_heights.push((*key, height));
                     }
@@ -554,16 +546,9 @@ impl<'q> ToastRegion<'q> {
     }
 }
 
-/// Paints a toast's card behind the front one of a pile, at `opacity`, on `layer`.
-fn paint_card(
-    ui: &Ui,
-    rect: Rect,
-    content: &ToastContent,
-    theme: &Theme,
-    layer: egui::LayerId,
-    opacity: f32,
-) {
-    let painter = ui.ctx().layer_painter(layer);
+/// Paints a toast's card behind the front one of a pile, at `opacity`.
+fn paint_card(ui: &Ui, rect: Rect, content: &ToastContent, theme: &Theme, opacity: f32) {
+    let painter = ui.ctx().layer_painter(ui.layer_id());
     let (fill, border) = card_colors(content, theme);
     let corner = rusty_theme::radius(theme.tokens.radius);
     painter.add(rusty_theme::shadow(theme).as_shape(rect, corner));

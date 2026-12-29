@@ -56,6 +56,29 @@ fn overview_marks_pick_and_mix() {
     layers.insert("b".to_owned(), vec![OverviewMarker::new(0.0, 100.0, red)]);
     let mixed = overview_segments(&layers, 100.0, 100.0);
     assert_ne!(mixed[0].1, blue, "a second layer mixes into the first");
+    // Every layer weighs the same, and a pixel mixes only the layers that mark it.
+    let green = Color32::from_rgb(0, 255, 0);
+    layers.insert(
+        "c".to_owned(),
+        vec![OverviewMarker::new(20.0, 100.0, green)],
+    );
+    let two = rusty_components::Theme::mix(blue, red, 0.5);
+    let third = 1.0 / 3.0;
+    assert_eq!(
+        overview_segments(&layers, 200.0, 200.0),
+        [
+            ((0.0, 20.0), two),
+            (
+                (20.0, 50.0),
+                rusty_components::Theme::mix(two, green, third)
+            ),
+            (
+                (50.0, 100.0),
+                rusty_components::Theme::mix(red, green, third)
+            ),
+            ((100.0, 120.0), green),
+        ]
+    );
 }
 
 // RC-SCROLL-REGION-2.1, RC-SCROLL-REGION-2.4: an overflowing overlay region draws a named thumb
