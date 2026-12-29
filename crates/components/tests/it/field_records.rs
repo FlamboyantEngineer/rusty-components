@@ -7,8 +7,8 @@ use rusty_components::{
     Button, CascaderField, CascaderOption, CodeField, ColorField, Combobox, ComboboxField,
     ConditionBuilder, ConditionGroup, DateTimeField, Decimal, EditorStep, ExpressionField,
     FacetList, FacetOption, FilterBar, FilterCondition, FilterField, FilterFieldType,
-    FilterOperator, FilterValue, FindBar, FormatToolbar, FourSidePropertyStrip, MultiDateField,
-    NumberField, PeriodField, PickerEntry, PickerOption, PinInput, PropertyPanel,
+    FilterOperator, FilterValue, FindBar, FormatToolbar, FourSidePropertyStrip, MaskedTextField,
+    MultiDateField, NumberField, PeriodField, PickerEntry, PickerOption, PinInput, PropertyPanel,
     RelativeDateField, RichTextDocument, RichTextEditor, SelectField, StepColumn, StepListEditor,
     TagsInput, TextField, TransferItem, TransferList, ZoomControl,
 };
@@ -56,7 +56,7 @@ fn records<T: Clone + 'static>(values: [T; 2], show: Show<T>) -> Harness<'static
 }
 
 /// Shows the second record, which is no edit: nothing to restore, and focusing the field and
-/// leaving it commits nothing.
+/// leaving it commits nothing, with Escape or without.
 fn assert_another_record_is_no_edit<T: Clone + PartialEq + std::fmt::Debug + 'static>(
     values: &[T; 2],
     (role, label): (Role, &str),
@@ -73,6 +73,18 @@ fn assert_another_record_is_no_edit<T: Clone + PartialEq + std::fmt::Debug + 'st
     harness.run();
     assert_eq!(harness.state().commits, [], "leaving commits nothing");
     assert_eq!(harness.state().values, *values, "both records stand");
+    harness.focus(role, label).run();
+    harness.press(Key::Escape).run();
+    harness.focus(Role::Button, "First").run();
+    assert_eq!(harness.state().commits, [], "nor does it after Escape");
+    assert_eq!(harness.state().values, *values, "Escape kept both records");
+}
+
+fn text_field(ui: &mut Ui, value: &mut String) -> (bool, bool) {
+    let shown = TextField::new("Field", value)
+        .show_restore_button(true)
+        .show(ui);
+    (shown.changed, shown.committed.is_some())
 }
 
 fn code_field(ui: &mut Ui, value: &mut String) -> (bool, bool) {
@@ -96,6 +108,46 @@ fn rich_text(ui: &mut Ui, value: &mut RichTextDocument) -> (bool, bool) {
         .toolbar(|ui, editor| FormatToolbar::new().show(ui, editor))
         .show(ui);
     (shown.changed, shown.committed.is_some())
+}
+
+// RC-TEXT-FIELD-2.1: a text changed while no edit was under way is the committed one, so Escape
+// and leaving never bring back another record's.
+#[test]
+fn a_text_field_takes_another_records_text_as_committed() {
+    assert_another_record_is_no_edit(
+        &["alpha", "beta"].map(str::to_owned),
+        (Role::TextInput, "Field"),
+        text_field,
+    );
+}
+
+// RC-MASKED-TEXT-FIELD-1.1: the same through a mask.
+#[test]
+fn a_masked_field_takes_another_records_text_as_committed() {
+    assert_another_record_is_no_edit(
+        &["12", "34"].map(str::to_owned),
+        (Role::TextInput, "Field"),
+        |ui, value| {
+            let shown = MaskedTextField::new("Field", value, "99")
+                .show_restore_button(true)
+                .show(ui);
+            (shown.text.changed, shown.committed.is_some())
+        },
+    );
+}
+
+// RC-TEXT-FIELD-2.1: Escape still puts back the text the record had when its edit began.
+#[test]
+fn escape_reverts_to_the_shown_records_text() {
+    let mut harness = records(["alpha", "beta"].map(str::to_owned), text_field);
+    harness.click(Role::Button, "Second").run();
+    let field = harness.get_by_role_and_label(Role::TextInput, "Field");
+    field.focus();
+    field.type_text("!");
+    harness.run();
+    assert!(harness.shows(Role::Button, "Restore Field"));
+    harness.press(Key::Escape).run();
+    assert_eq!(harness.state().values, ["alpha", "beta"]);
 }
 
 // RC-CODE-EDITOR-11.1: a text changed while no edit was under way is the committed one.
@@ -202,10 +254,7 @@ fn assert_a_set_text_commits(role: Role, show: Show<String>) {
 // technology sets without focus commits at once.
 #[test]
 fn a_text_set_without_focus_commits() {
-    assert_a_set_text_commits(Role::TextInput, |ui, value| {
-        let shown = TextField::new("Field", value).show(ui);
-        (shown.changed, shown.committed.is_some())
-    });
+    assert_a_set_text_commits(Role::TextInput, text_field);
     assert_a_set_text_commits(Role::TextInput, |ui, value| {
         let shown = ExpressionField::new("Field", value).show(ui);
         (shown.changed, shown.committed.is_some())

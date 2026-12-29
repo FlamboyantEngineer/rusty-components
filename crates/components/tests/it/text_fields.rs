@@ -12,8 +12,8 @@ use rusty_components::{
     ValidationMode, ValidationStatus, Validity,
 };
 
-use super::drawing::{painted_rects, texts};
-use super::support::{Drive as _, page_of, primary, window, window_of};
+use super::drawing::{assert_painted, painted_rects, texts};
+use super::support::{Drive as _, page_of, preedit, primary, window, window_of};
 
 #[derive(Default)]
 struct Form {
@@ -100,10 +100,7 @@ fn leaving_the_field_commits() {
 fn enter_inside_a_composition_does_not_commit() {
     let mut harness = field_harness("", |field| field);
     harness.focus(Role::TextInput, "Host").run();
-    harness.event(Event::Ime(ImeEvent::Preedit {
-        text: "e".to_owned(),
-        active_range_chars: None,
-    }));
+    harness.event(preedit("e"));
     harness.press(Key::Enter).run();
     assert_eq!(harness.state().commits, Vec::<String>::new());
     harness.event(Event::Ime(ImeEvent::Commit("é".to_owned())));
@@ -193,19 +190,6 @@ fn email_and_url_fields_check_their_format() {
     let mut harness = field_harness("", |field| field.kind(TextFieldType::Url));
     type_into(&mut harness, "Host", "//example.com");
     assert_eq!(harness.state().status, ValidationStatus::Invalid);
-}
-
-// RC-FIELD-3.1: a required field left empty is invalid, and the text box says so.
-#[test]
-fn a_required_empty_field_is_invalid() {
-    let harness = field_harness("", |field| field.required(true));
-    assert_eq!(
-        harness.state().message.as_deref(),
-        Some("A value is required.")
-    );
-    let control = harness.get_by_role_and_label(Role::TextInput, "Host");
-    assert!(control.accesskit_node().is_required());
-    assert!(control.accesskit_node().data().invalid().is_some());
 }
 
 // RC-FIELD-3.1: the caller's issues show after the field's own, errors before warnings.
@@ -560,90 +544,6 @@ fn counts_group_their_thousands() {
     assert_eq!(rusty_components::format_bytes(1536), "1.5 KB");
 }
 
-/// Two records shown one at a time in one field, which `show` draws.
-#[derive(Default)]
-struct Records {
-    texts: [String; 2],
-    shown: usize,
-    commits: Vec<String>,
-    dirty: bool,
-}
-
-/// What a records field reports: its commit and whether it is dirty.
-type RecordField = fn(&mut egui::Ui, &mut String) -> (Option<String>, bool);
-
-fn records_harness(texts: [&str; 2], field: RecordField) -> Harness<'static, Records> {
-    page_of(
-        Records {
-            texts: texts.map(str::to_owned),
-            ..Records::default()
-        },
-        move |ui, records| {
-            for (at, name) in ["First", "Second"].into_iter().enumerate() {
-                if ui.add(Button::new(name)).clicked() {
-                    records.shown = at;
-                }
-            }
-            let (committed, dirty) = field(ui, &mut records.texts[records.shown]);
-            records.commits.extend(committed);
-            records.dirty = dirty;
-        },
-    )
-}
-
-/// Shows the second record, then focuses the field, presses Escape and leaves it.
-fn assert_another_record_commits(texts: [&str; 2], field: RecordField) {
-    let mut harness = records_harness(texts, field);
-    harness.run();
-    harness.click(Role::Button, "Second").run();
-    assert!(!harness.state().dirty, "another record is no edit");
-    harness.focus(Role::TextInput, "Field").run();
-    harness.press(Key::Escape).run();
-    harness.focus(Role::Button, "First").run();
-    assert_eq!(harness.state().texts, texts, "Escape restored the text");
-    assert_eq!(
-        harness.state().commits,
-        Vec::<String>::new(),
-        "leaving after Escape commits nothing"
-    );
-}
-
-// RC-TEXT-FIELD-2.1: a value that changes while the field is not being edited is the committed
-// one from then on, so Escape and leaving never bring back another record's text.
-#[test]
-fn another_records_value_is_the_committed_one() {
-    assert_another_record_commits(["alpha", "beta"], |ui, text| {
-        let edit = TextField::new("Field", text).show(ui);
-        (edit.committed, edit.dirty)
-    });
-}
-
-// RC-MASKED-TEXT-FIELD-1.1: the same through a mask.
-#[test]
-fn another_records_masked_value_is_the_committed_one() {
-    assert_another_record_commits(["12", "34"], |ui, text| {
-        let edit = rusty_components::MaskedTextField::new("Field", text, "99").show(ui);
-        (edit.committed, edit.text.dirty)
-    });
-}
-
-// RC-TEXT-FIELD-2.1: Escape still puts back the text the record had when its edit began.
-#[test]
-fn escape_reverts_to_the_shown_records_text() {
-    let mut harness = records_harness(["alpha", "beta"], |ui, text| {
-        let edit = TextField::new("Field", text).show(ui);
-        (edit.committed, edit.dirty)
-    });
-    harness.click(Role::Button, "Second").run();
-    let field = harness.get_by_role_and_label(Role::TextInput, "Field");
-    field.focus();
-    field.type_text("!");
-    harness.run();
-    assert!(harness.state().dirty);
-    harness.press(Key::Escape).run();
-    assert_eq!(harness.state().texts, ["alpha", "beta"]);
-}
-
 // RC-TEXT-FIELD-2.1: a text assistive technology sets without moving focus commits.
 #[test]
 fn a_text_set_without_focus_commits() {
@@ -830,7 +730,7 @@ fn a_field_out_of_view_keeps_an_unread_draft_and_its_message() {
     );
 }
 
-// RC-FIELD-1.1, RC-FIELD-1.3, RC-FIELD-1.4, RC-FIELD-3.4: the label names the control; a required
+// RC-FIELD-1.1, RC-FIELD-1.3, RC-FIELD-1.4, RC-FIELD-3.1, RC-FIELD-3.4: the label names the control; a required
 // field draws its asterisk and marks the control required; the description and the message
 // describe the control, which is marked invalid while the field is.
 #[test]
@@ -839,6 +739,10 @@ fn the_field_names_and_describes_its_control() {
         field.required(true).description("Where the server runs.")
     });
     harness.run();
+    assert_eq!(
+        harness.state().message.as_deref(),
+        Some("A value is required.")
+    );
     let control = harness.get_by_role_and_label(Role::TextInput, "Host");
     assert!(control.accesskit_node().is_required());
     assert!(control.accesskit_node().data().invalid().is_some());
@@ -977,40 +881,37 @@ struct Parts {
     label: Option<egui::Rect>,
     input: egui::Rect,
     /// The words painted in the text box.
-    words: Option<egui::Rect>,
-    description: Option<egui::Rect>,
+    words: egui::Rect,
+    description: egui::Rect,
     field: egui::Rect,
 }
 
-/// Where `text` is painted, by its galley's rectangle.
-fn painted_at<S>(harness: &Harness<'_, S>, text: &str) -> Option<egui::Rect> {
-    texts(&harness.output().shapes)
-        .find(|run| run.galley.job.text == text)
-        .map(|run| run.galley.rect.translate(run.pos.to_vec2()))
+/// Draws `show` in a window `room` wide; the state is the area it took.
+fn drawn(room: f32, show: impl Fn(&mut egui::Ui) + 'static) -> Harness<'static, egui::Rect> {
+    let mut harness = window_of(
+        egui::vec2(room, 600.0),
+        egui::Rect::NOTHING,
+        move |ui, area: &mut egui::Rect| *area = ui.scope(|ui| show(ui)).response.rect,
+    );
+    harness.run();
+    harness
 }
 
 fn laid_out(layout: rusty_components::LabelLayout) -> Parts {
-    let mut harness = page_of(egui::Rect::NOTHING, move |ui, field: &mut egui::Rect| {
-        let mut value = "Rye".to_owned();
-        *field = ui
-            .scope(|ui| {
-                let _ = TextField::new("Name", &mut value)
-                    .label_layout(layout)
-                    .description("As on the card.")
-                    .show(ui);
-            })
-            .response
-            .rect;
+    let harness = drawn(800.0, move |ui| {
+        let _ = TextField::new("Name", &mut "Rye".to_owned())
+            .label_layout(layout)
+            .description("As on the card.")
+            .show(ui);
     });
-    harness.run();
     Parts {
         label: harness
             .query_by_role_and_label(Role::Label, "Name")
             .or_else(|| harness.query_by_role_and_label(Role::Label, "Name:"))
             .map(|label| label.rect()),
         input: harness.rect_of(Role::TextInput, "Name"),
-        words: painted_at(&harness, "Rye"),
-        description: painted_at(&harness, "As on the card."),
+        words: assert_painted(&harness, "Rye"),
+        description: assert_painted(&harness, "As on the card."),
         field: *harness.state(),
     }
 }
@@ -1031,7 +932,7 @@ fn label_layouts_place_the_label() {
 
     let colon = laid_out(LabelLayout::LabelColonControl);
     let label = colon.label.expect("a label before");
-    let colon_words = colon.words.expect("the value");
+    let colon_words = colon.words;
     assert!(
         label.right() <= colon.input.left(),
         "{label:?} {:?}",
@@ -1042,7 +943,7 @@ fn label_layouts_place_the_label() {
         "{label:?} beside {colon_words:?}"
     );
     assert!(label.width() <= colon.field.width() / 2.0 + 0.5);
-    let description = colon.description.expect("a description");
+    let description = colon.description;
     assert!(
         description.top() > label.center().y,
         "{description:?} under {label:?}"
@@ -1054,7 +955,7 @@ fn label_layouts_place_the_label() {
 
     let after = laid_out(LabelLayout::ControlLabel);
     let label = after.label.expect("a label after");
-    let after_words = after.words.expect("the value");
+    let after_words = after.words;
     assert!(
         label.left() >= after.input.right(),
         "{label:?} {:?}",
@@ -1071,21 +972,13 @@ fn label_layouts_place_the_label() {
 
 /// How tall a field stands, with or without a message.
 fn field_height(density: rusty_components::Density, message: Option<&'static str>) -> f32 {
-    let mut harness = page_of(0.0, move |ui, height: &mut f32| {
-        let mut value = String::new();
-        *height = ui
-            .scope(|ui| {
-                let _ = TextField::new("Name", &mut value)
-                    .density(density)
-                    .error(message)
-                    .show(ui);
-            })
-            .response
-            .rect
-            .height();
+    let harness = drawn(800.0, move |ui| {
+        let _ = TextField::new("Name", &mut String::new())
+            .density(density)
+            .error(message)
+            .show(ui);
     });
-    harness.run();
-    *harness.state()
+    harness.state().height()
 }
 
 // RC-FIELD-1.5: the default density keeps the message line, so a message moves nothing; a
@@ -1104,23 +997,16 @@ fn density_keeps_or_takes_the_message_line() {
 #[test]
 fn fields_are_280_wide_within_their_space() {
     let widths = [(None, 600.0), (None, 200.0), (Some(350.0), 600.0)].map(|(width, room)| {
-        let mut harness = window_of(egui::vec2(room, 200.0), 0.0, move |ui, drawn: &mut f32| {
+        let harness = drawn(room, move |ui| {
             let mut value = String::new();
-            *drawn = ui
-                .scope(|ui| {
-                    let field = TextField::new("Name", &mut value);
-                    let _ = match width {
-                        Some(width) => field.width(width),
-                        None => field,
-                    }
-                    .show(ui);
-                })
-                .response
-                .rect
-                .width();
+            let field = TextField::new("Name", &mut value);
+            let _ = match width {
+                Some(width) => field.width(width),
+                None => field,
+            }
+            .show(ui);
         });
-        harness.run();
-        (*harness.state(), harness.ctx.content_rect().width())
+        (harness.state().width(), harness.ctx.content_rect().width())
     });
     let [(wide, _), (narrow, room), (set, _)] = widths;
     assert!((wide - 280.0).abs() < 0.5, "{wide}");
@@ -1384,77 +1270,42 @@ fn tab_reaches_the_buttons_after_the_text() {
     }
 }
 
-/// The fields that pass their density to the field around them (RC-FIELD-1.5).
-const DENSE_FIELDS: [&str; 7] = [
-    "text", "number", "select", "combobox", "date", "time", "people",
-];
-
-/// How tall the field of `kind` stands in `flavor`, and where the next widget would start.
-fn dense_height(
-    kind: &'static str,
+/// How tall each field that passes its density on stands in `flavor`: from its top to where the
+/// next widget would start (RC-FIELD-1.5).
+fn dense_heights(
     flavor: rusty_theme::Flavor,
     size: rusty_components::Size,
     (density, message): (rusty_components::Density, Option<&'static str>),
-) -> f32 {
+) -> Vec<(&'static str, f32)> {
     use rusty_components::{Combobox, ComboboxField, DateTimeField, PeoplePicker, SelectField};
     let mut harness = window_of(
-        egui::vec2(500.0, 300.0),
-        0.0,
-        move |ui, height: &mut f32| {
+        egui::vec2(500.0, 900.0),
+        Vec::new(),
+        move |ui, heights: &mut Vec<(&'static str, f32)>| {
             rusty_theme::install(ui.ctx(), flavor);
-            let top = ui.cursor().top();
+            heights.clear();
             let (mut text, mut number) = (String::new(), None);
-            let (mut choice, mut date) = (None, None);
-            match kind {
-                "text" => drop(
-                    TextField::new("Name", &mut text)
-                        .size(size)
-                        .density(density)
-                        .error(message)
-                        .show(ui),
-                ),
-                "number" => drop(
-                    NumberField::new("Name", &mut number)
-                        .size(size)
-                        .density(density)
-                        .error(message)
-                        .show(ui),
-                ),
-                "select" => drop(
-                    SelectField::single("Name", &mut choice)
-                        .size(size)
-                        .density(density)
-                        .error(message)
-                        .show(ui),
-                ),
-                "combobox" => drop(
-                    ComboboxField::new("Name", Combobox::single("name", &mut choice))
-                        .size(size)
-                        .density(density)
-                        .error(message)
-                        .show(ui),
-                ),
-                "people" => drop(
-                    PeoplePicker::single("Name", &mut choice)
-                        .size(size)
-                        .density(density)
-                        .error(message)
-                        .show(ui),
-                ),
-                _ => {
-                    let field = if kind == "time" {
-                        DateTimeField::time("Name", &mut date)
-                    } else {
-                        DateTimeField::date("Name", &mut date)
-                    };
-                    drop(field.size(size).density(density).error(message).show(ui));
-                }
+            let [mut one, mut other, mut person, mut date, mut time] = [const { None }; 5];
+            // Each field borrows what its constructor builds, so the chain stays one expression.
+            macro_rules! stand {
+                ($name:literal, $field:expr) => {
+                    let top = ui.cursor().top();
+                    drop($field.size(size).density(density).error(message).show(ui));
+                    heights.push(($name, ui.cursor().top() - top));
+                };
             }
-            *height = ui.cursor().top() - top;
+            stand!("text", TextField::new("Text", &mut text));
+            stand!("number", NumberField::new("Number", &mut number));
+            stand!("select", SelectField::single("Select", &mut one));
+            let combobox = Combobox::single("combobox", &mut other);
+            stand!("combobox", ComboboxField::new("Combobox", combobox));
+            stand!("date", DateTimeField::date("Date", &mut date));
+            stand!("time", DateTimeField::time("Time", &mut time));
+            stand!("people", PeoplePicker::single("People", &mut person));
         },
     );
     harness.run();
-    *harness.state()
+    harness.state().clone()
 }
 
 // RC-FIELD-1.5, RC-FIELD-1.2: the text, number, select, combobox, date and time and people
@@ -1470,12 +1321,13 @@ fn every_dense_field_is_as_tall_as_a_text_field() {
                 (Density::Compact, None),
                 (Density::Compact, Some("Required.")),
             ] {
-                let heights = DENSE_FIELDS.map(|kind| dense_height(kind, flavor, size, state));
-                for (kind, height) in DENSE_FIELDS.iter().zip(heights) {
+                let heights = dense_heights(flavor, size, state);
+                assert_eq!(heights.len(), 7);
+                for (kind, height) in &heights {
+                    let text = heights[0].1;
                     assert!(
-                        (height - heights[0]).abs() < 0.5,
-                        "{kind} {flavor:?} {size:?} {state:?}: {height} for {}",
-                        heights[0]
+                        (height - text).abs() < 0.5,
+                        "{kind} {flavor:?} {size:?} {state:?}: {height} for {text}"
                     );
                 }
             }
