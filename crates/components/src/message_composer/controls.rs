@@ -551,6 +551,23 @@ impl ComposerControls<'_> {
         picker.show_in_row(ui, &mut self.saved)
     }
 
+    /// A [`crate::ChatApprovalPicker`] among the controls (RC-CHAT-APPROVAL-PICKER-1.4): disabled
+    /// while the composer is, and without its chevron while the row is compact. The level keeps
+    /// its name there, so that the reader always sees it.
+    pub fn approval_picker(
+        &mut self,
+        ui: &mut Ui,
+        mut picker: crate::ChatApprovalPicker<'_>,
+    ) -> crate::ChatApprovalPickerResponse {
+        picker.composer_enabled = self.enabled;
+        let other = picker.button(!self.compact).map(|b| b.natural_width(ui));
+        let out = picker.show_in_row(ui, self.compact);
+        if let (Some(other), Some(response)) = (other, &out.response) {
+            self.saved += (response.rect.width() - other).abs();
+        }
+        out
+    }
+
     /// A toggle (RC-MESSAGE-COMPOSER-8): pressed while on; its icon alone while the row is
     /// compact, when it has one.
     pub fn toggle(&mut self, ui: &mut Ui, toggle: ComposerToggle<'_>) -> Response {

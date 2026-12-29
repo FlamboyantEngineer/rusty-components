@@ -180,3 +180,25 @@ and the stream adapter examples of UIC-CHAT-15.2.
   its own by its upload, or was dropped unsent by `reset_conversation`, once no file of the
   composer, the queue or the conversation shows it. Messages that were sent keep theirs, also when
   another conversation replaces them.
+
+## RC-CHAT-CONTROLLER-5 Approval levels
+
+Not in ui-components.
+
+- **5.1** `approval_levels(levels)` offers the reader the host's own approval levels
+  ([`ChatApprovalLevel`](CHAT-APPROVAL-PICKER.md)) in the chat's composer. The first available one
+  is in force until the reader chooses, `apply` puts their choice in force, and `approval_level()`
+  reads it, such as to store it with the conversation. `set_approval_level(id)` puts a stored one
+  back; an unlisted id changes nothing. `set_approval_levels` replaces the levels and keeps the
+  choice while listed. Without levels no menu shows and every request asks as before.
+  `chat.approval(controller.approval().label("Permissions").enabled(false))` renames or locks it.
+- **5.2** The send function reads the level in force as its reply starts from
+  `ChatSendContext::approval_level`. It stays the same for that reply; the next one gets the
+  current level.
+- **5.3** At a level with `auto_approves(true)` the controller approves each approval request as it
+  arrives without asking, as for a tool always allowed (2.3): an awaited one hands its waiter an
+  automatic approval, another continues the reply once it finishes. This follows the level in force
+  now, also during a running reply. A request already waiting still waits for the reader. Questions
+  always ask.
+- **5.4** The level stays when `reset_conversation` replaces the conversation, as the composer keeps
+  showing it; a host that keeps one per conversation sets it then.
