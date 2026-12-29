@@ -2,13 +2,12 @@
 
 use crate::common::memory;
 use crate::common::{access::accesskit_node, setters};
-use std::time::Duration;
 
 use egui::{Id, Margin, Order, Rect, Response, Ui, accesskit::Role};
 use rusty_theme::Theme;
 
 use super::{Float, Focus, InitialFocus, Placement, Side, panel_frame, stack_touch, take_escape};
-use crate::common::focus_visible;
+use crate::common::{focus_visible, repaint_after_seconds};
 
 /// The default opening delay, in milliseconds.
 pub const HOVER_CARD_DELAY: u64 = 600;
@@ -216,8 +215,8 @@ impl HoverCard {
             shared.warm_until,
         );
         match phase {
-            Phase::Opening(at) => ctx.request_repaint_after(secs(at + delay - now)),
-            Phase::Closing(at) => ctx.request_repaint_after(secs(at + close_delay - now)),
+            Phase::Opening(at) => repaint_after_seconds(&ctx, at + delay - now),
+            Phase::Closing(at) => repaint_after_seconds(&ctx, at + close_delay - now),
             Phase::Closed | Phase::Open | Phase::Dismissed { .. } => {}
         }
         let mut open = matches!(phase, Phase::Open | Phase::Closing(_));
@@ -239,11 +238,9 @@ impl HoverCard {
                     trigger.rect,
                 )),
                 placement: self.placement,
-                offset: self.offset.unwrap_or(if self.arrow {
-                    super::popover::POPOVER_ARROW_OFFSET
-                } else {
-                    super::popover::POPOVER_OFFSET
-                }),
+                offset: self
+                    .offset
+                    .unwrap_or(super::popover::default_offset(self.arrow)),
                 cross_offset: 0.0,
                 flip: true,
                 arrow: self.arrow,
@@ -291,8 +288,4 @@ impl HoverCard {
             inner,
         }
     }
-}
-
-fn secs(seconds: f64) -> Duration {
-    Duration::from_secs_f64(seconds.max(0.0))
 }
