@@ -11,7 +11,7 @@ use crate::common::access::accesskit_node;
 use crate::{
     Button, FileRejection, FileUpload, FileUploadItem, FileUploadVariant, FileVerdict, Issue,
     MultipleFileBehavior, OfferedFile, PickResponse,
-    common::setters,
+    common::{forward_setters, setters},
     field_value::{
         Control, FieldOptions, PickRules, Saved, field_option_setters, restore_button,
         show_pick_field,
@@ -175,27 +175,23 @@ impl<'a> FileField<'a> {
         validate(validate: impl Fn(&[FileFieldItem]) -> Vec<Issue> + 'a) = Some(Box::new(validate));
     }
 
-    /// The command: a button (the default) or a drop zone.
-    pub fn variant(mut self, variant: FileUploadVariant) -> Self {
-        self.upload = self.upload.variant(variant);
-        self
+    forward_setters! {
+        upload:
+        /// The command: a button (the default) or a drop zone.
+        variant(variant: FileUploadVariant);
+        /// The largest accepted file, in bytes.
+        max_size(bytes: u64);
+        /// The smallest accepted file, in bytes.
+        min_size(bytes: u64);
+        /// Several files offered at once to a single-file field: the first only, or all refused.
+        multiple_file_behavior(behavior: MultipleFileBehavior);
+        /// The files the owner's chooser returned this frame.
+        offer(files: Vec<OfferedFile>);
     }
 
     /// Extensions, MIME types or families the field accepts; any file without.
     pub fn accepted_file_types<S: AsRef<str>>(mut self, types: &[S]) -> Self {
         self.upload = self.upload.accepted_file_types(types);
-        self
-    }
-
-    /// The largest accepted file, in bytes.
-    pub fn max_size(mut self, bytes: u64) -> Self {
-        self.upload = self.upload.max_size(bytes);
-        self
-    }
-
-    /// The smallest accepted file, in bytes.
-    pub fn min_size(mut self, bytes: u64) -> Self {
-        self.upload = self.upload.min_size(bytes);
         self
     }
 
@@ -205,12 +201,6 @@ impl<'a> FileField<'a> {
         max_files(count: usize) = Some(count);
         /// Holds several files.
         allows_multiple(multiple: bool) => multiple = multiple;
-    }
-
-    /// Several files offered at once to a single-file field: the first only, or all refused.
-    pub fn multiple_file_behavior(mut self, behavior: MultipleFileBehavior) -> Self {
-        self.upload = self.upload.multiple_file_behavior(behavior);
-        self
     }
 
     /// Reads dropped folders for their files; implies several files.
@@ -225,12 +215,6 @@ impl<'a> FileField<'a> {
         validate: impl Fn(&OfferedFile, &[OfferedFile]) -> FileVerdict + 'a,
     ) -> Self {
         self.upload = self.upload.validate_file(validate);
-        self
-    }
-
-    /// The files the owner's chooser returned this frame.
-    pub fn offer(mut self, files: Vec<OfferedFile>) -> Self {
-        self.upload = self.upload.offer(files);
         self
     }
 

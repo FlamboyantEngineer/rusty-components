@@ -305,6 +305,18 @@ struct Drag {
     owed: f32,
 }
 
+impl Drag {
+    /// A drag of `key` that starts at `origin`.
+    fn new(key: &str, origin: Pos2) -> Self {
+        Self {
+            key: key.to_owned(),
+            origin,
+            moved: false,
+            owed: 0.0,
+        }
+    }
+}
+
 /// Where a dragged card would land.
 #[derive(Clone, Debug)]
 struct Landing {
@@ -953,12 +965,7 @@ impl Board<'_, usize> {
             );
             let response = crate::common::drag::primary(response);
             if self.column_moves && response.drag_started() {
-                memory.column_drag = Some(Drag {
-                    key: column.id.clone(),
-                    origin: response.rect.center(),
-                    moved: false,
-                    owed: 0.0,
-                });
+                memory.column_drag = Some(Drag::new(&column.id, response.rect.center()));
             }
         } else {
             if self.column_moves {
@@ -971,12 +978,7 @@ impl Board<'_, usize> {
                 if handle.drag_started() {
                     let origin =
                         crate::common::drag::origin(&handle).unwrap_or(handle.rect.center());
-                    memory.column_drag = Some(Drag {
-                        key: column.id.clone(),
-                        origin,
-                        moved: false,
-                        owed: 0.0,
-                    });
+                    memory.column_drag = Some(Drag::new(&column.id, origin));
                 }
                 column_keys(ui, &handle, self.columns, index, true, out, memory);
             }
@@ -1193,12 +1195,7 @@ impl Board<'_, usize> {
             };
             if self.reorder && started {
                 let origin = crate::common::drag::origin(source).unwrap_or(rect.center());
-                memory.drag = Some(Drag {
-                    key: key.to_owned(),
-                    origin,
-                    moved: false,
-                    owed: 0.0,
-                });
+                memory.drag = Some(Drag::new(key, origin));
             }
         }
         if self.reorder && response.hovered() {

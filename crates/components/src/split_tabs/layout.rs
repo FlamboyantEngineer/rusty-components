@@ -263,36 +263,36 @@ impl<T: PartialEq + Clone> SplitTabsNode<T> {
                     selected: Some(key.clone()),
                 });
                 let split_id = self.fresh_id(&format!("{group}-split"));
-                self.split_group(group, |old| {
+                if let Some(node) = self.group_node(group) {
+                    let old = std::mem::replace(node, Self::group(String::new(), Vec::new()));
                     let children = match position {
                         DropPosition::Before => vec![added, old],
                         DropPosition::After => vec![old, added],
                     };
-                    SplitTabsNode::Split(SplitTabsSplit {
+                    *node = Self::Split(SplitTabsSplit {
                         id: split_id,
                         orientation: *orientation,
                         children,
                         sizes: vec![50.0, 50.0],
-                    })
-                });
+                    });
+                }
             }
-            SplitTabsDrop::Tab { .. } | SplitTabsDrop::Group { .. } => {
-                if let Some(group) = self.groups_mut().into_iter().find(|group| match drop {
-                    SplitTabsDrop::Tab { target, .. } => group.tabs.contains(target),
-                    SplitTabsDrop::Group { group: id } => group.id == *id,
-                    SplitTabsDrop::Split { .. } => false,
-                }) {
-                    let at = match drop {
-                        SplitTabsDrop::Tab { target, position } => {
-                            let at = group.tabs.iter().position(|tab| tab == target);
-                            at.map_or(group.tabs.len(), |at| match position {
-                                DropPosition::Before => at,
-                                DropPosition::After => at + 1,
-                            })
-                        }
-                        SplitTabsDrop::Group { .. } | SplitTabsDrop::Split { .. } => {
-                            group.tabs.len()
-                        }
+            SplitTabsDrop::Group { group: id } => {
+                let mut groups = self.groups_mut().into_iter();
+                if let Some(group) = groups.find(|group| group.id == *id) {
+                    group.tabs.push(key.clone());
+                    group.selected = Some(key.clone());
+                }
+            }
+            SplitTabsDrop::Tab { target, position } => {
+                let landing = self.groups_mut().into_iter().find_map(|group| {
+                    let at = group.tabs.iter().position(|tab| tab == target)?;
+                    Some((group, at))
+                });
+                if let Some((group, at)) = landing {
+                    let at = match position {
+                        DropPosition::Before => at,
+                        DropPosition::After => at + 1,
                     };
                     group.tabs.insert(at, key.clone());
                     group.selected = Some(key.clone());
@@ -334,25 +334,14 @@ impl<T: PartialEq + Clone> SplitTabsNode<T> {
         true
     }
 
-    /// Replaces the view `id` with what `make` builds from it.
-    fn split_group(&mut self, id: &str, make: impl FnOnce(Self) -> Self) {
-        let mut make = Some(make);
-        self.replace_group(id, &mut make);
-    }
-
-    fn replace_group(&mut self, id: &str, make: &mut Option<impl FnOnce(Self) -> Self>) {
+    /// The node that is the view `id`.
+    fn group_node(&mut self, id: &str) -> Option<&mut Self> {
         match self {
-            Self::Group(group) if group.id == id => {
-                if let Some(make) = make.take() {
-                    let old = std::mem::replace(self, Self::group(String::new(), Vec::new()));
-                    *self = make(old);
-                }
-            }
-            Self::Group(_) => {}
+            Self::Group(group) if group.id != id => None,
+            Self::Group(_) => Some(self),
             Self::Split(split) => {
-                for child in &mut split.children {
-                    child.replace_group(id, make);
-                }
+                let mut children = split.children.iter_mut();
+                children.find_map(|child| child.group_node(id))
             }
         }
     }

@@ -450,12 +450,9 @@ fn lift(harness: &Harness<'_, Vec<DashboardItem>>, tile: egui::Rect) -> (f32, f3
     (shadow, surface)
 }
 
-// RC-DASHBOARD-GRID-2.8: a tile lifts (its shadow and 92% opacity) as a move starts and settles
-// as it ends, over the theme's duration.
-#[test]
-fn a_moving_tile_lifts_and_settles() {
-    let dt = 0.02;
-    let mut harness = Harness::builder()
+/// Two tiles side by side in edit mode, `dt` seconds a frame.
+fn two_tiles(dt: f32) -> Harness<'static, Vec<DashboardItem>> {
+    Harness::builder()
         .with_size(egui::vec2(500.0, 400.0))
         .with_step_dt(dt)
         .build_ui_state(
@@ -472,7 +469,15 @@ fn a_moving_tile_lifts_and_settles() {
                     });
             },
             vec![item("a", 0, 0, 2, 1), item("b", 2, 0, 2, 1)],
-        );
+        )
+}
+
+// RC-DASHBOARD-GRID-2.8: a tile lifts (its shadow and 92% opacity) as a move starts and settles
+// as it ends, over the theme's duration.
+#[test]
+fn a_moving_tile_lifts_and_settles() {
+    let dt = 0.02;
+    let mut harness = two_tiles(dt);
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     harness
         .ctx
@@ -523,22 +528,8 @@ fn a_moving_tile_lifts_and_settles() {
 // RC-DASHBOARD-GRID-2.8: a tile lifts while it is resized, as it does while it moves.
 #[test]
 fn a_resized_tile_lifts_too() {
-    let mut harness = window_of(
-        egui::vec2(500.0, 400.0),
-        vec![item("a", 0, 0, 2, 1), item("b", 2, 0, 2, 1)],
-        |ui, layout: &mut Vec<DashboardItem>| {
-            ui.set_width(400.0);
-            let _ = DashboardGrid::new("Overview", layout)
-                .columns(4)
-                .row_height(40.0)
-                .min_column_width(80.0)
-                .editing(true)
-                .tile(|item| DashboardTile::new(format!("Tile {}", item.id.to_uppercase())))
-                .show(ui, |ui, item| {
-                    ui.label(format!("Body {}", item.id));
-                });
-        },
-    );
+    // egui_kittest's own step.
+    let mut harness = two_tiles(0.25);
     harness.run();
     let tile = harness.rect_of(Role::Group, "Tile A");
     assert_eq!(lift(&harness, tile), (0.0, 1.0), "at rest");

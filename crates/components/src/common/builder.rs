@@ -44,3 +44,16 @@ macro_rules! set_field {
     };
 }
 pub(crate) use set_field;
+
+/// The setters of a builder that holds another one in its field `$field`: each hands its argument
+/// to the setter of the same name there.
+macro_rules! forward_setters {
+    ($field:ident: $( $(#[$meta:meta])* $name:ident($arg:ident: $ty:ty); )*) => { $(
+        $(#[$meta])*
+        pub fn $name(mut self, $arg: $ty) -> Self {
+            self.$field = self.$field.$name($arg);
+            self
+        }
+    )* };
+}
+pub(crate) use forward_setters;

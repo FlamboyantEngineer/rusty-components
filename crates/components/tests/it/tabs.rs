@@ -4,7 +4,7 @@ use egui::{Event, Key, Modifiers, Pos2, Role, pos2};
 use egui_kittest::Harness;
 use rusty_components::{DropPosition, TabMove, TabRemoval, TabRemovalKind, Tabs};
 
-use super::support::{Drive as _, page_of, press_at, wheel_event, window_of};
+use super::support::{Drive as _, drag, page_of, press_at, wheel_event, window_of};
 
 struct Strip {
     tabs: Vec<&'static str>,
@@ -210,21 +210,8 @@ fn dragging_a_tab_moves_it() {
     let mut harness = harness(Strip::new(true, false));
     let from = harness.rect_of(Role::Tab, "Notes");
     let onto = harness.rect_of(Role::Tab, "Ideas");
-    move_to(&mut harness, from.center());
-    press_at(&mut harness, from.center(), true);
-    for step in 1..=6 {
-        let t = step as f32 / 6.0;
-        move_to(
-            &mut harness,
-            from.center()
-                .lerp(pos2(onto.right() - 4.0, onto.center().y), t),
-        );
-    }
-    press_at(
-        &mut harness,
-        pos2(onto.right() - 4.0, onto.center().y),
-        false,
-    );
+    let to = pos2(onto.right() - 4.0, onto.center().y);
+    drag(&mut harness, from.center(), to, 6);
     assert_eq!(
         harness.state().tabs,
         vec!["Drafts", "Ideas", "Notes", "Later"]
@@ -238,13 +225,8 @@ fn drop_in_place_is_refused() {
     let mut harness = harness(Strip::new(true, false));
     let from = harness.rect_of(Role::Tab, "Drafts");
     let onto = harness.rect_of(Role::Tab, "Ideas");
-    move_to(&mut harness, from.center());
-    press_at(&mut harness, from.center(), true);
-    let end = pos2(onto.left() + 4.0, onto.center().y);
-    for step in 1..=4 {
-        move_to(&mut harness, from.center().lerp(end, step as f32 / 4.0));
-    }
-    press_at(&mut harness, end, false);
+    let to = pos2(onto.left() + 4.0, onto.center().y);
+    drag(&mut harness, from.center(), to, 4);
     assert_eq!(harness.state().moves, []);
 }
 
@@ -261,9 +243,8 @@ fn menu_moves_a_tab() {
     );
 }
 
-// RC-TABS-1.4: tabs that do not fit scroll, and the selected tab comes into view.
-#[test]
-fn overflowing_tabs_reveal_the_selected_tab() {
+/// Eight tabs in a window too narrow for them.
+fn eight_tabs() -> Harness<'static, usize> {
     let mut harness = window_of(egui::vec2(260.0, 120.0), 0, |ui, current: &mut usize| {
         let _ = ui.add(Tabs::new(
             current,
@@ -271,6 +252,13 @@ fn overflowing_tabs_reveal_the_selected_tab() {
         ));
     });
     harness.run();
+    harness
+}
+
+// RC-TABS-1.4: tabs that do not fit scroll, and the selected tab comes into view.
+#[test]
+fn overflowing_tabs_reveal_the_selected_tab() {
+    let mut harness = eight_tabs();
     assert!(harness.rect_of(Role::Tab, "Section 7").left() > 260.0);
     harness.focus(Role::Tab, "Section 0").run();
     harness.press(Key::End).run_steps(30);
@@ -282,13 +270,7 @@ fn overflowing_tabs_reveal_the_selected_tab() {
 // RC-TABS-1.4: the vertical wheel over an overflowing strip scrolls it sideways.
 #[test]
 fn vertical_wheel_scrolls_overflowing_tabs() {
-    let mut harness = window_of(egui::vec2(260.0, 120.0), 0, |ui, current: &mut usize| {
-        let _ = ui.add(Tabs::new(
-            current,
-            (0..8).map(|index| (index, format!("Section {index}"))),
-        ));
-    });
-    harness.run();
+    let mut harness = eight_tabs();
     let before = harness.rect_of(Role::Tab, "Section 3");
     harness.event(Event::PointerMoved(pos2(130.0, before.center().y)));
     harness.run();

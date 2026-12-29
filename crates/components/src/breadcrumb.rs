@@ -215,7 +215,7 @@ impl Breadcrumb {
         }
         // Labels shrink by their width when the parts do not fit (flex-shrink: 1): every crumb
         // while truncating, the first and the current ones once collapsed.
-        let shrinks = |_index: usize| !menu_mode || collapsed;
+        let shrinks = !menu_mode || collapsed;
         let fixed: f32 = parts
             .iter()
             .map(|part| match part {
@@ -224,24 +224,13 @@ impl Breadcrumb {
             })
             .sum();
         let natural: f32 = visible.iter().map(|&index| label_of(index)).sum();
-        let shrinkable: f32 = visible
-            .iter()
-            .filter(|&&index| shrinks(index))
-            .map(|&index| label_of(index))
-            .sum();
         let deficit = (fixed + natural - available).max(0.0);
-        let scale = if deficit > TOLERANCE && shrinkable > 0.0 {
-            ((shrinkable - deficit) / shrinkable).max(0.0)
+        let scale = if shrinks && deficit > TOLERANCE && natural > 0.0 {
+            ((natural - deficit) / natural).max(0.0)
         } else {
             1.0
         };
-        let label_width = |index: usize| {
-            if shrinks(index) {
-                label_of(index) * scale
-            } else {
-                label_of(index)
-            }
-        };
+        let label_width = |index: usize| label_of(index) * scale;
 
         let crumb_id = |index: usize| id.with(("crumb", index));
         let focusable = |index: usize| index < last && visible.contains(&index) && enabled;

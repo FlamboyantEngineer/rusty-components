@@ -42,7 +42,7 @@ pub(crate) mod typing;
 pub(crate) mod web_picture;
 
 use self::access::accesskit_node;
-pub(crate) use self::builder::{set_field, setters};
+pub(crate) use self::builder::{forward_setters, set_field, setters};
 pub(crate) use self::reveal::{
     focus_by_key, focus_in_place, focused_in_place, reveal_focus, reveal_focus_at,
 };

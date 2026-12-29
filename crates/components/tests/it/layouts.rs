@@ -175,13 +175,19 @@ fn show_dock(panel: DockPanel<'_>, ui: &mut egui::Ui, dock: &mut Dock) {
     dock.overlay = response.overlay;
 }
 
+/// The panel `make` builds, in a window `width` wide.
+fn docked(width: f32, make: impl Fn() -> DockPanel<'static> + 'static) -> Harness<'static, Dock> {
+    let mut harness = window_of(vec2(width, 400.0), Dock::default(), move |ui, dock| {
+        show_dock(make(), ui, dock);
+    });
+    harness.run();
+    harness
+}
+
 // RC-DOCK-PANEL-1.2, 2.1: tabs select panes; the selected pane shows.
 #[test]
 fn dock_panel_tabs_select_panes() {
-    let mut harness = window_of(vec2(900.0, 400.0), Dock::default(), |ui, state| {
-        show_dock(dock("test-tabs", DockPosition::End), ui, state);
-    });
-    harness.run();
+    let mut harness = docked(900.0, || dock("test-tabs", DockPosition::End));
     assert_eq!(harness.state().shown.as_deref(), Some("properties"));
     harness.click(Role::Tab, "Comments").run();
     assert_eq!(harness.state().shown.as_deref(), Some("comments"));
@@ -195,10 +201,7 @@ fn dock_panel_tabs_select_panes() {
 // pane and expands it.
 #[test]
 fn dock_panel_collapses_and_launchers_expand_it() {
-    let mut harness = window_of(vec2(900.0, 400.0), Dock::default(), |ui, state| {
-        show_dock(dock("test-collapse", DockPosition::Start), ui, state);
-    });
-    harness.run();
+    let mut harness = docked(900.0, || dock("test-collapse", DockPosition::Start));
     harness.click(Role::Button, "Collapse Details").run();
     assert_eq!(
         harness.state().state.as_ref().map(|s| s.expanded),
@@ -219,10 +222,7 @@ fn dock_panel_collapses_and_launchers_expand_it() {
 // RC-DOCK-PANEL-3.1, 3.2: the separator steps 10 px toward the main content and stays in bounds.
 #[test]
 fn dock_panel_separator_resizes_with_keys() {
-    let mut harness = window_of(vec2(900.0, 400.0), Dock::default(), |ui, state| {
-        show_dock(dock("test-size", DockPosition::End), ui, state);
-    });
-    harness.run();
+    let mut harness = docked(900.0, || dock("test-size", DockPosition::End));
     harness.focus(Role::Splitter, "Resize Details").run();
     // At the end edge, Left moves toward the main content and grows the panel.
     harness.press(Key::ArrowLeft).run();
@@ -234,14 +234,9 @@ fn dock_panel_separator_resizes_with_keys() {
 // RC-DOCK-PANEL-3.3: a drag on the collapsed separator expands the panel in the same gesture.
 #[test]
 fn dock_panel_drag_on_the_rail_expands_it() {
-    let mut harness = window_of(vec2(900.0, 400.0), Dock::default(), |ui, state| {
-        show_dock(
-            dock("test-drag", DockPosition::Start).default_expanded(false),
-            ui,
-            state,
-        );
+    let mut harness = docked(900.0, || {
+        dock("test-drag", DockPosition::Start).default_expanded(false)
     });
-    harness.run();
     let handle = harness.rect_of_label("Resize Details").center();
     drag(&mut harness, handle, handle + vec2(40.0, 0.0), 1);
     let state = harness
@@ -257,14 +252,9 @@ fn dock_panel_drag_on_the_rail_expands_it() {
 // RC-DOCK-PANEL-4.1: in a narrow frame a launcher opens its pane in a drawer; Escape closes it.
 #[test]
 fn dock_panel_opens_a_drawer_in_a_narrow_frame() {
-    let mut harness = window_of(vec2(500.0, 400.0), Dock::default(), |ui, state| {
-        show_dock(
-            dock("test-drawer", DockPosition::End).overlay_below(600.0),
-            ui,
-            state,
-        );
+    let mut harness = docked(500.0, || {
+        dock("test-drawer", DockPosition::End).overlay_below(600.0)
     });
-    harness.run();
     assert!(harness.state().overlay);
     assert!(harness.state().shown.is_none());
     harness.click(Role::Button, "Comments").run();
@@ -278,14 +268,9 @@ fn dock_panel_opens_a_drawer_in_a_narrow_frame() {
 // button closes it.
 #[test]
 fn dock_drawer_is_a_named_dialog_closed_by_its_button() {
-    let mut harness = window_of(vec2(500.0, 400.0), Dock::default(), |ui, state| {
-        show_dock(
-            dock("test-drawer-dialog", DockPosition::Start).overlay_below(600.0),
-            ui,
-            state,
-        );
+    let mut harness = docked(500.0, || {
+        dock("test-drawer-dialog", DockPosition::Start).overlay_below(600.0)
     });
-    harness.run();
     harness.click(Role::Button, "Comments").run();
     assert!(harness.shows(Role::Dialog, "Comments"));
     harness.click(Role::Button, "Close").run_steps(30);
@@ -297,14 +282,9 @@ fn dock_drawer_is_a_named_dialog_closed_by_its_button() {
 // keeps its expanded state.
 #[test]
 fn dock_panel_is_collapsed_by_a_small_frame() {
-    let mut harness = window_of(vec2(500.0, 400.0), Dock::default(), |ui, state| {
-        show_dock(
-            dock("test-forced", DockPosition::End).collapse_below(600.0),
-            ui,
-            state,
-        );
+    let mut harness = docked(500.0, || {
+        dock("test-forced", DockPosition::End).collapse_below(600.0)
     });
-    harness.run();
     assert!(harness.state().shown.is_none());
     assert_eq!(
         harness.state().state.as_ref().map(|s| s.expanded),
@@ -317,10 +297,7 @@ fn dock_panel_is_collapsed_by_a_small_frame() {
 // RC-DOCK-PANEL-2.6: a host's commands select and reveal panes.
 #[test]
 fn dock_panel_follows_commands() {
-    let mut harness = window_of(vec2(900.0, 400.0), Dock::default(), |ui, state| {
-        show_dock(dock("test-commands", DockPosition::End), ui, state);
-    });
-    harness.run();
+    let mut harness = docked(900.0, || dock("test-commands", DockPosition::End));
     let id = DockPanel::id_of("test-commands");
     DockPanel::close(&harness.ctx, id);
     harness.run();
@@ -337,7 +314,7 @@ fn dock_panel_follows_commands() {
 // RC-DOCK-PANEL-1.2: a strip of more tabs than fit scrolls the selected tab into view.
 #[test]
 fn dock_panel_strip_reveals_the_selected_tab() {
-    let mut harness = window_of(vec2(900.0, 400.0), Dock::default(), |ui, state| {
+    let mut harness = docked(900.0, || {
         let mut panel = DockPanel::new("test-many", "Details").position(DockPosition::End);
         for name in [
             "Properties",
@@ -351,9 +328,8 @@ fn dock_panel_strip_reveals_the_selected_tab() {
         ] {
             panel = panel.pane(DockPane::new(name.to_lowercase(), name));
         }
-        show_dock(panel, ui, state);
+        panel
     });
-    harness.run();
     let last = harness.rect_of(Role::Tab, "Notes");
     assert!(last.right() > 900.0, "the strip overflows: {last:?}");
     harness.focus(Role::Tab, "Properties").run();
@@ -1071,16 +1047,11 @@ fn a_reversed_handle_sizes_the_pane_after_it_in_percent() {
 // the panel as it is.
 #[test]
 fn a_collapsed_panel_that_does_not_resize_ignores_a_drag() {
-    let mut harness = window_of(vec2(900.0, 400.0), Dock::default(), |ui, state| {
-        show_dock(
-            dock("test-still", DockPosition::Start)
-                .default_expanded(false)
-                .resizable_while_collapsed(false),
-            ui,
-            state,
-        );
+    let mut harness = docked(900.0, || {
+        dock("test-still", DockPosition::Start)
+            .default_expanded(false)
+            .resizable_while_collapsed(false)
     });
-    harness.run();
     let handle = harness.rect_of_label("Resize Details").center();
     drag(&mut harness, handle, handle + vec2(40.0, 0.0), 1);
     let expanded = harness.state().state.as_ref().map(|state| state.expanded);

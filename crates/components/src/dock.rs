@@ -3,8 +3,8 @@
 use std::f32::consts::FRAC_PI_2;
 
 use egui::{
-    Align, Context, CornerRadius, Id, Layout, Rect, Role, ScrollArea, Sense, Stroke, Ui, UiBuilder,
-    Vec2, WidgetInfo, epaint::TextShape, pos2, vec2,
+    Align, Context, CornerRadius, Id, Layout, Pos2, Rect, Role, ScrollArea, Sense, Stroke, Ui,
+    UiBuilder, Vec2, WidgetInfo, epaint::TextShape, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight, radius};
 
@@ -547,18 +547,7 @@ impl<'a> DockPanel<'a> {
         let mut strip_ui = ui.new_child(crate::common::row_in(strip).id_salt("strip"));
         strip_ui.set_clip_rect(strip.intersect(ui.clip_rect()));
         let tab = self.tabs(&mut strip_ui, state);
-        let mut toggle_ui = ui.new_child(self.toggle_scope(&theme, toggle_rect));
-        let toggle = toggle_ui.add(
-            Button::icon(
-                self.position.chevron(true),
-                format!("Collapse {}", self.label),
-            )
-            .variant(Variant::Ghost)
-            // `.ui-dock-panel__toggle { color: var(--ref-muted) }`.
-            .glyph_color(Some(theme.muted()))
-            .size(Size::Sm),
-        );
-        if toggle.clicked() {
+        if self.toggle_button(ui, toggle_rect.center(), true, true) {
             state.expanded = false;
         }
         let body = Rect::from_min_max(pos2(rect.min.x, header.max.y), rect.max);
@@ -579,14 +568,26 @@ impl<'a> DockPanel<'a> {
         crate::focus::watch_area(ui, rect, self.id);
     }
 
-    /// The toggle's place, under one id in both states, so it keeps its focus when pressed
-    /// (RC-DOCK-PANEL-2.5).
-    fn toggle_scope(&self, theme: &Theme, rect: Rect) -> UiBuilder {
+    /// The toggle at `center`, under one id in both states, so it keeps its focus when pressed
+    /// (RC-DOCK-PANEL-2.5); whether it was pressed.
+    fn toggle_button(&self, ui: &mut Ui, center: Pos2, expanded: bool, enabled: bool) -> bool {
+        let theme = Theme::of(ui);
         // A small button in the middle of the 28 px it is given.
         let side = Vec2::splat(Size::Sm.control_height(theme.tokens));
-        UiBuilder::new()
+        let scope = UiBuilder::new()
             .scope_id(self.id.with("toggle"))
-            .max_rect(Rect::from_center_size(rect.center(), side))
+            .max_rect(Rect::from_center_size(center, side));
+        let act = if expanded { "Collapse" } else { "Expand" };
+        let button = Button::icon(
+            self.position.chevron(expanded),
+            format!("{act} {}", self.label),
+        )
+        .variant(Variant::Ghost)
+        // `.ui-dock-panel__toggle { color: var(--ref-muted) }`.
+        .glyph_color(Some(theme.muted()))
+        .size(Size::Sm)
+        .enabled(enabled);
+        ui.new_child(scope).add(button).clicked()
     }
 
     /// The expanded strip's tabs: icon, label and count, drawn by [`Tabs`] as ui-components'
@@ -645,22 +646,9 @@ impl<'a> DockPanel<'a> {
                 Vec2::splat(toggle_size),
             )
         };
-        if !overlay {
-            let theme = Theme::of(ui);
-            let mut toggle_ui = ui.new_child(self.toggle_scope(&theme, toggle_rect));
-            let toggle = toggle_ui.add(
-                Button::icon(
-                    self.position.chevron(false),
-                    format!("Expand {}", self.label),
-                )
-                .variant(Variant::Ghost)
-                .glyph_color(Some(theme.muted()))
-                .size(Size::Sm)
-                .enabled(has_enabled && !forced),
-            );
-            if toggle.clicked() {
-                state.expanded = true;
-            }
+        let usable = has_enabled && !forced;
+        if !overlay && self.toggle_button(ui, toggle_rect.center(), false, usable) {
+            state.expanded = true;
         }
         let start = if overlay {
             if vertical {

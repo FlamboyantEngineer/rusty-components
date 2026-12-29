@@ -12,8 +12,8 @@ use rusty_components::{
     apply_board_move, apply_column_move,
 };
 
-use super::drawing::{flat, rects};
-use super::support::{Drive as _, drag, primary, wheel_event, window, window_of};
+use super::drawing::flat;
+use super::support::{Drive as _, drag, drag_to, primary, wheel_event, window, window_of};
 
 #[derive(Clone, Debug, PartialEq)]
 struct Card {
@@ -64,8 +64,9 @@ fn desk() -> Desk {
     }
 }
 
+/// The board of `desk`, settled.
 fn board(desk: Desk) -> Harness<'static, Desk> {
-    window_of(egui::vec2(1100.0, 800.0), desk, |ui, desk: &mut Desk| {
+    let mut harness = window_of(egui::vec2(1100.0, 800.0), desk, |ui, desk: &mut Desk| {
         let lanes = [
             BoardLane::new("home", "Home"),
             BoardLane::new("work", "Work"),
@@ -114,7 +115,9 @@ fn board(desk: Desk) -> Harness<'static, Desk> {
         if response.collapsed_changed {
             desk.collapses += 1;
         }
-    })
+    });
+    harness.run();
+    harness
 }
 
 fn order(harness: &Harness<'_, Desk>) -> Vec<(&'static str, String)> {
@@ -130,7 +133,6 @@ fn order(harness: &Harness<'_, Desk>) -> Vec<(&'static str, String)> {
 fn columns_cells_cards_and_counts_are_named() {
     // RC-BOARD-1.1, 1.2, 1.5, 1.6, 4.1
     let mut harness = board(desk());
-    harness.run();
     harness.get_by_role_and_label(Role::Group, "Chores");
     harness.get_by_role_and_label(Role::Grid, "To do");
     harness.get_by_role_and_label(Role::Row, "Pick apples");
@@ -160,7 +162,6 @@ fn columns_cells_cards_and_counts_are_named() {
 fn presses_and_arrows_reach_every_card_of_a_cell() {
     // RC-BOARD-1.1, 4.1
     let mut harness = board(desk());
-    harness.run();
     harness.click(Role::Row, "Pick pears").run();
     assert_eq!(harness.state().actions, vec!["pears".to_owned()]);
     harness.focus(Role::Row, "Pick apples").run();
@@ -181,7 +182,6 @@ fn presses_and_arrows_reach_every_card_of_a_cell() {
 fn alt_arrows_move_a_card_and_keep_its_focus() {
     // RC-BOARD-2.3
     let mut harness = board(desk());
-    harness.run();
     harness.focus(Role::Row, "Pick apples").run();
     harness.press_with(Modifiers::ALT, Key::ArrowDown).run();
     assert_eq!(
@@ -221,7 +221,6 @@ fn alt_arrows_move_a_card_and_keep_its_focus() {
 fn dragging_a_card_drops_it_beside_another_or_in_an_empty_cell() {
     // RC-BOARD-2.2
     let mut harness = board(desk());
-    harness.run();
     let from = harness.rect_of(Role::Row, "Pick plums").center();
     let target = harness.rect_of(Role::Row, "Pick figs");
     drag(
@@ -278,7 +277,6 @@ fn dragging_a_card_drops_it_beside_another_or_in_an_empty_cell() {
 fn column_handles_move_columns_by_key() {
     // RC-BOARD-3.2
     let mut harness = board(desk());
-    harness.run();
     harness.focus(Role::Button, "Move column To do").run();
     harness.press_with(Modifiers::ALT, Key::ArrowRight).run();
     harness.run();
@@ -306,7 +304,6 @@ fn collapsing_keeps_cards_and_lanes_name_their_cells() {
         lanes: true,
         ..desk()
     });
-    harness.run();
     harness.get_by_role_and_label(Role::Group, "Work");
     harness.get_by_role_and_label(Role::Grid, "To do, Home");
     harness.click(Role::Button, "Collapse To do").run();
@@ -478,7 +475,6 @@ fn focused(harness: &Harness<'_, Desk>, card: &str) -> bool {
 fn a_press_or_a_drop_gives_a_card_focus_for_its_keys() {
     // RC-BOARD-4.1
     let mut harness = board(desk());
-    harness.run();
     harness.click(Role::Row, "Pick pears").run();
     assert!(focused(&harness, "pears"));
     harness.press_with(Modifiers::ALT, Key::ArrowDown).run();
@@ -508,7 +504,6 @@ fn a_press_or_a_drop_gives_a_card_focus_for_its_keys() {
 fn focus_moves_to_the_nearest_card_when_the_focused_one_goes() {
     // RC-BOARD-4.1
     let mut harness = board(desk());
-    harness.run();
     harness.focus(Role::Row, "Pick apples").run();
     harness.press(Key::ArrowDown).run();
     assert!(focused(&harness, "pears"));
@@ -528,8 +523,7 @@ fn focus_moves_to_the_nearest_card_when_the_focused_one_goes() {
 #[test]
 fn cards_sort_into_cells_in_item_order() {
     // RC-BOARD-2.1
-    let mut harness = board(desk());
-    harness.run();
+    let harness = board(desk());
     let top = |card: &str| harness.rect_of(Role::Row, &format!("Pick {card}")).top();
     let todo = harness.rect_of(Role::Grid, "To do");
     let doing = harness.rect_of(Role::Grid, "Doing");
@@ -544,8 +538,7 @@ fn cards_sort_into_cells_in_item_order() {
 
     let mut desk = desk();
     desk.lanes = true;
-    let mut harness = board(desk);
-    harness.run();
+    let harness = board(desk);
     let top = |card: &str| harness.rect_of(Role::Row, &format!("Pick {card}")).top();
     // Home's cells come before Work's, each keeping the items' order.
     assert!(top("apples") < top("pears") && top("pears") < top("plums"));
@@ -687,7 +680,6 @@ fn column_and_lane_icons_sit_between_toggle_and_title() {
 fn dragging_a_column_handle_onto_a_header_moves_it() {
     // RC-BOARD-3.1
     let mut harness = board(desk());
-    harness.run();
     let handle = harness.rect_of(Role::Button, "Move column To do").center();
     let done = harness.rect_of(Role::Button, "Move column Done").center();
     drag(&mut harness, handle, done + egui::vec2(20.0, 0.0), 4);
@@ -718,25 +710,12 @@ fn dragging_a_column_handle_onto_a_header_moves_it() {
 fn a_dragged_column_shows_its_landing_bar() {
     // RC-BOARD-3.1
     let mut harness = board(desk());
-    harness.run();
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let from = harness.rect_of(Role::Button, "Move column To do").center();
     let to = harness.rect_of(Role::Button, "Move column Done").center() + egui::vec2(20.0, 0.0);
-    harness.event(Event::PointerMoved(from));
-    harness.run();
-    harness.event(primary(from, true));
-    harness.run();
-    for step in 1..=4 {
-        harness.event(Event::PointerMoved(
-            from + (to - from) * (step as f32 / 4.0),
-        ));
-        harness.run();
-    }
-    let bars: Vec<egui::Rect> = rects(&harness.output().shapes)
-        .filter(|rect| rect.fill == theme.accent())
-        .map(|rect| rect.rect)
-        .filter(|rect| (rect.width() - 3.0).abs() < 0.01)
-        .collect();
+    drag_to(&mut harness, from, to, 4);
+    let mut bars = super::drawing::fills_in(&harness, theme.accent());
+    bars.retain(|bar| (bar.width() - 3.0).abs() < 0.01);
     let done = harness.rect_of(Role::Grid, "Done");
     assert!(
         bars.iter()
@@ -809,8 +788,7 @@ fn a_columns_count_reads_its_limit() {
     if let Some(done) = state.columns.last_mut() {
         *done = BoardColumn::new("done", "Done").limit(5);
     }
-    let mut harness = board(state);
-    harness.run();
+    let harness = board(state);
     for text in [
         "3 cards",
         "2 cards, over the limit of 1",
@@ -829,7 +807,6 @@ fn a_columns_count_reads_its_limit() {
 fn a_column_toggle_keeps_the_focus() {
     for key in [Key::Enter, Key::Space] {
         let mut harness = board(desk());
-        harness.run();
         harness.focus(Role::Button, "Collapse To do").run();
         harness.press(key).run();
         assert!(harness.has_focus(Role::Button, "Expand To do"), "{key:?}");
@@ -844,7 +821,6 @@ fn a_column_toggle_keeps_the_focus() {
 #[test]
 fn a_collapsed_column_moves_by_key_and_tells_its_count() {
     let mut harness = board(desk());
-    harness.run();
     harness.click(Role::Button, "Collapse Doing").run();
     let toggle = harness.get_by_role_and_label(Role::Button, "Expand Doing");
     let told = toggle.accesskit_node().description().unwrap_or_default();
@@ -867,8 +843,7 @@ fn lane_counts_stand_at_the_end_of_the_line() {
     let mut desk = desk();
     desk.lanes = true;
     desk.cards.push(card("dates", "done", "work"));
-    let mut harness = board(desk);
-    harness.run();
+    let harness = board(desk);
     let counts: Vec<egui::Rect> = harness
         .query_all_by_role_and_label(Role::Label, "3 cards")
         .map(|node| node.rect())
@@ -886,7 +861,6 @@ fn lane_counts_stand_at_the_end_of_the_line() {
 #[test]
 fn a_column_dragged_back_fades_and_shows_its_bar_before() {
     let mut harness = board(desk());
-    harness.run();
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let title_alpha = |harness: &Harness<'_, _>| {
         let texts = super::drawing::painted_texts(harness);
@@ -896,15 +870,7 @@ fn a_column_dragged_back_fades_and_shows_its_bar_before() {
     assert_eq!(title_alpha(&harness), Some(255));
     let from = harness.rect_of(Role::Button, "Move column Done").center();
     let to = harness.rect_of(Role::Button, "Move column Doing").center() + egui::vec2(20.0, 0.0);
-    harness.event(Event::PointerMoved(from));
-    harness.run();
-    harness.event(primary(from, true));
-    harness.run();
-    for step in 1..=4 {
-        let at = from + (to - from) * (step as f32 / 4.0);
-        harness.event(Event::PointerMoved(at));
-        harness.run();
-    }
+    drag_to(&mut harness, from, to, 4);
     let mut bars = super::drawing::fills_in(&harness, theme.accent());
     bars.retain(|bar| (bar.width() - 3.0).abs() < 0.01);
     let doing = harness.rect_of(Role::Grid, "Doing");

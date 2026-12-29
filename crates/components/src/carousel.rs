@@ -67,6 +67,12 @@ pub fn carousel_step(
     }
 }
 
+/// Whether the middle of the control `id` lies in `area`.
+fn stands_in(ui: &Ui, id: Id, area: Rect) -> bool {
+    let control = ui.ctx().read_response(id);
+    control.is_some_and(|control| area.contains(control.rect.center()))
+}
+
 /// What the carousel reports this frame.
 #[derive(Debug)]
 pub struct CarouselResponse {
@@ -246,22 +252,15 @@ impl<'a> Carousel<'a> {
         let carousel_rect_last = state.rect.unwrap_or(outer);
         let hovering = crate::common::layer::pointer_over(ui, carousel_rect_last)
             && ui.input(|input| input.pointer.is_moving() || input.pointer.has_pointer());
-        let focus_inside = ui.memory(egui::Memory::focused).is_some_and(|focused| {
-            Some(focused) != state.rotation
-                && ui
-                    .ctx()
-                    .read_response(focused)
-                    .is_some_and(|response| carousel_rect_last.contains(response.rect.center()))
+        let focused = ui.memory(egui::Memory::focused);
+        let focus_inside = focused.is_some_and(|focused| {
+            Some(focused) != state.rotation && stands_in(ui, focused, carousel_rect_last)
         });
         // Read before the slides draw: a page turned by a key moves focus with it (RC-CAROUSEL-2.2).
         let viewport_last = state.viewport.unwrap_or(Rect::NOTHING);
         // A swipe carries the focused control out of the viewport, and it stays in its slide.
-        let focused_last = ui.memory(egui::Memory::focused).filter(|focused| {
-            state.focused_in_slides == Some(*focused)
-                || ui
-                    .ctx()
-                    .read_response(*focused)
-                    .is_some_and(|response| viewport_last.contains(response.rect.center()))
+        let focused_last = focused.filter(|&focused| {
+            state.focused_in_slides == Some(focused) || stands_in(ui, focused, viewport_last)
         });
         state.focused_in_slides = focused_last;
         let focus_began_in_slides = focused_last.is_some();
@@ -272,7 +271,6 @@ impl<'a> Carousel<'a> {
             state.shown_at = now;
         }
         state.paused = paused;
-        let mut changed = false;
         let layout = egui::Layout::top_down(egui::Align::Min);
         let scope = ui.scope_builder(
             UiBuilder::new()
@@ -311,11 +309,7 @@ impl<'a> Carousel<'a> {
                 }
                 // Rotation (RC-CAROUSEL-3.1, 3.2).
                 if rotating && !paused && now >= state.shown_at + self.interval {
-                    index = if index >= last {
-                        0
-                    } else {
-                        carousel_step(index, true, per_move, count, per_page, false)
-                    };
+                    index = carousel_step(index, true, per_move, count, per_page, true);
                 }
                 // Viewport.
                 let viewport_height = state.height.max(1.0) + 2.0;
@@ -477,18 +471,14 @@ impl<'a> Carousel<'a> {
         let (viewport, response) = (scope.inner, scope.response);
         // Focus follows a hidden slide (RC-CAROUSEL-2.2).
         if index != before {
-            changed = true;
             state.shown_at = now;
             ui.ctx().request_repaint();
-            let focus_was_in_slides = ui.memory(egui::Memory::focused).is_some_and(|focused| {
-                ui.ctx()
-                    .read_response(focused)
-                    .is_some_and(|r| viewport.contains(r.rect.center()))
-            });
+            let focused = ui.memory(egui::Memory::focused);
+            let focus_was_in_slides =
+                focused.is_some_and(|focused| stands_in(ui, focused, viewport));
             if focus_was_in_slides || focus_began_in_slides {
                 state.focus_slide = Some(index);
                 state.focus_owed = true;
-                ui.ctx().request_repaint();
             }
         } else if !state.focus_owed
             && state
@@ -516,7 +506,7 @@ impl<'a> Carousel<'a> {
         memory::store(ui.ctx(), id, state);
         CarouselResponse {
             response,
-            changed: changed.then_some(index),
+            changed: (index != before).then_some(index),
             rotating: rotating && !paused,
         }
     }

@@ -85,6 +85,12 @@ pub struct RailUi<'u> {
     /// The rail's id, or the open group's inside it.
     parent: Id,
     collapsed: bool,
+    drawn: &'u mut Drawn,
+}
+
+/// What the entries of the rail gather as they are drawn, those of its groups with them.
+#[derive(Default)]
+struct Drawn {
     order: Vec<Id>,
     response: NavigationRailResponse,
     expand_rail: bool,
@@ -138,7 +144,7 @@ impl RailUi<'_> {
             }
         });
         if response.clicked() {
-            self.response.pressed = Some(label);
+            self.drawn.response.pressed = Some(label);
         }
         response
     }
@@ -157,12 +163,12 @@ impl RailUi<'_> {
         let response = self.entry(id, label, icon, None, false, Some(shown_open));
         if response.clicked() {
             if self.collapsed {
-                self.expand_rail = true;
+                self.drawn.expand_rail = true;
                 open = true;
             } else {
                 open = !open;
             }
-            self.response.group_toggled = Some((label.to_owned(), open));
+            self.drawn.response.group_toggled = Some((label.to_owned(), open));
             memory::store(self.ui.ctx(), id, open);
         }
         if shown_open {
@@ -174,16 +180,9 @@ impl RailUi<'_> {
                         ui,
                         parent: id,
                         collapsed: self.collapsed,
-                        order: std::mem::take(&mut self.order),
-                        response: std::mem::take(&mut self.response),
-                        expand_rail: self.expand_rail,
-                        badges: std::mem::take(&mut self.badges),
+                        drawn: &mut *self.drawn,
                     };
                     add(&mut nested);
-                    self.order = nested.order;
-                    self.response = nested.response;
-                    self.expand_rail = nested.expand_rail;
-                    self.badges = nested.badges;
                 });
             });
         }
@@ -192,13 +191,13 @@ impl RailUi<'_> {
 
     /// Draws the counts of a collapsed rail over its entries, inside `clip`.
     fn paint_badges(&mut self, clip: Rect) {
-        if self.badges.is_empty() {
+        if self.drawn.badges.is_empty() {
             return;
         }
         let theme = Theme::of(self.ui);
         let mut over = self.ui.new_child(UiBuilder::new());
         over.set_clip_rect(clip);
-        for (rect, badge) in &self.badges {
+        for (rect, badge) in &self.drawn.badges {
             // `box-shadow: 0 0 0 2px var(--ref-canvas)`.
             let ring = rect.expand(2.0);
             let round = rusty_theme::radius(ring.height() / 2.0);
@@ -213,7 +212,7 @@ impl RailUi<'_> {
         let mut nth = 0_usize;
         loop {
             let id = self.parent.with((kind, label, nth));
-            if !self.order.contains(&id) {
+            if !self.drawn.order.contains(&id) {
                 return id;
             }
             nth += 1;
@@ -236,7 +235,7 @@ impl RailUi<'_> {
             .ui
             .allocate_exact_size(vec2(width, 32.0), Sense::hover()); // min-height: 32px
         let response = crate::common::press::once(self.ui.interact(rect, id, Sense::click()));
-        self.order.push(id);
+        self.drawn.order.push(id);
         let count_text = count.and_then(rail_count_text);
         // `.ui-badge[data-count][data-size='sm']`, "99+" past 99 (RC-NAVIGATION-RAIL-2.3).
         let badge = count
@@ -295,7 +294,7 @@ impl RailUi<'_> {
                     // `.ui-badge[data-placement='overlay'] { transform: translate(40%, -40%) }`:
                     // off the icon's corner, which stays readable.
                     let out = vec2(0.4 * size.x, -0.4 * size.y);
-                    self.badges.push((badge_rect.translate(out), badge));
+                    self.drawn.badges.push((badge_rect.translate(out), badge));
                 }
             } else {
                 let mut x = rect.min.x + 8.0;
@@ -445,7 +444,8 @@ impl<'a> NavigationRail<'a> {
         arrow_keys(ui, &memory.order);
         let mut toggled = false;
         let members = crate::common::access::Members::of(ui);
-        let mut rail = ui
+        let mut drawn = Drawn::default();
+        let footer = ui
             .scope_builder(crate::common::column_in(rect).id_salt("rail"), |ui| {
                 ui.set_min_size(rect.size());
                 // Header: the toggle stays 16 pixels from the start in both states.
@@ -484,9 +484,6 @@ impl<'a> NavigationRail<'a> {
                     pos2(rect.min.x + 8.0, ui.cursor().min.y + 4.0), // padding: 4px 8px 12px
                     pos2(rect.max.x - 8.0, rect.max.y - footer_height - 12.0),
                 );
-                let mut response = NavigationRailResponse::default();
-                let mut order = Vec::new();
-                let mut expand_rail = false;
                 ui.scope_builder(crate::common::column_in(body_rect), |ui| {
                     egui::ScrollArea::vertical()
                         .id_salt(id.with("body"))
@@ -497,18 +494,12 @@ impl<'a> NavigationRail<'a> {
                                 ui,
                                 parent: id,
                                 collapsed,
-                                order: Vec::new(),
-                                response: NavigationRailResponse::default(),
-                                expand_rail: false,
-                                badges: Vec::new(),
+                                drawn: &mut drawn,
                             };
                             body(&mut rail_ui);
                             // The body's padding, where a badge hangs over its entry.
                             let clip = body_rect.expand2(vec2(8.0, 4.0));
                             rail_ui.paint_badges(clip.intersect(rect));
-                            order = rail_ui.order;
-                            response = rail_ui.response;
-                            expand_rail = rail_ui.expand_rail;
                         });
                 });
                 if let Some(footer) = self.footer {
@@ -541,7 +532,7 @@ impl<'a> NavigationRail<'a> {
                     }
                     footer_held = height;
                 }
-                (response, order, expand_rail, footer_held)
+                footer_held
             })
             .inner;
         // Resize handle on the end edge of an expanded rail.
@@ -561,16 +552,16 @@ impl<'a> NavigationRail<'a> {
             });
             *width_ref = value;
         }
-        if toggled || rail.2 {
+        if toggled || drawn.expand_rail {
             *self.collapsed = !collapsed;
-            rail.0.collapsed_changed = true;
+            drawn.response.collapsed_changed = true;
         }
         ui.data_mut(|data| {
             data.insert_temp(
                 id,
                 RailMemory {
-                    order: rail.1.clone(),
-                    footer: Some(rail.3),
+                    order: drawn.order,
+                    footer: Some(footer),
                 },
             )
         });
@@ -582,7 +573,7 @@ impl<'a> NavigationRail<'a> {
             node.set_label(label.as_str());
         });
         ui.advance_cursor_after_rect(rect);
-        std::mem::take(&mut rail.0)
+        drawn.response
     }
 }
 

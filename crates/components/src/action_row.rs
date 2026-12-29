@@ -298,12 +298,10 @@ impl ActionRow {
 
         let mut pressed = None;
         let mut chosen = None;
-        let mut buttons = Buttons {
-            ids: Vec::new(),
-            area: Rect::NOTHING,
-        };
+        let mut area = Rect::NOTHING;
         let mut picked = None;
         let mut more = None;
+        // The list hands on the focus of an action that leaves (RC-ACTION-ROW-1.7).
         let shown = list.show(
             &mut strip,
             actions,
@@ -318,7 +316,7 @@ impl ActionRow {
                 } else if action.items.is_empty() && response.clicked() {
                     pressed = Some(action.id.clone());
                 }
-                buttons.add(id.with(&action.id), &response);
+                area = area.union(response.rect);
             },
             |ui, hidden| {
                 let look = (size, true, true);
@@ -333,15 +331,13 @@ impl ActionRow {
             Some((action, Some(item))) => chosen = Some((action, item)),
             None => {}
         }
-        let more_key = id.with("more-button");
         if let Some(more) = more {
-            buttons.add(more_key, &more);
+            area = area.union(more.rect);
         }
-        buttons.keep_focus(ui, id, more_key);
         if let Some(bar) = bar {
             bar.end(ui);
         }
-        self.name_toolbar(ui, buttons.area, id, members);
+        self.name_toolbar(ui, area, id, members);
         ActionRowResponse {
             response,
             pressed,
@@ -376,64 +372,6 @@ fn show_action(ui: &mut Ui, action: &RowAction, size: Size) -> (Response, Option
         });
     }
     (response, item)
-}
-
-/// The buttons a row drew, in order: those of its actions and the more button, each with the key
-/// it keeps from pass to pass. egui's own ids change with the buttons before one.
-struct Buttons {
-    ids: Vec<(Id, Id)>,
-    area: Rect,
-}
-
-/// The button of a row that had the focus, and the keys of the buttons around it.
-#[derive(Clone, Default, PartialEq)]
-struct Around {
-    held: Option<Id>,
-    /// The button itself, then those after it.
-    after: Vec<Id>,
-    /// Those before it, from the nearest on.
-    before: Vec<Id>,
-}
-
-impl Buttons {
-    fn add(&mut self, key: Id, button: &Response) {
-        self.ids.push((key, button.id));
-        self.area = self.area.union(button.rect);
-    }
-
-    /// Hands on the focus of an action that left the buttons: to the next one still there, else
-    /// the more button, else the previous one (RC-ACTION-ROW-1.7).
-    fn keep_focus(&self, ui: &Ui, id: Id, more: Id) {
-        let Some(focused) = ui.memory(egui::Memory::focused) else {
-            return;
-        };
-        let around_id = id.with("around-focus");
-        let at = self.ids.iter().position(|&(_, button)| button == focused);
-        let at = at.or_else(|| {
-            let around: Around = crate::common::memory::load(ui.ctx(), around_id)?;
-            let place = |key: &Id| self.ids.iter().position(|(drawn, _)| drawn == key);
-            let heir = || {
-                let after = around.after.iter().find_map(place);
-                after
-                    .or_else(|| place(&more))
-                    .or_else(|| around.before.iter().find_map(place))
-            };
-            (around.held == Some(focused)).then(heir).flatten()
-        });
-        let Some((at, &(_, button))) = at.and_then(|at| Some((at, self.ids.get(at)?))) else {
-            return;
-        };
-        if button != focused {
-            ui.memory_mut(|memory| memory.request_focus(button));
-        }
-        let key = |&(key, _): &(Id, Id)| key;
-        let around = Around {
-            held: Some(button),
-            after: self.ids.iter().skip(at).map(key).collect(),
-            before: self.ids.iter().take(at).rev().map(key).collect(),
-        };
-        crate::common::memory::store_if_changed(ui.ctx(), around_id, around);
-    }
 }
 
 /// The menu entries of the `hidden` actions: the one chosen, with the item of its own menu.

@@ -741,6 +741,22 @@ fn cut_crumbs_show_their_whole_label() {
     );
 }
 
+/// The `fruit` that fits in `list`, then the count of the rest, which it returns.
+fn fruit_row(ui: &mut egui::Ui, list: OverflowList, fruit: &[impl AsRef<str>]) -> usize {
+    let response = list.show(
+        ui,
+        fruit,
+        |fruit| fruit.as_ref().to_owned(),
+        |ui, fruit, _| {
+            ui.add(Badge::new(fruit.as_ref()));
+        },
+        |ui, rest| {
+            ui.add(Badge::new(format!("+{}", rest.len())));
+        },
+    );
+    response.hidden.len()
+}
+
 // RC-OVERFLOW-LIST-1.1, RC-OVERFLOW-LIST-1.2: a narrow row draws the items that fit; collapsing
 // from the start keeps the last items, with the indicator before them; the default keeps the first
 // ones with the indicator after.
@@ -749,18 +765,8 @@ fn overflow_list_collapses_from_either_end() {
     let fruit = ["Apple", "Banana", "Cherry", "Damson", "Elderberry", "Fig"];
     let row = |from: rusty_components::CollapseFrom| {
         let mut harness = window_of(vec2(220.0, 60.0), 0, move |ui, hidden: &mut usize| {
-            let response = OverflowList::new("fruit").collapse_from(from).show(
-                ui,
-                &fruit,
-                |fruit| *fruit,
-                |ui, fruit, _| {
-                    ui.add(Badge::new(*fruit));
-                },
-                |ui, rest| {
-                    ui.add(Badge::new(format!("+{}", rest.len())));
-                },
-            );
-            *hidden = response.hidden.len();
+            let list = OverflowList::new("fruit").collapse_from(from);
+            *hidden = fruit_row(ui, list, &fruit);
         });
         harness.run();
         let hidden = *harness.state();
@@ -1141,18 +1147,7 @@ fn overflow_list_solves_sizes_before_the_frame_shows() {
             0,
         ),
         |ui, (fruit, hidden): &mut (Vec<String>, usize)| {
-            let response = OverflowList::new("fruit").show(
-                ui,
-                fruit,
-                Clone::clone,
-                |ui, fruit, _| {
-                    ui.add(Badge::new(fruit.as_str()));
-                },
-                |ui, rest| {
-                    ui.add(Badge::new(format!("+{}", rest.len())));
-                },
-            );
-            *hidden = response.hidden.len();
+            *hidden = fruit_row(ui, OverflowList::new("fruit"), fruit);
         },
     );
     harness.step();
