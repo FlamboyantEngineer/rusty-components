@@ -202,6 +202,7 @@ Not in ui-components.
   arrives without asking, as for a tool always allowed (2.3): an awaited one hands its waiter an
   automatic approval, another continues the reply once it finishes. This follows the level in force
   now, also during a running reply. A request already waiting still waits for the reader. Questions
-  always ask.
+  always ask. A level the host made unavailable approves nothing on its own, even while it stays in
+  force, so turning off an automatic level makes the assistant ask again.
 - **5.4** The level stays when `reset_conversation` replaces the conversation, as the composer keeps
   showing it; a host that keeps one per conversation sets it then.

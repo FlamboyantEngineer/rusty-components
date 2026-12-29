@@ -291,11 +291,12 @@ fn assistant_work(part: &ChatPart) -> bool {
 }
 
 /// Whether the chat shows the message: a standard chat leaves out one that holds nothing but an
-/// assistant's work, unless there is something else to tell about it (RC-CHAT-1.6).
+/// assistant's work, and updates it leaves out (RC-CHAT-1.14), unless there is something else to
+/// tell about it (RC-CHAT-1.6).
 pub(super) fn is_shown(chat: &Chat<'_>, message: &ChatMessageData) -> bool {
     chat.drives_assistant()
         || message.parts.is_empty()
-        || !message.parts.iter().all(assistant_work)
+        || !shown_parts(message, chat.updates).all(assistant_work)
         || matches!(message.status, ChatStatus::Streaming | ChatStatus::Error)
         || message.error.is_some()
         || message.deleted

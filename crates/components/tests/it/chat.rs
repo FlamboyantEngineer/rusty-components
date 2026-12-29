@@ -50,6 +50,8 @@ struct Host {
     selection: Option<std::ops::Range<usize>>,
     /// Whether the host holds each send and save until the test answers.
     slow: bool,
+    /// Whether the chat leaves out the assistant's updates.
+    hides_updates: bool,
 }
 
 pub(super) fn text(text: &str) -> ChatPart {
@@ -103,6 +105,7 @@ fn host(messages: Vec<ChatMessageData>, preset: ChatPreset) -> Host {
         drafts: Vec::new(),
         selection: None,
         slow: false,
+        hides_updates: false,
     }
 }
 
@@ -219,7 +222,8 @@ fn harness_at(host: Host, pixels_per_point: f32) -> Harness<'static, Host> {
                     .virtualized(!host.every_message)
                     .settings_button(host.header_buttons)
                     .history_button(host.header_buttons)
-                    .new_chat_button(host.header_buttons);
+                    .new_chat_button(host.header_buttons)
+                    .updates(!host.hides_updates);
                 if let Some(chats) = &host.recent {
                     chat = chat.history_menu(chats);
                 }
@@ -2279,6 +2283,38 @@ fn rc_chat_1_6_standard_preset_leaves_out_messages_of_assistant_work() {
     for reply in kept {
         assert_eq!(articles(reply, ChatPreset::Standard), (2, true));
     }
+}
+
+// RC-CHAT-1.6, RC-CHAT-1.14: an update the chat leaves out does not keep a message of assistant
+// work in a chat between people, where it would draw as an empty bubble.
+#[test]
+fn rc_chat_1_14_left_out_updates_leave_no_empty_message() {
+    let articles = |hides_updates: bool| {
+        let mut reply = message("w1", Some("bot"), "2026-02-20T10:00:00Z", "");
+        reply.parts = vec![
+            ChatPart::Text(ChatTextPart {
+                text: "Looking through the notes.".to_owned(),
+                update: true,
+                ..ChatTextPart::default()
+            }),
+            ChatPart::ToolCall(rusty_components::ChatToolCallPart {
+                call: ToolCallData::new("c1", "search_notes"),
+                grouping: rusty_components::ToolGrouping::Standalone,
+                default_expanded: None,
+            }),
+        ];
+        let messages = vec![
+            reply,
+            message("m1", Some("ana"), "2026-03-02T10:00:00Z", "Hello"),
+        ];
+        let mut host = host(messages, ChatPreset::Standard);
+        host.hides_updates = hides_updates;
+        let mut harness = harness(host);
+        harness.run_steps(4);
+        harness.query_all_by_role(Role::Article).count()
+    };
+    assert_eq!(articles(false), 2);
+    assert_eq!(articles(true), 1);
 }
 
 // RC-CHAT-4.6: a wait the host began by itself does not take the next send's progress away.
