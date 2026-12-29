@@ -243,14 +243,7 @@ impl Look {
         if focus_visible(&response) {
             crate::choice::paint_focus_outline(ui, mark, corner, &theme);
         }
-        let focus_within = response.has_focus();
-        Control {
-            response: self.with_hand(response),
-            pick,
-            focus_within,
-            stop: None,
-            name: None,
-        }
+        Control::of(self.with_hand(response), pick)
     }
 
     fn switch(
@@ -308,14 +301,7 @@ impl Look {
                 node.set_description(unset.as_str());
             });
         }
-        let focus_within = response.has_focus();
-        Control {
-            response: self.with_hand(response),
-            pick,
-            focus_within,
-            stop: None,
-            name: None,
-        }
+        Control::of(self.with_hand(response), pick)
     }
 
     fn segmented(
@@ -375,14 +361,7 @@ impl Look {
                 .edge(state.warned_edge(&Theme::of(ui)))
                 .read_only(self.read_only),
         );
-        let focus_within = response.has_focus();
-        Control {
-            pick: (picked != value).then_some(picked),
-            response,
-            focus_within,
-            stop: None,
-            name: None,
-        }
+        Control::of(response, (picked != value).then_some(picked))
     }
 
     fn toggle_button(
@@ -457,13 +436,9 @@ impl Look {
         if focus_visible(&response) {
             crate::choice::paint_focus_outline(ui, rect, corner, &theme);
         }
-        let focus_within = response.has_focus();
         Control {
-            response: self.with_hand(response),
-            pick,
-            focus_within,
-            stop: None,
             name: Some(accessible),
+            ..Control::of(self.with_hand(response), pick)
         }
     }
 }

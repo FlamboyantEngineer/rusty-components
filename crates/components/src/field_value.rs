@@ -384,6 +384,19 @@ pub(crate) struct Control<T> {
     pub name: Option<String>,
 }
 
+impl<T> Control<T> {
+    /// A control that takes the focus itself and that the field's label names.
+    pub fn of(response: Response, pick: Option<T>) -> Self {
+        Self {
+            focus_within: response.has_focus(),
+            response,
+            pick,
+            stop: None,
+            name: None,
+        }
+    }
+}
+
 /// What a pick field's control is told while it draws.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ControlState {
