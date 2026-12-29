@@ -37,18 +37,25 @@ pub(crate) struct PresetsState {
 /// Each assistant keeps its own conversations, including drafts and replies in progress.
 #[derive(Debug, Default)]
 struct History {
-    rows: Vec<ChatConversation>,
-    hosts: Vec<PeopleHost>,
+    conversations: Vec<Conversation>,
     open: usize,
+}
+
+#[derive(Debug)]
+struct Conversation {
+    id: String,
+    title: String,
+    host: PeopleHost,
 }
 
 impl History {
     fn load(&mut self, ctx: &egui::Context, prefix: &str, guide_first: bool) {
         let mut add = |title: &str, messages: Vec<ChatMessageData>| {
-            let id = format!("{prefix}-{}", self.rows.len());
-            self.rows.push(ChatConversation::new(id, title));
-            self.hosts
-                .push(PeopleHost::new(messages, Some((PLANNER, &PLANNER_REPLIES))));
+            self.conversations.push(Conversation {
+                id: format!("{prefix}-{}", self.conversations.len()),
+                title: title.to_owned(),
+                host: PeopleHost::new(messages, Some((PLANNER, &PLANNER_REPLIES))),
+            });
         };
         add("Add a dark mode toggle", super::look::look_reply().into());
         add(super::guide::TITLE, super::guide::messages(ctx));
@@ -126,30 +133,36 @@ impl History {
         height: f32,
         guide_first: bool,
     ) -> Option<ChatResponse> {
-        if self.rows.is_empty() {
+        if self.conversations.is_empty() {
             self.load(ui.ctx(), picker, guide_first);
         }
-        for (row, host) in self.rows.iter_mut().zip(&mut self.hosts) {
-            host.tick(ui);
-            if let Some(last) = host.messages.last() {
-                row.time
-                    .get_or_insert_default()
-                    .clone_from(&last.created_at);
-            }
+        for conversation in &mut self.conversations {
+            conversation.host.tick(ui);
         }
-        let people = assistant_people();
-        let (Some(host), Some(row)) = (self.hosts.get_mut(self.open), self.rows.get(self.open))
-        else {
-            return None;
+        let rows = || {
+            self.conversations
+                .iter()
+                .map(|c| {
+                    let mut row = ChatConversation::new(&c.id, &c.title);
+                    row.time = c
+                        .host
+                        .messages
+                        .last()
+                        .map(|message| message.created_at.clone());
+                    row
+                })
+                .collect()
         };
-        let chat = Chat::new((picker, "chat"), &host.messages, &people, READER)
+        let people = assistant_people();
+        let current = self.conversations.get(self.open)?;
+        let chat = Chat::new((picker, "chat"), &current.host.messages, &people, READER)
             .composer(true)
-            .conversation(&row.id)
-            .title(&row.title)
-            .history_menu(&self.rows)
+            .conversation(&current.id)
+            .title(&current.title)
+            .history_menu_with(&rows)
             .now(LAB_NOW)
             .height(height)
-            .typing(&host.typing)
+            .typing(&current.host.typing)
             .replies(true);
         let out = assistant_chat(
             chat,
@@ -159,9 +172,9 @@ impl History {
             picker,
         )
         .show(ui);
-        host.apply(&out, ui);
+        self.conversations.get_mut(self.open)?.host.apply(&out, ui);
         if let Some(id) = &out.history_selected
-            && let Some(index) = self.rows.iter().position(|row| row.id == *id)
+            && let Some(index) = self.conversations.iter().position(|c| c.id == *id)
         {
             self.open = index;
         }
