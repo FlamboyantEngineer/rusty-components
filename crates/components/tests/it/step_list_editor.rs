@@ -60,6 +60,16 @@ fn harness(lab: Lab) -> Harness<'static, Lab> {
         )
 }
 
+/// The editor over [`steps`].
+fn three_steps() -> Harness<'static, Lab> {
+    let mut harness = harness(Lab {
+        steps: steps(),
+        ..Lab::default()
+    });
+    harness.run();
+    harness
+}
+
 fn ids(harness: &Harness<'_, Lab>) -> Vec<String> {
     harness
         .state()
@@ -87,11 +97,7 @@ fn open_menu(harness: &mut Harness<'_, Lab>, number: usize) {
 // of fields named by their columns.
 #[test]
 fn steps_are_groups_of_named_fields() {
-    let mut harness = harness(Lab {
-        steps: steps(),
-        ..Lab::default()
-    });
-    harness.run();
+    let harness = three_steps();
     harness.get_by_role_and_label(Role::Group, "Steps");
     harness.get_by_role_and_label(Role::Group, "Step 3");
     assert_eq!(
@@ -118,11 +124,7 @@ fn empty_then_add() {
 // RC-STEP-LIST-EDITOR-1.3: typing replaces that column's text in its step.
 #[test]
 fn typing_edits_the_step() {
-    let mut harness = harness(Lab {
-        steps: steps(),
-        ..Lab::default()
-    });
-    harness.run();
+    let mut harness = three_steps();
     second_expected(&harness).focus();
     harness.run();
     second_expected(&harness).type_text("!");
@@ -134,11 +136,7 @@ fn typing_edits_the_step() {
 // RC-STEP-LIST-EDITOR-2.1: the menu inserts, duplicates and deletes; new steps get new ids.
 #[test]
 fn menu_inserts_duplicates_and_deletes() {
-    let mut harness = harness(Lab {
-        steps: steps(),
-        ..Lab::default()
-    });
-    harness.run();
+    let mut harness = three_steps();
     open_menu(&mut harness, 2);
     harness.click(Role::MenuItem, "Insert step above").run();
     let after_insert = ids(&harness);
@@ -159,11 +157,7 @@ fn menu_inserts_duplicates_and_deletes() {
 // RC-STEP-LIST-EDITOR-2.2: move up and down from the menu, disabled at the ends.
 #[test]
 fn menu_moves_steps() {
-    let mut harness = harness(Lab {
-        steps: steps(),
-        ..Lab::default()
-    });
-    harness.run();
+    let mut harness = three_steps();
     open_menu(&mut harness, 1);
     assert!(harness.is_disabled(Role::MenuItem, "Move up"));
     harness.click(Role::MenuItem, "Move down").run();
@@ -173,11 +167,7 @@ fn menu_moves_steps() {
 // RC-STEP-LIST-EDITOR-2.3: Alt+Arrow on a step's handle moves the step and announces it.
 #[test]
 fn alt_arrows_move_and_announce() {
-    let mut harness = harness(Lab {
-        steps: steps(),
-        ..Lab::default()
-    });
-    harness.run();
+    let mut harness = three_steps();
     harness.focus(Role::Button, "Move step 3").run();
     harness.press_with(Modifiers::ALT, Key::ArrowUp).run();
     assert_eq!(ids(&harness), ["a", "c", "b"]);
@@ -275,11 +265,7 @@ fn a_new_step_never_takes_a_deleted_steps_id() {
 // RC-STEP-LIST-EDITOR-2.4: a step removed while its handle is dragged ends the drag.
 #[test]
 fn a_step_removed_during_its_drag_ends_it() {
-    let mut harness = harness(Lab {
-        steps: steps(),
-        ..Lab::default()
-    });
-    harness.run();
+    let mut harness = three_steps();
     let handle = harness.rect_of(Role::Button, "Move step 2").center();
     let button = |pressed| {
         primary(
@@ -378,11 +364,7 @@ fn a_refused_step_leaves_the_editor_at_rest() {
 // its menu does; one removed elsewhere, or after the reader left, moves no focus.
 #[test]
 fn a_step_the_application_removes_hands_its_focus_on() {
-    let mut harness = harness(Lab {
-        steps: steps(),
-        ..Lab::default()
-    });
-    harness.run();
+    let mut harness = three_steps();
     second_expected(&harness).focus();
     harness.run();
     // Another step goes: the focus stays.

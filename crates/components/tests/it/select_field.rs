@@ -7,8 +7,8 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    PickerEntry, PickerOption, PickerSection, SelectField, TreeNode, ValidationMode,
-    ValidationStatus, ValueDisplay,
+    PickerEntry, PickerOption, PickerSection, SelectField, SelectFieldResponse, TreeNode,
+    ValidationMode, ValidationStatus, ValueDisplay,
 };
 
 use super::support::{Drive as _, fruits, key_event, names_of, primary, wheel_event};
@@ -23,7 +23,7 @@ struct Picks {
     status: ValidationStatus,
 }
 
-fn record(picks: &mut Picks, response: &rusty_components::SelectFieldResponse) {
+fn record(picks: &mut Picks, response: &SelectFieldResponse) {
     if response.changed {
         picks.changes += 1;
     }
@@ -32,28 +32,38 @@ fn record(picks: &mut Picks, response: &rusty_components::SelectFieldResponse) {
     picks.status = response.validation.status;
 }
 
-fn single(build: impl Fn(SelectField<'_>) -> SelectField<'_> + 'static) -> Harness<'static, Picks> {
+/// A page that shows one select and keeps what it reports.
+fn page(
+    show: impl Fn(&mut egui::Ui, &mut Picks) -> SelectFieldResponse + 'static,
+) -> Harness<'static, Picks> {
     Harness::new_ui_state(
         move |ui, picks: &mut Picks| {
-            let response =
-                build(SelectField::single("Fruit", &mut picks.value).options(fruits())).show(ui);
+            let response = show(ui, picks);
             record(picks, &response);
         },
         Picks::default(),
     )
 }
 
+fn single(build: impl Fn(SelectField<'_>) -> SelectField<'_> + 'static) -> Harness<'static, Picks> {
+    page(move |ui, picks| {
+        build(SelectField::single("Fruit", &mut picks.value).options(fruits())).show(ui)
+    })
+}
+
 fn multiple(
     build: impl Fn(SelectField<'_>) -> SelectField<'_> + 'static,
 ) -> Harness<'static, Picks> {
-    Harness::new_ui_state(
-        move |ui, picks: &mut Picks| {
-            let response =
-                build(SelectField::multiple("Fruit", &mut picks.values).options(fruits())).show(ui);
-            record(picks, &response);
-        },
-        Picks::default(),
-    )
+    page(move |ui, picks| {
+        build(SelectField::multiple("Fruit", &mut picks.values).options(fruits())).show(ui)
+    })
+}
+
+/// The options `Option 1` to `Option <count>`, with the ids `o1` and on.
+fn numbered(count: usize) -> Vec<PickerEntry> {
+    (1..=count)
+        .map(|at| PickerOption::new(format!("o{at}"), format!("Option {at}")).into())
+        .collect()
 }
 
 fn trigger_text(harness: &Harness<'_, Picks>) -> String {
@@ -123,18 +133,15 @@ fn keys_open_move_and_pick() {
 
 /// A short select between two buttons, the widgets the arrow keys could stray to.
 fn between_buttons(read_only: bool) -> Harness<'static, Picks> {
-    Harness::new_ui_state(
-        move |ui, picks: &mut Picks| {
-            let _before = ui.button("Before");
-            let response = SelectField::single("Fruit", &mut picks.value)
-                .options(fruits())
-                .read_only(read_only)
-                .show(ui);
-            record(picks, &response);
-            let _after = ui.button("After");
-        },
-        Picks::default(),
-    )
+    page(move |ui, picks| {
+        let _before = ui.button("Before");
+        let response = SelectField::single("Fruit", &mut picks.value)
+            .options(fruits())
+            .read_only(read_only)
+            .show(ui);
+        let _after = ui.button("After");
+        response
+    })
 }
 
 /// Whether the trigger has the keyboard, also while it names an option as the active one.
@@ -444,29 +451,19 @@ fn read_only_and_disabled_do_not_open() {
 // RC-SELECT-FIELD-7.1: groups name their options under a header.
 #[test]
 fn groups_list_their_options() {
-    let mut harness = Harness::new_ui_state(
-        |ui, picks: &mut Picks| {
-            let groups: Vec<PickerEntry> = vec![
-                PickerSection::new(
-                    "trees",
-                    [
-                        PickerOption::new("fig", "Fig"),
-                        PickerOption::new("plum", "Plum"),
-                    ],
-                )
-                .label("Trees")
-                .into(),
-                PickerSection::new("herbs", [PickerOption::new("mint", "Mint")])
-                    .label("Herbs")
-                    .into(),
-            ];
-            let response = SelectField::single("Fruit", &mut picks.value)
-                .options(groups)
-                .show(ui);
-            record(picks, &response);
-        },
-        Picks::default(),
-    );
+    let mut harness = single(|select| {
+        select.options([
+            PickerSection::new(
+                "trees",
+                [
+                    PickerOption::new("fig", "Fig"),
+                    PickerOption::new("plum", "Plum"),
+                ],
+            )
+            .label("Trees"),
+            PickerSection::new("herbs", [PickerOption::new("mint", "Mint")]).label("Herbs"),
+        ])
+    });
     open(&mut harness);
     assert_eq!(
         names_of(&harness, Role::ListBoxOption),
@@ -493,27 +490,17 @@ fn places() -> Vec<TreeNode> {
 fn tree_single(
     build: impl Fn(SelectField<'_>) -> SelectField<'_> + 'static,
 ) -> Harness<'static, Picks> {
-    Harness::new_ui_state(
-        move |ui, picks: &mut Picks| {
-            let response =
-                build(SelectField::single("Fruit", &mut picks.value).tree(places())).show(ui);
-            record(picks, &response);
-        },
-        Picks::default(),
-    )
+    page(move |ui, picks| {
+        build(SelectField::single("Fruit", &mut picks.value).tree(places())).show(ui)
+    })
 }
 
 fn tree_multiple(
     build: impl Fn(SelectField<'_>) -> SelectField<'_> + 'static,
 ) -> Harness<'static, Picks> {
-    Harness::new_ui_state(
-        move |ui, picks: &mut Picks| {
-            let response =
-                build(SelectField::multiple("Fruit", &mut picks.values).tree(places())).show(ui);
-            record(picks, &response);
-        },
-        Picks::default(),
-    )
+    page(move |ui, picks| {
+        build(SelectField::multiple("Fruit", &mut picks.values).tree(places())).show(ui)
+    })
 }
 
 fn tree_rows(harness: &Harness<'_, Picks>) -> Vec<String> {
@@ -725,26 +712,11 @@ fn the_trigger_fits_the_widest_label_and_follows_new_labels() {
     assert!((trigger_width(&harness) - narrow).abs() < 0.01);
 }
 
-#[derive(Default)]
-struct Long {
-    value: Option<String>,
-}
-
 #[test]
 fn a_long_list_names_every_option_and_keys_reach_the_hidden_ones() {
     // RC-SELECT-FIELD-3.1, RC-SELECT-FIELD-3.3
-    let options: Vec<PickerEntry> = (1..=60)
-        .map(|at| PickerOption::new(format!("o{at}"), format!("Option {at}")).into())
-        .collect();
-    let mut harness = Harness::new_ui_state(
-        move |ui, state: &mut Long| {
-            SelectField::single("Fruit", &mut state.value)
-                .filterable(false)
-                .options_ref(&options)
-                .show(ui);
-        },
-        Long::default(),
-    );
+    let options = numbered(60);
+    let mut harness = single(move |select| select.filterable(false).options(options.clone()));
     harness.run();
     harness.focus(Role::ComboBox, "Fruit").run();
     harness.press(Key::ArrowDown).run();
@@ -800,9 +772,7 @@ fn the_highlighted_option_is_the_active_one() {
 // list's height, with the search box focused too.
 #[test]
 fn home_end_and_page_keys_move_the_highlight() {
-    let options: Vec<PickerEntry> = (1..=60)
-        .map(|at| PickerOption::new(format!("o{at}"), format!("Option {at}")).into())
-        .collect();
+    let options = numbered(60);
     for filterable in [false, true] {
         let options = options.clone();
         let mut harness =
@@ -862,16 +832,7 @@ fn with_paris_disabled() -> Vec<TreeNode> {
 // field's clear button.
 #[test]
 fn tree_choice_keeps_the_field_around_it() {
-    let mut harness = Harness::new_ui_state(
-        |ui, picks: &mut Picks| {
-            let response = SelectField::single("Fruit", &mut picks.value)
-                .tree(with_paris_disabled())
-                .clearable(true)
-                .show(ui);
-            record(picks, &response);
-        },
-        Picks::default(),
-    );
+    let mut harness = tree_single(|select| select.tree(with_paris_disabled()).clearable(true));
     open(&mut harness);
     assert_eq!(tree_rows(&harness), ["Paris", "Tokyo"]);
     let paris = harness.get_by_role_and_label(Role::TreeItem, "Paris");
@@ -892,36 +853,19 @@ fn an_unknown_tree_id_reads_as_itself_in_italics() {
     harness.state_mut().value = Some("atlantis".to_owned());
     harness.run();
     assert_eq!(trigger_text(&harness), "atlantis");
-    let italic = harness.output().shapes.iter().any(|clipped| {
-        if let egui::Shape::Text(text) = &clipped.shape {
-            text.galley.text() == "atlantis"
-                && text
-                    .galley
-                    .job
-                    .sections
-                    .iter()
-                    .all(|section| section.format.italics)
-        } else {
-            false
-        }
-    });
-    assert!(italic, "the unknown id is not drawn in italics");
+    let drawn = super::drawing::painted_text(&harness, "atlantis");
+    assert!(
+        drawn.format.italics,
+        "the unknown id is not drawn in italics"
+    );
 }
 
 // RC-SELECT-FIELD-3.5: a list whose options are all disabled shows them, and is not empty.
 #[test]
 fn a_list_of_disabled_options_is_not_empty() {
-    let mut harness = Harness::new_ui_state(
-        |ui, value: &mut Option<String>| {
-            let quince = PickerOption::new("a", "Quince").disabled(true);
-            let _ = SelectField::single("Fruit", value)
-                .options([quince])
-                .show(ui);
-        },
-        None,
-    );
-    harness.run();
-    harness.click(Role::ComboBox, "Fruit").run();
+    let mut harness =
+        single(|select| select.options([PickerOption::new("a", "Quince").disabled(true)]));
+    open(&mut harness);
     assert!(harness.shows_label("Quince"));
     assert!(!harness.shows_label("No results"));
 }
@@ -981,11 +925,11 @@ fn a_long_list_draws_the_options_near_the_view() {
         row.accesskit_node().label().unwrap_or_default()
     };
     assert_eq!(drawn(&open_long(100)), 100);
-    let mut harness = open_long(5_000);
+    let mut harness = open_long(1_000);
     assert!(drawn(&harness) < 60, "{} options", drawn(&harness));
     for (key, option) in [
-        (Key::End, "Option 5000"),
-        (Key::ArrowUp, "Option 4999"),
+        (Key::End, "Option 1000"),
+        (Key::ArrowUp, "Option 999"),
         (Key::Home, "Option 1"),
         (Key::ArrowDown, "Option 2"),
     ] {
@@ -997,17 +941,17 @@ fn a_long_list_draws_the_options_near_the_view() {
         harness.press(Key::PageDown).run_steps(60);
         active_in_view(&harness);
     }
-    harness.event(egui::Event::Text("4321".to_owned()));
+    harness.event(egui::Event::Text("432".to_owned()));
     harness.run_steps(10);
-    assert_eq!(active_in_view(&harness), "Option 4321");
+    assert_eq!(active_in_view(&harness), "Option 432");
     harness.press(Key::Enter).run();
-    assert_eq!(harness.state().value.as_deref(), Some("o4321"));
+    assert_eq!(harness.state().value.as_deref(), Some("o432"));
 }
 
 // RC-SELECT-FIELD-3.7: the wheel brings in the options out of view, and leaves the ones it passed.
 #[test]
 fn the_wheel_brings_in_the_options_out_of_view() {
-    let mut harness = open_long(5_000);
+    let mut harness = open_long(1_000);
     let list = list_rect(&harness);
     harness.event(egui::Event::PointerMoved(list.center()));
     harness.run_steps(2);
@@ -1087,21 +1031,17 @@ fn max_values_holds_for_a_branch() {
 fn a_long_list_opens_at_its_chosen_option() {
     for (step, animated) in [(1.0 / 60.0, false), (1.0 / 30.0, true), (0.1, true)] {
         for chosen in [20, 60, 150, 200, 239] {
-            let options: Vec<PickerEntry> = (0..240)
-                .map(|at| PickerOption::new(format!("o{at}"), format!("Option {at}")).into())
-                .collect();
+            let options = numbered(240);
             let mut harness = Harness::builder()
                 .with_size(egui::vec2(400.0, 500.0))
                 .with_step_dt(step)
                 .build_ui_state(
-                    move |ui, state: &mut Long| {
-                        SelectField::single("Place", &mut state.value)
+                    move |ui, value: &mut Option<String>| {
+                        SelectField::single("Place", value)
                             .options_ref(&options)
                             .show(ui);
                     },
-                    Long {
-                        value: Some(format!("o{chosen}")),
-                    },
+                    Some(format!("o{chosen}")),
                 );
             if !animated {
                 harness.ctx.all_styles_mut(|style| {

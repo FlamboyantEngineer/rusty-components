@@ -13,7 +13,7 @@ use rusty_components::{
 };
 
 use super::drawing::painted_rects;
-use super::support::{Drive as _, fruits, names_of, preedit};
+use super::support::{Drive as _, fruits, names_of, preedit, primary};
 
 #[derive(Default)]
 struct Picks {
@@ -40,16 +40,32 @@ fn record(picks: &mut Picks, response: &rusty_components::ComboboxResponse) {
 fn single(build: impl Fn(Combobox<'_>) -> Combobox<'_> + 'static) -> Harness<'static, Picks> {
     Harness::new_ui_state(
         move |ui, picks: &mut Picks| {
-            let response = build(
-                Combobox::single("fruit", &mut picks.value)
-                    .label("Fruit")
-                    .default_items(fruits()),
-            )
-            .show(ui);
+            let combobox = Combobox::single("fruit", &mut picks.value);
+            let response = build(combobox.label("Fruit").default_items(fruits())).show(ui);
             record(picks, &response);
         },
         Picks::default(),
     )
+}
+
+/// A combobox that takes several of the fruits, holding `values`.
+fn multiple(
+    values: &[&str],
+    build: impl Fn(Combobox<'_>) -> Combobox<'_> + 'static,
+) -> Harness<'static, Picks> {
+    let mut harness = Harness::new_ui_state(
+        move |ui, picks: &mut Picks| {
+            let combobox = Combobox::multiple("fruits", &mut picks.values);
+            let response = build(combobox.label("Fruit").default_items(fruits())).show(ui);
+            record(picks, &response);
+        },
+        Picks {
+            values: values.iter().map(|id| (*id).to_owned()).collect(),
+            ..Picks::default()
+        },
+    );
+    harness.run();
+    harness
 }
 
 fn type_into(harness: &mut Harness<'_, Picks>, text: &str) {
@@ -226,20 +242,7 @@ fn inline_completion_fills_the_label() {
 // removes one with its button.
 #[test]
 fn multiple_combobox_shows_chips() {
-    let mut harness = Harness::new_ui_state(
-        |ui, picks: &mut Picks| {
-            let response = Combobox::multiple("fruits", &mut picks.values)
-                .label("Fruit")
-                .default_items(fruits())
-                .show(ui);
-            record(picks, &response);
-        },
-        Picks {
-            values: vec!["pear".to_owned()],
-            ..Picks::default()
-        },
-    );
-    harness.run();
+    let mut harness = multiple(&["pear"], |combobox| combobox);
     harness.get_by_label("Pear");
     type_into(&mut harness, "ch");
     harness.press(Key::ArrowDown).run();
@@ -258,24 +261,12 @@ fn multiple_combobox_shows_chips() {
 // RC-COMBOBOX-2.1: sections head their options.
 #[test]
 fn sections_head_their_options() {
-    let mut harness = Harness::new_ui_state(
-        |ui, picks: &mut Picks| {
-            let entries: Vec<PickerEntry> = vec![
-                PickerSection::new("trees", [PickerOption::new("fig", "Fig")])
-                    .label("Trees")
-                    .into(),
-                PickerSection::new("herbs", [PickerOption::new("mint", "Mint")])
-                    .label("Herbs")
-                    .into(),
-            ];
-            let response = Combobox::single("plant", &mut picks.value)
-                .label("Fruit")
-                .default_items(entries)
-                .show(ui);
-            record(picks, &response);
-        },
-        Picks::default(),
-    );
+    let mut harness = single(|combobox| {
+        combobox.default_items([
+            PickerSection::new("trees", [PickerOption::new("fig", "Fig")]).label("Trees"),
+            PickerSection::new("herbs", [PickerOption::new("mint", "Mint")]).label("Herbs"),
+        ])
+    });
     type_into(&mut harness, "i");
     harness.get_by_role_and_label(Role::Heading, "Trees");
     harness.get_by_role_and_label(Role::Heading, "Herbs");
@@ -286,21 +277,11 @@ fn sections_head_their_options() {
 // RC-COMBOBOX-3.7: known options name a saved value the suggestions do not list.
 #[test]
 fn known_options_name_a_saved_value() {
-    let mut harness = Harness::new_ui_state(
-        |ui, picks: &mut Picks| {
-            let response = Combobox::single("saved", &mut picks.value)
-                .label("Fruit")
-                .items(Vec::<PickerEntry>::new())
-                .known_options([PickerOption::new("lime", "Lime")])
-                .show(ui);
-            record(picks, &response);
-        },
-        Picks {
-            value: Some("lime".to_owned()),
-            ..Picks::default()
-        },
-    );
-    harness.run();
+    let harness = holding("lime", |combobox| {
+        combobox
+            .items(Vec::<PickerEntry>::new())
+            .known_options([PickerOption::new("lime", "Lime")])
+    });
     assert_eq!(harness.state().text, "Lime");
 }
 
@@ -513,20 +494,7 @@ fn opening_shows_the_chosen_option() {
 // RC-COMBOBOX-3.1: an id stored twice goes with one pick.
 #[test]
 fn a_repeated_id_is_switched_off_at_once() {
-    let mut harness = Harness::new_ui_state(
-        |ui, picks: &mut Picks| {
-            let response = Combobox::multiple("fruits", &mut picks.values)
-                .label("Fruit")
-                .default_items(fruits())
-                .show(ui);
-            record(picks, &response);
-        },
-        Picks {
-            values: ["pear", "apple", "pear", "apple"].map(str::to_owned).into(),
-            ..Picks::default()
-        },
-    );
-    harness.run();
+    let mut harness = multiple(&["pear", "apple", "pear", "apple"], |combobox| combobox);
     type_into(&mut harness, "pear");
     harness.press(Key::ArrowDown).run();
     harness.press(Key::Enter).run();
@@ -606,23 +574,12 @@ fn the_list_floats_under_the_field_in_a_raised_panel() {
 // RC-COMBOBOX-3.5: a chip draws its option's icon before its label.
 #[test]
 fn a_chip_draws_its_options_icon_before_its_label() {
-    let mut harness = Harness::new_ui_state(
-        |ui, picks: &mut Picks| {
-            let response = Combobox::multiple("weather", &mut picks.values)
-                .label("Weather")
-                .default_items([
-                    PickerOption::new("sun", "Sunny").icon(rusty_components::Glyph::Sun),
-                    PickerOption::new("rain", "Rainy"),
-                ])
-                .show(ui);
-            record(picks, &response);
-        },
-        Picks {
-            values: vec!["sun".to_owned()],
-            ..Picks::default()
-        },
-    );
-    harness.run();
+    let mut harness = multiple(&["sun"], |combobox| {
+        combobox.default_items([
+            PickerOption::new("sun", "Sunny").icon(rusty_components::Glyph::Sun),
+            PickerOption::new("rain", "Rainy"),
+        ])
+    });
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let chip = harness.rect_of(Role::Label, "Sunny");
@@ -656,17 +613,11 @@ fn a_chip_draws_its_options_icon_before_its_label() {
 // them.
 #[test]
 fn a_list_of_disabled_options_is_not_empty() {
-    let mut harness = Harness::new_ui_state(
-        |ui, value: &mut Option<String>| {
-            let quince = PickerOption::new("a", "Quince").disabled(true);
-            let _ = Combobox::single("fruit", value)
-                .label("Fruit")
-                .items([quince])
-                .allows_empty_collection(false)
-                .show(ui);
-        },
-        None,
-    );
+    let mut harness = single(|combobox| {
+        combobox
+            .items([PickerOption::new("a", "Quince").disabled(true)])
+            .allows_empty_collection(false)
+    });
     harness.run();
     harness.click_label("Show suggestions").run();
     assert!(harness.shows_label("Quince"));
@@ -745,35 +696,20 @@ fn frame_around<S>(harness: &Harness<'_, S>, inner: egui::Rect) -> egui::Rect {
 #[test]
 fn rc_combobox_1_2_size_and_width() {
     use rusty_components::Size;
-    let frame = |size: Option<Size>, width: Option<f32>| {
-        let mut harness = Harness::new_ui_state(
-            move |ui, picks: &mut Picks| {
-                let mut combobox = Combobox::single("fruit", &mut picks.value)
-                    .label("Fruit")
-                    .default_items(fruits());
-                if let Some(size) = size {
-                    combobox = combobox.size(size);
-                }
-                if let Some(width) = width {
-                    combobox = combobox.width(width);
-                }
-                let response = combobox.show(ui);
-                record(picks, &response);
-            },
-            Picks::default(),
-        );
+    let frame = |build: fn(Combobox<'_>) -> Combobox<'_>| {
+        let mut harness = single(build);
         harness.run();
         let tokens = rusty_components::Theme::of_ctx(&harness.ctx).tokens;
         let input = harness.rect_of(Role::EditableComboBox, "Fruit");
         (frame_around(&harness, input), tokens)
     };
-    let (md, tokens) = frame(None, None);
+    let (md, tokens) = frame(|combobox| combobox);
     assert!((md.width() - 240.0).abs() < 0.5, "{md:?}");
     assert!(
         (md.height() - Size::Md.control_height(tokens)).abs() < 0.5,
         "{md:?}"
     );
-    let (lg, _) = frame(Some(Size::Lg), Some(300.0));
+    let (lg, _) = frame(|combobox| combobox.size(Size::Lg).width(300.0));
     assert!((lg.width() - 300.0).abs() < 0.5, "{lg:?}");
     assert!(
         (lg.height() - Size::Lg.control_height(tokens)).abs() < 0.5,
@@ -787,34 +723,10 @@ fn rc_combobox_4_3_typed_terms_are_marked() {
     let marks = |highlight: bool, typed: &str| {
         let mut harness = single(move |combobox| combobox.highlight_matches(highlight));
         type_into(&mut harness, typed);
-        harness
-            .output()
-            .shapes
-            .iter()
-            .filter_map(|clipped| {
-                if let egui::Shape::Text(text) = &clipped.shape
-                    && text.galley.text() == "Apple"
-                {
-                    Some(text.galley.clone())
-                } else {
-                    None
-                }
-            })
-            .flat_map(|galley| {
-                let text = galley.text().to_owned();
-                galley
-                    .job
-                    .sections
-                    .iter()
-                    .filter(|section| section.format.background != egui::Color32::TRANSPARENT)
-                    .map(|section| {
-                        text.get(section.byte_range.start.0..section.byte_range.end.0)
-                            .unwrap_or_default()
-                            .to_owned()
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .collect::<Vec<String>>()
+        super::drawing::marks_in(&harness, "Apple")
+            .into_iter()
+            .map(|(part, _)| part)
+            .collect::<Vec<_>>()
     };
     assert_eq!(marks(true, "ap"), ["Ap"]);
     assert_eq!(marks(false, "ap"), Vec::<String>::new());
@@ -899,19 +811,7 @@ fn rc_combobox_6_1_open_reasons_include_focus_and_dismiss() {
 // it, and a deeper one over that while it is held.
 #[test]
 fn a_held_remove_button_draws_its_disc() {
-    let mut harness = Harness::new_ui_state(
-        |ui, picks: &mut Picks| {
-            let _ = Combobox::multiple("fruits", &mut picks.values)
-                .label("Fruit")
-                .default_items(fruits())
-                .show(ui);
-        },
-        Picks {
-            values: vec!["pear".to_owned()],
-            ..Picks::default()
-        },
-    );
-    harness.run();
+    let mut harness = multiple(&["pear"], |combobox| combobox);
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let button = harness
         .get_by_role_and_label(Role::Button, "Remove Pear")
@@ -938,16 +838,10 @@ fn a_held_remove_button_draws_its_disc() {
     harness.event(egui::Event::PointerMoved(at));
     harness.run();
     assert_eq!(discs(&harness), [theme.hover()]);
-    let press = |pressed| egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
-    harness.event(press(true));
+    harness.event(primary(at, true));
     harness.run_steps(3);
     assert_eq!(discs(&harness), [theme.hover(), theme.pressed()]);
-    harness.event(press(false));
+    harness.event(primary(at, false));
     harness.run();
     assert!(harness.state().values.is_empty(), "letting go removes it");
 }
@@ -1084,21 +978,14 @@ fn deleting_the_text_clears_the_choice() {
 // a blank one, and its name holds no stray space.
 #[test]
 fn a_blank_description_takes_no_line() {
-    let mut harness = Harness::new_ui_state(
-        |ui, picks: &mut Picks| {
-            let response = Combobox::single("trees", &mut picks.value)
-                .label("Tree")
-                .default_items([
-                    PickerOption::new("fig", "Fig").description("Two crops a year"),
-                    PickerOption::new("plum", "Plum"),
-                    PickerOption::new("medlar", "Medlar").description(""),
-                    PickerOption::new("quince", "Quince").description("  "),
-                ])
-                .show(ui);
-            record(picks, &response);
-        },
-        Picks::default(),
-    );
+    let mut harness = single(|combobox| {
+        combobox.default_items([
+            PickerOption::new("fig", "Fig").description("Two crops a year"),
+            PickerOption::new("plum", "Plum"),
+            PickerOption::new("medlar", "Medlar").description(""),
+            PickerOption::new("quince", "Quince").description("  "),
+        ])
+    });
     harness.run();
     harness.click(Role::Button, "Show suggestions").run();
     harness.run();

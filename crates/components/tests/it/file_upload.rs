@@ -14,7 +14,7 @@ use rusty_components::{
     FileVerdict, OfferedFile, RejectionReason,
 };
 
-use super::support::{Drive as _, drop_file, primary};
+use super::support::{Drive as _, drop_file, focused_label, primary};
 
 #[derive(Default)]
 struct UploadState {
@@ -207,12 +207,13 @@ fn the_drop_zone_offers_browse() {
     assert!(*harness.state());
 }
 
+/// The files a file field holds, and what it took and refused, by reason.
 #[derive(Default)]
 struct FieldState {
     value: Vec<FileFieldItem>,
-    committed: Vec<FileFieldItem>,
     offer: Vec<OfferedFile>,
     selected: Vec<String>,
+    refused: Vec<(String, RejectionReason)>,
 }
 
 fn stored(id: &str) -> FileFieldItem {
@@ -222,32 +223,51 @@ fn stored(id: &str) -> FileFieldItem {
         .download_url(format!("https://example.com/{id}"))
 }
 
-fn field(value: &[&str], committed: &[&str]) -> Harness<'static, FieldState> {
-    Harness::new_ui_state(
-        |ui, state: &mut FieldState| {
-            let response = FileField::new("Attachments", &mut state.value)
-                .committed(state.committed.clone())
-                .allows_multiple(true)
-                .show_restore_button(true)
-                .offer(std::mem::take(&mut state.offer))
+fn field(
+    value: &[&str],
+    configure: impl for<'a> Fn(FileField<'a>) -> FileField<'a> + 'static,
+) -> Harness<'static, FieldState> {
+    let mut harness = Harness::new_ui_state(
+        move |ui, state: &mut FieldState| {
+            let offer = std::mem::take(&mut state.offer);
+            let response = configure(FileField::new("Attachments", &mut state.value))
+                .offer(offer)
                 .show(ui);
             state
                 .selected
                 .extend(response.selected.iter().map(|file| file.name.clone()));
+            state.refused.extend(
+                response
+                    .rejected
+                    .iter()
+                    .map(|refusal| (refusal.file.name.clone(), refusal.reason)),
+            );
         },
         FieldState {
             value: value.iter().map(|id| stored(id)).collect(),
-            committed: committed.iter().map(|id| stored(id)).collect(),
             ..FieldState::default()
         },
-    )
+    );
+    harness.run();
+    harness
+}
+
+/// A field that takes several files, holding `value`, over the `committed` files.
+fn committed_field(value: &[&str], committed: &[&str]) -> Harness<'static, FieldState> {
+    let committed: Vec<FileFieldItem> = committed.iter().map(|id| stored(id)).collect();
+    field(value, move |field| {
+        field
+            .committed(committed.clone())
+            .allows_multiple(true)
+            .show_restore_button(true)
+    })
 }
 
 /// RC-FILE-FIELD-1.1, RC-FILE-FIELD-2.1: the command is named by the field's label and its own
 /// text; each held file has a download link.
 #[test]
 fn names_the_command_and_offers_downloads() {
-    let harness = field(&["report"], &["report"]);
+    let harness = committed_field(&["report"], &["report"]);
     harness.get_by_role_and_label(Role::Button, "Attachments Add files");
     harness.get_by_role_and_label(Role::Link, "Download report.pdf");
     harness.get_by_role_and_label(Role::List, "Attachments");
@@ -257,7 +277,7 @@ fn names_the_command_and_offers_downloads() {
 /// the removed file is listed with a restore button that puts it back in its committed place.
 #[test]
 fn removes_and_restores_a_file() {
-    let mut harness = field(&["a", "b", "c"], &["a", "b", "c"]);
+    let mut harness = committed_field(&["a", "b", "c"], &["a", "b", "c"]);
     harness.click(Role::Button, "Remove b.pdf").run();
     let ids = |harness: &Harness<'_, FieldState>| -> Vec<String> {
         harness
@@ -278,31 +298,14 @@ fn removes_and_restores_a_file() {
 /// file takes no other.
 #[test]
 fn a_single_file_field_takes_one_file() {
-    let photo = |value: Vec<FileFieldItem>| {
+    for (held, taken) in [(&[][..], &["one.png"][..]), (&["kept"], &[])] {
+        let mut harness = field(held, |field| field);
         let offer = ["one.png", "two.png"].map(|name| OfferedFile::new(name, "image/png", 10));
-        let mut harness = Harness::new_ui_state(
-            |ui, state: &mut FieldState| {
-                let field = FileField::new("Photo", &mut state.value);
-                let response = field.offer(std::mem::take(&mut state.offer)).show(ui);
-                let names = response.selected.iter().map(|file| file.name.clone());
-                state.selected.extend(names);
-            },
-            FieldState {
-                value,
-                offer: offer.into(),
-                ..FieldState::default()
-            },
-        );
+        harness.state_mut().offer = offer.into();
         harness.run();
-        harness
-    };
-    let empty = photo(Vec::new());
-    assert_eq!(empty.state().selected, ["one.png"]);
-    empty.get_by_role_and_label(Role::Button, "Photo Add a file");
-    assert_eq!(
-        photo(vec![stored("kept")]).state().selected,
-        Vec::<String>::new()
-    );
+        assert_eq!(harness.state().selected, taken);
+        harness.get_by_role_and_label(Role::Button, "Attachments Add a file");
+    }
 }
 
 #[derive(Default)]
@@ -531,7 +534,7 @@ fn a_field_names_its_drop_zone_command() {
         Vec::new(),
     );
     harness.get_by_role_and_label(Role::Button, "Attachments Browse");
-    let plain = field(&[], &[]);
+    let plain = committed_field(&[], &[]);
     plain.get_by_role_and_label(Role::Button, "Attachments Add files");
 }
 
@@ -732,32 +735,19 @@ fn reordering_held_files_commits() {
 /// is marked added: a success border.
 #[test]
 fn files_not_committed_are_marked_added() {
-    let harness = field(&["report", "extra"], &["report"]);
+    let harness = committed_field(&["report", "extra"], &["report"]);
     let success = rusty_theme::Theme::of_ctx(&harness.ctx)
         .tokens
         .success
         .color();
-    let marked: Vec<egui::Rect> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape
-                && rect.stroke.color == success
-            {
-                Some(rect.rect)
-            } else {
-                None
-            }
-        })
-        .collect();
+    let marked = crate::drawing::rings_in(&harness.output().shapes, success);
     let extra = harness.rect_of(Role::Link, "Download extra.pdf");
     let report = harness.rect_of(Role::Link, "Download report.pdf");
     assert!(
-        marked.iter().any(|row| row.contains_rect(extra)),
+        marked.iter().any(|(row, _)| row.contains_rect(extra)),
         "{marked:?}"
     );
-    assert!(!marked.iter().any(|row| row.contains_rect(report)));
+    assert!(!marked.iter().any(|(row, _)| row.contains_rect(report)));
 }
 
 /// A file upload listing `files`, with the test pictures' loader.
@@ -963,44 +953,6 @@ fn rc_file_upload_3_7_files_show_their_family_glyph() {
     }
 }
 
-/// What a configured file field did: the files it took and those it refused, by reason.
-#[derive(Default)]
-struct Checked {
-    value: Vec<FileFieldItem>,
-    offer: Vec<OfferedFile>,
-    selected: Vec<String>,
-    refused: Vec<(String, RejectionReason)>,
-}
-
-fn checked_field(
-    value: &[&str],
-    configure: impl for<'a> Fn(FileField<'a>) -> FileField<'a> + 'static,
-) -> Harness<'static, Checked> {
-    let mut harness = Harness::new_ui_state(
-        move |ui, state: &mut Checked| {
-            let offer = std::mem::take(&mut state.offer);
-            let response = configure(FileField::new("Attachments", &mut state.value))
-                .offer(offer)
-                .show(ui);
-            state
-                .selected
-                .extend(response.selected.iter().map(|file| file.name.clone()));
-            state.refused.extend(
-                response
-                    .rejected
-                    .iter()
-                    .map(|refusal| (refusal.file.name.clone(), refusal.reason)),
-            );
-        },
-        Checked {
-            value: value.iter().map(|id| stored(id)).collect(),
-            ..Checked::default()
-        },
-    );
-    harness.run();
-    harness
-}
-
 /// RC-FILE-FIELD-1.3: the upload's checks apply, `max_files` counting the held files and the
 /// uploads.
 #[test]
@@ -1008,7 +960,7 @@ fn rc_file_field_1_3_the_limit_counts_held_files_and_uploads() {
     let uploads: &'static [FileUploadItem] = Vec::leak(vec![
         FileUploadItem::new("u", "sending.pdf").mime("application/pdf"),
     ]);
-    let mut harness = checked_field(&["held"], move |field| {
+    let mut harness = field(&["held"], move |field| {
         field
             .allows_multiple(true)
             .max_files(3)
@@ -1035,7 +987,7 @@ fn rc_file_field_1_3_the_limit_counts_held_files_and_uploads() {
 /// an invalid drop zone has a danger border.
 #[test]
 fn rc_file_field_1_4_required_and_validated() {
-    let harness = checked_field(&[], |field| {
+    let harness = field(&[], |field| {
         field.required(true).variant(FileUploadVariant::Dropzone)
     });
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
@@ -1049,7 +1001,7 @@ fn rc_file_field_1_4_required_and_validated() {
             )),
         "the drop zone's border is the danger color"
     );
-    let checked = checked_field(&["a", "b"], |field| {
+    let checked = field(&["a", "b"], |field| {
         field.validate(|files| {
             if files.len() > 1 {
                 vec![rusty_components::Issue::error("Keep one file.")]
@@ -1065,18 +1017,18 @@ fn rc_file_field_1_4_required_and_validated() {
 /// command or removal; a disabled one disables both and dashes the rows.
 #[test]
 fn rc_file_field_1_5_read_only_and_disabled() {
-    let read_only = checked_field(&["report"], |field| field.read_only(true));
+    let read_only = field(&["report"], |field| field.read_only(true));
     read_only.get_by_role_and_label(Role::Link, "Download report.pdf");
     assert!(!read_only.shows(Role::Button, "Attachments Add a file"));
     assert!(!read_only.shows(Role::Button, "Remove report.pdf"));
 
-    let enabled = checked_field(&["report"], |field| field);
-    let disabled = checked_field(&["report"], |field| field.enabled(false));
+    let enabled = field(&["report"], |field| field);
+    let disabled = field(&["report"], |field| field.enabled(false));
     for name in ["Attachments Add a file", "Remove report.pdf"] {
         assert!(disabled.is_disabled(Role::Button, name), "{name}");
     }
-    let row = |harness: &Harness<'_, Checked>| harness.rect_of(Role::ListItem, "report.pdf");
-    let border = |harness: &Harness<'_, Checked>| {
+    let row = |harness: &Harness<'_, FieldState>| harness.rect_of(Role::ListItem, "report.pdf");
+    let border = |harness: &Harness<'_, FieldState>| {
         crate::drawing::frame_over(&harness.output().shapes, row(harness))
             .map_or(0.0, |(_, stroke)| stroke.width)
     };
@@ -1199,14 +1151,6 @@ fn long_list(count: usize) -> Harness<'static, (Vec<FileUploadItem>, usize)> {
     harness
 }
 
-/// The name of the focused button.
-fn focused_button<S>(harness: &Harness<'_, S>) -> Option<String> {
-    harness
-        .query_all_by_role(Role::Button)
-        .find(egui_kittest::Node::is_focused)
-        .and_then(|node| node.accesskit_node().label())
-}
-
 // RC-FILE-UPLOAD-3.11: a list of more than 100 files draws the rows in view alone, as tall as with
 // every row drawn.
 #[test]
@@ -1238,13 +1182,13 @@ fn tab_walks_through_a_long_list() {
         for name in ["Move", "Remove"] {
             harness.press(Key::Tab).run_steps(2);
             let expected = format!("{name} file {index}.pdf");
-            assert_eq!(focused_button(&harness), Some(expected));
+            assert_eq!(focused_label(&harness), Some(expected));
         }
     }
     harness.press(Key::Enter).run_steps(4);
     assert_eq!(harness.state().0.len(), 149);
     assert_eq!(
-        focused_button(&harness).as_deref(),
+        focused_label(&harness).as_deref(),
         Some("Remove file 40.pdf")
     );
 }

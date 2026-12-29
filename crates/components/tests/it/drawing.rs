@@ -302,3 +302,22 @@ pub(crate) fn dash_ends_in<S>(harness: &Harness<'_, S>, color: Color32) -> Vec<P
     }
     ends
 }
+
+/// The parts of the painted `text` drawn on a background, its marks, each with that color.
+pub(crate) fn marks_in<S>(harness: &Harness<'_, S>, text: &str) -> Vec<(String, Color32)> {
+    let mut marks = Vec::new();
+    for clipped in &harness.output().shapes {
+        if let Shape::Text(shape) = &clipped.shape
+            && shape.galley.text() == text
+        {
+            for section in &shape.galley.job.sections {
+                let color = section.format.background;
+                let part = text.get(section.byte_range.start.0..section.byte_range.end.0);
+                if let Some(part) = part.filter(|_| color != Color32::TRANSPARENT) {
+                    marks.push((part.to_owned(), color));
+                }
+            }
+        }
+    }
+    marks
+}

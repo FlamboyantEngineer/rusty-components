@@ -1430,32 +1430,10 @@ fn a_sticky_heading_stays_on_its_tables_layer() {
 }
 
 /// The parts of the painted `text` drawn on a background: its marks.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only text carries marks, and egui adds more"
-)]
 fn marks_in(harness: &Harness<'_>, text: &str) -> Vec<String> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(shape) if shape.galley.job.text == text => Some(
-                shape
-                    .galley
-                    .job
-                    .sections
-                    .iter()
-                    .filter(|section| section.format.background != egui::Color32::TRANSPARENT)
-                    .filter_map(|section| {
-                        text.get(section.byte_range.start.0..section.byte_range.end.0)
-                    })
-                    .map(str::to_owned)
-                    .collect::<Vec<_>>(),
-            ),
-            _ => None,
-        })
-        .unwrap_or_else(|| panic!("{text} is painted"))
+    crate::drawing::assert_painted(harness, text);
+    let marks = crate::drawing::marks_in(harness, text);
+    marks.into_iter().map(|(part, _)| part).collect()
 }
 
 // RC-TEXT-MATCH-2.2: without a query, or without a hit, the text draws plain.

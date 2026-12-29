@@ -8,6 +8,7 @@ use egui_kittest::{
 
 use rusty_components::{CloseReason, Command, CommandEntry, CommandPalette, Input};
 
+use super::drawing::marks_in;
 use super::support::{Drive as _, names_of, primary, wheel_event};
 
 struct Host {
@@ -367,40 +368,6 @@ fn loading_shows_a_spinner_and_reports_the_query() {
     assert!(!harness.shows_label("No results"));
 }
 
-/// The parts of `label`'s painted text drawn on a mark, with the mark's color.
-fn marked(harness: &Harness<'_, Host>, label: &str) -> Vec<(String, egui::Color32)> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Text(text) = &clipped.shape
-                && text.galley.text() == label
-            {
-                Some(text.galley.clone())
-            } else {
-                None
-            }
-        })
-        .flat_map(|galley| {
-            let text = galley.text().to_owned();
-            galley
-                .job
-                .sections
-                .iter()
-                .filter(|section| section.format.background != egui::Color32::TRANSPARENT)
-                .map(|section| {
-                    let range = section.byte_range.start.0..section.byte_range.end.0;
-                    (
-                        text.get(range).unwrap_or_default().to_owned(),
-                        section.format.background,
-                    )
-                })
-                .collect::<Vec<_>>()
-        })
-        .collect()
-}
-
 // RC-COMMAND-PALETTE-2.4: each label marks the typed words with the text match marks.
 #[test]
 fn labels_mark_the_typed_words() {
@@ -410,7 +377,7 @@ fn labels_mark_the_typed_words() {
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     assert_eq!(names_of(&harness, Role::MenuItem), ["Open file"]);
-    let marks = marked(&harness, "Open file");
+    let marks = marks_in(&harness, "Open file");
     let first = marks.iter().find(|(text, _)| text == "fi").map(|m| m.1);
     let second = marks.iter().find(|(text, _)| text == "Op").map(|m| m.1);
     assert_eq!(first, Some(theme.selected()), "{marks:?}");
@@ -419,7 +386,7 @@ fn labels_mark_the_typed_words() {
         "{marks:?}"
     );
     assert_eq!(
-        marked(&harness, "Zoom in"),
+        marks_in(&harness, "Zoom in"),
         Vec::new(),
         "not listed, not marked"
     );
@@ -545,7 +512,7 @@ fn labels_mark_words_that_differ_by_an_accent() {
     harness.event(egui::Event::Text("öpen".to_owned()));
     harness.run();
     assert_eq!(names_of(&harness, Role::MenuItem), ["Open file"]);
-    let marks = marked(&harness, "Open file");
+    let marks = marks_in(&harness, "Open file");
     let texts: Vec<&str> = marks.iter().map(|(text, _)| text.as_str()).collect();
     assert_eq!(texts, ["Open"]);
 }

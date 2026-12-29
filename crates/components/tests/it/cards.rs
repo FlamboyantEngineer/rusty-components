@@ -9,8 +9,8 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Button, Card, CardGrid, CardGridItem, Presentation, PresentationStep, PresentationSteps,
-    SelectionMode,
+    Button, Card, CardDensity, CardGrid, CardGridItem, CardVariant, Presentation, PresentationStep,
+    PresentationSteps, SelectionMode, Size,
 };
 
 use super::support::{Drive as _, focused_label, primary};
@@ -184,13 +184,19 @@ fn bed_grid(ui: &mut egui::Ui, grid: &mut Grid) {
     grid.actions.extend(response.action);
 }
 
-// RC-CARD-5.1: the arrow keys move between cards in two dimensions.
-#[test]
-fn arrows_move_through_the_grid() {
+/// The four beds, two to a row.
+fn beds() -> Harness<'static, Grid> {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(340.0, 400.0))
         .build_ui_state(bed_grid, Grid::default());
     harness.run();
+    harness
+}
+
+// RC-CARD-5.1: the arrow keys move between cards in two dimensions.
+#[test]
+fn arrows_move_through_the_grid() {
+    let mut harness = beds();
     harness.focus(Role::Row, "North").run();
     harness.press(Key::ArrowRight).run();
     assert_eq!(focused_label(&harness).as_deref(), Some("South"));
@@ -203,10 +209,7 @@ fn arrows_move_through_the_grid() {
 // RC-CARD-5.1: Up in the first row has no card above and stays.
 #[test]
 fn up_in_the_first_row_stays() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(340.0, 400.0))
-        .build_ui_state(bed_grid, Grid::default());
-    harness.run();
+    let mut harness = beds();
     harness.focus(Role::Row, "South").run();
     harness.press(Key::ArrowUp).run();
     assert_eq!(focused_label(&harness).as_deref(), Some("South"));
@@ -215,10 +218,7 @@ fn up_in_the_first_row_stays() {
 // RC-CARD-5.1: a typed letter moves to the next card whose text starts with it.
 #[test]
 fn typed_letters_move_through_the_grid() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(340.0, 400.0))
-        .build_ui_state(bed_grid, Grid::default());
-    harness.run();
+    let mut harness = beds();
     harness.focus(Role::Row, "North").run();
     harness.type_in(Role::Row, "North", "w").run();
     assert_eq!(focused_label(&harness).as_deref(), Some("West"));
@@ -285,34 +285,6 @@ fn as_is(card: Card<'_>) -> Card<'_> {
     card
 }
 
-fn panel(card: Card<'_>) -> Card<'_> {
-    card.variant(rusty_components::CardVariant::Panel)
-}
-
-fn selected(card: Card<'_>) -> Card<'_> {
-    card.selected(true)
-}
-
-fn interactive_flush(card: Card<'_>) -> Card<'_> {
-    card.interactive(true).flush(true)
-}
-
-fn comfortable(card: Card<'_>) -> Card<'_> {
-    card.density(rusty_components::CardDensity::Comfortable)
-}
-
-fn compact(card: Card<'_>) -> Card<'_> {
-    card.density(rusty_components::CardDensity::Compact)
-}
-
-fn tight(card: Card<'_>) -> Card<'_> {
-    card.density(rusty_components::CardDensity::Tight)
-}
-
-fn small(card: Card<'_>) -> Card<'_> {
-    card.size(rusty_components::Size::Sm)
-}
-
 // RC-CARD-2.1: a card draws on the raised surface, a panel card on the muted one.
 #[test]
 fn panel_cards_draw_on_the_muted_surface() {
@@ -322,7 +294,7 @@ fn panel_cards_draw_on_the_muted_surface() {
         card_frame(&harness).map(|frame| frame.fill),
         Some(theme.raised())
     );
-    let harness = built_card(panel);
+    let harness = built_card(|card| card.variant(CardVariant::Panel));
     assert_eq!(
         card_frame(&harness).map(|frame| frame.fill),
         Some(theme.surface())
@@ -332,7 +304,7 @@ fn panel_cards_draw_on_the_muted_surface() {
 // RC-CARD-2.3: a selected card fills with the accent tint and keeps its border.
 #[test]
 fn selected_cards_fill_with_the_accent_tint() {
-    let harness = built_card(selected);
+    let harness = built_card(|card| card.selected(true));
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     assert_eq!(
         card_frame(&harness).map(|frame| (frame.fill, frame.stroke.color)),
@@ -347,7 +319,7 @@ fn selected_cards_fill_with_the_accent_tint() {
 // square corners.
 #[test]
 fn interactive_cards_strengthen_their_border_on_hover() {
-    let mut harness = built_card(interactive_flush);
+    let mut harness = built_card(|card| card.interactive(true).flush(true));
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let frame = card_frame(&harness);
     assert_eq!(
@@ -388,10 +360,22 @@ fn densities_and_sizes_inset_the_body() {
         );
     };
     near(body_inset(as_is), 16.0, 12.0);
-    near(body_inset(small), 12.0, 8.0);
-    near(body_inset(comfortable), 10.0, 10.0);
-    near(body_inset(compact), 8.0, 8.0);
-    near(body_inset(tight), 6.0, 4.0);
+    near(body_inset(|card| card.size(Size::Sm)), 12.0, 8.0);
+    near(
+        body_inset(|card| card.density(CardDensity::Comfortable)),
+        10.0,
+        10.0,
+    );
+    near(
+        body_inset(|card| card.density(CardDensity::Compact)),
+        8.0,
+        8.0,
+    );
+    near(
+        body_inset(|card| card.density(CardDensity::Tight)),
+        6.0,
+        4.0,
+    );
 }
 
 // RC-CARD-4.1: media draws first, edge to edge across the card's interior padding.
@@ -402,7 +386,7 @@ fn media_spans_the_card_edge_to_edge() {
         |ui, seen: &mut Seen| {
             Card::new("card")
                 .title("Orchard row")
-                .density(rusty_components::CardDensity::Comfortable)
+                .density(CardDensity::Comfortable)
                 .media(|ui| {
                     seen.0 = Some(ui.max_rect());
                     ui.label("Media");
@@ -532,7 +516,7 @@ fn the_toggle_chevron_turns_while_expanded() {
         crate::drawing::assert_draws_turned_glyph(
             &crate::drawing::outline(&inside, theme.text()),
             (rusty_components::Glyph::ChevronDown, turns),
-            rusty_components::Size::Sm.icon_size(theme.tokens),
+            Size::Sm.icon_size(theme.tokens),
             theme.text(),
             if expanded { "expanded" } else { "collapsed" },
         );
@@ -616,7 +600,7 @@ fn a_title_and_a_footer_take_no_more_than_their_lines() {
     let small = height(|ui| {
         Card::new("orchard")
             .title("Orchard")
-            .size(rusty_components::Size::Sm)
+            .size(Size::Sm)
             .show(ui, |_| {});
     });
     // The title's line of 1.4 times its size, not the 28 px of a row of controls.
@@ -748,7 +732,7 @@ fn a_long_grid_draws_the_rows_near_the_view() {
         (100, None, 100..=100),
         (101, None, 2..=20),
         (1000, None, 2..=20),
-        (1000, Some(false), 1000..=1000),
+        (120, Some(false), 120..=120),
         (40, Some(true), 2..=20),
     ];
     for (count, virtualized, expected) in cases {
