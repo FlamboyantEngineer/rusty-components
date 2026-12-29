@@ -2,7 +2,7 @@
 //! times, driven through their accessibility tree.
 
 use crate::drawing::{
-    assert_draws_glyph, assert_painted, circles, outline, painted_text, segments, texts,
+    assert_draws_glyph, assert_painted, circles, outline, painted_text, segments,
 };
 use egui::Role;
 use egui_kittest::{Harness, kittest::Queryable as _};
@@ -419,6 +419,21 @@ fn a_time_zone_reads_each_half_of_the_year() {
         .expect("the row reads its time");
 }
 
+/// The import's steps as `build` sets them up.
+fn steps(build: fn(Steps) -> Steps) -> Harness<'static> {
+    let mut harness = Harness::new_ui(move |ui| {
+        let _ = build(Steps::new(import_steps())).show(ui);
+    });
+    harness.run();
+    harness
+}
+
+/// The texts the frame painted.
+fn words(harness: &Harness<'_>) -> Vec<String> {
+    let texts = super::drawing::painted_texts(harness);
+    texts.into_iter().map(|text| text.text).collect()
+}
+
 /// The steps' list items, in reading order, with their places.
 fn step_items(harness: &Harness<'_>) -> Vec<(String, egui::Rect)> {
     harness
@@ -438,13 +453,7 @@ fn step_items(harness: &Harness<'_>) -> Vec<(String, egui::Rect)> {
 // show only the current step's label.
 #[test]
 fn steps_lay_out_in_order() {
-    let mut harness = Harness::new_ui(|ui| {
-        let _ = Steps::new(import_steps())
-            .current("prepare")
-            .name("Import")
-            .show(ui);
-    });
-    harness.run();
+    let harness = steps(|steps| steps.current("prepare").name("Import"));
     harness.get_by_role_and_label(Role::List, "Import");
     let across = step_items(&harness);
     assert_eq!(across.len(), 4);
@@ -454,29 +463,13 @@ fn steps_lay_out_in_order() {
             .all(|pair| pair[1].1.left() > pair[0].1.left()),
         "{across:?}"
     );
-    let mut harness = Harness::new_ui(|ui| {
-        let _ = Steps::new(import_steps())
-            .current("prepare")
-            .vertical(true)
-            .show(ui);
-    });
-    harness.run();
-    let down = step_items(&harness);
+    let down = step_items(&steps(|steps| steps.current("prepare").vertical(true)));
     assert!(
         down.windows(2)
             .all(|pair| pair[1].1.top() >= pair[0].1.bottom() - 0.5),
         "{down:?}"
     );
-    let mut harness = Harness::new_ui(|ui| {
-        let _ = Steps::new(import_steps())
-            .current("prepare")
-            .compact(true)
-            .show(ui);
-    });
-    harness.run();
-    let words: Vec<String> = texts(&harness.output().shapes)
-        .map(|text| text.galley.text().to_owned())
-        .collect();
+    let words = words(&steps(|steps| steps.current("prepare").compact(true)));
     assert!(words.iter().any(|word| word == "Prepare"), "{words:?}");
     assert!(
         !words
@@ -489,10 +482,7 @@ fn steps_lay_out_in_order() {
 // RC-STEPS-1.4: the current step is the current step to assistive technology, and only it.
 #[test]
 fn the_current_step_is_marked() {
-    let mut harness = Harness::new_ui(|ui| {
-        let _ = Steps::new(import_steps()).current("review").show(ui);
-    });
-    harness.run();
+    let harness = steps(|steps| steps.current("review"));
     let current: Vec<String> = harness
         .query_all_by_role(Role::ListItem)
         .filter(|item| {
@@ -1105,17 +1095,11 @@ fn grouped_avatars_overlap_by_their_size() {
 // the current step's text beside its marker.
 #[test]
 fn compact_steps_say_where_they_are() {
-    let words = |build: fn(Steps) -> Steps| {
-        let mut harness = Harness::new_ui(move |ui| {
-            let _ = build(Steps::new(import_steps()).compact(true)).show(ui);
-        });
-        harness.run();
-        let texts = super::drawing::painted_texts(&harness);
-        texts.into_iter().map(|text| text.text).collect::<Vec<_>>()
-    };
-    let done = words(|steps| steps.complete(true));
+    let done = words(&steps(|steps| steps.compact(true).complete(true)));
     assert!(done.contains(&"Completed".to_owned()), "{done:?}");
-    let down = words(|steps| steps.current("prepare").vertical(true));
+    let down = words(&steps(|steps| {
+        steps.compact(true).current("prepare").vertical(true)
+    }));
     for text in ["Prepare", "Match the columns"] {
         assert!(down.contains(&text.to_owned()), "{down:?}");
     }

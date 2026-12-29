@@ -368,7 +368,8 @@ fn a_view_that_is_not_allowed_draws_the_default() {
 
 #[test]
 fn event_menus_offer_edit_only_while_the_event_may_change() {
-    // RC-CALENDAR-VIEW-5.1
+    // RC-CALENDAR-VIEW-5.1, RC-CALENDAR-VIEW-5.2: Edit reports the choice and opens no editor of the
+    // calendar's own.
     let mut harness = calendar(book(CalendarViewKind::Week));
     harness.run();
     harness
@@ -384,6 +385,8 @@ fn event_menus_offer_edit_only_while_the_event_may_change() {
             action: "edit".to_owned()
         }]
     );
+    assert_eq!(harness.query_all_by_role(Role::TextInput).count(), 0);
+    assert!(harness.query_by_role(Role::Dialog).is_none());
     harness.focus(Role::Button, "Holiday, March 11").run();
     // The Context Menu key opens it as Shift+F10 does.
     harness.press(Key::Menu).run();
@@ -692,22 +695,6 @@ fn day_notes_draw_in_their_cells() {
         notes.iter().all(|note| cell.contains(*note)),
         "{notes:?} {cell:?}"
     );
-}
-
-// RC-CALENDAR-VIEW-5.2: Edit reports the choice and opens no editor of the calendar's own.
-#[test]
-fn edit_opens_no_editor() {
-    let mut harness = calendar(book(CalendarViewKind::Week));
-    harness.run();
-    harness
-        .focus(Role::Button, "Review, 10:00 – 11:00 AM")
-        .run();
-    harness.press_with(Modifiers::SHIFT, Key::F10).run();
-    harness.click_label("Edit").run();
-    harness.run();
-    assert_eq!(harness.state().menu.len(), 1);
-    assert_eq!(harness.query_all_by_role(Role::TextInput).count(), 0);
-    assert!(harness.query_by_role(Role::Dialog).is_none());
 }
 
 // RC-FOCUS-3.3: an event let go while the calendar is not drawn is drawn on its own days again.
