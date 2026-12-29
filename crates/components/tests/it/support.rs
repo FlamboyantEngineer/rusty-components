@@ -15,7 +15,7 @@ use egui_kittest::{
     Harness, HarnessBuilder,
     kittest::{NodeT as _, Queryable as _},
 };
-use rusty_components::{Button, Date, PickerOption, Validation, ValidationStatus, Validity};
+use rusty_components::{Date, PickerOption, Validation, ValidationStatus, Validity};
 
 /// Acts on the one widget a role and a name (or a name alone) find and returns the harness, so
 /// that a test says how many frames follow; and reads what that widget shows.
@@ -209,9 +209,10 @@ pub(super) fn zoomed_scene<S: 'static>(
 }
 
 /// The buttons "First" and "Second", which choose the one of two records `shown`.
+#[cfg(feature = "code")]
 pub(super) fn record_buttons(ui: &mut Ui, shown: &mut usize) {
     for (index, name) in ["First", "Second"].into_iter().enumerate() {
-        if ui.add(Button::new(name)).clicked() {
+        if ui.add(rusty_components::Button::new(name)).clicked() {
             *shown = index;
         }
     }
