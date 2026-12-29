@@ -1,19 +1,21 @@
 //! What the behaviour tests share: acting on a widget by its role and name and reading it back, as
 //! a reader does, and the input events and helpers more than one file needs.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use egui::{
-    ColorImage, Context, Event, Key, Modifiers, PointerButton, Pos2, Rect, Ui, Vec2,
+    Color32, ColorImage, Context, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, Rect,
+    Ui, Vec2,
     accesskit::{Role, Toggled},
+    emath::TSTransform,
     load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint},
     pos2, vec2,
 };
 use egui_kittest::{
-    Harness,
+    Harness, HarnessBuilder,
     kittest::{NodeT as _, Queryable as _},
 };
-use rusty_components::{Date, PickerOption, Validation, ValidationStatus, Validity};
+use rusty_components::{Button, Date, PickerOption, Validation, ValidationStatus, Validity};
 
 /// Acts on the one widget a role and a name (or a name alone) find and returns the harness, so
 /// that a test says how many frames follow; and reads what that widget shows.
@@ -184,6 +186,37 @@ pub(super) fn page_of<'a, S>(state: S, page: impl FnMut(&mut Ui, &mut S) + 'a) -
     Harness::new_ui_state(page, state)
 }
 
+/// A window of 900 by 700 built by `builder` whose page is a zoomed layer: `draw` at most `inner`
+/// large, where `to_screen` puts it.
+pub(super) fn zoomed_scene<S: 'static>(
+    builder: HarnessBuilder<S>,
+    (to_screen, inner): (TSTransform, Vec2),
+    state: S,
+    mut draw: impl FnMut(&mut Ui, &mut S) + 'static,
+) -> Harness<'static, S> {
+    let page = move |ui: &mut Ui, state: &mut S| {
+        let mut shown = to_screen.inverse() * ui.max_rect();
+        egui::Scene::new()
+            .zoom_range(0.1..=4.0)
+            .sense(egui::Sense::hover())
+            .max_inner_size(inner)
+            .show(ui, &mut shown, |ui| draw(ui, state));
+    };
+    let builder = builder.with_size(vec2(900.0, 700.0));
+    let mut harness = builder.build_ui_state(page, state);
+    harness.run_steps(10);
+    harness
+}
+
+/// The buttons "First" and "Second", which choose the one of two records `shown`.
+pub(super) fn record_buttons(ui: &mut Ui, shown: &mut usize) {
+    for (index, name) in ["First", "Second"].into_iter().enumerate() {
+        if ui.add(Button::new(name)).clicked() {
+            *shown = index;
+        }
+    }
+}
+
 /// `button` going down or up at `pos`, no modifier held.
 pub(super) fn button_event(pos: Pos2, button: PointerButton, pressed: bool) -> Event {
     Event::PointerButton {
@@ -201,12 +234,17 @@ pub(super) fn primary(pos: Pos2, pressed: bool) -> Event {
 
 /// A wheel turned by `delta` points.
 pub(super) fn wheel_event(delta: Vec2) -> Event {
+    wheel_turn(MouseWheelUnit::Point, delta, Modifiers::NONE)
+}
+
+/// A wheel turned by `delta` of `unit` with `modifiers` held.
+pub(super) fn wheel_turn(unit: MouseWheelUnit, delta: Vec2, modifiers: Modifiers) -> Event {
     Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
+        unit,
         delta,
         phase: egui::TouchPhase::Move,
         source: egui::MouseWheelSource::Wheel,
-        modifiers: Modifiers::NONE,
+        modifiers,
     }
 }
 
@@ -228,7 +266,7 @@ pub(super) fn press_at<S>(harness: &mut Harness<'_, S>, at: Pos2, pressed: bool)
 
 /// Presses the primary button at `from` and moves to `to` in `steps` equal moves, showing the
 /// frames after each event and leaving the button down.
-pub(super) fn drag_to<S>(harness: &mut Harness<'_, S>, from: Pos2, to: Pos2, steps: u8) {
+pub(super) fn carry<S>(harness: &mut Harness<'_, S>, from: Pos2, to: Pos2, steps: u8) {
     send(harness, Event::PointerMoved(from));
     press_at(harness, from, true);
     for step in 1..=steps {
@@ -239,7 +277,7 @@ pub(super) fn drag_to<S>(harness: &mut Harness<'_, S>, from: Pos2, to: Pos2, ste
 
 /// Drags with the primary button in `steps` equal moves, showing the frames after each event.
 pub(super) fn drag<S>(harness: &mut Harness<'_, S>, from: Pos2, to: Pos2, steps: u8) {
-    drag_to(harness, from, to, steps);
+    carry(harness, from, to, steps);
     press_at(harness, to, false);
 }
 
@@ -253,13 +291,9 @@ pub(super) fn press_settled<S>(harness: &mut Harness<'_, S>, modifiers: Modifier
 /// Those of the rows `names` that show, from the top down.
 #[cfg(feature = "data-views")]
 pub(super) fn rows_down<S>(harness: &Harness<'_, S>, names: &[&str]) -> Vec<String> {
-    let mut found: Vec<(f32, String)> = names
-        .iter()
-        .filter(|name| harness.shows(Role::Row, name))
-        .map(|name| (harness.rect_of(Role::Row, name).top(), (*name).to_owned()))
-        .collect();
-    found.sort_by(|a, b| a.0.total_cmp(&b.0));
-    found.into_iter().map(|(_, name)| name).collect()
+    let mut found = names_down(harness, Role::Row);
+    found.retain(|name| names.contains(&name.as_str()));
+    found
 }
 
 /// Clicks the secondary button at `at`.
@@ -324,6 +358,14 @@ pub(super) fn names_of<S>(harness: &Harness<'_, S>, role: Role) -> Vec<String> {
         .collect()
 }
 
+/// The names of the widgets of `role` from top to bottom.
+pub(super) fn names_down<S>(harness: &Harness<'_, S>, role: Role) -> Vec<String> {
+    let mut nodes: Vec<_> = harness.query_all_by_role(role).collect();
+    nodes.sort_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y));
+    let names = nodes.iter().map(|node| node.accesskit_node().label());
+    names.map(Option::unwrap_or_default).collect()
+}
+
 /// The texts the last frame copied.
 #[cfg(any(feature = "code", feature = "conversation", feature = "pdf"))]
 pub(super) fn copied_texts<S>(harness: &Harness<'_, S>) -> Vec<String> {
@@ -339,25 +381,38 @@ pub(super) fn copied_texts<S>(harness: &Harness<'_, S>) -> Vec<String> {
         .collect()
 }
 
-/// Serves `test://<w>x<h>` as a picture of that size; anything else under `test://` fails.
-pub(super) struct TestImages;
+/// Answers what `serve` says for an address, and keeps the addresses it was asked for.
+pub(super) struct Pictures {
+    serve: fn(&str) -> ImageLoadResult,
+    asked: Mutex<Vec<String>>,
+}
 
-impl ImageLoader for TestImages {
+impl Pictures {
+    pub(super) const ID: &'static str = "test-pictures";
+
+    pub(super) fn new(serve: fn(&str) -> ImageLoadResult) -> Arc<Self> {
+        let asked = Mutex::default();
+        Arc::new(Self { serve, asked })
+    }
+
+    /// The addresses asked for so far, in order and with repeats.
+    pub(super) fn asked(&self) -> Vec<String> {
+        let asked = self.asked.lock();
+        asked.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+}
+
+impl ImageLoader for Pictures {
     fn id(&self) -> &'static str {
-        "test-images"
+        Self::ID
     }
 
     fn load(&self, _ctx: &Context, uri: &str, _size_hint: SizeHint) -> ImageLoadResult {
-        let Some(size) = uri.strip_prefix("test://") else {
-            return Err(LoadError::NotSupported);
-        };
-        let mut sides = size.split('x').map(str::parse::<usize>);
-        match (sides.next(), sides.next()) {
-            (Some(Ok(w)), Some(Ok(h))) => Ok(ImagePoll::Ready {
-                image: Arc::new(ColorImage::filled([w, h], egui::Color32::BLUE)),
-            }),
-            _ => Err(LoadError::Loading("missing".to_owned())),
-        }
+        let asked = self.asked.lock();
+        asked
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(uri.to_owned());
+        (self.serve)(uri)
     }
 
     fn forget(&self, _uri: &str) {}
@@ -366,6 +421,24 @@ impl ImageLoader for TestImages {
 
     fn byte_size(&self) -> usize {
         0
+    }
+}
+
+/// A picture of one color.
+pub(super) fn filled(size: [usize; 2], color: Color32) -> ImagePoll {
+    let image = Arc::new(ColorImage::filled(size, color));
+    ImagePoll::Ready { image }
+}
+
+/// Serves `test://<w>x<h>` as a picture of that size; anything else under `test://` fails.
+pub(super) fn test_images(uri: &str) -> ImageLoadResult {
+    let Some(size) = uri.strip_prefix("test://") else {
+        return Err(LoadError::NotSupported);
+    };
+    let mut sides = size.split('x').map(str::parse::<usize>);
+    match (sides.next(), sides.next()) {
+        (Some(Ok(w)), Some(Ok(h))) => Ok(filled([w, h], Color32::BLUE)),
+        _ => Err(LoadError::Loading("missing".to_owned())),
     }
 }
 

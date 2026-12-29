@@ -449,8 +449,9 @@ fn rc_state_machine_view_4_4_marks_the_selected_and_the_outgoing_labels() {
     assert_eq!(label(Some("draft"), None), [(false, true)]);
 }
 
-// RC-STATE-MACHINE-VIEW-5.4: the Context Menu key asks for the menu of what has focus, as
-// Shift+F10 does.
+// RC-STATE-MACHINE-VIEW-5.4, 6.4: the Context Menu key asks for the menu of what has focus (a
+// state, a transition, the note of an empty sequence), as Shift+F10 does, and reports nothing
+// besides.
 #[test]
 fn rc_state_machine_view_5_4_the_context_menu_key_asks_for_the_menu() {
     for (modifiers, key) in [(Modifiers::SHIFT, Key::F10), (Modifiers::NONE, Key::Menu)] {
@@ -464,7 +465,11 @@ fn rc_state_machine_view_5_4_the_context_menu_key_asks_for_the_menu() {
             take_log(&mut harness);
             harness.press_with(modifiers, key).run();
             let log = take_log(&mut harness);
-            assert!(log.contains(&logged.to_owned()), "{key:?} {name}: {log:?}");
+            if key == Key::Menu {
+                assert_eq!(log, [logged], "nothing else");
+            } else {
+                assert!(log.contains(&logged.to_owned()), "{key:?} {name}: {log:?}");
+            }
         }
         let mut empty = owner();
         empty.states.clear();
@@ -474,29 +479,6 @@ fn rc_state_machine_view_5_4_the_context_menu_key_asks_for_the_menu() {
         harness.press_with(modifiers, key).run();
         assert_eq!(take_log(&mut harness), ["menu background true"], "{key:?}");
     }
-}
-
-// RC-STATE-MACHINE-VIEW-5.4, 6.4: the Context Menu key asks for the menu as Shift+F10 does, on a
-// state, on a transition and on the note of an empty sequence, and reports nothing besides.
-#[test]
-fn rc_state_machine_view_5_4_the_context_menu_key_asks_for_nothing_else() {
-    let mut harness = sequence(owner());
-    harness.run();
-    for (label, asked) in [
-        ("Review", "menu review true"),
-        ("rework", "menu transition rework true"),
-    ] {
-        harness.focus(Role::Button, label).run();
-        harness.press(Key::Menu).run();
-        assert_eq!(take_log(&mut harness), [asked]);
-    }
-    let mut start = owner();
-    start.states.clear();
-    let mut harness = sequence(start);
-    harness.run();
-    harness.focus(Role::Note, "Flow states").run();
-    harness.press(Key::Menu).run();
-    assert_eq!(take_log(&mut harness), ["menu background true"]);
 }
 
 // RC-STATE-MACHINE-VIEW-6.1: a pass asks for each state's adornment once, not to measure the

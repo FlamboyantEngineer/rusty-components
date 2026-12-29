@@ -17,7 +17,9 @@ use rusty_components::{
 };
 
 use super::menus::{PASSES, click, focus, press, settle, sized};
-use super::support::{Drive as _, calendar_button, focused_label, page_of, wheel_event};
+use super::support::{
+    Drive as _, calendar_button, focused_label, page_of, wheel_event, zoomed_scene,
+};
 
 fn harness<S>(state: S, app: impl FnMut(&mut egui::Ui, &mut S) + 'static) -> Harness<'static, S> {
     sized(vec2(900.0, 700.0), state, app)
@@ -1585,24 +1587,10 @@ fn zoomed() -> egui::emath::TSTransform {
 /// `draw` in a layer at 150%, moved by 150 and 75 points.
 fn scene<S: 'static>(
     state: S,
-    mut draw: impl FnMut(&mut egui::Ui, &mut S) + 'static,
+    draw: impl FnMut(&mut egui::Ui, &mut S) + 'static,
 ) -> Harness<'static, S> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 700.0))
-        .with_accessibility_check(false)
-        .build_ui_state(
-            move |ui, state: &mut S| {
-                let mut rect = zoomed().inverse() * ui.max_rect();
-                egui::Scene::new()
-                    .zoom_range(0.1..=4.0)
-                    .sense(egui::Sense::hover())
-                    .max_inner_size(vec2(480.0, 380.0))
-                    .show(ui, &mut rect, |ui| draw(ui, state));
-            },
-            state,
-        );
-    harness.run_steps(PASSES);
-    harness
+    let builder = Harness::builder().with_accessibility_check(false);
+    zoomed_scene(builder, (zoomed(), vec2(480.0, 380.0)), state, draw)
 }
 
 /// The panels open over the page, on the screen.

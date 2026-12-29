@@ -4,14 +4,16 @@
 use egui::{Event, ImeEvent, Key, Modifiers, accesskit::Role};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    Button, CodeEditor, Combobox, Command, CommandEntry, CommandPalette, DateTimeField, Decimal,
+    CodeEditor, Combobox, Command, CommandEntry, CommandPalette, DateTimeField, Decimal,
     ExpressionField, InlineEdit, InlineTextField, InputGroup, MaskedTextField, NumberField,
     PickerOption, SearchField, SelectField, TagsInput, TextField, Textarea,
 };
 #[cfg(feature = "rich-text")]
 use rusty_components::{RichTextDocument, RichTextEditor};
 
-use super::support::{Drive as _, calendar_button, key_event, key_up, page_of, preedit};
+use super::support::{
+    Drive as _, calendar_button, key_event, key_up, page_of, preedit, record_buttons,
+};
 
 /// What two fields of one kind hold and reported.
 #[derive(Default)]
@@ -373,11 +375,7 @@ fn records(form: impl Fn(&mut egui::Ui, &mut Records) + 'static) -> Harness<'sta
             ..Records::default()
         },
         move |ui, state| {
-            for (index, name) in ["First", "Second"].into_iter().enumerate() {
-                if ui.add(Button::new(name)).clicked() {
-                    state.shown = index;
-                }
-            }
+            record_buttons(ui, &mut state.shown);
             form(ui, state);
         },
     );
@@ -468,7 +466,7 @@ struct Pages {
 }
 
 #[cfg(feature = "rich-text")]
-fn document(text: &str) -> RichTextDocument {
+pub(super) fn document(text: &str) -> RichTextDocument {
     let read = RichTextDocument::from_json(serde_json::json!({
         "type": "doc",
         "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": text }] }],
@@ -497,11 +495,7 @@ fn start(form: impl Fn(&mut egui::Ui, &mut Pages) + 'static) -> Harness<'static,
             commits: Vec::new(),
         },
         move |ui, state| {
-            for (index, name) in ["First", "Second"].into_iter().enumerate() {
-                if ui.add(Button::new(name)).clicked() {
-                    state.shown = index;
-                }
-            }
+            record_buttons(ui, &mut state.shown);
             form(ui, state);
         },
     );

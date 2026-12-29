@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use egui::{
     Context, Role,
-    load::{ImageLoadResult, ImageLoader, LoadError, SizeHint},
+    load::{ImageLoadResult, LoadError},
 };
 use egui_kittest::{
     Harness,
@@ -18,12 +18,12 @@ use rusty_components::{
 };
 
 use super::drawing::{rects, texts};
-use super::support::{Drive as _, DroppedPath, TestImages, window, window_of};
+use super::support::{Drive as _, DroppedPath, Pictures, test_images, window, window_of};
 
 fn install(ctx: &Context) {
     let id = egui::Id::unique("comment-image-test-loader");
     if ctx.data(|d| d.get_temp::<bool>(id)).is_none() {
-        ctx.add_image_loader(Arc::new(TestImages));
+        ctx.add_image_loader(Pictures::new(test_images));
         ctx.data_mut(|d| d.insert_temp(id, true));
     }
 }
@@ -388,26 +388,10 @@ fn rc_comment_composer_3_5_unresolved_sources_show_their_alt_text() {
 }
 
 /// Serves `https://pictures.example/<w>x<h>` as a picture of that size, as a web host would.
-struct WebPictures;
-
-impl ImageLoader for WebPictures {
-    fn id(&self) -> &'static str {
-        "comment-image-test-web-pictures"
-    }
-
-    fn load(&self, ctx: &Context, uri: &str, size_hint: SizeHint) -> ImageLoadResult {
-        match uri.strip_prefix("https://pictures.example/") {
-            Some(size) => TestImages.load(ctx, &format!("test://{size}"), size_hint),
-            None => Err(LoadError::NotSupported),
-        }
-    }
-
-    fn forget(&self, _uri: &str) {}
-
-    fn forget_all(&self) {}
-
-    fn byte_size(&self) -> usize {
-        0
+fn web_pictures(uri: &str) -> ImageLoadResult {
+    match uri.strip_prefix("https://pictures.example/") {
+        Some(size) => test_images(&format!("test://{size}")),
+        None => Err(LoadError::NotSupported),
     }
 }
 
@@ -419,7 +403,7 @@ fn markup_harness(
     let mut harness = window(egui::vec2(600.0, 400.0), move |ui| {
         let id = egui::Id::unique("comment-image-web-pictures");
         if ui.ctx().data(|d| d.get_temp::<bool>(id)).is_none() {
-            ui.ctx().add_image_loader(Arc::new(WebPictures));
+            ui.ctx().add_image_loader(Pictures::new(web_pictures));
             ui.ctx().data_mut(|d| d.insert_temp(id, true));
         }
         ui.add(

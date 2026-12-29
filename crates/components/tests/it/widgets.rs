@@ -1062,12 +1062,9 @@ fn choice_groups_lay_out_and_size_their_choices() {
     }
 }
 
-// RC-CHOICE-1.2: a radio on its own draws the group's ring, thickening to its dot as it is picked.
-#[test]
-fn a_radio_alone_thickens_its_ring() {
-    let mut harness = page_of(0, |ui, fruit: &mut u32| {
-        ui.add(rusty_components::Radio::new(fruit, 1, "Apple"));
-    });
+/// Picks the medium radio "Apple": the radii of its ring's inside while it thickens over the fast
+/// duration, the whole mark's radius and the one at rest, a dot of 30% of the size.
+fn ring_radii<S>(harness: &mut Harness<'_, S>) -> (Vec<f32>, f32, f32) {
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let side = rusty_components::Size::Md.mark_size(theme.tokens);
     harness
@@ -1077,11 +1074,20 @@ fn a_radio_alone_thickens_its_ring() {
     let mut inner = Vec::new();
     for _ in 0..30 {
         harness.step();
-        let dots = circles_in(&harness, theme.on_fill());
+        let dots = circles_in(harness, theme.on_fill());
         inner.extend(dots.into_iter().map(|(_, radius)| radius));
     }
+    (inner, side / 2.0, side / 2.0 - (side * 0.3).floor())
+}
+
+// RC-CHOICE-1.2: a radio on its own draws the group's ring, thickening to its dot as it is picked.
+#[test]
+fn a_radio_alone_thickens_its_ring() {
+    let mut harness = page_of(0, |ui, fruit: &mut u32| {
+        ui.add(rusty_components::Radio::new(fruit, 1, "Apple"));
+    });
+    let (inner, _, rest) = ring_radii(&mut harness);
     assert_eq!(*harness.state(), 1);
-    let rest = side / 2.0 - (side * 0.3).floor();
     assert!(
         inner.iter().any(|radius| *radius > rest + 0.5)
             && inner
@@ -1096,23 +1102,8 @@ fn a_radio_alone_thickens_its_ring() {
 fn a_picked_ring_thickens() {
     use rusty_components::{ChoiceOrientation, Size};
     let mut harness = fruit_group(ChoiceOrientation::Vertical, Size::Md);
-    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
-    let side = Size::Md.mark_size(theme.tokens);
-    harness
-        .ctx
-        .all_styles_mut(|style| style.animation_time = theme.tokens.duration_fast);
-    harness.click(Role::RadioButton, "Apple");
-    let mut inner = Vec::new();
-    for _ in 0..30 {
-        harness.step();
-        inner.extend(
-            circles_in(&harness, theme.on_fill())
-                .into_iter()
-                .map(|(_, radius)| radius),
-        );
-    }
+    let (inner, whole, rest) = ring_radii(&mut harness);
     assert_eq!(*harness.state(), Some(0));
-    let rest = side / 2.0 - (side * 0.3).floor();
     assert!(
         inner
             .last()
@@ -1122,7 +1113,7 @@ fn a_picked_ring_thickens() {
     assert!(
         inner
             .iter()
-            .any(|radius| *radius < side / 2.0 - 1.0 - 0.01 && *radius > rest + 0.01),
+            .any(|radius| *radius < whole - 1.0 - 0.01 && *radius > rest + 0.01),
         "passes between: {inner:?}"
     );
 }
@@ -1171,19 +1162,29 @@ fn track_shapes<S>(harness: &Harness<'_, S>, track: egui::Rect) -> Vec<egui::epa
         .collect()
 }
 
-// RC-SWITCH-1.2: a disabled track is one see-through shape, so its edge is no darker than its fill.
+// RC-SWITCH-1.2, RC-CHECKBOX-1.5: a disabled track, and a disabled box that is ticked, is one
+// see-through shape, so its edge is no darker than its fill.
 #[test]
-fn a_disabled_switch_has_no_darker_edge() {
-    let mut harness = Harness::new_ui(|ui| {
-        ui.add_enabled(false, Switch::new(&mut true, "Alerts"));
-    });
-    harness.run();
-    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
-    let row = harness.get_by_role_and_label(Role::Switch, "Alerts").rect();
-    let shapes = track_shapes(&harness, row.shrink2(egui::vec2(0.0, 2.0)));
-    assert_eq!(shapes.len(), 1, "no edge over the fill: {shapes:?}");
-    assert_eq!(shapes[0].stroke.color, shapes[0].fill);
-    assert!(shapes[0].fill.a() < theme.accent().a(), "{shapes:?}");
+fn a_disabled_mark_has_no_darker_edge() {
+    type Draw = fn(&mut egui::Ui);
+    let marks: [(Role, Draw); 2] = [
+        (Role::Switch, |ui| {
+            ui.add_enabled(false, Switch::new(&mut true, "Alerts"));
+        }),
+        (Role::CheckBox, |ui| {
+            ui.add_enabled(false, Checkbox::new(&mut true, "Alerts"));
+        }),
+    ];
+    for (role, draw) in marks {
+        let mut harness = Harness::new_ui(draw);
+        harness.run();
+        let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+        let row = harness.rect_of(role, "Alerts");
+        let shapes = track_shapes(&harness, row.shrink2(egui::vec2(0.0, 2.0)));
+        assert_eq!(shapes.len(), 1, "no edge over the fill: {shapes:?}");
+        assert_eq!(shapes[0].stroke.color, shapes[0].fill, "{role:?}");
+        assert!(shapes[0].fill.a() < theme.accent().a(), "{shapes:?}");
+    }
 }
 
 /// The lines painted in `color`: the points of each.
@@ -1245,24 +1246,6 @@ fn a_read_only_switch_dashes_along_its_pill() {
             );
         }
     }
-}
-
-// RC-CHECKBOX-1.5: a disabled box that is ticked is one see-through shape, so its edge is no darker
-// than its fill.
-#[test]
-fn a_disabled_checkbox_has_no_darker_edge() {
-    let mut harness = Harness::new_ui(|ui| {
-        ui.add_enabled(false, Checkbox::new(&mut true, "Alerts"));
-    });
-    harness.run();
-    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
-    let row = harness
-        .get_by_role_and_label(Role::CheckBox, "Alerts")
-        .rect();
-    let shapes = track_shapes(&harness, row.shrink2(egui::vec2(0.0, 2.0)));
-    assert_eq!(shapes.len(), 1, "no edge over the fill: {shapes:?}");
-    assert_eq!(shapes[0].stroke.color, shapes[0].fill);
-    assert!(shapes[0].fill.a() < theme.accent().a(), "{shapes:?}");
 }
 
 // RC-CHECKBOX-1.6: a read-only box is edged in dashes that follow its corners, with a gap between

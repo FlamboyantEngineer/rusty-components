@@ -358,17 +358,24 @@ fn carousel_steps() {
     assert_eq!(carousel_step(0, false, 2, 5, 2, true), 3);
 }
 
+/// A carousel named "Pictures" of `slides` labels.
+fn carousel(
+    slides: usize,
+    build: impl Fn(Carousel<'_>) -> Carousel<'_> + 'static,
+) -> Harness<'static, usize> {
+    page_of(0, move |ui, index: &mut usize| {
+        let carousel = Carousel::new("pictures", "Pictures", slides).index(index);
+        let _ = build(carousel).show(ui, |ui, slide| {
+            ui.label(format!("Picture {}", slide + 1));
+        });
+    })
+}
+
 // RC-CAROUSEL-1.1 to RC-CAROUSEL-1.3: a named carousel shows one named slide; previous is
 // disabled on the first; next and the slide pickers move.
 #[test]
 fn carousel_moves_between_slides() {
-    let mut harness = page_of(0_usize, |ui, index: &mut usize| {
-        let _ = Carousel::new("pictures", "Pictures", 4)
-            .index(index)
-            .show(ui, |ui, slide| {
-                ui.label(format!("Picture {}", slide + 1));
-            });
-    });
+    let mut harness = carousel(4, |carousel| carousel);
     harness.run();
     harness.get_by_role_and_label(Role::Region, "Pictures");
     harness.get_by_role_and_label(Role::Group, "1 of 4");
@@ -411,15 +418,7 @@ fn carousel_pages_and_single_slide() {
 // stops it.
 #[test]
 fn carousel_rotates_until_stopped() {
-    let mut harness = page_of(0_usize, |ui, index: &mut usize| {
-        let _ = Carousel::new("rotating", "Rotating", 3)
-            .index(index)
-            .autoplay(true)
-            .interval(0.05)
-            .show(ui, |ui, slide| {
-                ui.label(format!("Picture {}", slide + 1));
-            });
-    });
+    let mut harness = carousel(3, |carousel| carousel.autoplay(true).interval(0.05));
     // The harness asks for reduced motion, with which rotation starts stopped (RC-CAROUSEL-3.4).
     harness.run_steps(12);
     assert_eq!(*harness.state(), 0);
@@ -456,15 +455,7 @@ fn carousel_draws_at_any_width() {
 // RC-CAROUSEL-3.1: an interval of any length is one the reader never sees end.
 #[test]
 fn carousel_waits_any_interval() {
-    let mut harness = page_of(0_usize, |ui, index: &mut usize| {
-        let _ = Carousel::new("patient", "Patient", 3)
-            .index(index)
-            .autoplay(true)
-            .interval(f64::MAX)
-            .show(ui, |ui, _| {
-                ui.label("Slide");
-            });
-    });
+    let mut harness = carousel(3, |carousel| carousel.autoplay(true).interval(f64::MAX));
     // The harness asks for reduced motion, with which rotation starts stopped.
     harness
         .ctx

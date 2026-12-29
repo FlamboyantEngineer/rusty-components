@@ -4,7 +4,7 @@
 use egui::{Event, Key, Role, Ui};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    Button, CascaderField, CascaderOption, CodeField, ColorField, Combobox, ComboboxField,
+    CascaderField, CascaderOption, CodeField, ColorField, Combobox, ComboboxField,
     ConditionBuilder, ConditionGroup, DateTimeField, Decimal, EditorStep, ExpressionField,
     FacetList, FacetOption, FilterBar, FilterCondition, FilterField, FilterFieldType,
     FilterOperator, FilterValue, FindBar, FormatToolbar, FourSidePropertyStrip, MaskedTextField,
@@ -12,10 +12,10 @@ use rusty_components::{
     RelativeDateField, RichTextDocument, RichTextEditor, SelectField, StepColumn, StepListEditor,
     TagsInput, TextField, TransferItem, TransferList, ZoomControl,
 };
-use serde_json::json;
 
 use super::drawing::painted_rects;
-use super::support::{Drive as _, fruits, now, page_of, window_of};
+use super::support::{Drive as _, fruits, now, page_of, record_buttons, window_of};
+use super::typing::document;
 use Act::{Key as KeyIn, Press};
 
 /// Two records of one value each, one of them shown, and what the field over them reported.
@@ -38,11 +38,7 @@ fn records<T: Clone + 'static>(values: [T; 2], show: Show<T>) -> Harness<'static
             changes: 0,
         },
         move |ui, records: &mut Records<T>| {
-            for (at, name) in ["First", "Second"].into_iter().enumerate() {
-                if ui.add(Button::new(name)).clicked() {
-                    records.shown = at;
-                }
-            }
+            record_buttons(ui, &mut records.shown);
             let value = &mut records.values[records.shown];
             let (changed, committed) = show(ui, value);
             records.changes += usize::from(changed);
@@ -92,14 +88,6 @@ fn code_field(ui: &mut Ui, value: &mut String) -> (bool, bool) {
         .show_restore_button(true)
         .show(ui);
     (shown.changed, shown.committed.is_some())
-}
-
-fn document(text: &str) -> RichTextDocument {
-    RichTextDocument::from_json(json!({
-        "type": "doc",
-        "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": text }] }],
-    }))
-    .unwrap_or_default()
 }
 
 fn rich_text(ui: &mut Ui, value: &mut RichTextDocument) -> (bool, bool) {

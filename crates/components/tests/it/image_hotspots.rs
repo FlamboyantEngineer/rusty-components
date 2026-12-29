@@ -1,13 +1,13 @@
 //! Behaviour of image hotspots, driven by role and label as a user would.
 
-use std::sync::Arc;
-
 use egui::{Key, Role, accesskit::Toggled, vec2};
 use egui_kittest::{Harness, kittest::NodeT as _, kittest::Queryable as _};
 
 use rusty_components::{Hotspot, HotspotRect, ImageHotspots, ImageStatus, Tone};
 
-use super::support::{Drive as _, TestImages, wheel_event, window, window_of};
+use super::support::{
+    Drive as _, Pictures, test_images, wheel_event, wheel_turn, window, window_of,
+};
 
 struct Host {
     source: String,
@@ -30,7 +30,7 @@ fn harness(source: &str, hotspots: Vec<Hotspot>) -> Harness<'static, Host> {
             wheel: false,
         },
         |ui, host| {
-            ui.ctx().add_image_loader(Arc::new(TestImages));
+            ui.ctx().add_image_loader(Pictures::new(test_images));
             let response = ImageHotspots::new(
                 host.source.clone(),
                 "A test card",
@@ -170,7 +170,7 @@ fn two_images_zoom_apart() {
         vec2(600.0, 900.0),
         (100.0, 100.0),
         |ui, zoom: &mut (f64, f64)| {
-            ui.ctx().add_image_loader(Arc::new(TestImages));
+            ui.ctx().add_image_loader(Pictures::new(test_images));
             for zoom in [&mut zoom.0, &mut zoom.1] {
                 ImageHotspots::new("test://image", "A test card", vec2(400.0, 200.0), &[])
                     .zoom(zoom)
@@ -194,7 +194,7 @@ fn two_images_zoom_apart() {
 fn a_viewport_without_a_usable_height_keeps_its_own() {
     for height in [f32::INFINITY, f32::NAN, -5.0] {
         let mut harness = window(vec2(600.0, 900.0), move |ui| {
-            ui.ctx().add_image_loader(Arc::new(TestImages));
+            ui.ctx().add_image_loader(Pictures::new(test_images));
             let hotspots = sample();
             ImageHotspots::new("test://image", "A test card", vec2(400.0, 200.0), &hotspots)
                 .label("Card")
@@ -226,13 +226,7 @@ fn zoom_after(events: Vec<egui::Event>) -> f64 {
 }
 
 fn wheel(points: f32, modifiers: egui::Modifiers) -> egui::Event {
-    egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: vec2(0.0, points),
-        source: egui::MouseWheelSource::Wheel,
-        phase: egui::TouchPhase::Move,
-        modifiers,
-    }
+    wheel_turn(egui::MouseWheelUnit::Point, vec2(0.0, points), modifiers)
 }
 
 // RC-IMAGE-HOTSPOTS-1.2, RC-MEDIA-VIEWER-2.5: a pinch and the wheel with Ctrl step the zoom as the
@@ -304,7 +298,7 @@ fn the_wheel_goes_on_to_the_page_at_the_edge_of_the_image() {
         vec2(600.0, 420.0),
         egui::Vec2::ZERO,
         |ui, scrolled: &mut egui::Vec2| {
-            ui.ctx().add_image_loader(Arc::new(TestImages));
+            ui.ctx().add_image_loader(Pictures::new(test_images));
             let mut zoom = 300.0;
             let page = egui::ScrollArea::both().show(ui, |ui| {
                 ui.set_width(1200.0);

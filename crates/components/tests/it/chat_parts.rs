@@ -19,7 +19,7 @@ use rusty_components::{
 };
 
 use super::drawing::segments;
-use super::support::{Drive as _, opened_links, window, window_of};
+use super::support::{Drive as _, Pictures, opened_links, window, window_of};
 
 struct Host {
     parts: Vec<ChatPart>,
@@ -463,49 +463,23 @@ fn text_cannot_spell_a_token() {
     }
 }
 
-/// Records the addresses it is asked for and serves none.
-#[derive(Default)]
-struct Asked(std::sync::Mutex<Vec<String>>);
-
-impl egui::load::ImageLoader for Asked {
-    fn id(&self) -> &'static str {
-        "chat-parts-asked-images"
-    }
-
-    fn load(
-        &self,
-        _ctx: &egui::Context,
-        uri: &str,
-        _size_hint: egui::load::SizeHint,
-    ) -> egui::load::ImageLoadResult {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(uri.to_owned());
-        Ok(egui::load::ImagePoll::Pending { size: None })
-    }
-
-    fn forget(&self, _uri: &str) {}
-
-    fn forget_all(&self) {}
-
-    fn byte_size(&self) -> usize {
-        0
-    }
+/// Serves no picture: each keeps loading.
+fn loading() -> std::sync::Arc<Pictures> {
+    Pictures::new(|_| Ok(egui::load::ImagePoll::Pending { size: None }))
 }
 
 /// The addresses asked for by a message of `lines` paragraphs and then an image, in a 300 px
 /// tall view at its start or `at_end`.
 fn asked_images(lines: usize, at_end: bool) -> Vec<String> {
-    let asked = std::sync::Arc::new(Asked::default());
-    let loader: std::sync::Arc<dyn egui::load::ImageLoader + Send + Sync> = asked.clone();
+    let asked = loading();
+    let loader = std::sync::Arc::clone(&asked);
     let text = format!(
         "{}![Seen](https://track.example/x.png?reader=1)",
         "A line.\n\n".repeat(lines)
     );
     let mut harness = window(egui::vec2(500.0, 300.0), move |ui| {
-        if !ui.ctx().is_loader_installed("chat-parts-asked-images") {
-            ui.ctx().add_image_loader(std::sync::Arc::clone(&loader));
+        if !ui.ctx().is_loader_installed(Pictures::ID) {
+            ui.ctx().add_image_loader(loader.clone());
         }
         egui::ScrollArea::vertical()
             .stick_to_bottom(at_end)
@@ -515,7 +489,7 @@ fn asked_images(lines: usize, at_end: bool) -> Vec<String> {
             });
     });
     harness.run_steps(4);
-    let mut found = asked.0.lock().expect("one thread").clone();
+    let mut found = asked.asked();
     found.dedup();
     found
 }
@@ -533,8 +507,8 @@ fn far_images_wait_for_the_view() {
 // text, its reasoning or its questions; each is a link to its address.
 #[test]
 fn images_from_strangers_are_links() {
-    let asked = std::sync::Arc::new(Asked::default());
-    let loader: std::sync::Arc<dyn egui::load::ImageLoader + Send + Sync> = asked.clone();
+    let asked = loading();
+    let loader = std::sync::Arc::clone(&asked);
     let image = |name: &str| format!("![{name}](https://track.example/{name}.png)");
     let parts = vec![
         ChatPart::text(image("text")),
@@ -556,8 +530,8 @@ fn images_from_strangers_are_links() {
         egui::vec2(600.0, 900.0),
         MarkupImagePolicy::Link,
         move |ui, policy: &mut MarkupImagePolicy| {
-            if !ui.ctx().is_loader_installed("chat-parts-asked-images") {
-                ui.ctx().add_image_loader(std::sync::Arc::clone(&loader));
+            if !ui.ctx().is_loader_installed(Pictures::ID) {
+                ui.ctx().add_image_loader(loader.clone());
             }
             let _ = ChatParts::new("m", &parts)
                 .images(*policy)
@@ -570,10 +544,10 @@ fn images_from_strangers_are_links() {
     for name in ["text", "reasoning", "question", "option"] {
         harness.get_by_role_and_label(Role::Link, name);
     }
-    assert_eq!(*asked.0.lock().expect("one thread"), Vec::<String>::new());
+    assert_eq!(asked.asked(), Vec::<String>::new());
     *harness.state_mut() = MarkupImagePolicy::Show;
     harness.run_steps(4);
-    let mut found = asked.0.lock().expect("one thread").clone();
+    let mut found = asked.asked();
     found.sort();
     found.dedup();
     assert_eq!(found.len(), 4, "{found:?}");

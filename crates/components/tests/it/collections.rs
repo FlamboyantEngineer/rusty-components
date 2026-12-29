@@ -2,7 +2,10 @@
 //! driven through their accessibility tree.
 
 use crate::drawing::{flat, painted_text, paths, rects, segments, texts};
-use egui::Role;
+use egui::{
+    Role,
+    load::{ImageLoadResult, ImagePoll, LoadError},
+};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -15,7 +18,7 @@ use rusty_components::{
     with_text_match,
 };
 
-use super::support::{Drive as _, page_of, window, window_of};
+use super::support::{Drive as _, Pictures, filled, page_of, window, window_of};
 
 const NO_HITS: [(String, usize); 0] = [];
 
@@ -952,53 +955,14 @@ fn load_more_reach_widens_with_scroll_offset() {
 }
 
 /// Serves `pic://wide` (600 by 200) and `pic://small` (40 by 30), keeps `slow://` addresses
-/// loading forever, fails other `pic://` addresses, and records every address it is asked for.
-#[derive(Default)]
-pub(crate) struct TestPictures {
-    pub(crate) asked: std::sync::Mutex<Vec<String>>,
-}
-
-impl egui::load::ImageLoader for TestPictures {
-    fn id(&self) -> &'static str {
-        "collections-test-pictures"
-    }
-
-    fn load(
-        &self,
-        _ctx: &egui::Context,
-        uri: &str,
-        _size_hint: egui::load::SizeHint,
-    ) -> egui::load::ImageLoadResult {
-        if let Ok(mut asked) = self.asked.lock() {
-            asked.push(uri.to_owned());
-        }
-        let picture = |width, height| {
-            Ok(egui::load::ImagePoll::Ready {
-                image: std::sync::Arc::new(egui::ColorImage::filled(
-                    [width, height],
-                    egui::Color32::GRAY,
-                )),
-            })
-        };
-        match uri {
-            "pic://wide" => picture(600, 200),
-            "pic://small" => picture(40, 30),
-            slow if slow.starts_with("slow://") => {
-                Ok(egui::load::ImagePoll::Pending { size: None })
-            }
-            other if other.starts_with("pic://") => {
-                Err(egui::load::LoadError::Loading("missing".to_owned()))
-            }
-            _ => Err(egui::load::LoadError::NotSupported),
-        }
-    }
-
-    fn forget(&self, _uri: &str) {}
-
-    fn forget_all(&self) {}
-
-    fn byte_size(&self) -> usize {
-        0
+/// loading forever and fails other `pic://` addresses.
+pub(crate) fn pictures(uri: &str) -> ImageLoadResult {
+    match uri {
+        "pic://wide" => Ok(filled([600, 200], egui::Color32::GRAY)),
+        "pic://small" => Ok(filled([40, 30], egui::Color32::GRAY)),
+        slow if slow.starts_with("slow://") => Ok(ImagePoll::Pending { size: None }),
+        other if other.starts_with("pic://") => Err(LoadError::Loading("missing".to_owned())),
+        _ => Err(LoadError::NotSupported),
     }
 }
 
@@ -1007,20 +971,19 @@ struct Picture {
     source: String,
     size: Option<egui::Vec2>,
     status: Option<ImageStatus>,
-    loader: std::sync::Arc<TestPictures>,
+    loader: std::sync::Arc<Pictures>,
     installed: bool,
 }
 
-/// An image of `source` in a column 300 px wide, under `TestPictures`.
+/// An image of `source` in a column 300 px wide, under `pictures`.
 fn picture(source: &str, size: Option<egui::Vec2>) -> Harness<'static, Picture> {
-    let loader = std::sync::Arc::new(TestPictures::default());
     let mut harness = window_of(
         egui::vec2(316.0, 400.0),
         Picture {
             source: source.to_owned(),
             size,
             status: None,
-            loader,
+            loader: Pictures::new(pictures),
             installed: false,
         },
         |ui, picture| {
@@ -1107,13 +1070,7 @@ fn image_source_change_starts_a_new_request() {
         Some(ImageStatus::Loading),
         "the failed request does not carry over"
     );
-    let asked = harness
-        .state()
-        .loader
-        .asked
-        .lock()
-        .map(|asked| asked.clone())
-        .unwrap_or_default();
+    let asked = harness.state().loader.asked();
     assert!(asked.iter().any(|uri| uri == "slow://harbor"), "{asked:?}");
     harness.state_mut().source = "pic://small".to_owned();
     harness.run_steps(2);

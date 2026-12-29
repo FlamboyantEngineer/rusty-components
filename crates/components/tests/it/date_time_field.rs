@@ -12,7 +12,13 @@ use rusty_components::{
 
 use super::assistive::{ask, reach};
 use super::drawing::painted_texts;
-use super::support::{Drive as _, Seen, calendar_button, focused_label, now, page_of};
+use super::support::{Drive as _, Seen, calendar_button, focused_label, now, page_of, wheel_turn};
+
+/// The wheel turned up by one line.
+fn notch() -> Event {
+    let (line, up) = (egui::MouseWheelUnit::Line, egui::vec2(0.0, 1.0));
+    wheel_turn(line, up, egui::Modifiers::NONE)
+}
 
 #[derive(Default)]
 struct State {
@@ -333,17 +339,6 @@ fn a_focused_segment_takes_an_on_screen_keyboard() {
     }));
     harness.run();
     assert_eq!(segment_text(&harness, "Year, Due"), "202");
-}
-
-/// One notch of a mouse wheel, away from the reader.
-fn notch() -> Event {
-    Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Line,
-        delta: egui::vec2(0.0, 1.0),
-        phase: egui::TouchPhase::Move,
-        modifiers: egui::Modifiers::NONE,
-        source: egui::MouseWheelSource::Wheel,
-    }
 }
 
 /// Opens the calendar with the keyboard focus on its day.

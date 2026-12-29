@@ -15,8 +15,8 @@ use rusty_components::{
 
 use super::drawing::{circles, paths, rects, texts};
 use super::support::{
-    Drive as _, focused_label, opened_links, page_of, press_at, primary, wheel_event, window,
-    window_of,
+    Drive as _, focused_label, opened_links, page_of, press_at, primary, wheel_event, wheel_turn,
+    window, window_of,
 };
 
 fn trail() -> Vec<Crumb> {
@@ -1295,13 +1295,7 @@ fn wheel_over(
 ) {
     let over = harness.rect_of(Role::Slider, "Zoom level").center();
     harness.hover_at(over);
-    harness.event(egui::Event::MouseWheel {
-        unit,
-        delta,
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-        modifiers,
-    });
+    harness.event(wheel_turn(unit, delta, modifiers));
     harness.run();
 }
 

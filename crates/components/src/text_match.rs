@@ -122,7 +122,7 @@ pub(crate) fn fold_base(text: &str) -> String {
         }
     };
     for_bare_letters(&mut text.nfkd(), &mut |c| {
-        c.to_lowercase().for_each(&mut push)
+        c.to_lowercase().for_each(&mut push);
     });
     folded
 }

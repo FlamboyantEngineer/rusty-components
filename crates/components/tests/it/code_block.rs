@@ -9,7 +9,7 @@ use egui_kittest::{
 use rusty_components::{CodeBlock, CodeBlockVariant};
 
 use super::drawing::{rects, segments, texts};
-use super::support::{Drive as _, copied_texts, window_of};
+use super::support::{Drive as _, copied_texts, wheel_turn, window_of};
 
 #[derive(Default)]
 struct Host {
@@ -191,13 +191,7 @@ fn a_sideways_wheel_moves_the_code_before_the_page() {
             } else {
                 (egui::vec2(by, 0.0), egui::Modifiers::NONE)
             };
-            harness.event(egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Point,
-                delta,
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Wheel,
-                modifiers,
-            });
+            harness.event(wheel_turn(egui::MouseWheelUnit::Point, delta, modifiers));
             harness.run();
             *harness.state()
         };

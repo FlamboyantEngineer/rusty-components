@@ -14,7 +14,7 @@ use rusty_components::{
 };
 
 use super::drawing::{segments, texts};
-use super::support::{Drive as _, drag, page_of, primary, wheel_event, window_of};
+use super::support::{Drive as _, carry, drag, page_of, press_at, primary, wheel_event, window_of};
 
 fn day(text: &str) -> Date {
     Date::parse(text).expect("a date")
@@ -912,14 +912,8 @@ fn a_dragged_event_shows_a_dashed_preview() {
     assert_eq!(dashes(&harness), egui::Rect::NOTHING);
     let block = harness.rect_of(Role::Button, "Review, 10:00 – 11:00 AM");
     let from = block.center();
-    harness.event(Event::PointerMoved(from));
-    harness.run();
-    harness.event(primary(from, true));
-    harness.run();
-    for down in [20.0, 40.0] {
-        harness.event(Event::PointerMoved(from + egui::vec2(0.0, down)));
-        harness.run();
-    }
+    let to = from + egui::vec2(0.0, 40.0);
+    carry(&mut harness, from, to, 2);
     let preview = dashes(&harness);
     assert!(
         (preview.center().y - block.center().y - 40.0).abs() < 2.0,
@@ -929,7 +923,6 @@ fn a_dragged_event_shows_a_dashed_preview() {
         (preview.height() - block.height()).abs() < 4.0,
         "{preview:?}"
     );
-    harness.event(primary(from + egui::vec2(0.0, 40.0), false));
-    harness.run();
+    press_at(&mut harness, to, false);
     assert_eq!(dashes(&harness), egui::Rect::NOTHING, "gone once dropped");
 }

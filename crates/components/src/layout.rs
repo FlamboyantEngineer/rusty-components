@@ -481,7 +481,11 @@ impl ToolbarRow {
     }
 
     /// Lays out the groups `content` adds with [`BarUi::leading`] and [`BarUi::trailing`].
-    #[expect(clippy::expect_used, reason = "the row draws its groups exactly once")]
+    #[expect(
+        clippy::expect_used,
+        clippy::missing_panics_doc,
+        reason = "the row draws its groups exactly once"
+    )]
     pub fn show<R>(self, ui: &mut Ui, content: impl FnOnce(&mut BarUi<'_>) -> R) -> R {
         let (mut content, mut inner) = (Some(content), None);
         self.show_dyn(ui, &mut |bar| inner = content.take().map(|add| add(bar)));

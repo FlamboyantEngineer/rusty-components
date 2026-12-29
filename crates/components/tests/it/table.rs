@@ -17,8 +17,8 @@ use rusty_components::{
 
 use super::drawing::{painted_rects, painted_text, rects, segments};
 use super::support::{
-    Drive as _, drag, names_of, page_of, press_at, press_settled, primary, rows_down, window,
-    window_of,
+    Drive as _, drag, names_down, names_of, page_of, press_at, press_settled, primary, rows_down,
+    window, window_of,
 };
 
 #[derive(Clone)]
@@ -1650,17 +1650,9 @@ fn grouped_table(sorter: Sorter) -> Harness<'static, Sorter> {
 }
 
 fn group_order(harness: &Harness<'_, Sorter>) -> Vec<String> {
-    let mut found: Vec<(f32, String)> = harness
-        .query_all_by_role(Role::Row)
-        .filter_map(|node| {
-            let label = node.accesskit_node().label()?;
-            label
-                .starts_with("Color: ")
-                .then(|| (node.rect().min.y, label))
-        })
-        .collect();
-    found.sort_by(|a, b| a.0.total_cmp(&b.0));
-    found.into_iter().map(|(_, label)| label).collect()
+    let mut found = names_down(harness, Role::Row);
+    found.retain(|name| name.starts_with("Color: "));
+    found
 }
 
 #[test]

@@ -720,7 +720,7 @@ fn node_content(
     };
     if let Some(content) = state.content.as_deref_mut() {
         child.scope_builder(crate::common::column_in(inner), |ui| {
-            content(ui, node, node_state)
+            content(ui, node, node_state);
         });
     } else if child.is_rect_visible(screen) {
         let node_font = theme.font(theme.tokens.font_size_md * view.scale, Weight::Regular);

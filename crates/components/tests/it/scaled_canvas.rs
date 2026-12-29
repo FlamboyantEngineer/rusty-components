@@ -3,39 +3,20 @@
 
 use std::sync::Arc;
 
-use egui::{
-    Event, Modifiers, PointerButton, Pos2, Rect, Role, Scene, Sense, Ui, emath::TSTransform, vec2,
-};
+use egui::{Event, Modifiers, PointerButton, Pos2, Rect, Role, Ui, emath::TSTransform, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 
 use super::drawing::rects;
-use super::support::DroppedPath;
+use super::support::{DroppedPath, zoomed_scene};
 
 /// Where the layer lies: half as large again, moved right and down.
 fn layer() -> TSTransform {
     TSTransform::new(vec2(150.0, 75.0), 1.5)
 }
 
-fn scene<S: 'static>(
-    state: S,
-    mut draw: impl FnMut(&mut Ui, &mut S) + 'static,
-) -> Harness<'static, S> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 700.0))
-        .with_accessibility_check(false)
-        .build_ui_state(
-            move |ui, state: &mut S| {
-                let mut shown = layer().inverse() * ui.max_rect();
-                Scene::new()
-                    .zoom_range(0.1..=4.0)
-                    .sense(Sense::hover())
-                    .max_inner_size(vec2(480.0, 380.0))
-                    .show(ui, &mut shown, |ui| draw(ui, state));
-            },
-            state,
-        );
-    harness.run_steps(10);
-    harness
+fn scene<S: 'static>(state: S, draw: impl FnMut(&mut Ui, &mut S) + 'static) -> Harness<'static, S> {
+    let builder = Harness::builder().with_accessibility_check(false);
+    zoomed_scene(builder, (layer(), vec2(480.0, 380.0)), state, draw)
 }
 
 /// Drags with the primary button between two places on the screen.

@@ -1,10 +1,8 @@
 //! Behaviour of the media viewer, driven by role and label as a user would.
 
-use std::sync::Arc;
-
 use egui::{
-    ColorImage, Context, Key, Role,
-    load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint},
+    Key, Role,
+    load::{ImageLoadResult, ImagePoll, LoadError},
     vec2,
 };
 use egui_kittest::{
@@ -15,7 +13,7 @@ use egui_kittest::{
 use rusty_components::{MediaItem, MediaStatus, MediaViewer, MediaViewerResponse};
 
 use super::drawing::rects;
-use super::support::{Drive as _, TestImages, focused_label, window_of};
+use super::support::{Drive as _, Pictures, filled, focused_label, test_images, window_of};
 
 struct Host {
     items: Vec<MediaItem>,
@@ -47,7 +45,7 @@ fn harness(items: Vec<MediaItem>) -> Harness<'static, Host> {
             status: MediaStatus::Loading,
         },
         |ui, host| {
-            ui.ctx().add_image_loader(Arc::new(TestImages));
+            ui.ctx().add_image_loader(Pictures::new(test_images));
             let response = MediaViewer::new("viewer", &host.items)
                 .selected(&mut host.selected)
                 .show_zoom_reset(true)
@@ -310,29 +308,11 @@ fn the_stage_draws_no_border() {
 }
 
 /// Serves `slow://` addresses as still loading and `ready://wide` like `test://400x200`.
-struct SlowImages;
-
-impl ImageLoader for SlowImages {
-    fn id(&self) -> &'static str {
-        "media-test-slow-images"
-    }
-
-    fn load(&self, _ctx: &Context, uri: &str, _size_hint: SizeHint) -> ImageLoadResult {
-        match uri {
-            "ready://wide" => Ok(ImagePoll::Ready {
-                image: Arc::new(ColorImage::filled([400, 200], egui::Color32::GREEN)),
-            }),
-            other if other.starts_with("slow://") => Ok(ImagePoll::Pending { size: None }),
-            _ => Err(LoadError::NotSupported),
-        }
-    }
-
-    fn forget(&self, _uri: &str) {}
-
-    fn forget_all(&self) {}
-
-    fn byte_size(&self) -> usize {
-        0
+fn slow_images(uri: &str) -> ImageLoadResult {
+    match uri {
+        "ready://wide" => Ok(filled([400, 200], egui::Color32::GREEN)),
+        other if other.starts_with("slow://") => Ok(ImagePoll::Pending { size: None }),
+        _ => Err(LoadError::NotSupported),
     }
 }
 
@@ -353,8 +333,8 @@ fn held(zoom: f64) -> Harness<'static, Held> {
             asked: Vec::new(),
         },
         |ui, host| {
-            ui.ctx().add_image_loader(Arc::new(TestImages));
-            ui.ctx().add_image_loader(Arc::new(SlowImages));
+            ui.ctx().add_image_loader(Pictures::new(test_images));
+            ui.ctx().add_image_loader(Pictures::new(slow_images));
             let mut open = true;
             let response = MediaViewer::new("viewer", &host.items)
                 .selected(&mut host.selected)
@@ -410,7 +390,7 @@ fn rc_media_viewer_2_7_a_refresh_keeps_the_view() {
         .collect();
     let before = harness.rect_of(Role::Image, "wide.png");
     assert!(before.height() > before.width(), "turned: {before:?}");
-    harness.ctx.add_image_loader(Arc::new(SlowImages));
+    harness.ctx.add_image_loader(Pictures::new(slow_images));
     if let Some(item) = harness.state_mut().items.first_mut() {
         item.src = "slow://wide".to_owned();
     }
