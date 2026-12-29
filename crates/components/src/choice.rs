@@ -341,9 +341,7 @@ pub(crate) fn paint_border(
     dashed: bool,
 ) {
     if dashed {
-        let mut shapes = Vec::new();
-        crate::field::dashed_frame(&mut shapes, rect, corner, stroke);
-        painter.extend(shapes);
+        painter.extend(crate::field::dashed_frame(rect, corner, stroke));
     } else {
         painter.rect_stroke(rect, corner, stroke, StrokeKind::Inside);
     }
@@ -401,11 +399,9 @@ pub(crate) fn paint_checkbox_mark(
     });
     let painter = ui.painter();
     let stroke = Stroke::new(1.0, border);
-    let dashes = state.read_only.then(|| {
-        let mut dashes = Vec::new();
-        crate::field::dashed_frame(&mut dashes, mark, corner, stroke);
-        dashes
-    });
+    let dashes = state
+        .read_only
+        .then(|| crate::field::dashed_frame(mark, corner, stroke));
     paint_box(painter, (mark, corner), fill, stroke, on, dashes);
     let inner = mark.shrink(2.0);
     let marks = crate::common::mark_painter(ui);

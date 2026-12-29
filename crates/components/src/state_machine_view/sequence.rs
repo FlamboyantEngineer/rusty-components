@@ -1017,14 +1017,9 @@ fn empty_note(
         memory.pending_note = false;
     }
     let corner = rusty_theme::radius(theme.tokens.radius_sm);
-    let mut shapes = Vec::new();
-    crate::field::dashed_frame(
-        &mut shapes,
-        rect,
-        corner,
-        Stroke::new(1.0, theme.border_strong()),
-    );
-    ui.painter().extend(shapes);
+    let stroke = Stroke::new(1.0, theme.border_strong());
+    ui.painter()
+        .extend(crate::field::dashed_frame(rect, corner, stroke));
     ui.painter()
         .galley(rect.min + EMPTY_PADDING, galley, theme.muted());
     if crate::focus_visible(&response) {

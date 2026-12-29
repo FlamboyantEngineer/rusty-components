@@ -836,7 +836,7 @@ pub(crate) fn frame_parts(
     let ring = |shapes: &mut Vec<Shape>, out: f32, width: f32, color: Color32| {
         shapes.push(Shape::rect_stroke(
             rect.expand(out),
-            grow(corner, out),
+            corner + out.round() as u8,
             Stroke::new(width, color),
             StrokeKind::Inside,
         ));
@@ -861,31 +861,16 @@ pub(crate) fn frame_parts(
     let mut body = vec![Shape::rect_filled(rect, corner, fill)];
     let stroke = Stroke::new(1.0, border);
     if state.read_only {
-        dashed_frame(&mut body, rect, corner, stroke);
+        body.extend(dashed_frame(rect, corner, stroke));
     } else {
         body.push(Shape::rect_stroke(rect, corner, stroke, StrokeKind::Inside));
     }
     (rings, body)
 }
 
-fn grow(corner: CornerRadius, amount: f32) -> CornerRadius {
-    let add = amount.round() as u8;
-    CornerRadius {
-        nw: corner.nw.saturating_add(add),
-        ne: corner.ne.saturating_add(add),
-        sw: corner.sw.saturating_add(add),
-        se: corner.se.saturating_add(add),
-    }
-}
-
 /// `border-style: dashed`: 3 pixel dashes 3 pixels apart, half a pixel in from the edge
 /// and along its corners.
-pub(crate) fn dashed_frame(
-    shapes: &mut Vec<Shape>,
-    rect: Rect,
-    corner: CornerRadius,
-    stroke: Stroke,
-) {
+pub(crate) fn dashed_frame(rect: Rect, corner: CornerRadius, stroke: Stroke) -> Vec<Shape> {
     let middle = rect.shrink(stroke.width / 2.0);
-    shapes.extend(crate::common::dashed_rect(middle, corner, stroke, 3.0, 3.0));
+    crate::common::dashed_rect(middle, corner, stroke, 3.0, 3.0)
 }

@@ -461,16 +461,13 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
             })
             .response;
         let rect = response.rect;
-        let mut shapes = Vec::new();
         let corner = rusty_theme::radius(tokens.radius);
         members.join_id(ui.ctx(), hit.id);
-        dashed_frame(
-            &mut shapes,
+        ui.painter().extend(dashed_frame(
             rect,
             corner,
             Stroke::new(1.0, theme.border_strong()),
-        );
-        ui.painter().extend(shapes);
+        ));
         if hit.has_focus() && focus_visible(&hit) {
             paint_focus_halo(
                 ui.painter(),
@@ -864,10 +861,9 @@ impl Canvas<'_> {
         });
         let parent = parent.map(str::to_owned);
         if self.mark == Some(&DropMark::Slot(parent.clone())) {
-            let mut shapes = Vec::new();
             let corner = rusty_theme::radius(theme.tokens.radius_sm);
-            dashed_frame(&mut shapes, rect, corner, Stroke::new(1.0, theme.accent()));
-            ui.painter().extend(shapes);
+            ui.painter()
+                .extend(dashed_frame(rect, corner, Stroke::new(1.0, theme.accent())));
         }
         self.slots.push(SlotRect { parent, len, rect });
     }
@@ -968,10 +964,8 @@ impl Canvas<'_> {
         members.join_id(ui.ctx(), hit.id);
         if node.locked {
             // `[data-locked] { border-style: dashed }`.
-            let mut shapes = Vec::new();
             let corner = rusty_theme::radius(theme.tokens.radius);
-            dashed_frame(&mut shapes, rect, corner, Stroke::new(1.0, theme.border()));
-            painter.extend(shapes);
+            painter.extend(dashed_frame(rect, corner, Stroke::new(1.0, theme.border())));
         }
         // `[data-position='before'] { box-shadow: inset 0 3px 0 accent }`, and after at the
         // bottom.
