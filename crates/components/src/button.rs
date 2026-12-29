@@ -396,18 +396,7 @@ impl Button {
             text = color;
         }
         if !self.enabled || self.pending {
-            // Text on a fill of the button's own fades with it (RC-THEME-2.6).
-            let filled = match self.variant {
-                Variant::Primary | Variant::Accent => true,
-                Variant::Destructive => theme.flavor == Flavor::Shadcn && self.selected,
-                Variant::Secondary
-                | Variant::Outline
-                | Variant::Tertiary
-                | Variant::Ghost
-                | Variant::Chip
-                | Variant::Link => false,
-            };
-            text = if filled && !self.current {
+            text = if self.marks_fill(theme) {
                 theme.disabled_on(text)
             } else {
                 theme.disabled(text)
@@ -416,6 +405,21 @@ impl Button {
             border = theme.disabled(border);
         }
         (fill, border, text)
+    }
+
+    /// Whether the text lies on a fill of the button's own, which fades with it (RC-THEME-2.6).
+    fn marks_fill(&self, theme: &Theme) -> bool {
+        let filled = match self.variant {
+            Variant::Primary | Variant::Accent => true,
+            Variant::Destructive => theme.flavor == Flavor::Shadcn && self.selected,
+            Variant::Secondary
+            | Variant::Outline
+            | Variant::Tertiary
+            | Variant::Ghost
+            | Variant::Chip
+            | Variant::Link => false,
+        };
+        filled && !self.current
     }
 
     /// The fill, border and ink of the reference look (labs/reference/button.css).
@@ -742,9 +746,12 @@ impl Widget for Button {
             if focus_visible(&response) {
                 paint_focus_halo(painter, rect, corner, &theme);
             }
-            let on_fill = matches!(this.variant, Variant::Primary | Variant::Accent);
             let marks = crate::common::mark_painter(ui);
-            let painter = if on_fill { &marks } else { painter };
+            let painter = if this.marks_fill(&theme) {
+                &marks
+            } else {
+                painter
+            };
             // The content keeps its place under the spinner, so pending never resizes the button.
             let content_color = if this.pending {
                 Color32::TRANSPARENT

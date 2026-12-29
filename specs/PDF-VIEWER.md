@@ -34,8 +34,8 @@ elsewhere, hook classes and caller attributes.
 - **1.7** The viewer opens documents of at least 250 pages and draws only the pages within one
   view height above or below the view (RC-PDF-VIEWER-2.1).
 - **1.8** A viewer that its window has not shown for 60 passes, or whose window closed, gives back
-  its engine and worker thread, the parsed document, the document's bytes, the bitmaps and the pages'
-  texts. It keeps the reader's place, zoom, rotation, sidebar and find. Shown again with the same
+  its engine and worker thread, the parsed document, the document's bytes, the bitmaps, the pages'
+  texts and the attached files it read. A file that was shown, or being saved, is read again. It keeps the reader's place, zoom, rotation, sidebar and find. Shown again with the same
   bytes, in the same `Arc` or another, it opens the document again (a protected one with the password
   that opened it) and its pages draw again where the reader left them, without a loading state; other
   bytes are a new document.
@@ -292,7 +292,8 @@ models included, is drawn by the caller's reader.
 - **12.1** When a document opens, the engine reads the files it carries with hayro-syntax: those
   its catalog's embedded files name tree lists, in their order, then those pinned to its pages by
   file attachment annotations, in page order, a file pinned twice showing once at its first pin;
-  up to 10 000 files, 100 000 tree nodes and 32 levels. `attachments` reports each as a
+  up to 10 000 files, 100 000 tree nodes and 32 levels. An entry that cannot be read is passed
+  over; those after it still count. `attachments` reports each as a
   `PdfAttachment`: its `name` without folders (the specification's `UF`, else `F`), its
   `description` (empty when none), the `page` of its pin (`None` for a catalog file), and a
   `kind` and `media_type` from its name's extension, in any case: `Pdf`, `Image` (PNG, JPEG,
@@ -325,7 +326,7 @@ models included, is drawn by the caller's reader.
   Back returns to the pages and gives focus back to what opened the file, its row or its pin.
 - **12.5** Save, in the Attachments tab or the file view, reads the file and reports
   `save_attachment` once with the file and its bytes, for the host to write under its name;
-  egui writes no files. A read that fails, as a file opens or saves, reports
+  egui writes no files. Files that are ready in the same frame are reported one a frame. A read that fails, as a file opens or saves, reports
   `attachment_error` with the file and the reason. These reports reach the host even from
   inside an attached PDF. Download in that PDF's menu saves the PDF itself through
   `save_attachment` under its original name. The outer viewer's `attachment_shown` continues

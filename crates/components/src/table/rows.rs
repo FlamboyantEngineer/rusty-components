@@ -247,6 +247,13 @@ fn digits_before(text: &str) -> Ordering {
     }
 }
 
+/// Texts without digits, character by character: marks and spaces before letters, as
+/// [`digits_before`] has them on either side of a digit, so that the order has no circles.
+fn compare_texts(left: &str, right: &str) -> Ordering {
+    let rank = |character: char| (character.is_alphabetic(), character);
+    left.chars().map(rank).cmp(right.chars().map(rank))
+}
+
 fn compare_chunks(left: &[Chunk], right: &[Chunk]) -> Ordering {
     for (at, (a, b)) in left.iter().zip(right).enumerate() {
         let order = match (a, b) {
@@ -258,7 +265,7 @@ fn compare_chunks(left: &[Chunk], right: &[Chunk]) -> Ordering {
                 match (a.strip_prefix(b.as_str()), b.strip_prefix(a.as_str())) {
                     (None, Some(rest)) if left.len() > at + 1 => digits_before(rest),
                     (Some(rest), None) if right.len() > at + 1 => digits_before(rest).reverse(),
-                    _ => a.cmp(b),
+                    _ => compare_texts(a, b),
                 }
             }
         };
@@ -428,6 +435,48 @@ mod tests {
                 let after = compare_cell_values(&text(pair[1]), &text(pair[0]));
                 assert_eq!(after, Ordering::Greater, "{pair:?}");
             }
+        }
+    }
+
+    // RC-TABLE-2.2: marks, digits and letters stand in one order without circles, so a sort by any
+    // mix of them ends: pins `1A`, `VCC` and `~OE1` in every place.
+    #[test]
+    fn marks_digits_and_letters_stand_in_one_order() {
+        let order = [
+            "+IN",
+            "~OE",
+            "~OE1",
+            "~OE2",
+            "\u{2014}",
+            "\u{2014} 1",
+            "1",
+            "1A",
+            "1Y",
+            "2A",
+            "10A",
+            "abc",
+            "abc ~",
+            "abc1",
+            "VCC",
+            "VCC~",
+            "VCC1",
+            "VCCA",
+        ];
+        for (at, first) in order.iter().enumerate() {
+            for (other, second) in order.iter().enumerate() {
+                let found = compare_cell_values(&text(first), &text(second));
+                assert_eq!(found, at.cmp(&other), "{first} {second}");
+            }
+        }
+        for step in [5, 7, 11] {
+            let shuffled: Vec<&str> = (0..3 * order.len())
+                .map(|at| order[at * step % order.len()])
+                .collect();
+            let sort = [SortDescriptor::ascending("name")];
+            let sorted = sort_order(shuffled.len(), &sort, |row, _| Some(text(shuffled[row])));
+            let names: Vec<&str> = sorted.iter().map(|&row| shuffled[row]).collect();
+            let expected: Vec<&str> = order.iter().flat_map(|name| [*name; 3]).collect();
+            assert_eq!(names, expected);
         }
     }
 

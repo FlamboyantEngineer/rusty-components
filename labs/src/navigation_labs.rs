@@ -1,7 +1,7 @@
 //! The navigation and list labs: breadcrumbs, overflow lists, navigation menus, action rows,
 //! zoom controls, drag handles, traces and reaction bars.
 
-use egui::{Slider, Ui};
+use egui::{RichText, Slider, Ui};
 use rusty_components::{
     ActionOverflow, ActionRow, Badge, Breadcrumb, BreadcrumbOverflow, CollapseFrom, Crumb,
     DragHandle, Glyph, MenuEntry, NavigationLink, NavigationMenu, OverflowList, Reaction,
@@ -16,6 +16,7 @@ use crate::section::{caption, log_change, row, section};
 pub struct NavigationState {
     trail_width: f32,
     list_width: f32,
+    tall_item: bool,
     row_width: f32,
     collapse_start: bool,
     size: Size,
@@ -37,6 +38,7 @@ impl Default for NavigationState {
         Self {
             trail_width: 360.0,
             list_width: 320.0,
+            tall_item: false,
             row_width: 420.0,
             collapse_start: false,
             size: Size::Md,
@@ -232,6 +234,31 @@ pub fn overflow_list(ui: &mut Ui, state: &mut NavigationState) {
                         },
                     );
             });
+        },
+    );
+    section(
+        ui,
+        "Height",
+        "The row is as tall as its tallest item, and gets lower again when that item does.",
+        |ui| {
+            row(ui, |ui| {
+                ui.add(Switch::new(&mut state.tall_item, "Tall first item"));
+            });
+            let tall = state.tall_item;
+            let shown = OverflowList::new("tall").show(
+                ui,
+                &["Apple", "Banana", "Cherry"],
+                |fruit| *fruit,
+                |ui, fruit, index| {
+                    let size = if tall && index == 0 { 40.0 } else { 14.0 };
+                    ui.label(RichText::new(*fruit).size(size));
+                },
+                |ui, hidden| {
+                    ui.add(Badge::new(format!("+{}", hidden.len())));
+                },
+            );
+            let height = shown.response.rect.height();
+            caption(ui, &format!("The row is {height:.0} points tall"));
         },
     );
 }

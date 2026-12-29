@@ -59,6 +59,7 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   `Item 10`), then numbers, booleans and dates by value; descending reverses it. Ties keep their
   given order, and each value is read once per sort (`sort_order`, `compare_cell_values`). A sort
   on a column that left the table is dropped and reported.
+  Within text, spaces and marks stand before digits and digits before letters, wherever they are.
 - **2.3** With `sorted_by_owner` the rows show in the order given; the headers still show the sort.
 - **2.4** Each sortable header draws one glyph after its label: arrows up and down (faint) while
   unsorted, an up or down arrow in accent ink while sorted.
@@ -205,7 +206,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   rows in the same order.
 - **7.5** `frameless(true)` keeps the canvas, row heights and dividers. It removes the outer stroke
   and rounded corners, giving the columns the full width. `fill_height(true)` gives the grid the
-  available finite height up to `max_height`, even with empty or short content. Its accessible
+  available finite height up to `max_height`, even with empty or short content; a pagination keeps
+  its place under the grid within that height. Its accessible
   bounds cover the same space. Both options default to false.
 - **7.6** `stick_to_bottom(true)` starts at the last row and follows appended rows while the user
   is at the bottom. Scrolling up pauses following until the user returns to the end. By default

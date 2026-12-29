@@ -285,10 +285,12 @@ impl OverflowList {
                 remeasure |= draw_indicator(ui, &mut widths, &mut parts);
             }
         });
+        remeasure |= self.against_end.is_none()
+            && measure_tallest(ui, &mut widths, &mut item, (items, &keys, &visible), height);
         hand_on_focus(ui, id, inner.response.rect, (&keys, indicator_key), &parts);
         let mut known: Vec<Id> = keys
             .iter()
-            .flat_map(|&key| [key, height_key(key)])
+            .flat_map(|&key| [key, height_key(key), natural_key(key)])
             .collect();
         known.extend([indicator_key, height_key(indicator_key)]);
         widths.retain(&known);
@@ -308,6 +310,35 @@ impl OverflowList {
 /// Where the height of the part `key` is kept beside its width.
 fn height_key(key: Id) -> Id {
     key.with("height")
+}
+
+/// Where the height the item `key` last measured off screen is kept.
+fn natural_key(key: Id) -> Id {
+    key.with("natural-height")
+}
+
+/// Measures the tallest of the `visible` items off screen again, which the row it is drawn in
+/// stretches to its own height, and says whether it got lower (RC-OVERFLOW-LIST-1.3).
+fn measure_tallest<T>(
+    ui: &mut Ui,
+    widths: &mut Widths,
+    item: &mut dyn FnMut(&mut Ui, &T, usize),
+    (items, keys, visible): (&[T], &[Id], &[usize]),
+    height: f32,
+) -> bool {
+    let tallest = visible.iter().find_map(|&index| {
+        let (entry, &key) = (items.get(index)?, keys.get(index)?);
+        let known = widths.get(height_key(key))?;
+        (known >= height - TOLERANCE).then_some((entry, key, index, known))
+    });
+    let Some((entry, key, index, known)) = tallest else {
+        return false;
+    };
+    let natural = measure(ui, key, |ui| item(ui, entry, index)).y;
+    // An item that is drawn taller than it measures keeps its height while it measures the same.
+    widths.record(natural_key(key), natural)
+        && natural < known - TOLERANCE
+        && widths.record(height_key(key), natural)
 }
 
 /// Which part of the row held the focus last frame, and which were drawn.
@@ -380,6 +411,7 @@ fn measure_new<T>(
             let size = measure(ui, key, |ui| item(ui, entry, index));
             measured |= widths.record(key, size.x);
             widths.record(height_key(key), size.y);
+            widths.record(natural_key(key), size.y);
         }
     }
     measured

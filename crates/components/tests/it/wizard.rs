@@ -817,6 +817,7 @@ fn every_control_refuses_edits_while_the_check_runs() {
         search: String,
         number: Option<rusty_components::Decimal>,
         facets: Vec<String>,
+        filters: Vec<rusty_components::FilterCondition>,
     }
     let mut harness = pending_step(Values::default(), |ui, values| {
         ui.add(rusty_components::Checkbox::new(&mut values.ticked, "Tick"));
@@ -835,6 +836,12 @@ fn every_control_refuses_edits_while_the_check_runs() {
         let facets = [rusty_components::FacetOption::new("red", "Red")];
         let _ = rusty_components::FacetList::new("colors", "Colors", &facets)
             .show(ui, &mut values.facets);
+        let fields = [rusty_components::FilterField::new(
+            "name",
+            "Name",
+            rusty_components::FilterFieldType::Text,
+        )];
+        let _ = rusty_components::FilterBar::new("filters", &fields, &mut values.filters).show(ui);
     });
     harness.click(Role::Button, "Finish").run_steps(3);
     for (role, label) in [

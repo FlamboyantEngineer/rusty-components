@@ -2288,6 +2288,42 @@ fn a_navigation_panel_is_at_most_560_wide() {
     assert!(room > 500.0 && room <= 560.0 - 32.0, "{room}");
 }
 
+// RC-OVERFLOW-LIST-1.3: the row is as high as its tallest item, and lower again once that is.
+#[test]
+fn overflow_list_gets_lower_with_its_tallest_item() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(400.0, 200.0))
+        .build_ui_state(
+            |ui, (tall, row): &mut ([f32; 2], f32)| {
+                let heights = *tall;
+                let shown = OverflowList::new("heights").show(
+                    ui,
+                    &["First", "Second"],
+                    |name| (*name).to_owned(),
+                    |ui, name, index| {
+                        let height = heights.get(index).copied().unwrap_or_default();
+                        ui.add_sized(vec2(80.0, height), egui::Button::new(*name));
+                    },
+                    |_, _| {},
+                );
+                *row = shown.response.rect.height();
+            },
+            ([20.0, 24.0], 0.0),
+        );
+    harness.run();
+    assert_eq!(harness.state().1, 24.0);
+    // The second item sets the height, then the first, then the second again.
+    for (heights, row) in [
+        ([80.0, 90.0], 90.0),
+        ([80.0, 24.0], 80.0),
+        ([20.0, 24.0], 24.0),
+    ] {
+        harness.state_mut().0 = heights;
+        harness.run();
+        assert_eq!(harness.state().1, row);
+    }
+}
+
 // RC-OVERFLOW-LIST-1.3: a hidden item keeps the size it had: it is not measured again each frame.
 #[test]
 fn overflow_list_measures_a_hidden_item_once() {

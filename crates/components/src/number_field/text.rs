@@ -44,10 +44,10 @@ fn is_skipped(c: char) -> bool {
 }
 
 /// The decimal a reader's text spells, `Ok(None)` for text without a sign or a digit. It skips
-/// spaces, direction marks, `,` that group the whole part (`6,000`, `12,34,567`) and `,` around the
+/// spaces, direction marks, `,` that group the whole part (`6,000`, `12,34,567`) and `,` after the
 /// number, which come along from a list (`21000,`), reads `−` and the dashes written
 /// for it as a minus, and refuses digits grouped as
-/// no one writes them (`1,5`, `12,50`, a `,` after the point), so they never read as another
+/// no one writes them (`1,5`, `12,50`, a `,` after the point) and a `,` before them (`,5`), so they never read as another
 /// number.
 pub(crate) fn read(text: &str) -> Result<Option<Decimal>, DecimalError> {
     let text: String = text
@@ -55,6 +55,12 @@ pub(crate) fn read(text: &str) -> Result<Option<Decimal>, DecimalError> {
         .filter(|c| !is_skipped(*c))
         .map(|c| if MINUS_SIGNS.contains(&c) { '-' } else { c })
         .collect();
+    // `,5` is half to a reader who writes a decimal comma, and five to nobody.
+    if text.trim_start_matches(['-', '+']).starts_with(',')
+        && text.contains(|c: char| c.is_ascii_digit())
+    {
+        return Err(DecimalError::Unreadable);
+    }
     let digits = |text: &str| {
         let digit = |c: char| c.is_ascii_digit();
         text.find(digit).zip(text.rfind(digit))
@@ -140,12 +146,10 @@ mod tests {
         assert_eq!(read("\u{2212}12.5"), Ok(Some(d("-12.5"))));
         assert_eq!(read("1 000.5"), Ok(Some(d("1000.5"))));
         assert_eq!(read("1."), Ok(Some(d("1"))));
-        // A comma around the number, and Indian grouping.
+        // A comma after the number, and Indian grouping.
         for (text, value) in [
             ("21000,", "21000"),
             ("1,234,", "1234"),
-            (",5", "5"),
-            ("-,5", "-5"),
             ("1.5,", "1.5"),
             ("12,34,567", "1234567"),
             ("1,23,456.5", "123456.5"),
@@ -173,7 +177,8 @@ mod tests {
         }
         read(&format!(".{zeros}1")).expect_err("too many fraction digits are refused");
         for text in [
-            "1,5", "12,50", "1,2345", "1234,567", "1,2,345", "1,,234", "0.5,5", "-", ".", "abc",
+            ",5", "-,5", ", 5", "1,5", "12,50", "1,2345", "1234,567", "1,2,345", "1,,234", "0.5,5",
+            "-", ".", "abc",
         ] {
             if let Ok(value) = read(text) {
                 panic!("{text} should be unreadable, read {value:?}");

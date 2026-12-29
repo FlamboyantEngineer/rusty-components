@@ -221,7 +221,7 @@ the transcript overlay, hook classes and caller attributes.
   handle. The dragged row fades to the dragging opacity.
 - **4.14** A queued message with `steer` (UIC-CHAT-3.4), one the reader steered with while the
   running reply could not take it (RC-CHAT-CONTROLLER-1.9), shows its Steer button pending at
-  once until it leaves the queue: the send glyph gives way to the library spinner, the button is
+  once until it leaves the queue or no reply runs any more: the send glyph gives way to the library spinner, the button is
   busy and refuses presses, and its menu and Remove stay available.
 - **4.15** `approval(ChatApproval)` places an [approval picker](CHAT-APPROVAL-PICKER.md) after the
   composer's start controls, the host's or the chat's own, over the host's levels: `label` names

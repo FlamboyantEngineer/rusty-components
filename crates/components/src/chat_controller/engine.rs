@@ -54,6 +54,11 @@ impl ChatController {
 
     /// A ready continuation can have run while an earlier question still holds the queue.
     fn dismiss_waiting(&mut self) {
+        // What the running reply asked before a steer holds it as much as what it asks now.
+        let earlier = self.run.as_ref().map(|run| run.earlier.clone());
+        for id in earlier.unwrap_or_default() {
+            self.dismiss_reply(&id);
+        }
         if let Some(message) = self
             .current_reply_index()
             .and_then(|index| self.messages.get(index))
