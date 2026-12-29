@@ -32,6 +32,8 @@ struct LabChat {
     author: ChatParticipant,
     messages: Vec<ChatMessageData>,
     tracker: ChatSeenTracker,
+    /// Tool calls run so far, to give each its own id.
+    calls: usize,
 }
 
 fn text(value: &str) -> ChatPart {
@@ -69,6 +71,7 @@ impl LabChat {
             author,
             messages,
             tracker: ChatSeenTracker::new(),
+            calls: 0,
         }
     }
 
@@ -93,7 +96,9 @@ impl LabChat {
 
     /// Adds a tool call to the last message when it is the author's, else a message with one.
     fn run_tool(&mut self) {
-        let mut call = ToolCallData::new(format!("call-{}", self.next_id()), "search_places");
+        self.calls += 1;
+        let mut call =
+            ToolCallData::new(format!("{}-call-{}", self.id, self.calls), "search_places");
         call.label = Some("Searched places".to_owned());
         call.status = ToolCallStatus::Succeeded;
         let part = ChatPart::ToolCall(ChatToolCallPart {
@@ -134,12 +139,15 @@ impl LabChat {
 pub struct SeenLab {
     filter: CountFilter,
     chats: Vec<LabChat>,
+    /// The notifications the trackers reported, newest last.
+    notifications: Vec<String>,
 }
 
 impl SeenLab {
     fn new() -> Self {
         Self {
             filter: CountFilter::Both,
+            notifications: Vec::new(),
             chats: vec![
                 LabChat::new(
                     "planner",
@@ -218,45 +226,37 @@ impl SeenLab {
                     );
                     for chat in &mut self.chats {
                         ui.add_space(8.0);
-                        ui.horizontal(|ui| {
-                            ui.label(chat.label);
-                            if ui
-                                .add(
-                                    Button::new(format!("New message in {}", chat.label))
-                                        .size(Size::Sm),
-                                )
-                                .clicked()
-                            {
+                        let count = chat.tracker.count(&chat.messages, "me");
+                        ui.label(format!(
+                            "{}: {} messages, {} tool calls unseen",
+                            chat.label, count.messages, count.tool_calls
+                        ));
+                        ui.horizontal_wrapped(|ui| {
+                            let new_message = Button::new(format!("New message in {}", chat.label));
+                            if ui.add(new_message.size(Size::Sm)).clicked() {
                                 chat.post_message();
+                                // The tracker reports an arrival on the frame after it.
+                                ui.ctx().request_repaint();
                             }
-                            if ui
-                                .add(
-                                    Button::new(format!("New tool call in {}", chat.label))
-                                        .size(Size::Sm),
-                                )
-                                .clicked()
-                            {
+                            let new_tool = Button::new(format!("New tool call in {}", chat.label));
+                            if ui.add(new_tool.size(Size::Sm)).clicked() {
                                 chat.run_tool();
+                                // The tracker reports an arrival on the frame after it.
+                                ui.ctx().request_repaint();
                             }
-                            if ui
-                                .add(
-                                    Button::new(format!("Mark {} as read", chat.label))
-                                        .size(Size::Sm),
-                                )
-                                .clicked()
-                            {
+                            let read = Button::new(format!("Mark {} as read", chat.label));
+                            if ui.add(read.size(Size::Sm)).clicked() {
                                 chat.tracker.mark_all_seen(&chat.messages);
                             }
                         });
-                        let count = chat.tracker.count(&chat.messages, "me");
-                        caption(
-                            ui,
-                            &format!(
-                                "{}: {} messages, {} tool calls unseen",
-                                chat.label, count.messages, count.tool_calls
-                            ),
-                        );
                     }
+                    ui.add_space(12.0);
+                    let notes = if self.notifications.is_empty() {
+                        "none".to_owned()
+                    } else {
+                        self.notifications.join(" · ")
+                    };
+                    caption(ui, &format!("Notifications: {notes}"));
                 });
             });
         });
@@ -267,7 +267,12 @@ impl SeenLab {
                     ChatUnseenKind::Message => "new message",
                     ChatUnseenKind::ToolCall => "new tool call",
                 };
-                log(ui, format!("Notification: {}: {what}", chat.label));
+                let note = format!("{}: {what}", chat.label);
+                log(ui, format!("Notification: {note}"));
+                self.notifications.push(note);
+                if self.notifications.len() > 4 {
+                    self.notifications.remove(0);
+                }
             }
         }
     }
