@@ -7,11 +7,11 @@ use crate::lab_groups::LabGroup;
 use crate::labs::State;
 use crate::{
     arrange_labs, asset_lab, attribution_lab, canvas_labs, card_labs, character_labs, chart_labs,
-    chat_controller_lab, chat_reply_scroll_lab, code_editor_labs, code_labs, collection_labs,
-    conversation_labs, data_view_labs, display_labs, editing_labs, emoji_labs, expression_labs,
-    field_labs, file_labs, form_labs, glyph_labs, labs, layout_labs, list_labs, motion_lab,
-    navigation_labs, number_field_lab, overlay_labs, pdf_labs, people_labs, picker_labs,
-    rich_text_labs, scroll_labs, settings_labs, simple_field_labs, text_labs,
+    chat_approval_lab, chat_controller_lab, chat_reply_scroll_lab, code_editor_labs, code_labs,
+    collection_labs, conversation_labs, data_view_labs, display_labs, editing_labs, emoji_labs,
+    expression_labs, field_labs, file_labs, form_labs, glyph_labs, labs, layout_labs, list_labs,
+    motion_lab, navigation_labs, number_field_lab, overlay_labs, pdf_labs, people_labs,
+    picker_labs, rich_text_labs, scroll_labs, settings_labs, simple_field_labs, text_labs,
 };
 
 /// Declares the labs: for each its variant, id, title, picker group and drawing, then one line on
@@ -367,6 +367,9 @@ labs! {
 
     ChatMessageActions "chat-message-actions" "Chat message actions" Conversations conversation_labs::chat_message_actions(ui, &mut state.conversation),
         "A message's commands as a bar and a context menu: copy, ratings with feedback details, reply, react, edit and delete.";
+
+    ChatApprovalPicker "chat-approval-picker" "Chat approval picker" Conversations chat_approval_lab::chat_approval_picker(ui, &mut state.conversation.approval),
+        "Choosing how much an assistant may do without asking, from a composer control with the host's own levels.";
 
     ChatModelPicker "chat-model-picker" "Chat model picker" Conversations conversation_labs::chat_model_picker(ui, &mut state.conversation),
         "Choosing the model and its reasoning effort from a composer control.";

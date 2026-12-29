@@ -7,6 +7,7 @@
 //! [`reduce_chat_stream`](crate::reduce_chat_stream) when it polls, once a frame. It has no backend
 //! of its own.
 
+mod approval;
 mod chat;
 mod engine;
 mod reply;
@@ -173,6 +174,7 @@ pub struct ChatController {
     queue: Vec<ChatQueuedMessage>,
     attachments: Vec<AttachmentData>,
     own_allowed: Vec<String>,
+    approval: approval::Levels,
     history: Vec<ComposerMessage>,
 
     run: Option<Run>,
@@ -235,6 +237,7 @@ impl ChatController {
             queue: Vec::new(),
             attachments: Vec::new(),
             own_allowed: Vec::new(),
+            approval: approval::Levels::default(),
             history: Vec::new(),
             run: None,
             requests: Requests::new(),

@@ -28,13 +28,14 @@ use model::{complete_files, editable_text, has_written_text, message_excerpt, re
 use crate::common::access::accesskit_node;
 use crate::common::memory;
 use crate::{
-    AppliedCode, AttachmentData, AttachmentList, ChatFeedback, ChatMessageData, ChatPartsExpansion,
-    ChatQuestionAnswer, ChatQuote, ChatReactionChange, ChatRequestTarget, ChatSequenceItem,
-    ChatStatus, ChatTextFormat, ChatTranscript, ChatTypingIndicator, ChatVariant, ChatWidth,
-    ComposerAction, ComposerControls, ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection,
-    ComposerMessage, ComposerShortcuts, ComposerSuggestion, Denial, GroupOptions, GroupableMessage,
-    MessageComposer, MessageToken, ScrollMode, StatusLineIcon, Submission, TimePlacement,
-    TokenKind, TranscriptEntry, TranscriptMessage, common::setters, group_chat_messages, strings,
+    AppliedCode, AttachmentData, AttachmentList, ChatApprovalLevel, ChatApprovalPicker,
+    ChatFeedback, ChatMessageData, ChatPartsExpansion, ChatQuestionAnswer, ChatQuote,
+    ChatReactionChange, ChatRequestTarget, ChatSequenceItem, ChatStatus, ChatTextFormat,
+    ChatTranscript, ChatTypingIndicator, ChatVariant, ChatWidth, ComposerAction, ComposerControls,
+    ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection, ComposerMessage, ComposerShortcuts,
+    ComposerSuggestion, Denial, GroupOptions, GroupableMessage, MessageComposer, MessageToken,
+    ScrollMode, StatusLineIcon, Submission, TimePlacement, TokenKind, TranscriptEntry,
+    TranscriptMessage, common::setters, group_chat_messages, strings,
 };
 
 /// The id of the steering option in the composer's menu.
@@ -77,6 +78,8 @@ pub struct ChatResponse {
     pub denied: Option<(ChatRequestTarget, Denial)>,
     /// A tool call whose tool the reader always allows (`onAlwaysAllow`).
     pub always_allowed: Option<ChatRequestTarget>,
+    /// The approval level the reader chose in the composer, by id (RC-CHAT-4.15).
+    pub approval_level_changed: Option<String>,
     /// A question card the reader answered (`onAnswerQuestion`).
     pub answered: Option<(ChatRequestTarget, Vec<ChatQuestionAnswer>)>,
     /// A question card the reader dismissed (`onDismissQuestion`).
@@ -168,6 +171,7 @@ impl ChatResponse {
             approved: None,
             denied: None,
             always_allowed: None,
+            approval_level_changed: None,
             answered: None,
             dismissed_question: None,
             applied_code: None,
@@ -193,6 +197,46 @@ impl ChatResponse {
             history_opened: false,
             history_selected: None,
             new_chat: false,
+        }
+    }
+}
+
+/// The approval picker of a chat's composer: the host's levels, the one in force, what the choice
+/// is called and whether the reader can change it (RC-CHAT-4.15).
+#[derive(Clone, Copy, Debug)]
+pub struct ChatApproval<'a> {
+    levels: &'a [ChatApprovalLevel],
+    level: Option<&'a str>,
+    label: Option<&'a str>,
+    enabled: bool,
+}
+
+impl<'a> ChatApproval<'a> {
+    /// The choice among `levels`, with `level` in force.
+    #[must_use]
+    pub fn new(levels: &'a [ChatApprovalLevel], level: Option<&'a str>) -> Self {
+        Self {
+            levels,
+            level,
+            label: None,
+            enabled: true,
+        }
+    }
+
+    setters! {
+        /// What the choice is called, in place of "Approval".
+        #[must_use]
+        label(label: &'a str) = Some(label);
+        /// Whether the reader can change it.
+        #[must_use]
+        enabled(enabled: bool) = enabled;
+    }
+
+    fn picker(&self) -> ChatApprovalPicker<'a> {
+        let picker = ChatApprovalPicker::new("chat", self.levels, self.level).enabled(self.enabled);
+        match self.label {
+            Some(label) => picker.label(label),
+            None => picker,
         }
     }
 }
@@ -550,6 +594,7 @@ pub struct Chat<'a> {
     max_rows: Option<usize>,
     start_controls: Option<Controls<'a>>,
     end_controls: Option<Controls<'a>>,
+    approval: Option<ChatApproval<'a>>,
     disclaimer: Option<String>,
     searchable: bool,
     header_buttons: header::HeaderButtons,
@@ -657,6 +702,7 @@ impl<'a> Chat<'a> {
             max_rows: None,
             start_controls: None,
             end_controls: None,
+            approval: None,
             disclaimer: None,
             searchable: false,
             header_buttons: header::HeaderButtons::default(),
@@ -1207,6 +1253,9 @@ impl<'a> Chat<'a> {
         /// (`composerEndControls`).
         composer_end_controls(controls: impl FnMut(&mut Ui, &mut ComposerControls<'_>) + 'a)
             => end_controls = Some(Box::new(controls));
+        /// The approval picker at the end of the composer's start controls, over the host's levels
+        /// (RC-CHAT-4.15); none without levels.
+        approval(approval: ChatApproval<'a>) = Some(approval);
         /// A quiet line under the composer, such as "AI can make mistakes." (`disclaimer`).
         disclaimer(disclaimer: impl Into<String>) =
             Some(disclaimer.into()).filter(|text| !text.trim().is_empty());
@@ -1859,19 +1908,24 @@ impl<'a> Chat<'a> {
             with_modifier,
             &chord,
         ));
-        if let Some(start) = self.start_controls.as_mut() {
-            composer = composer.start_controls(|ui, controls| start(ui, controls));
-        } else {
-            // ui-components' own start controls (`renderStartControls`): the attach button,
-            // which shows only with `accepts_files`, and between people the emoji button
-            // (RC-CHAT-4.3).
-            composer = composer.start_controls(move |ui, controls| {
+        // ui-components' own start controls (`renderStartControls`): the attach button, which shows
+        // only with `accepts_files`, and between people the emoji button (RC-CHAT-4.3).
+        let (mut start, approval) = (self.start_controls.as_mut(), self.approval);
+        let approval_level = &mut out.approval_level_changed;
+        composer = composer.start_controls(move |ui, controls| {
+            if let Some(start) = start.as_mut() {
+                start(ui, controls);
+            } else {
                 controls.attach(ui);
                 if !assistant {
                     controls.emoji(ui);
                 }
-            });
-        }
+            }
+            if let Some(approval) = &approval {
+                let chosen = controls.approval_picker(ui, approval.picker()).changed;
+                *approval_level = chosen.or(approval_level.take());
+            }
+        });
         if let Some(end) = self.end_controls.as_mut() {
             composer = composer.end_controls(|ui, controls| end(ui, controls));
         }

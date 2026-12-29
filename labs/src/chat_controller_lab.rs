@@ -14,7 +14,7 @@ use crate::chat_lab::agent::{ScriptedAgent, Step, last_words, pause, result, too
 use crate::section::{caption, section};
 
 /// 2026-03-02 10:05 UTC, in seconds: the lab's wall clock starts here.
-const LAB_START: f64 = 1_772_445_900.0;
+pub(crate) const LAB_START: f64 = 1_772_445_900.0;
 
 /// The controller lab's state.
 #[derive(Debug)]
@@ -27,7 +27,7 @@ pub struct ControllerLab {
 }
 
 /// The service's script for a reply to the conversation, by the words of its last message.
-fn script(messages: &[ChatMessageData], turn: usize) -> VecDeque<Step> {
+pub(crate) fn script(messages: &[ChatMessageData], turn: usize) -> VecDeque<Step> {
     let last = messages.last();
     let asked = last_words(messages);
     let mut steps = VecDeque::new();

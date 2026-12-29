@@ -14,6 +14,7 @@ mod canvas_labs;
 mod card_labs;
 mod character_labs;
 mod chart_labs;
+mod chat_approval_lab;
 mod chat_controller_lab;
 mod chat_lab;
 mod chat_reply_scroll_lab;
