@@ -9,10 +9,10 @@ use egui_kittest::{
 
 use rusty_components::{
     Accordion, BooleanField, BooleanVariant, Button, CascaderField, Checkbox, Choice, ChoiceGroup,
-    ColorField, Combobox, ComboboxField, DateTimeField, Decimal, Dialog, Disclosure, Form, Issue,
-    LabelLayout, MaskedTextField, MultiChoiceGroup, MultiDateField, NumberField, PeoplePicker,
-    PeriodField, PinInput, Problem, ProblemList, PropertySection, Radio, RatingField,
-    RelativeDateField, Section, SelectField, Severity, Switch, TagsInput, TextField,
+    ColorField, Combobox, ComboboxField, DateTimeField, Decimal, Dialog, Disclosure, Form,
+    FormBlocker, Issue, LabelLayout, MaskedTextField, MultiChoiceGroup, MultiDateField,
+    NumberField, PeoplePicker, PeriodField, PinInput, Problem, ProblemList, PropertySection, Radio,
+    RatingField, RelativeDateField, Section, SelectField, Severity, Switch, TagsInput, TextField,
     ValidationMode,
 };
 #[cfg(feature = "rich-text")]
@@ -70,11 +70,7 @@ fn harness(host: Host) -> Harness<'static, Host> {
         }
         host.submitted += u32::from(response.submitted);
         host.blocked += u32::from(response.blocked);
-        host.blockers = response
-            .blockers
-            .iter()
-            .map(|blocker| blocker.label.clone())
-            .collect();
+        host.blockers = labels(&response.blockers);
         host.problems = response
             .problems
             .iter()
@@ -89,13 +85,16 @@ fn harness(host: Host) -> Harness<'static, Host> {
     })
 }
 
+/// The labels of the fields that block a form.
+fn labels(blockers: &[FormBlocker]) -> Vec<String> {
+    blockers
+        .iter()
+        .map(|blocker| blocker.label.clone())
+        .collect()
+}
+
 fn shows_invalid(harness: &Harness<'_, Host>, label: &str) -> bool {
-    harness
-        .get_by_role_and_label(Role::TextInput, label)
-        .accesskit_node()
-        .data()
-        .invalid()
-        .is_some()
+    harness.is_invalid(Role::TextInput, label)
 }
 
 fn type_into(harness: &mut Harness<'_, Host>, label: &str, text: &str) {
@@ -107,10 +106,7 @@ fn type_into(harness: &mut Harness<'_, Host>, label: &str, text: &str) {
 // first invalid field, focuses it and shows every field's validation.
 #[test]
 fn a_submit_blocks_and_focuses_the_first_invalid_field() {
-    let mut harness = harness(Host {
-        code: "ab".to_owned(),
-        ..Host::default()
-    });
+    let mut harness = harness_with_code("ab");
     assert!(!shows_invalid(&harness, "Name"));
     assert!(!shows_invalid(&harness, "Code"));
     assert_eq!(harness.state().blockers, ["Name", "Code"]);
@@ -139,10 +135,7 @@ fn a_valid_form_submits_and_read_only_fields_never_block() {
 // RC-FORM-1.9: Enter in a text field submits its form.
 #[test]
 fn enter_in_a_text_field_submits() {
-    let mut harness = harness(Host {
-        code: "abc".to_owned(),
-        ..Host::default()
-    });
+    let mut harness = harness_with_code("abc");
     type_into(&mut harness, "Name", "Sam");
     harness.press(Key::Enter).run();
     assert_eq!(harness.state().submitted, 1);
@@ -182,10 +175,7 @@ fn a_check_validates_without_submitting() {
 // validation once edited.
 #[test]
 fn the_form_mode_reaches_its_fields() {
-    let mut harness = harness(Host {
-        mode: Some(ValidationMode::Change),
-        ..Host::default()
-    });
+    let mut harness = harness_with_mode(ValidationMode::Change);
     assert!(!shows_invalid(&harness, "Code"));
     type_into(&mut harness, "Code", "a");
     assert!(shows_invalid(&harness, "Code"));
@@ -543,32 +533,23 @@ fn contact_form() -> Harness<'static, Contact> {
     })
 }
 
-fn invalid(harness: &Harness<'_, Contact>, role: Role, label: &str) -> bool {
-    harness
-        .get_by_role_and_label(role, label)
-        .accesskit_node()
-        .data()
-        .invalid()
-        .is_some()
-}
-
 // RC-FORM-1.11: a form started over after a save shows no validation until the next submit.
 #[test]
 fn a_form_started_over_shows_no_errors() {
     let mut harness = contact_form();
     harness.run();
     harness.click(Role::Button, "Add").run();
-    assert!(invalid(&harness, Role::TextInput, "Name"));
+    assert!(harness.is_invalid(Role::TextInput, "Name"));
     harness.state_mut().name = "Ann".to_owned();
     harness.state_mut().choice = Some(true);
     harness.run();
     harness.click(Role::Button, "Add").run();
     assert_eq!(harness.state().saved, 1);
-    assert!(!invalid(&harness, Role::TextInput, "Name"));
-    assert!(!invalid(&harness, Role::CheckBox, "Agree"));
+    assert!(!harness.is_invalid(Role::TextInput, "Name"));
+    assert!(!harness.is_invalid(Role::CheckBox, "Agree"));
     harness.click(Role::Button, "Add").run();
     assert_eq!(harness.state().saved, 1);
-    assert!(invalid(&harness, Role::TextInput, "Name"));
+    assert!(harness.is_invalid(Role::TextInput, "Name"));
 }
 
 // RC-FORM-1.11: text a field could not read goes with the reset.
@@ -644,6 +625,11 @@ fn enter_on_a_checkbox_submits_the_form() {
             *submitted += u32::from(form.submitted);
         },
     );
+    let on = |(plain, fields, _): &State| {
+        let [one, two] = *plain;
+        let [three, four] = fields.map(|field| field == Some(true));
+        [one, two, three, four]
+    };
     for (index, (role, label)) in [
         (Role::CheckBox, "One"),
         (Role::Switch, "Two"),
@@ -657,22 +643,10 @@ fn enter_on_a_checkbox_submits_the_form() {
         harness.press(Key::Enter).run();
         let state = harness.state();
         assert_eq!(state.2, index as u32 + 1, "{label} submits");
-        let on = [
-            state.0[0],
-            state.0[1],
-            state.1[0] == Some(true),
-            state.1[1] == Some(true),
-        ];
-        assert!(!on[index], "{label} keeps its value");
+        assert!(!on(state)[index], "{label} keeps its value");
         harness.press(Key::Space).run();
         let state = harness.state();
-        let on = [
-            state.0[0],
-            state.0[1],
-            state.1[0] == Some(true),
-            state.1[1] == Some(true),
-        ];
-        assert!(on[index], "Space flips {label}");
+        assert!(on(state)[index], "Space flips {label}");
         assert_eq!(state.2, index as u32 + 1);
     }
 }
@@ -998,22 +972,14 @@ fn an_overlay_inside_a_form_keeps_its_fields_apart() {
                                     .required(true)
                                     .show(ui);
                             });
-                            host.inner_blockers = inner
-                                .blockers
-                                .iter()
-                                .map(|blocker| blocker.label.clone())
-                                .collect();
+                            host.inner_blockers = labels(&inner.blockers);
                         });
                 if ui.add(Button::new("Save")).clicked() {
                     form.submit();
                 }
             });
             host.submitted += u32::from(response.submitted);
-            host.blockers = response
-                .blockers
-                .iter()
-                .map(|blocker| blocker.label.clone())
-                .collect();
+            host.blockers = labels(&response.blockers);
         },
     );
     harness.run();
@@ -1154,7 +1120,7 @@ fn required_drafts() -> Harness<'static, Vec<String>> {
                 form.submit();
             }
         });
-        *blockers = response.blockers.into_iter().map(|b| b.label).collect();
+        *blockers = labels(&response.blockers);
     })
 }
 
@@ -1170,10 +1136,7 @@ fn number_and_rich_text_fields_wait_for_the_submit() {
             (Role::SpinButton, "Amount"),
             (Role::MultilineTextInput, "Notes"),
         ]
-        .map(|(role, label)| {
-            let node = harness.get_by_role_and_label(role, label);
-            node.accesskit_node().data().invalid().is_some()
-        })
+        .map(|(role, label)| harness.is_invalid(role, label))
     };
     let messages = |harness: &Harness<'_, Vec<String>>| {
         harness.query_all_by_label("A value is required.").count()

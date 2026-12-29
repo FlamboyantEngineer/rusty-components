@@ -14,7 +14,7 @@ use rusty_components::{
 };
 
 use super::drawing::dash_ends_in;
-use super::support::{Drive as _, page_of, window_of};
+use super::support::{Drive as _, page_of, preedit, window_of};
 
 /// A three-step wizard: a required name, an optional step and a review step.
 struct WizardHost {
@@ -127,30 +127,6 @@ fn next_checks_the_fields_and_moves_focus_to_the_heading() {
     assert!(heading_focused(&harness, "Extras"));
     assert!(has_button(&harness, "Back"));
     assert!(has_button(&harness, "Skip"));
-}
-
-// RC-WIZARD-2.2, RC-WIZARD-2.3: a failing check keeps the step, shows its message and marks the
-// step's entry as an error.
-#[test]
-fn a_failing_check_keeps_the_step_with_its_message() {
-    let mut harness = wizard(WizardHost {
-        name: "Ada".to_owned(),
-        check: WizardCheck::Fail("That name is taken.".to_owned()),
-        ..WizardHost::default()
-    });
-    harness.run();
-    press(&mut harness, "Next");
-    assert_eq!(harness.state().current, "");
-    assert!(
-        harness
-            .query_by_label_contains("That name is taken.")
-            .is_some()
-    );
-    assert!(
-        harness
-            .query_by_label_contains("Account Has errors")
-            .is_some()
-    );
 }
 
 // RC-WIZARD-2.2, RC-WIZARD-2.6: a pending check disables the other buttons; leaving through the
@@ -507,10 +483,7 @@ fn enter_in_a_composition_stays_in_the_answer() {
         ..SurveyHost::default()
     });
     harness.focus(Role::TextInput, "Goal").run();
-    harness.event(egui::Event::Ime(egui::ImeEvent::Preedit {
-        text: "ka".to_owned(),
-        active_range_chars: None,
-    }));
+    harness.event(preedit("ka"));
     harness.run();
     harness.press(Key::Enter).run();
     assert_eq!(harness.state().current, "");
@@ -540,15 +513,7 @@ fn a_wizard_started_over_shows_no_errors() {
         },
     );
     press(&mut harness, "Next");
-    let invalid = |harness: &Harness<'_, (String, bool)>| {
-        harness
-            .get_by_role_and_label(Role::TextInput, "Name")
-            .accesskit_node()
-            .data()
-            .invalid()
-            .is_some()
-    };
-    assert!(invalid(&harness));
+    assert!(harness.is_invalid(Role::TextInput, "Name"));
     harness.state_mut().0 = "Ann".to_owned();
     harness.run();
     press(&mut harness, "Next");
@@ -556,18 +521,23 @@ fn a_wizard_started_over_shows_no_errors() {
     harness.state_mut().1 = true;
     harness.run();
     assert!(!has_button(&harness, "Back"));
-    assert!(!invalid(&harness));
+    assert!(!harness.is_invalid(Role::TextInput, "Name"));
 }
 
 /// Draws the wizard it is given inside whatever it sets up.
 type Place = fn(&mut egui::Ui, &mut dyn FnMut(&mut egui::Ui));
 
-/// The level of the wizard's heading for its current step, drawn by `place`.
-fn wizard_heading_level(place: Place) -> Option<usize> {
+/// The level of the wizard's heading for its current step, drawn by `place`; `own` is the level
+/// the wizard is given.
+fn wizard_heading_level(own: Option<u8>, place: Place) -> Option<usize> {
     let steps = vec![WizardStep::new("account", "Account")];
     let mut harness = Harness::new_ui(move |ui| {
         place(ui, &mut |ui: &mut egui::Ui| {
-            let _ = Wizard::new("setup", &steps).show(ui, |ui, _| ui.label("Body"));
+            let mut wizard = Wizard::new("setup", &steps);
+            if let Some(level) = own {
+                wizard = wizard.heading_level(level);
+            }
+            let _ = wizard.show(ui, |ui, _| ui.label("Body"));
         });
     });
     harness.run();
@@ -582,29 +552,12 @@ fn wizard_heading_level(place: Place) -> Option<usize> {
 // RC-WIZARD-1.2: the heading takes `heading_level`, else one below its section's, else 3.
 #[test]
 fn the_heading_level_follows_its_section() {
-    assert_eq!(wizard_heading_level(|ui, wizard| wizard(ui)), Some(3));
-    assert_eq!(
-        wizard_heading_level(|ui, wizard| {
-            rusty_components::heading::with_section_level(ui, 1, |ui| wizard(ui));
-        }),
-        Some(2)
-    );
-    let steps = vec![WizardStep::new("account", "Account")];
-    let mut harness = Harness::new_ui(move |ui| {
-        rusty_components::heading::with_section_level(ui, 1, |ui| {
-            let _ = Wizard::new("setup", &steps)
-                .heading_level(5)
-                .show(ui, |ui, _| ui.label("Body"));
-        });
-    });
-    harness.run();
-    assert_eq!(
-        harness
-            .get_by_role_and_label(Role::Heading, "Account")
-            .accesskit_node()
-            .level(),
-        Some(4)
-    );
+    let in_section: Place = |ui, wizard| {
+        rusty_components::heading::with_section_level(ui, 1, |ui| wizard(ui));
+    };
+    assert_eq!(wizard_heading_level(None, |ui, wizard| wizard(ui)), Some(3));
+    assert_eq!(wizard_heading_level(None, in_section), Some(2));
+    assert_eq!(wizard_heading_level(Some(5), in_section), Some(5));
 }
 
 /// Where the step list and the panel sit, across or down.
@@ -678,9 +631,10 @@ fn a_wizard_without_steps_offers_cancel() {
     assert_eq!(harness.state().cancelled, 1);
 }
 
-// RC-WIZARD-2.3: a failure is over once the next attempt starts.
+// RC-WIZARD-2.2, RC-WIZARD-2.3: a failing check keeps the step, shows its message and marks the
+// step's entry as an error, until the next attempt starts.
 #[test]
-fn a_new_attempt_clears_the_failure() {
+fn a_failing_check_keeps_the_step_until_the_next_attempt() {
     let mut harness = wizard(WizardHost {
         name: "Ada".to_owned(),
         check: WizardCheck::Fail("That name is taken.".to_owned()),
@@ -692,6 +646,7 @@ fn a_new_attempt_clears_the_failure() {
         ["That name is taken.", "Account Has errors"]
             .map(|text| harness.query_by_label_contains(text).is_some())
     };
+    assert_eq!(harness.state().current, "");
     assert_eq!(taken(&harness), [true, true]);
     harness.state_mut().check = WizardCheck::Pending;
     harness.click(Role::Button, "Next").run_steps(3);

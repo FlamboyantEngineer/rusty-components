@@ -33,6 +33,7 @@ pub(super) trait Drive {
     fn has_focus(&self, role: Role, label: &str) -> bool;
     fn is_disabled(&self, role: Role, label: &str) -> bool;
     fn is_disabled_label(&self, label: &str) -> bool;
+    fn is_invalid(&self, role: Role, label: &str) -> bool;
     fn is_selected(&self, role: Role, label: &str) -> Option<bool>;
     fn is_busy(&self, role: Role, label: &str) -> bool;
     fn is_expanded(&self, role: Role, label: &str) -> Option<bool>;
@@ -114,6 +115,12 @@ impl<S> Drive for Harness<'_, S> {
     #[track_caller]
     fn is_disabled_label(&self, label: &str) -> bool {
         self.get_by_label(label).accesskit_node().is_disabled()
+    }
+
+    #[track_caller]
+    fn is_invalid(&self, role: Role, label: &str) -> bool {
+        let node = self.get_by_role_and_label(role, label);
+        node.accesskit_node().data().invalid().is_some()
     }
 
     #[track_caller]

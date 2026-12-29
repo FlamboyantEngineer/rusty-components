@@ -199,8 +199,7 @@ fn read_only_refuses_edits() {
 #[test]
 fn invalid_marks_the_text_area() {
     let harness = harness("x", |editor| editor.invalid(true));
-    let node = harness.get_by_role_and_label(Role::MultilineTextInput, "Source");
-    assert!(node.accesskit_node().data().invalid().is_some());
+    assert!(harness.is_invalid(Role::MultilineTextInput, "Source"));
 }
 
 // RC-CODE-EDITOR-6.1: the editor's own edits undo one at a time.
@@ -241,14 +240,7 @@ fn diagnostics_are_listed_and_invalidate() {
     harness.run();
     assert!(harness.shows_label("2:9 Unknown name c"));
     assert!(harness.shows_label("3:9 Unused e"));
-    assert!(
-        harness
-            .get_by_role_and_label(Role::MultilineTextInput, "Source")
-            .accesskit_node()
-            .data()
-            .invalid()
-            .is_some()
-    );
+    assert!(harness.is_invalid(Role::MultilineTextInput, "Source"));
 }
 
 // RC-CODE-EDITOR-3.1, 3.2: warnings alone leave the editor valid; list_diagnostics(false) drops
@@ -262,14 +254,7 @@ fn warnings_leave_the_editor_valid() {
     });
     harness.run();
     assert!(!harness.shows_label("3:9 Unused e"));
-    assert!(
-        harness
-            .get_by_role_and_label(Role::MultilineTextInput, "Source")
-            .accesskit_node()
-            .data()
-            .invalid()
-            .is_none()
-    );
+    assert!(!harness.is_invalid(Role::MultilineTextInput, "Source"));
 }
 
 // RC-CODE-EDITOR-3.4, 3.5: F8 selects the next marked word after the caret, wrapping, Shift+F8

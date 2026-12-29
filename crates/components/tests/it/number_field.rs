@@ -1026,37 +1026,14 @@ fn assistive_technology_steps_the_number() {
         (Some(text.to_owned()), reach)
     };
     assert_eq!(level(&harness), shows("250", 250.0));
-    ask(
-        &mut harness,
-        Role::SpinButton,
-        "Level",
-        Action::Increment,
-        None,
-    );
-    assert_eq!(level(&harness), shows("260", 260.0));
-    ask(
-        &mut harness,
-        Role::SpinButton,
-        "Level",
-        Action::Decrement,
-        None,
-    );
-    ask(
-        &mut harness,
-        Role::SpinButton,
-        "Level",
-        Action::Decrement,
-        None,
-    );
-    assert_eq!(level(&harness), shows("240", 240.0));
-    ask(
-        &mut harness,
-        Role::SpinButton,
-        "Level",
-        Action::SetValue,
-        Some(1503.0),
-    );
-    assert_eq!(level(&harness), shows("1,500", 1500.0));
+    let mut act = |action, value| {
+        ask(&mut harness, Role::SpinButton, "Level", action, value);
+        level(&harness)
+    };
+    assert_eq!(act(Action::Increment, None), shows("260", 260.0));
+    act(Action::Decrement, None);
+    assert_eq!(act(Action::Decrement, None), shows("240", 240.0));
+    assert_eq!(act(Action::SetValue, Some(1503.0)), shows("1,500", 1500.0));
     assert_eq!(harness.state().value, Some(Decimal::from(1500)));
     assert_eq!(harness.state().commits, 4);
 }

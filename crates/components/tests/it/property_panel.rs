@@ -427,14 +427,7 @@ fn wrong_sides_show_each_message_once() {
         ],
         ..Strip::default()
     });
-    let invalid = |name: &str| {
-        harness
-            .get_by_role_and_label(Role::TextInput, name)
-            .accesskit_node()
-            .data()
-            .invalid()
-            .is_some()
-    };
+    let invalid = |name: &str| harness.is_invalid(Role::TextInput, name);
     assert!(!invalid("Margin top"));
     assert!(invalid("Margin bottom"));
     assert!(invalid("Margin right"));

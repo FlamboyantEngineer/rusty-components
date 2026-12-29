@@ -43,12 +43,7 @@ fn json() -> impl Fn(CodeField<'_>) -> CodeField<'_> + 'static {
 }
 
 fn source(harness: &Harness<'_, Settings>) -> bool {
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Settings")
-        .accesskit_node()
-        .data()
-        .invalid()
-        .is_some()
+    harness.is_invalid(Role::MultilineTextInput, "Settings")
 }
 
 fn focus_end(harness: &mut Harness<'_, Settings>) {
