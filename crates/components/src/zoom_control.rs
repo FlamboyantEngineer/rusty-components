@@ -36,27 +36,19 @@ fn sorted_levels(levels: &[f64]) -> Vec<f64> {
 /// The level above (`up`) or below `value`, or none past the last or first level: a value
 /// between levels steps to the neighbouring level on that side (RC-ZOOM-CONTROL-1.3).
 pub fn find_next_zoom_level(levels: &[f64], value: f64, up: bool) -> Option<f64> {
-    let levels = sorted_levels(levels);
-    if let Some(exact) = levels
-        .iter()
-        .position(|&level| level.to_bits() == value.to_bits())
-    {
-        return if up {
-            levels.get(exact + 1).copied()
-        } else {
-            exact
-                .checked_sub(1)
-                .and_then(|index| levels.get(index))
-                .copied()
-        };
-    }
+    let finite = levels.iter().copied().filter(|level| level.is_finite());
+    let exact = finite
+        .clone()
+        .any(|level| level.to_bits() == value.to_bits());
+    let room = if exact { 0.0 } else { TOLERANCE };
     if up {
-        levels.into_iter().find(|&level| level > value + TOLERANCE)
+        finite
+            .filter(|level| *level > value + room)
+            .reduce(f64::min)
     } else {
-        levels
-            .into_iter()
-            .rev()
-            .find(|&level| level < value - TOLERANCE)
+        finite
+            .filter(|level| *level < value - room)
+            .reduce(f64::max)
     }
 }
 
