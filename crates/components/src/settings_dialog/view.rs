@@ -12,7 +12,7 @@ use rusty_theme::{Theme, Weight};
 use super::dialog::SettingsError;
 use super::model::{
     LastSearch, SettingsItem, SettingsSection, branch_ids, first_page_section, group_page_settings,
-    prune_sections, section_path,
+    section_path,
 };
 use crate::common::{
     access::{self, accesskit_node, placed_at},
@@ -505,18 +505,12 @@ impl<'a> SettingsView<'a> {
                 node.set_label(label.clone());
             });
             placed_at(nav_ui.ctx(), nav_ui.unique_id(), nav_rect);
-            let shown = if searching {
-                prune_sections(self.sections, &search.section_ids)
-            } else {
-                self.sections.to_vec()
-            };
-            if !shown.is_empty() {
-                let nodes = tree_nodes(&shown);
+            let nodes = tree_nodes(self.sections, searching.then_some(&search.section_ids));
+            if !nodes.is_empty() {
                 let mut tree_state = if searching {
-                    TreeState {
-                        expanded: branch_ids(&shown).into_iter().collect(),
-                        selected: BTreeSet::new(),
-                    }
+                    let mut open = TreeState::default();
+                    open_ids(&nodes, &mut open.expanded);
+                    open
                 } else {
                     state.tree.clone()
                 };
@@ -628,22 +622,32 @@ impl<'a> SettingsView<'a> {
     }
 }
 
-/// The tree's nodes of `sections`, a top-level section's category as its tree section.
-fn tree_nodes(sections: &[SettingsSection]) -> Vec<TreeNode> {
-    sections
-        .iter()
-        .map(|section| {
-            let mut node =
-                TreeNode::new(&section.id, &section.label).children(tree_nodes(&section.children));
-            if let Some(icon) = section.icon {
-                node = node.icon(icon);
-            }
-            if let Some(category) = &section.category {
-                node = node.section(format!("category:{category}"), category);
-            }
-            node
-        })
-        .collect()
+/// The tree's nodes of `sections`, a top-level section's category as its tree section. With
+/// `keep`, only the sections in it and the branches above them (RC-SETTINGS-DIALOG-2.2).
+fn tree_nodes(sections: &[SettingsSection], keep: Option<&BTreeSet<String>>) -> Vec<TreeNode> {
+    let nodes = sections.iter().filter_map(|section| {
+        let children = tree_nodes(&section.children, keep);
+        if children.is_empty() && keep.is_some_and(|keep| !keep.contains(&section.id)) {
+            return None;
+        }
+        let mut node = TreeNode::new(&section.id, &section.label).children(children);
+        if let Some(icon) = section.icon {
+            node = node.icon(icon);
+        }
+        if let Some(category) = &section.category {
+            node = node.section(format!("category:{category}"), category);
+        }
+        Some(node)
+    });
+    nodes.collect()
+}
+
+/// Adds the ids of every node that has children.
+fn open_ids(nodes: &[TreeNode], ids: &mut BTreeSet<String>) {
+    for node in nodes.iter().filter(|node| !node.children.is_empty()) {
+        ids.insert(node.id.clone());
+        open_ids(&node.children, ids);
+    }
 }
 
 /// The page header: Back in a narrow view, the title and the description
@@ -742,4 +746,27 @@ fn results<V>(
             rows.group(ui, Some(&group.heading.join(&separator)), &group.settings);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // RC-SETTINGS-DIALOG-2.2: pruning keeps the branches above the matches, which show open.
+    #[test]
+    fn a_query_keeps_the_branches_above_its_matches() {
+        let sections = [
+            SettingsSection::new("network", "Network"),
+            SettingsSection::new("device", "Device")
+                .children(vec![SettingsSection::new("display", "Display")]),
+        ];
+        let keep = BTreeSet::from(["display".to_owned()]);
+        let pruned = tree_nodes(&sections, Some(&keep));
+        assert_eq!(pruned.len(), 1);
+        assert_eq!(pruned[0].children[0].id, "display");
+        let mut open = BTreeSet::new();
+        open_ids(&pruned, &mut open);
+        assert_eq!(open, BTreeSet::from(["device".to_owned()]));
+        assert_eq!(tree_nodes(&sections, None).len(), 2);
+    }
 }

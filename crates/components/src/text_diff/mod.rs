@@ -235,10 +235,7 @@ impl<'a> TextDiff<'a> {
     /// `n` and `p` while focus is inside the diff, outside its line widgets and text inputs
     /// (RC-TEXT-DIFF-2.3).
     fn navigation_keys(ui: &Ui, state: &State, changes: usize) -> Option<usize> {
-        match step_keys(ui, state.rect, &state.widgets)? {
-            Step::Next => next_change(state.current, changes),
-            Step::Previous => previous_change(state.current),
-        }
+        step_keys(ui, state.rect, &state.widgets)?.target(state.current, changes)
     }
 
     /// `.ui-text-diff__header`: the counts and the change navigation (RC-TEXT-DIFF-2.1, 2.2).
@@ -280,18 +277,14 @@ impl<'a> TextDiff<'a> {
             );
             let text = strings::text_diff_summary(counts.added, counts.removed);
             summary.describe(&|| WidgetInfo::labeled(Role::Label, true, &text));
-            let enabled = [
-                state.current.is_some_and(|current| current > 0),
-                next_change(state.current, counts.changes).is_some(),
-            ];
+            let enabled = Step::enabled(state.current, counts.changes);
             let labels = [
                 strings::TEXT_DIFF_PREVIOUS_CHANGE,
                 strings::TEXT_DIFF_NEXT_CHANGE,
             ];
-            match change_navigation(ui, labels, enabled, &mut state.navigation, 0.0, true) {
-                Some(Step::Previous) => *target = previous_change(state.current),
-                Some(Step::Next) => *target = next_change(state.current, counts.changes),
-                None => {}
+            let step = change_navigation(ui, labels, enabled, &mut state.navigation, 0.0, true);
+            if let Some(step) = step {
+                *target = step.target(state.current, counts.changes);
             }
         });
     }
@@ -707,15 +700,4 @@ fn first_line_of(
         }
         DiffBlock::Unchanged { .. } | DiffBlock::Change { .. } => None,
     })
-}
-
-/// The change Next moves to: the first before any move, none past the last.
-fn next_change(current: Option<usize>, changes: usize) -> Option<usize> {
-    let next = current.map_or(0, |current| current + 1);
-    (next < changes).then_some(next)
-}
-
-/// The change Previous moves to: none before any move or at the first.
-fn previous_change(current: Option<usize>) -> Option<usize> {
-    current.and_then(|current| current.checked_sub(1))
 }

@@ -217,6 +217,22 @@ pub(crate) enum Step {
     Next,
 }
 
+impl Step {
+    /// The change this step goes to from `current` of `count`: the next is the first before any
+    /// move and none past the last, the previous none before any move or at the first.
+    pub(crate) fn target(self, current: Option<usize>, count: usize) -> Option<usize> {
+        match self {
+            Self::Next => Some(current.map_or(0, |at| at + 1)).filter(|next| *next < count),
+            Self::Previous => current?.checked_sub(1),
+        }
+    }
+
+    /// Whether there is a change to go to: with Previous, then with Next.
+    pub(crate) fn enabled(current: Option<usize>, count: usize) -> [bool; 2] {
+        [Self::Previous, Self::Next].map(|step| step.target(current, count).is_some())
+    }
+}
+
 /// `n` and `p` (either case) while focus is inside `inside`, outside `excluded` and outside text
 /// inputs, without Alt, Control or Command.
 pub(crate) fn step_keys(ui: &Ui, inside: Option<Rect>, excluded: &[Rect]) -> Option<Step> {

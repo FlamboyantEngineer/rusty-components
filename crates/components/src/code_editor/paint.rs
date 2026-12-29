@@ -1,4 +1,4 @@
-//! Drawing the source: its tokens' colours, the rectangles of a range of it, and the gutter
+//! Drawing the source: its tokens' colours and the gutter
 //! (`labs/reference/code-editor.css`).
 
 use std::ops::Range;
@@ -37,32 +37,6 @@ pub(crate) fn job(
     let mut job = crate::text_runs::job(source, runs, &plain);
     job.wrap.max_width = wrap_width;
     job
-}
-
-/// The rectangles, in galley coordinates, that a range of chars covers: one per row it touches.
-pub(crate) fn range_rects(galley: &Galley, chars: Range<usize>) -> Vec<Rect> {
-    let mut rects = Vec::new();
-    let mut row_start = 0;
-    for placed in &galley.rows {
-        let count = placed.row.char_count_excluding_newline().0;
-        let row_end = row_start + count;
-        let start = chars.start.max(row_start);
-        let end = chars.end.min(row_end);
-        if start < end {
-            let rect = placed.rect();
-            let left = placed.pos.x
-                + placed
-                    .row
-                    .x_offset(egui::text::CharIndex(start - row_start));
-            let right = placed.pos.x + placed.row.x_offset(egui::text::CharIndex(end - row_start));
-            rects.push(Rect::from_x_y_ranges(left..=right, rect.y_range()));
-        }
-        row_start = row_end + usize::from(placed.ends_with_newline);
-        if row_start >= chars.end {
-            break;
-        }
-    }
-    rects
 }
 
 /// The bytes of `source` within one viewport above and below the rows `clip` shows.

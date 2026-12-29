@@ -285,26 +285,33 @@ pub(crate) fn pill_shapes(
 }
 
 /// The rectangles a range of characters covers in a galley, one per row it takes width on.
+pub(crate) fn text_rects(galley: &Galley, chars: &Range<usize>) -> Vec<Rect> {
+    let mut rects = row_rects(galley, chars);
+    rects.retain(|rect| rect.width() >= 0.5);
+    rects
+}
+
+/// The rectangles a range of characters covers in a galley, one per row it has a character on.
 /// Reading the rows rather than cursor positions keeps a range that wraps whole to the next row
 /// off the end of the row before (a cursor at a wrap belongs to the earlier row).
-pub(crate) fn text_rects(galley: &Galley, chars: &Range<usize>) -> Vec<Rect> {
+pub(crate) fn row_rects(galley: &Galley, chars: &Range<usize>) -> Vec<Rect> {
     let mut rects = Vec::new();
     let mut row_start = 0;
     for row in &galley.rows {
-        let count = row.char_count_excluding_newline().0;
         let from = chars.start.max(row_start);
-        let to = chars.end.min(row_start + count);
+        let to = (chars.end).min(row_start + row.char_count_excluding_newline().0);
         if from < to {
             let left = row.pos.x + row.x_offset(CharIndex(from - row_start));
             let right = row.pos.x + row.x_offset(CharIndex(to - row_start));
-            if right - left >= 0.5 {
-                rects.push(Rect::from_min_max(
-                    pos2(left, row.min_y()),
-                    pos2(right, row.max_y()),
-                ));
-            }
+            rects.push(Rect::from_min_max(
+                pos2(left, row.min_y()),
+                pos2(right, row.max_y()),
+            ));
         }
         row_start += row.char_count_including_newline().0;
+        if row_start >= chars.end {
+            break;
+        }
     }
     rects
 }

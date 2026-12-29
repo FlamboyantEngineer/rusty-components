@@ -265,17 +265,19 @@ fn rows_out_of_view_take_their_new_heights() {
         .collect();
     let open = |shape: Shape| {
         let blocks = blocks.clone();
-        let mut harness = window_of(
-            egui::vec2(720.0, 400.0),
-            shape,
-            move |ui, (width, layout): &mut Shape| {
-                ui.set_max_width(*width);
-                let _ = RedlineCompare::new("compare", &blocks, &blocks)
-                    .layout(*layout)
-                    .max_height(300.0)
-                    .show(ui);
-            },
-        );
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(720.0, 400.0))
+            .with_max_steps(120)
+            .build_ui_state(
+                move |ui, (width, layout): &mut Shape| {
+                    ui.set_max_width(*width);
+                    let _ = RedlineCompare::new("compare", &blocks, &blocks)
+                        .layout(*layout)
+                        .max_height(300.0)
+                        .show(ui);
+                },
+                shape,
+            );
         harness.run_steps(4);
         harness
     };
@@ -283,7 +285,7 @@ fn rows_out_of_view_take_their_new_heights() {
     let below = |harness: &mut Harness<'_, Shape>| {
         harness.event(egui::Event::PointerMoved(egui::pos2(100.0, 200.0)));
         harness.event(wheel_event(egui::vec2(0.0, -4000.0)));
-        harness.run_steps(120);
+        harness.run();
         harness
             .query_all_by_role(Role::ListItem)
             .map(|row| {

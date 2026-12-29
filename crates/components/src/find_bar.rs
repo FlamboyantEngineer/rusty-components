@@ -642,20 +642,14 @@ impl<'a> FindBar<'a> {
             "steps",
         );
         step_ui.spacing_mut().item_spacing.x = 4.0;
-        let previous_button = step_ui.add(
-            Button::icon(Glyph::ArrowUp, strings::PREVIOUS_MATCH)
-                .size(Size::Sm)
-                .enabled(has_matches),
-        );
-        let next_button = step_ui.add(
-            Button::icon(Glyph::ArrowDown, strings::NEXT_MATCH)
-                .size(Size::Sm)
-                .enabled(has_matches),
-        );
-        previous |= previous_button.clicked();
-        next |= next_button.clicked();
-        buttons.push((previous_button.id, has_matches));
-        buttons.push((next_button.id, has_matches));
+        let mut step = |glyph: Glyph, label: &str| {
+            let button = Button::icon(glyph, label).size(Size::Sm);
+            let button = step_ui.add(button.enabled(has_matches));
+            buttons.push((button.id, has_matches));
+            button.clicked()
+        };
+        previous |= step(Glyph::ArrowUp, strings::PREVIOUS_MATCH);
+        next |= step(Glyph::ArrowDown, strings::NEXT_MATCH);
 
         // The options menu.
         let mut options_changed = false;
@@ -762,30 +756,18 @@ impl<'a> FindBar<'a> {
                 "replace-buttons",
             );
             button_ui.spacing_mut().item_spacing.x = GAP;
-            if self.replace {
-                let button = button_ui.add(
-                    Button::new(strings::REPLACE)
-                        .size(Size::Sm)
-                        .variant(Variant::Ghost)
-                        .enabled(can_replace),
-                );
-                if button.clicked() {
-                    replace = Some(replacement.clone());
-                }
-                buttons.push((button.id, can_replace));
-            }
-            if self.replace_all {
-                let enabled = has_matches && !self.replace_all_disabled;
-                let button = button_ui.add(
-                    Button::new(strings::REPLACE_ALL)
-                        .size(Size::Sm)
-                        .variant(Variant::Ghost)
-                        .enabled(enabled),
-                );
-                if button.clicked() {
-                    replace_all = Some(replacement.clone());
-                }
+            let mut press = |label: &str, enabled: bool| {
+                let button = Button::new(label).size(Size::Sm).variant(Variant::Ghost);
+                let button = button_ui.add(button.enabled(enabled));
                 buttons.push((button.id, enabled));
+                button.clicked()
+            };
+            if self.replace && press(strings::REPLACE, can_replace) {
+                replace = Some(replacement.clone());
+            }
+            let can_replace_all = has_matches && !self.replace_all_disabled;
+            if self.replace_all && press(strings::REPLACE_ALL, can_replace_all) {
+                replace_all = Some(replacement.clone());
             }
         }
 

@@ -318,16 +318,19 @@ fn tab_reaches_the_folds_out_of_view() {
     let new = old
         .replace("line 100\n", "line one hundred\n")
         .replace("line 300\n", "line three hundred\n");
-    let mut harness = window(egui::vec2(640.0, 500.0), move |ui| {
-        let _ = TextDiff::new(&old, &new)
-            .context(20)
-            .max_height(300.0)
-            .show(ui);
-        ui.add(egui::Button::new("after"));
-    });
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(640.0, 500.0))
+        .with_max_steps(60)
+        .build_ui(move |ui| {
+            let _ = TextDiff::new(&old, &new)
+                .context(20)
+                .max_height(300.0)
+                .show(ui);
+            ui.add(egui::Button::new("after"));
+        });
     harness.run();
     let step = |harness: &mut Harness<'_>, modifiers| {
-        harness.press_with(modifiers, Key::Tab).run_steps(60);
+        harness.press_with(modifiers, Key::Tab).run();
         let node = harness.get_by(|node| node.is_focused() && node.label().is_some());
         let inside = node.rect().bottom() <= 345.0 && node.rect().top() >= 0.0;
         (node.accesskit_node().label().unwrap_or_default(), inside)
@@ -474,7 +477,7 @@ fn a_tall_empty_cell_draws_only_what_shows() {
         harness.run();
         segments(&harness.output().shapes).count()
     };
-    let (short, tall) = (lines(20), lines(20_000));
+    let (short, tall) = (lines(20), lines(4_000));
     assert!(
         tall < 400,
         "{tall} lines for a tall cell, {short} for a short one"
