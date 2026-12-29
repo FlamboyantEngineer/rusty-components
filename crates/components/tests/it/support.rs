@@ -7,14 +7,15 @@ use egui::{
     Color32, ColorImage, Context, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, Rect,
     Ui, Vec2,
     accesskit::{Role, Toggled},
+    emath::TSTransform,
     load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint},
     pos2, vec2,
 };
 use egui_kittest::{
-    Harness,
+    Harness, HarnessBuilder,
     kittest::{NodeT as _, Queryable as _},
 };
-use rusty_components::{Date, PickerOption, Validation, ValidationStatus, Validity};
+use rusty_components::{Button, Date, PickerOption, Validation, ValidationStatus, Validity};
 
 /// Acts on the one widget a role and a name (or a name alone) find and returns the harness, so
 /// that a test says how many frames follow; and reads what that widget shows.
@@ -176,6 +177,37 @@ pub(super) fn window_of<'a, S>(
 /// A window of the usual size that shows `page` with `state`.
 pub(super) fn page_of<'a, S>(state: S, page: impl FnMut(&mut Ui, &mut S) + 'a) -> Harness<'a, S> {
     Harness::new_ui_state(page, state)
+}
+
+/// A window of 900 by 700 built by `builder` whose page is a zoomed layer: `draw` at most `inner`
+/// large, where `to_screen` puts it.
+pub(super) fn zoomed_scene<S: 'static>(
+    builder: HarnessBuilder<S>,
+    (to_screen, inner): (TSTransform, Vec2),
+    state: S,
+    mut draw: impl FnMut(&mut Ui, &mut S) + 'static,
+) -> Harness<'static, S> {
+    let page = move |ui: &mut Ui, state: &mut S| {
+        let mut shown = to_screen.inverse() * ui.max_rect();
+        egui::Scene::new()
+            .zoom_range(0.1..=4.0)
+            .sense(egui::Sense::hover())
+            .max_inner_size(inner)
+            .show(ui, &mut shown, |ui| draw(ui, state));
+    };
+    let builder = builder.with_size(vec2(900.0, 700.0));
+    let mut harness = builder.build_ui_state(page, state);
+    harness.run_steps(10);
+    harness
+}
+
+/// The buttons "First" and "Second", which choose the one of two records `shown`.
+pub(super) fn record_buttons(ui: &mut Ui, shown: &mut usize) {
+    for (index, name) in ["First", "Second"].into_iter().enumerate() {
+        if ui.add(Button::new(name)).clicked() {
+            *shown = index;
+        }
+    }
 }
 
 /// `button` going down or up at `pos`, no modifier held.

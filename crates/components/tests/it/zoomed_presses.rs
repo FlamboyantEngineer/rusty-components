@@ -2,33 +2,22 @@
 //! window. The scene is at 150%, moved by 400 and 75, clear of the popups: a press goes to the
 //! place a rectangle of the layer has on the screen.
 
-use egui::{Event, Pos2, Rect, Role, Scene, Sense, Ui, emath::TSTransform, vec2};
+use egui::{Event, Pos2, Rect, Role, Ui, emath::TSTransform, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     Button, CascaderField, CascaderOption, ColorField, DateTimeField, Decimal, InlineEdit,
     NumberField, PeriodField, PickerOption, Popover, RelativeDateField, SelectField,
 };
 
-use super::support::{Drive as _, primary, window_of};
+use super::support::{Drive as _, primary, zoomed_scene};
 
 fn to_screen() -> TSTransform {
     TSTransform::new(vec2(400.0, 75.0), 1.5)
 }
 
-fn scene<S: 'static>(
-    state: S,
-    mut draw: impl FnMut(&mut Ui, &mut S) + 'static,
-) -> Harness<'static, S> {
-    let mut harness = window_of(vec2(900.0, 700.0), state, move |ui, state: &mut S| {
-        let mut shown = to_screen().inverse() * ui.max_rect();
-        Scene::new()
-            .zoom_range(0.1..=4.0)
-            .sense(Sense::hover())
-            .max_inner_size(vec2(320.0, 380.0))
-            .show(ui, &mut shown, |ui| draw(ui, state));
-    });
-    harness.run_steps(10);
-    harness
+fn scene<S: 'static>(state: S, draw: impl FnMut(&mut Ui, &mut S) + 'static) -> Harness<'static, S> {
+    let place = (to_screen(), vec2(320.0, 380.0));
+    zoomed_scene(Harness::builder(), place, state, draw)
 }
 
 fn press<S>(harness: &mut Harness<'_, S>, layer_rect: Rect) {

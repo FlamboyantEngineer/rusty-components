@@ -13,7 +13,7 @@ use rusty_components::{
 };
 
 use super::drawing::{painted_rects, texts};
-use super::support::{Drive as _, page_of, preedit, primary, window, window_of};
+use super::support::{Drive as _, page_of, preedit, primary, record_buttons, window, window_of};
 
 #[derive(Default)]
 struct Form {
@@ -576,11 +576,7 @@ fn records_harness(texts: [&str; 2], field: RecordField) -> Harness<'static, Rec
             ..Records::default()
         },
         move |ui, records| {
-            for (at, name) in ["First", "Second"].into_iter().enumerate() {
-                if ui.add(Button::new(name)).clicked() {
-                    records.shown = at;
-                }
-            }
+            record_buttons(ui, &mut records.shown);
             let (committed, dirty) = field(ui, &mut records.texts[records.shown]);
             records.commits.extend(committed);
             records.dirty = dirty;
