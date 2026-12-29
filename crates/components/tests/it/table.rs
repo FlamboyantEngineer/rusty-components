@@ -2494,6 +2494,56 @@ fn a_revision_keeps_the_keys_between_idle_passes() {
     assert_eq!(harness.state().selected.len(), 2_000);
 }
 
+// RC-TABLE-7.4: with a revision an idle pass reads only the texts it draws, also where a column's
+// width or the rows' heights follow every row's text; a new revision measures them again.
+#[test]
+fn a_revision_keeps_the_measures_of_the_texts() {
+    let calls = std::rc::Rc::new(std::cell::Cell::new(0_usize));
+    let seen = std::rc::Rc::clone(&calls);
+    let rows: Vec<u32> = (0..1_000).collect();
+    let mut harness = window_of(
+        vec2(600.0, 500.0),
+        (TableState::default(), 0),
+        move |ui, (state, revision): &mut (TableState, u64)| {
+            let words = 1 + *revision as usize;
+            let text = |seen: &std::rc::Rc<std::cell::Cell<usize>>| {
+                let seen = std::rc::Rc::clone(seen);
+                move |row: &u32| {
+                    seen.set(seen.get() + 1);
+                    format!("{row}{}", " more words".repeat(words)).into()
+                }
+            };
+            let columns = [
+                TableColumn::new("whole", "Whole", text(&seen)).width(ColumnWidth::Content),
+                TableColumn::new("wrapped", "Wrapped", text(&seen))
+                    .width(ColumnWidth::Points(100.0))
+                    .wrap(rusty_components::CellWrap::Wrap),
+            ];
+            let _ = Table::new("Numbers", &rows, &columns, ToString::to_string)
+                .max_height(300.0)
+                .revision(*revision)
+                .show(ui, state);
+        },
+    );
+    harness.run();
+    let sizes = |harness: &Harness<'_, (TableState, u64)>| {
+        let column = harness.rect_of(Role::ColumnHeader, "Whole");
+        let mut rows = harness.query_all_by_role(Role::RowHeader);
+        let row = rows.next().map_or(0.0, |cell| cell.rect().height());
+        vec2(column.width(), row)
+    };
+    let before = sizes(&harness);
+    calls.set(0);
+    harness.step();
+    assert!(calls.get() < 200, "{} texts were read", calls.get());
+    assert_eq!(sizes(&harness), before);
+    harness.state_mut().1 = 4;
+    harness.run();
+    let after = sizes(&harness);
+    assert!(after.x > before.x + 50.0, "wider: {before} {after}");
+    assert!(after.y > before.y + 20.0, "taller: {before} {after}");
+}
+
 // RC-FOCUS-3.3: a row, a column or a column's edge let go while the table is not drawn stays where
 // it was, and the header is no longer faded.
 #[test]

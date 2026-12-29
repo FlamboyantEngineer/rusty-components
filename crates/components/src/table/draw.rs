@@ -208,6 +208,13 @@ struct ReachedKeys {
     selectable: Option<Arc<[String]>>,
 }
 
+/// What the measured texts of a page follow while the owner's revision holds, and the galley whose
+/// address tells the fonts apart.
+struct PageTexts {
+    key: u64,
+    probe: Arc<Galley>,
+}
+
 /// What the options of a set filter are listed from: the owner's revision, the number of rows and
 /// the column.
 type OptionsKey = (u64, usize, String);
@@ -890,8 +897,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             run.tree_lane = named.or_else(|| run.first_data_lane());
         }
         run.forget_gone_columns();
-        run.layout_columns(ui);
-        run.layout_rows(ui);
+        let texts = run.page_texts(ui);
+        run.layout_columns(ui, texts.as_ref());
+        run.layout_rows(ui, texts.as_ref());
         run.resolve_current(ui);
         run.revoke_edit();
         run
@@ -999,8 +1007,54 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         column.wrap.unwrap_or(self.table.wrap)
     }
 
+    /// Whether the rows' heights follow the texts of `column`.
+    fn wraps(&self, column: &TableColumn<'_, T>) -> bool {
+        self.wrap_of(column) != CellWrap::NoWrap && !column.custom
+    }
+
+    /// What the texts measured this pass follow; none without a revision, or where no column takes
+    /// its width or the rows' heights from them.
+    fn page_texts(&self, ui: &Ui) -> Option<PageTexts> {
+        let revision = self.table.revision?;
+        let mut columns = self.lanes.iter().filter_map(|lane| self.column_of(*lane));
+        if !columns.any(|column| column.width == ColumnWidth::Content || self.wraps(column)) {
+            return None;
+        }
+        let tokens = self.theme.tokens;
+        let rows = self.page.iter();
+        let rows: Vec<(&str, bool)> = rows
+            .map(|node| (node.key.as_str(), node.kind == NodeKind::Data))
+            .collect();
+        let fonts = [Weight::Regular, Weight::Strong]
+            .map(|weight| self.theme.font(tokens.font_size_md, weight));
+        let sizes = [tokens.icon_size_sm, ui.ctx().pixels_per_point()].map(f32::to_bits);
+        let probe = crate::common::atlas_probe(ui);
+        let key = egui::util::hash((revision, rows, fonts, sizes, Arc::as_ptr(&probe).addr()));
+        Some(PageTexts { key, probe })
+    }
+
+    /// What `measure` reads from the texts of the page, kept under `id` while they and `inputs`
+    /// stay the same (RC-TABLE-7.4).
+    fn measured<V: Clone + Send + Sync + 'static>(
+        &self,
+        ui: &Ui,
+        texts: Option<&PageTexts>,
+        id: Id,
+        inputs: impl std::hash::Hash,
+        measure: impl FnOnce() -> V,
+    ) -> V {
+        let Some(texts) = texts else {
+            return measure();
+        };
+        // The probe lives as long as what is kept, so that no other galley takes its address.
+        memory::memo(ui.ctx(), id, &(texts.key, inputs), || {
+            (measure(), Arc::clone(&texts.probe))
+        })
+        .0
+    }
+
     /// The declared track of a data column, with a kept or previewed width over it.
-    fn track(&self, ui: &Ui, column: &TableColumn<'_, T>) -> Track {
+    fn track(&self, ui: &Ui, texts: Option<&PageTexts>, column: &TableColumn<'_, T>) -> Track {
         let declared = column.declared();
         let (min, max) = declared.bounds();
         let kept = match &self.memory.resize {
@@ -1017,8 +1071,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             };
         }
         if declared.width == ColumnWidth::Content {
+            let id = self.id.with(("content-width", &column.id));
+            let inputs = (&column.header, column.sortable);
+            let measure = || self.measure_column(ui, column);
+            let width: f32 = self.measured(ui, texts, id, inputs, measure);
             return Track {
-                width: ColumnWidth::Points(self.measure_column(ui, column).clamp(min, max)),
+                width: ColumnWidth::Points(width.clamp(min, max)),
                 ..declared
             };
         }
@@ -1057,7 +1115,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         (widest + 2.0 * PADDING).ceil()
     }
 
-    fn layout_columns(&mut self, ui: &Ui) {
+    fn layout_columns(&mut self, ui: &Ui, texts: Option<&PageTexts>) {
         // Reserve exactly the border that the grid will draw.
         let margin = grid_frame(self.theme, self.table.frameless)
             .total_margin()
@@ -1080,7 +1138,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 },
                 Lane::Data(at) => self
                     .column(*at)
-                    .map_or_else(Track::default, |column| self.track(ui, column)),
+                    .map_or_else(Track::default, |column| self.track(ui, texts, column)),
             })
             .collect();
         self.widths = whole_widths(track_widths(&tracks, available));
@@ -1143,50 +1201,64 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
     /// Each body row's top: a fixed row height, or, where a cell wraps, its tallest text
     /// (RC-TABLE-1.6).
-    fn layout_rows(&mut self, ui: &Ui) {
+    fn layout_rows(&mut self, ui: &Ui, texts: Option<&PageTexts>) {
         let wrapping: Vec<(usize, &TableColumn<'_, T>)> = self
             .lanes
             .iter()
             .enumerate()
             .filter_map(|(lane, kind)| Some((lane, self.column_of(*kind)?)))
-            .filter(|(_, column)| self.wrap_of(column) != CellWrap::NoWrap && !column.custom)
+            .filter(|(_, column)| self.wraps(column))
             .collect();
+        let heights: Arc<[f32]> = if wrapping.is_empty() {
+            Arc::default()
+        } else {
+            let widths: Vec<(&str, u32)> = wrapping
+                .iter()
+                .map(|(lane, column)| (column.id.as_str(), self.lane_width(*lane).to_bits()))
+                .collect();
+            let measure = || self.text_heights(ui, &wrapping);
+            self.measured(ui, texts, self.id.with("text-heights"), widths, measure)
+        };
         let mut tops = Vec::with_capacity(self.page.len() + 1);
         let mut top = 0.0;
-        for node in &self.page {
+        for (at, node) in self.page.iter().enumerate() {
             tops.push(top);
-            let mut height = self.row_height;
-            if node.kind == NodeKind::Group {
+            top += match node.kind {
                 // `.ui-table__group-cell { height: 36px }`, 32 in a small table.
-                top += if self.table.size == Size::Sm {
-                    32.0
-                } else {
-                    36.0
-                };
-                continue;
-            }
-            if node.kind == NodeKind::Detail {
-                height = self
-                    .memory
-                    .detail_heights
-                    .get(&node.key)
-                    .copied()
-                    .unwrap_or(self.row_height);
-                top += height.ceil();
-                continue;
-            }
-            for &(lane, column) in &wrapping {
-                if let Some(text) = column.text_of(node.row) {
-                    let strong = column.is_strong(node.row);
-                    let galley =
-                        self.cell_galley(ui, &text, column, lane, (Color32::WHITE, strong));
-                    height = height.max(galley.size().y + 2.0 * WRAP_PADDING);
+                NodeKind::Group if self.table.size == Size::Sm => 32.0,
+                NodeKind::Group => 36.0,
+                NodeKind::Detail => {
+                    let known = self.memory.detail_heights.get(&node.key);
+                    known.copied().unwrap_or(self.row_height).ceil()
                 }
-            }
-            top += height.ceil();
+                NodeKind::Data => {
+                    let text = heights.get(at).copied().unwrap_or_default();
+                    self.row_height.max(text).ceil()
+                }
+            };
         }
         tops.push(top);
         self.tops = tops;
+    }
+
+    /// The height each row of the page needs for its texts in the `wrapping` lanes; none for a
+    /// row without cells.
+    fn text_heights(&self, ui: &Ui, wrapping: &[(usize, &TableColumn<'_, T>)]) -> Arc<[f32]> {
+        let height = |node: &Node<'a, T>| {
+            let texts = wrapping.iter().filter_map(|&(lane, column)| {
+                let text = column.text_of(node.row)?;
+                let look = (Color32::WHITE, column.is_strong(node.row));
+                let galley = self.cell_galley(ui, &text, column, lane, look);
+                Some(galley.size().y + 2.0 * WRAP_PADDING)
+            });
+            texts.fold(0.0, f32::max)
+        };
+        let page = self.page.iter();
+        page.map(|node| match node.kind {
+            NodeKind::Data => height(node),
+            NodeKind::Detail | NodeKind::Group => 0.0,
+        })
+        .collect()
     }
 
     /// A cell's text laid out for its column: one line cut with an ellipsis, or wrapped.
