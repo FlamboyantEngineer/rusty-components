@@ -1,7 +1,5 @@
 //! Behaviour of attachments and attachment lists, driven by role and label as a user would.
 
-use std::sync::Arc;
-
 use egui::Role;
 use egui_kittest::{
     Harness,
@@ -13,7 +11,7 @@ use rusty_components::{AttachmentData, AttachmentList, AttachmentListResponse, A
 use super::drawing::rects;
 #[cfg(feature = "conversation")]
 use super::support::window;
-use super::support::{Drive as _, TestImages, window_of};
+use super::support::{Drive as _, Pictures, test_images, window_of};
 
 struct Host {
     files: Vec<AttachmentData>,
@@ -29,7 +27,7 @@ fn harness(files: Vec<AttachmentData>) -> Harness<'static, Host> {
             events: Vec::new(),
         },
         move |ui, host| {
-            ui.ctx().add_image_loader(Arc::new(TestImages));
+            ui.ctx().add_image_loader(Pictures::new(test_images));
             let response = AttachmentList::new(&host.files)
                 .schemes(&schemes)
                 .removes(true)
@@ -611,7 +609,7 @@ fn a_composers_pictures_are_small_and_wrap() {
         image("large", "1250x1000"),
     ];
     let mut harness = window(egui::vec2(520.0, 500.0), move |ui| {
-        ui.ctx().add_image_loader(Arc::new(TestImages));
+        ui.ctx().add_image_loader(Pictures::new(test_images));
         let _ = rusty_components::MessageComposer::new("composer")
             .attachments(|ui| {
                 for file in &files {

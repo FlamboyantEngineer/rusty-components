@@ -1,10 +1,10 @@
 //! What the behaviour tests share: acting on a widget by its role and name and reading it back, as
 //! a reader does, and the input events and helpers more than one file needs.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use egui::{
-    ColorImage, Context, Event, Key, Modifiers, PointerButton, Pos2, Rect, Ui, Vec2,
+    Color32, ColorImage, Context, Event, Key, Modifiers, PointerButton, Pos2, Rect, Ui, Vec2,
     accesskit::{Role, Toggled},
     load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint},
     pos2, vec2,
@@ -307,25 +307,38 @@ pub(super) fn copied_texts<S>(harness: &Harness<'_, S>) -> Vec<String> {
         .collect()
 }
 
-/// Serves `test://<w>x<h>` as a picture of that size; anything else under `test://` fails.
-pub(super) struct TestImages;
+/// Answers what `serve` says for an address, and keeps the addresses it was asked for.
+pub(super) struct Pictures {
+    serve: fn(&str) -> ImageLoadResult,
+    asked: Mutex<Vec<String>>,
+}
 
-impl ImageLoader for TestImages {
+impl Pictures {
+    pub(super) const ID: &'static str = "test-pictures";
+
+    pub(super) fn new(serve: fn(&str) -> ImageLoadResult) -> Arc<Self> {
+        let asked = Mutex::default();
+        Arc::new(Self { serve, asked })
+    }
+
+    /// The addresses asked for so far, in order and with repeats.
+    pub(super) fn asked(&self) -> Vec<String> {
+        let asked = self.asked.lock();
+        asked.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+}
+
+impl ImageLoader for Pictures {
     fn id(&self) -> &'static str {
-        "test-images"
+        Self::ID
     }
 
     fn load(&self, _ctx: &Context, uri: &str, _size_hint: SizeHint) -> ImageLoadResult {
-        let Some(size) = uri.strip_prefix("test://") else {
-            return Err(LoadError::NotSupported);
-        };
-        let mut sides = size.split('x').map(str::parse::<usize>);
-        match (sides.next(), sides.next()) {
-            (Some(Ok(w)), Some(Ok(h))) => Ok(ImagePoll::Ready {
-                image: Arc::new(ColorImage::filled([w, h], egui::Color32::BLUE)),
-            }),
-            _ => Err(LoadError::Loading("missing".to_owned())),
-        }
+        let asked = self.asked.lock();
+        asked
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(uri.to_owned());
+        (self.serve)(uri)
     }
 
     fn forget(&self, _uri: &str) {}
@@ -334,6 +347,24 @@ impl ImageLoader for TestImages {
 
     fn byte_size(&self) -> usize {
         0
+    }
+}
+
+/// A picture of one color.
+pub(super) fn filled(size: [usize; 2], color: Color32) -> ImageLoadResult {
+    let image = Arc::new(ColorImage::filled(size, color));
+    Ok(ImagePoll::Ready { image })
+}
+
+/// Serves `test://<w>x<h>` as a picture of that size; anything else under `test://` fails.
+pub(super) fn test_images(uri: &str) -> ImageLoadResult {
+    let Some(size) = uri.strip_prefix("test://") else {
+        return Err(LoadError::NotSupported);
+    };
+    let mut sides = size.split('x').map(str::parse::<usize>);
+    match (sides.next(), sides.next()) {
+        (Some(Ok(w)), Some(Ok(h))) => filled([w, h], Color32::BLUE),
+        _ => Err(LoadError::Loading("missing".to_owned())),
     }
 }
 

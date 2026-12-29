@@ -2,8 +2,6 @@
 //! role and label, with keys and clicks as a user would. The harness stands in for the system
 //! file chooser: a press of the command offers the files queued in its state.
 
-use std::sync::Arc;
-
 use egui::{Key, Modifiers, Role};
 use egui_kittest::{
     Harness,
@@ -15,7 +13,9 @@ use rusty_components::{
 };
 
 use super::drawing::{flat, rects, segments};
-use super::support::{Drive as _, drop_file, focused_label, page_of, primary, window, window_of};
+use super::support::{
+    Drive as _, Pictures, drop_file, focused_label, page_of, primary, window, window_of,
+};
 
 #[derive(Default)]
 struct UploadState {
@@ -740,7 +740,7 @@ fn listing(files: Vec<FileUploadItem>) -> Harness<'static, (Vec<FileUploadItem>,
         |ui, (files, installed): &mut (Vec<FileUploadItem>, bool)| {
             if !*installed {
                 ui.ctx()
-                    .add_image_loader(Arc::new(crate::collections::TestPictures::default()));
+                    .add_image_loader(Pictures::new(crate::collections::pictures));
                 *installed = true;
             }
             let _shown = FileUpload::new("Upload files").files(files).show(ui);
