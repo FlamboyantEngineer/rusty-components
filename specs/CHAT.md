@@ -83,7 +83,8 @@ the transcript overlay, hook classes and caller attributes.
   a person is drawn.
 - **1.14** `updates(false)` leaves out the assistant's updates between its steps
   (RC-CHAT-PARTS-1.2), which show by default: the chat draws none, Copy, quotes and the search
-  skip them, and the thinking line and the caret go by the latest part that shows. The host's
+  skip them, and the thinking line and the caret go by the latest part that shows. A standard chat
+  leaves out a message that holds only an assistant's work besides them (1.6). The host's
   messages keep them, so `updates(true)` shows them again in their place.
 
 ## RC-CHAT-2 Message commands
