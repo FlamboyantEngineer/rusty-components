@@ -62,14 +62,19 @@ fn drag_slot() -> Id {
     Id::unique("rusty-primary-drag")
 }
 
+/// The drag of the widget `id`, if it has one.
+fn kept(ctx: &Context, id: Id) -> Option<Held> {
+    memory::load::<Option<Held>>(ctx, drag_slot())
+        .flatten()
+        .filter(|held| held.id == id)
+}
+
 /// `response` with the drag of the primary button alone: another button starts none, and a press
 /// or release of another button during it neither moves its start nor ends it.
 pub(crate) fn primary(mut response: Response) -> Response {
     let drag = Flags::DRAG_STARTED | Flags::DRAGGED | Flags::DRAG_STOPPED;
     let ctx = response.ctx.clone();
-    let held = memory::load::<Option<Held>>(&ctx, drag_slot())
-        .flatten()
-        .filter(|held| held.id == response.id);
+    let held = kept(&ctx, response.id);
     if held.is_none() && !response.flags.intersects(drag) {
         return response;
     }
@@ -132,9 +137,7 @@ pub(crate) fn begin(response: &Response) {
 
 /// Where the drag of `response` began, in its layer.
 pub(crate) fn origin(response: &Response) -> Option<Pos2> {
-    memory::load::<Option<Held>>(&response.ctx, drag_slot())
-        .flatten()
-        .filter(|held| held.id == response.id)
+    kept(&response.ctx, response.id)
         .map(|held| in_layer(&response.ctx, response.layer_id, held.origin))
 }
 
@@ -148,9 +151,7 @@ pub(crate) fn travel(response: &Response) -> Option<Vec2> {
 /// Whether the primary button still drags the widget `id`, up to the pass that lets go of it.
 pub(crate) fn lasts(ctx: &Context, id: Id) -> bool {
     let pass = ctx.cumulative_pass_nr();
-    memory::load::<Option<Held>>(ctx, drag_slot())
-        .flatten()
-        .is_some_and(|held| held.id == id && held.ended.is_none_or(|ended| ended == pass))
+    kept(ctx, id).is_some_and(|held| held.ended.is_none_or(|ended| ended == pass))
         && ctx.input(|input| input.pointer.primary_down() || input.pointer.primary_released())
 }
 
