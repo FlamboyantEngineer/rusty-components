@@ -370,6 +370,7 @@ pub fn at_width<R>(ui: &mut Ui, width: f32, content: impl FnOnce(&mut Ui) -> R) 
 }
 
 /// `content` top down in a block as wide as `size` and at least as tall.
+#[expect(clippy::expect_used, reason = "the layout runs its closure once")]
 pub fn block<R>(ui: &mut Ui, size: egui::Vec2, content: impl FnOnce(&mut Ui) -> R) -> R {
     let mut inner = None;
     block_dyn(ui, size, Box::new(|ui| inner = Some(content(ui))));
