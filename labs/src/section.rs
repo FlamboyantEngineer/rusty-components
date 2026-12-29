@@ -300,8 +300,21 @@ pub fn row(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
     // Rows center their samples on the tallest control (32 px), like horizontal_wrapped does on
     // the interact height.
     let layout = egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true);
-    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 32.0), layout, |ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(12.0, 10.0);
+    let size = egui::vec2(ui.available_width(), 32.0);
+    spaced(ui, size, layout, egui::vec2(12.0, 10.0), Box::new(content));
+}
+
+/// Lays `content` out in `size` with `spacing` between its parts: one compiled body for the rows
+/// and columns of every lab.
+fn spaced(
+    ui: &mut Ui,
+    size: egui::Vec2,
+    layout: egui::Layout,
+    spacing: egui::Vec2,
+    content: Box<dyn FnOnce(&mut Ui) + '_>,
+) {
+    ui.allocate_ui_with_layout(size, layout, |ui| {
+        ui.spacing_mut().item_spacing = spacing;
         content(ui);
     });
 }
@@ -314,18 +327,29 @@ pub fn row_top(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
 /// [`row_top`] with `gap` between the samples.
 pub fn row_top_gap(ui: &mut Ui, gap: f32, content: impl FnOnce(&mut Ui)) {
     let layout = egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true);
-    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 0.0), layout, |ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(gap, 12.0);
-        content(ui);
-    });
+    let size = egui::vec2(ui.available_width(), 0.0);
+    spaced(ui, size, layout, egui::vec2(gap, 12.0), Box::new(content));
 }
 
 /// A column of `width` inside a row.
 pub fn column(ui: &mut Ui, width: f32, content: impl FnOnce(&mut Ui)) {
-    let layout = egui::Layout::top_down(egui::Align::Min);
-    ui.allocate_ui_with_layout(egui::vec2(width, 0.0), layout, |ui| {
-        ui.set_width(width);
+    block(ui, egui::vec2(width, 0.0), |ui| {
         ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
+        content(ui);
+    });
+}
+
+/// `content` top down in a block as wide as `size` and at least as tall.
+pub fn block<R>(ui: &mut Ui, size: egui::Vec2, content: impl FnOnce(&mut Ui) -> R) -> R {
+    let mut inner = None;
+    block_dyn(ui, size, Box::new(|ui| inner = Some(content(ui))));
+    inner.expect("a block draws its content once")
+}
+
+fn block_dyn(ui: &mut Ui, size: egui::Vec2, content: Box<dyn FnOnce(&mut Ui) + '_>) {
+    let layout = egui::Layout::top_down(egui::Align::Min);
+    ui.allocate_ui_with_layout(size, layout, |ui| {
+        ui.set_width(size.x);
         content(ui);
     });
 }

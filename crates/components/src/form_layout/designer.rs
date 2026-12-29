@@ -512,9 +512,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         }
         // The node keeps its id whatever the inspector did.
         draft.id.clone_from(&key);
-        let before: BTreeSet<_> = validate_form_layout(self.layout, self.types)
-            .into_iter()
-            .collect();
+        let before = validate_form_layout(self.layout, self.types);
         let mut next = self.layout.clone();
         super::tree::update_form_layout_node(&mut next, &key, |node| *node = draft);
         let adds = validate_form_layout(&next, self.types)

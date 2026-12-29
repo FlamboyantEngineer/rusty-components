@@ -168,15 +168,12 @@ impl<'a> MultiDateField<'a> {
 
         // Each date once, earliest first; a text that is no date is reported, never kept.
         let mut unreadable = false;
-        let set: BTreeSet<Date> = self
-            .value
-            .iter()
-            .filter_map(|text| {
-                let date = Date::parse(text);
-                unreadable |= date.is_none();
-                date
-            })
-            .collect();
+        let read = self.value.iter().filter_map(|text| {
+            let date = Date::parse(text);
+            unreadable |= date.is_none();
+            date
+        });
+        let set: BTreeSet<Date> = crate::common::sort::ordered(read);
         let dates: Vec<Date> = set.iter().copied().collect();
         let today = self.now.map(clock_date);
         let focus = *memory.focus.get_or_insert_with(|| {

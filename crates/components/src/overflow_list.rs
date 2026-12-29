@@ -158,7 +158,7 @@ impl OverflowList {
         let id = self.row_id(ui);
         let keys: Vec<Id> = items.iter().map(|entry| id.with(key(entry))).collect();
         let mut widths = Widths::load(ui.ctx(), id);
-        if measure_new(ui, &mut widths, items, &keys, item) {
+        if measure_new(ui, &mut widths, &keys, &mut by_place(items, item)) {
             widths.clone().store(ui.ctx(), id);
         }
         let all: f32 = keys.iter().filter_map(|&key| widths.get(key)).sum();
@@ -177,27 +177,49 @@ impl OverflowList {
         ui: &mut Ui,
         items: &[T],
         key: impl Fn(&T) -> K,
-        item: impl FnMut(&mut Ui, &T, usize),
-        overflow: impl FnOnce(&mut Ui, &[&T]),
-    ) -> OverflowResponse {
-        crate::common::upright(ui, |ui| self.show_upright(ui, items, key, item, overflow))
-    }
-
-    /// [`Self::show`] in a layout that runs down from the top left.
-    fn show_upright<T, K: Hash + std::fmt::Debug>(
-        self,
-        ui: &mut Ui,
-        items: &[T],
-        key: impl Fn(&T) -> K,
         mut item: impl FnMut(&mut Ui, &T, usize),
         overflow: impl FnOnce(&mut Ui, &[&T]),
     ) -> OverflowResponse {
+        let keys = |id: Id| items.iter().map(|entry| id.with(key(entry))).collect();
+        let mut overflow = Some(overflow);
+        self.show_dyn(
+            ui,
+            &keys,
+            &mut by_place(items, &mut item),
+            &mut |ui, hidden| {
+                let hidden: Vec<&T> = hidden.iter().filter_map(|&at| items.get(at)).collect();
+                if let Some(overflow) = overflow.take() {
+                    overflow(ui, &hidden);
+                }
+            },
+        )
+    }
+
+    /// [`Self::show`] over the items' places, compiled once.
+    fn show_dyn(
+        self,
+        ui: &mut Ui,
+        keys: &dyn Fn(Id) -> Vec<Id>,
+        item: &mut dyn FnMut(&mut Ui, usize),
+        overflow: &mut dyn FnMut(&mut Ui, &[usize]),
+    ) -> OverflowResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui, keys, item, overflow))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(
+        self,
+        ui: &mut Ui,
+        keys: &dyn Fn(Id) -> Vec<Id>,
+        item: &mut dyn FnMut(&mut Ui, usize),
+        overflow: &mut dyn FnMut(&mut Ui, &[usize]),
+    ) -> OverflowResponse {
         let id = self.row_id(ui);
-        let keys: Vec<Id> = items.iter().map(|entry| id.with(key(entry))).collect();
+        let keys = keys(id);
         let indicator_key = id.with("indicator");
         let mut widths = Widths::load(ui.ctx(), id);
         let available = ui.available_width();
-        measure_new(ui, &mut widths, items, &keys, &mut item);
+        measure_new(ui, &mut widths, &keys, item);
         let sizes: Vec<f32> = keys
             .iter()
             .map(|key| widths.get(*key).unwrap_or(0.0))
@@ -213,12 +235,8 @@ impl OverflowList {
             self.collapse_from,
             self.min_visible,
         );
-        let hidden: Vec<usize> = (0..items.len())
+        let hidden: Vec<usize> = (0..keys.len())
             .filter(|index| !visible.contains(index))
-            .collect();
-        let hidden_items: Vec<&T> = hidden
-            .iter()
-            .filter_map(|&index| items.get(index))
             .collect();
         let layout = Layout::left_to_right(Align::Center);
         let mut remeasure = false;
@@ -241,38 +259,36 @@ impl OverflowList {
                 let gaps = self.gap * parts.saturating_sub(1) as f32;
                 ui.add_space(available - kept - indicator - gaps);
             }
-            let mut overflow = Some(overflow);
-            let mut draw_indicator =
-                |ui: &mut Ui, widths: &mut Widths, parts: &mut Vec<_>| match overflow.take() {
-                    Some(overflow) if !hidden_items.is_empty() => {
-                        let drawn = ui
-                            .scope_builder(crate::common::keyed(ui, indicator_key), |ui| {
-                                in_row(ui, height, |ui| overflow(ui, &hidden_items))
-                            })
-                            .inner;
-                        parts.push((indicator_key, drawn.rect));
-                        // An indicator may be wider for fewer hidden items: while nothing else
-                        // changed its width only grows, so the row comes to rest.
-                        let kept = if same_room { indicator } else { 0.0 };
-                        let taller = self.against_end.is_none()
-                            && drawn.rect.height() > height + TOLERANCE
-                            && widths.record(height_key(indicator_key), drawn.rect.height());
-                        widths.record(indicator_key, drawn.rect.width().max(kept)) || taller
-                    }
-                    _ => false,
-                };
+            let mut draw_indicator = |ui: &mut Ui, widths: &mut Widths, parts: &mut Vec<_>| {
+                if hidden.is_empty() {
+                    return false;
+                }
+                let drawn = ui
+                    .scope_builder(crate::common::keyed(ui, indicator_key), |ui| {
+                        in_row(ui, height, |ui| overflow(ui, &hidden))
+                    })
+                    .inner;
+                parts.push((indicator_key, drawn.rect));
+                // An indicator may be wider for fewer hidden items: while nothing else
+                // changed its width only grows, so the row comes to rest.
+                let kept = if same_room { indicator } else { 0.0 };
+                let taller = self.against_end.is_none()
+                    && drawn.rect.height() > height + TOLERANCE
+                    && widths.record(height_key(indicator_key), drawn.rect.height());
+                widths.record(indicator_key, drawn.rect.width().max(kept)) || taller
+            };
             if self.collapse_from == CollapseFrom::Start {
                 remeasure |= draw_indicator(ui, &mut widths, &mut parts);
             }
             for &index in &visible {
-                let (Some(entry), Some(&key)) = (items.get(index), keys.get(index)) else {
+                let Some(&key) = keys.get(index) else {
                     continue;
                 };
                 // A scope of its own: what an item holds (focus, an open menu) stays with it while
                 // items before it come and go.
                 let drawn = ui
                     .scope_builder(crate::common::keyed(ui, key), |ui| {
-                        in_row(ui, height, |ui| item(ui, entry, index))
+                        in_row(ui, height, |ui| item(ui, index))
                     })
                     .inner;
                 parts.push((key, drawn.rect));
@@ -286,7 +302,7 @@ impl OverflowList {
             }
         });
         remeasure |= self.against_end.is_none()
-            && measure_tallest(ui, &mut widths, &mut item, (items, &keys, &visible), height);
+            && measure_tallest(ui, &mut widths, item, (&keys, &visible), height);
         hand_on_focus(ui, id, inner.response.rect, (&keys, indicator_key), &parts);
         let mut known: Vec<Id> = keys
             .iter()
@@ -307,6 +323,18 @@ impl OverflowList {
     }
 }
 
+/// `item` of an item asked by its place.
+fn by_place<T>(
+    items: &[T],
+    item: &mut dyn FnMut(&mut Ui, &T, usize),
+) -> impl FnMut(&mut Ui, usize) {
+    move |ui, at| {
+        if let Some(entry) = items.get(at) {
+            item(ui, entry, at);
+        }
+    }
+}
+
 /// Where the height of the part `key` is kept beside its width.
 fn height_key(key: Id) -> Id {
     key.with("height")
@@ -319,22 +347,22 @@ fn natural_key(key: Id) -> Id {
 
 /// Measures the tallest of the `visible` items off screen again, which the row it is drawn in
 /// stretches to its own height, and says whether it got lower (RC-OVERFLOW-LIST-1.3).
-fn measure_tallest<T>(
+fn measure_tallest(
     ui: &mut Ui,
     widths: &mut Widths,
-    item: &mut dyn FnMut(&mut Ui, &T, usize),
-    (items, keys, visible): (&[T], &[Id], &[usize]),
+    item: &mut dyn FnMut(&mut Ui, usize),
+    (keys, visible): (&[Id], &[usize]),
     height: f32,
 ) -> bool {
     let tallest = visible.iter().find_map(|&index| {
-        let (entry, &key) = (items.get(index)?, keys.get(index)?);
+        let &key = keys.get(index)?;
         let known = widths.get(height_key(key))?;
-        (known >= height - TOLERANCE).then_some((entry, key, index, known))
+        (known >= height - TOLERANCE).then_some((key, index, known))
     });
-    let Some((entry, key, index, known)) = tallest else {
+    let Some((key, index, known)) = tallest else {
         return false;
     };
-    let natural = measure(ui, key, |ui| item(ui, entry, index)).y;
+    let natural = measure(ui, key, |ui| item(ui, index)).y;
     // An item that is drawn taller than it measures keeps its height while it measures the same.
     widths.record(natural_key(key), natural)
         && natural < known - TOLERANCE
@@ -398,17 +426,16 @@ fn in_row(ui: &mut Ui, height: f32, content: impl FnOnce(&mut Ui)) -> Response {
 
 /// Measures the items seen for the first time off screen, at their natural size, and says whether
 /// there were any.
-fn measure_new<T>(
+fn measure_new(
     ui: &mut Ui,
     widths: &mut Widths,
-    items: &[T],
     keys: &[Id],
-    item: &mut dyn FnMut(&mut Ui, &T, usize),
+    item: &mut dyn FnMut(&mut Ui, usize),
 ) -> bool {
     let mut measured = false;
-    for (index, (entry, &key)) in items.iter().zip(keys).enumerate() {
+    for (index, &key) in keys.iter().enumerate() {
         if widths.get(key).is_none() {
-            let size = measure(ui, key, |ui| item(ui, entry, index));
+            let size = measure(ui, key, |ui| item(ui, index));
             measured |= widths.record(key, size.x);
             widths.record(height_key(key), size.y);
             widths.record(natural_key(key), size.y);

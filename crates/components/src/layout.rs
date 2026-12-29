@@ -165,19 +165,20 @@ impl Stack {
 
     /// Lays out `content` in the stack.
     pub fn show<R>(self, ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
-        let justify = self.align == Align::Min;
-        Frame::NONE
-            .inner_margin(self.gutter.margin())
-            .show(ui, |ui| {
-                ui.with_layout(
-                    Layout::top_down(self.align).with_cross_justify(justify),
-                    |ui| {
-                        ui.spacing_mut().item_spacing = vec2(self.space.px(), self.space.px());
-                        content(ui)
-                    },
-                )
-                .inner
-            })
+        crate::common::with_response(content, |content| self.show_dyn(ui, content))
+    }
+
+    /// [`Self::show`] without the content's type.
+    fn show_dyn(self, ui: &mut Ui, content: &mut dyn FnMut(&mut Ui)) -> egui::Response {
+        let layout = Layout::top_down(self.align).with_cross_justify(self.align == Align::Min);
+        let frame = Frame::NONE.inner_margin(self.gutter.margin());
+        let shown = frame.show(ui, |ui| {
+            ui.with_layout(layout, |ui| {
+                ui.spacing_mut().item_spacing = vec2(self.space.px(), self.space.px());
+                content(ui);
+            });
+        });
+        shown.response
     }
 }
 
@@ -218,7 +219,12 @@ impl Cluster {
 
     /// Lays out `content` in the cluster.
     pub fn show<R>(self, ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
-        Frame::NONE
+        crate::common::with_response(content, |content| self.show_dyn(ui, content))
+    }
+
+    /// [`Self::show`] without the content's type.
+    fn show_dyn(self, ui: &mut Ui, content: &mut dyn FnMut(&mut Ui)) -> egui::Response {
+        let shown = Frame::NONE
             .inner_margin(self.gutter.margin())
             .show(ui, |ui| {
                 let layout = Layout::left_to_right(Align::Center).with_main_wrap(self.wrap);
@@ -234,19 +240,18 @@ impl Cluster {
                 let inner = ui.allocate_ui_with_layout(row, layout, |ui| {
                     ui.spacing_mut().item_spacing = vec2(self.space.px(), self.space.px());
                     let top = ui.cursor().top();
-                    let out = content(ui);
+                    content(ui);
                     let cursor = ui.cursor();
                     let wrapped = cursor.top() > top + 0.5;
-                    (out, (!wrapped).then_some(cursor.height()))
+                    (!wrapped).then_some(cursor.height())
                 });
-                let (out, measured) = inner.inner;
-                let next = measured.unwrap_or(ui.spacing().interact_size.y);
+                let next = inner.inner.unwrap_or(ui.spacing().interact_size.y);
                 if known.is_none_or(|known| (known - next).abs() > 0.5) {
                     memory::store(ui.ctx(), id, next);
                     ui.ctx().request_repaint();
                 }
-                out
-            })
+            });
+        shown.response
     }
 }
 
@@ -476,7 +481,15 @@ impl ToolbarRow {
     }
 
     /// Lays out the groups `content` adds with [`BarUi::leading`] and [`BarUi::trailing`].
-    pub fn show<R>(mut self, ui: &mut Ui, content: impl FnOnce(&mut BarUi<'_>) -> R) -> R {
+    #[expect(clippy::expect_used, reason = "the row draws its groups exactly once")]
+    pub fn show<R>(self, ui: &mut Ui, content: impl FnOnce(&mut BarUi<'_>) -> R) -> R {
+        let (mut content, mut inner) = (Some(content), None);
+        self.show_dyn(ui, &mut |bar| inner = content.take().map(|add| add(bar)));
+        inner.expect("the row draws its groups once")
+    }
+
+    /// [`Self::show`] without the content's type.
+    fn show_dyn(mut self, ui: &mut Ui, content: &mut dyn FnMut(&mut BarUi<'_>)) {
         // Its measures belong to its place, so `push_id` tells rows with one salt apart.
         self.id_salt = ui.make_persistent_id(self.id_salt);
         let theme = Theme::of(ui);
@@ -495,68 +508,54 @@ impl ToolbarRow {
         } else {
             self.overflow
         };
-        frame
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                // The row is as tall as a control, from the tokens: a host whose style keeps
-                // egui's own interact size still lines its groups up (RC-LAYOUT-2.1).
-                let height = Size::Md.control_height(theme.tokens);
-                let layout = Layout::left_to_right(Align::Center);
-                ui.allocate_ui_with_layout(vec2(ui.available_width(), height), layout, |ui| {
-                    ui.spacing_mut().item_spacing.x = self.space.px();
-                    if !self.status {
-                        crate::common::access::accesskit_node(
-                            ui.ctx(),
-                            ui.unique_id(),
-                            &mut |node| {
-                                node.set_role(egui::accesskit::Role::Toolbar);
-                                if let Some(label) = &self.label {
-                                    node.set_label(label.as_str());
-                                }
-                            },
-                        );
-                    }
-                    if self.status {
-                        ui.style_mut().override_font_id = Some(
-                            theme.font(theme.tokens.font_size_sm, rusty_theme::Weight::Regular),
-                        );
-                        ui.visuals_mut().override_text_color = Some(theme.muted());
-                    }
-                    let row =
-                        Rect::from_min_size(ui.max_rect().min, vec2(ui.max_rect().width(), height));
-                    let roves = (!self.status)
-                        .then(|| rove::begin(ui, self.id_salt, rove::Rove::default()));
-                    let inner = if overflow == ToolbarOverflow::Scroll {
-                        self.scroll_strip(ui, row, content)
-                    } else {
-                        let clip = ui.clip_rect();
-                        let mut bar = BarUi {
-                            ui,
-                            id: self.id_salt,
-                            overflow,
-                            row,
-                            clip,
-                        };
-                        content(&mut bar)
+        frame.show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            // The row is as tall as a control, from the tokens: a host whose style keeps
+            // egui's own interact size still lines its groups up (RC-LAYOUT-2.1).
+            let height = Size::Md.control_height(theme.tokens);
+            let layout = Layout::left_to_right(Align::Center);
+            ui.allocate_ui_with_layout(vec2(ui.available_width(), height), layout, |ui| {
+                ui.spacing_mut().item_spacing.x = self.space.px();
+                if !self.status {
+                    crate::common::access::accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
+                        node.set_role(egui::accesskit::Role::Toolbar);
+                        if let Some(label) = &self.label {
+                            node.set_label(label.as_str());
+                        }
+                    });
+                }
+                if self.status {
+                    ui.style_mut().override_font_id =
+                        Some(theme.font(theme.tokens.font_size_sm, rusty_theme::Weight::Regular));
+                    ui.visuals_mut().override_text_color = Some(theme.muted());
+                }
+                let row =
+                    Rect::from_min_size(ui.max_rect().min, vec2(ui.max_rect().width(), height));
+                let roves =
+                    (!self.status).then(|| rove::begin(ui, self.id_salt, rove::Rove::default()));
+                if overflow == ToolbarOverflow::Scroll {
+                    self.scroll_strip(ui, row, content);
+                } else {
+                    let clip = ui.clip_rect();
+                    let mut bar = BarUi {
+                        ui,
+                        id: self.id_salt,
+                        overflow,
+                        row,
+                        clip,
                     };
-                    if let Some(roves) = roves {
-                        roves.end(ui);
-                    }
-                    inner
-                })
-                .inner
-            })
-            .inner
+                    content(&mut bar);
+                }
+                if let Some(roves) = roves {
+                    roves.end(ui);
+                }
+            });
+        });
     }
 
     /// The leading controls on one row that scrolls sideways, before the trailing group, with a
     /// paging button over each edge that hides controls (RC-LAYOUT-2.4).
-    fn scroll_strip<R>(
-        self,
-        ui: &mut Ui,
-        row: Rect,
-        content: impl FnOnce(&mut BarUi<'_>) -> R,
-    ) -> R {
+    fn scroll_strip(self, ui: &mut Ui, row: Rect, content: &mut dyn FnMut(&mut BarUi<'_>)) {
         let trailing: f32 = memory::load(ui.ctx(), self.id_salt.with("trailing")).unwrap_or(0.0);
         let gap = ui.spacing().item_spacing.x;
         let room = if trailing > 0.0 { trailing + gap } else { 0.0 };
@@ -587,9 +586,8 @@ impl ToolbarRow {
                         row,
                         clip,
                     };
-                    content(&mut bar)
-                })
-                .inner
+                    content(&mut bar);
+                });
             });
         let view = output.inner_rect;
         let offset = output.state.clamped_offset().x;
@@ -638,7 +636,6 @@ impl ToolbarRow {
                 ui.ctx().request_repaint();
             }
         }
-        output.inner
     }
 }
 

@@ -433,24 +433,21 @@ impl<'a> Questionnaire<'a> {
                     moved = Some(first);
                 }
             } else {
-                submitted = Some(
-                    questions
-                        .iter()
-                        .map(|question| {
-                            let values = answers
-                                .get(&question.name)
-                                .map(|values| {
-                                    values
-                                        .iter()
-                                        .filter(|value| !value.is_empty())
-                                        .cloned()
-                                        .collect()
-                                })
-                                .unwrap_or_default();
-                            (question.name.clone(), values)
-                        })
-                        .collect(),
-                );
+                submitted = Some(crate::common::sort::ordered(questions.iter().map(
+                    |question| {
+                        let values = answers
+                            .get(&question.name)
+                            .map(|values| {
+                                values
+                                    .iter()
+                                    .filter(|value| !value.is_empty())
+                                    .cloned()
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        (question.name.clone(), values)
+                    },
+                )));
             }
         }
         let mut current = questions

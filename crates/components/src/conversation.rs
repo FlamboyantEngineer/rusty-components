@@ -1,8 +1,8 @@
 //! Bubbles and messages: the parts of a conversation (`specs/CONVERSATION.md`).
 
 use egui::{
-    Align, Color32, Frame, InnerResponse, Layout, Margin, Rect, Role, Stroke, Ui, UiBuilder,
-    UiStackInfo, Vec2, pos2, vec2,
+    Align, Color32, Frame, InnerResponse, Layout, Margin, Rect, Response, Role, Stroke, Ui,
+    UiBuilder, UiStackInfo, Vec2, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -161,6 +161,11 @@ impl Bubble {
 
     /// Shows the bubble around `content`.
     pub fn show<R>(self, ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
+        crate::common::with_response(content, |content| self.show_dyn(ui, content))
+    }
+
+    /// [`Self::show`] without the content's type.
+    fn show_dyn(self, ui: &mut Ui, content: &mut dyn FnMut(&mut Ui)) -> Response {
         let theme = Theme::of(ui);
         // max-inline-size: min(100%, 64ch).
         let ch = galley(ui, "0", theme.font(theme.tokens.font_size, Weight::Regular))
@@ -192,7 +197,7 @@ impl Bubble {
             .max_rect(rect)
             .ui_stack_info(UiStackInfo::default().with_tag(BUBBLE_TAG))
             .layout(Layout::top_down(Align::Min));
-        let response = ui.scope_builder(builder, |ui| {
+        let shown = ui.scope_builder(builder, |ui| {
             Frame::new()
                 .fill(fill)
                 .stroke(Stroke::new(1.0, border))
@@ -201,12 +206,12 @@ impl Bubble {
                 .show(ui, |ui| {
                     ui.set_max_width((max_width - chrome).max(0.0));
                     ui.visuals_mut().override_text_color = Some(text);
-                    content(ui)
-                })
-                .inner
+                    content(ui);
+                });
         });
+        let response = shown.response;
         if self.align == MessageAlign::End {
-            let width = response.response.rect.width();
+            let width = response.rect.width();
             let before: Option<f32> = memory::load(ui.ctx(), id);
             if before.is_none_or(|before| (before - width).abs() > 0.5) {
                 // A new bubble, or one whose text wrapped anew as its room changed (a side
@@ -308,13 +313,14 @@ pub fn message_group<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> Inne
 }
 
 fn stack<R>(ui: &mut Ui, gap: f32, content: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
-    ui.scope_builder(
-        UiBuilder::new().layout(Layout::top_down(Align::Min)),
-        |ui| {
+    crate::common::with_response(content, |content| {
+        let builder = UiBuilder::new().layout(Layout::top_down(Align::Min));
+        let shown = ui.scope_builder(builder, |ui| {
             ui.spacing_mut().item_spacing.y = gap;
-            content(ui)
-        },
-    )
+            content(ui);
+        });
+        shown.response
+    })
 }
 
 /// Caller content drawn later, such as a message's footer.
@@ -360,6 +366,11 @@ impl<'a> Message<'a> {
 
     /// Shows the message with `body` as its content.
     pub fn show<R>(self, ui: &mut Ui, body: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
+        crate::common::with_response(body, |body| self.show_dyn(ui, body))
+    }
+
+    /// [`Self::show`] without the body's type.
+    fn show_dyn(self, ui: &mut Ui, body: &mut dyn FnMut(&mut Ui)) -> Response {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let builder = UiBuilder::new()
@@ -414,7 +425,7 @@ impl<'a> Message<'a> {
                             .color(theme.muted()),
                         );
                     }
-                    let inner = body(ui);
+                    body(ui);
                     if let Some(footer) = self.footer {
                         // `.ui-message__footer { gap: 4px }`, against the end edge for an end
                         // message. Laid out left to right after last frame's spare room, so the
@@ -469,7 +480,6 @@ impl<'a> Message<'a> {
                             }
                         });
                     }
-                    inner
                 },
             );
             if let Some(initials) = &self.avatar {
@@ -489,7 +499,7 @@ impl<'a> Message<'a> {
                 painter.galley(rect.center() - text.size() / 2.0, text, theme.muted());
                 ui.expand_to_include_rect(rect);
             }
-            content.inner
         })
+        .response
     }
 }

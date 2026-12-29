@@ -461,7 +461,7 @@ pub(crate) fn step_target(
     count: usize,
     usable: impl Fn(usize) -> bool,
 ) -> Option<usize> {
-    stride_target(step, from, 1, count, usable)
+    stride_target(step, from, 1, count, &usable)
 }
 
 /// [`step_target`] in strides of `stride` items, which in a grid with that many columns stay in the
@@ -471,7 +471,7 @@ fn stride_target(
     from: usize,
     stride: usize,
     count: usize,
-    usable: impl Fn(usize) -> bool,
+    usable: &dyn Fn(usize) -> bool,
 ) -> Option<usize> {
     let usable = |&index: &usize| usable(index);
     match step {
@@ -499,7 +499,7 @@ pub(crate) fn grid_target(
     let (step, stride) = step_pressed(ui, Arrows::Horizontal, false)
         .map(|step| (step, 1))
         .or_else(|| step_pressed(ui, Arrows::Vertical, false).map(|step| (step, columns)))?;
-    stride_target(step, from, stride.max(1), count, usable)
+    stride_target(step, from, stride.max(1), count, &usable)
 }
 
 /// The position Page Down (or with `down` false Page Up) reaches among `count` items from `from`:
@@ -698,7 +698,7 @@ mod tests {
     #[test]
     fn strides_stay_in_the_column() {
         let usable = |index: usize| index != 4;
-        let to = |step, from, stride| stride_target(step, from, stride, 8, usable);
+        let to = |step, from, stride| stride_target(step, from, stride, 8, &usable);
         assert_eq!(to(Step::Next, 3, 1), Some(5));
         assert_eq!(to(Step::Next, 1, 3), Some(7), "past the cell below");
         assert_eq!(to(Step::Previous, 7, 3), Some(1));

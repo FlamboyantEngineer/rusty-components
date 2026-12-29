@@ -166,19 +166,13 @@ pub(crate) fn cells<T>(
     items: impl IntoIterator<Item = (String, T)>,
     mut cell: impl FnMut(&mut Ui, T),
 ) {
-    let layout = egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true);
-    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 0.0), layout, |ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(16.0, 16.0);
+    crate::section::row_top(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 16.0;
         for (label, item) in items {
-            ui.allocate_ui_with_layout(
-                egui::vec2(width, 0.0),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    ui.set_width(width);
-                    caption(ui, &label);
-                    cell(ui, item);
-                },
-            );
+            crate::section::block(ui, egui::vec2(width, 0.0), |ui| {
+                caption(ui, &label);
+                cell(ui, item);
+            });
         }
     });
 }
@@ -186,15 +180,7 @@ pub(crate) fn cells<T>(
 /// `add` in a column `width` wide, or narrower when the page is.
 pub(crate) fn narrow<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
     let width = width.min(ui.available_width());
-    ui.allocate_ui_with_layout(
-        egui::vec2(width, 0.0),
-        egui::Layout::top_down(egui::Align::Min),
-        |ui| {
-            ui.set_width(width);
-            add(ui)
-        },
-    )
-    .inner
+    crate::section::block(ui, egui::vec2(width, 0.0), add)
 }
 
 /// The host's log under a demo: `label`, then what it received, or "none".

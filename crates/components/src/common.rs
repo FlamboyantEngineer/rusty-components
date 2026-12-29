@@ -806,9 +806,34 @@ pub(crate) fn list_bullet(
 /// cursor starts with this.
 #[expect(clippy::expect_used, reason = "the widget is laid out exactly once")]
 pub(crate) fn upright<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let (mut add, mut inner) = (Some(add), None);
-    upright_dyn(ui, &mut |ui| inner = add.take().map(|add| add(ui)));
-    inner.expect("the widget is laid out once")
+    erased(add, |add| upright_dyn(ui, add)).expect("the widget is laid out once")
+}
+
+/// Hands `run` the one-shot `content` as a `dyn` closure without its result, and gives the result
+/// back: `run`'s body is compiled once, not again for each content. `None` when `run` does not call it.
+pub(crate) fn erased<R>(
+    content: impl FnOnce(&mut Ui) -> R,
+    run: impl FnOnce(&mut dyn FnMut(&mut Ui)),
+) -> Option<R> {
+    let (mut content, mut inner) = (Some(content), None);
+    run(&mut |ui| inner = content.take().map(|content| content(ui)));
+    inner
+}
+
+/// What `show` answers for `content` that it draws through a closure without its result.
+#[expect(
+    clippy::expect_used,
+    reason = "a layout draws its content exactly once"
+)]
+pub(crate) fn with_response<R>(
+    content: impl FnOnce(&mut Ui) -> R,
+    show: impl FnOnce(&mut dyn FnMut(&mut Ui)) -> egui::Response,
+) -> egui::InnerResponse<R> {
+    let mut response = None;
+    let inner = erased(content, |content| response = Some(show(content)));
+    let drawn = inner.zip(response);
+    let (inner, response) = drawn.expect("the layout draws its content once");
+    egui::InnerResponse { inner, response }
 }
 
 /// [`upright`]'s body, compiled once.

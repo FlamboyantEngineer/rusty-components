@@ -199,7 +199,7 @@ impl Members {
 /// node around it (RC-FOCUS-2.5).
 pub(crate) fn nest(ui: &Ui, pairs: &[(Id, Id)]) {
     let moved: std::collections::BTreeSet<accesskit::NodeId> =
-        pairs.iter().map(|(item, _)| item.accesskit_id()).collect();
+        super::sort::ordered(pairs.iter().map(|(item, _)| item.accesskit_id()));
     if moved.is_empty() {
         return;
     }

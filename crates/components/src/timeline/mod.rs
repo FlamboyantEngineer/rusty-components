@@ -629,8 +629,8 @@ impl<'a> Timeline<'a> {
                 let from = view.min.x - origin.x;
                 let [major_cells, minor_cells] =
                     [Tier::Major, Tier::Minor].map(|tier| cells_in(tier, from, view.width()));
-                let major_starts: BTreeSet<i64> =
-                    major_cells.iter().map(|cell| cell.start.days()).collect();
+                let starts = major_cells.iter().map(|cell| cell.start.days());
+                let major_starts: BTreeSet<i64> = crate::common::sort::ordered(starts);
                 let grid = minor_cells.iter().map(|cell| {
                     let strong = major_starts.contains(&cell.start.days()) || cell.start < first;
                     (origin.x + cell.x + 0.5, if strong { border } else { soft })

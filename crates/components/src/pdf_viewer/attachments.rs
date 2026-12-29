@@ -19,6 +19,7 @@ use super::engine::Engine;
 use super::navigation::text_string;
 use super::{Inner, PdfViewer, strings};
 use crate::common::access::Describe as _;
+use crate::common::sort::OrderOnce as _;
 use crate::feedback::{EmptyState, InlineError};
 use crate::list_row::{List, ListRow};
 use crate::zoom_control::{DEFAULT_ZOOM_LEVELS, ZoomControl};
@@ -291,7 +292,7 @@ impl FilesState {
     /// Asks again for the files whose saves wait since before a [`Self::release`].
     pub(super) fn resume(&self, ctx: &Context, engine: &mut Engine) {
         let mut waiting: Vec<ObjectIdentifier> = self.reading.keys().copied().collect();
-        waiting.sort_by_key(|stream| (stream.obj_number, stream.gen_number));
+        waiting.order_by_key(|stream| (stream.obj_number, stream.gen_number));
         for stream in waiting {
             engine.read_file(ctx, stream);
         }

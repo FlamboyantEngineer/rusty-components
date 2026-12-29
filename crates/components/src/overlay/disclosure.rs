@@ -92,22 +92,30 @@ impl<'a> Disclosure<'a> {
 
     /// Draws the disclosure, its panel holding `content` while expanded or animating.
     pub fn show<R>(self, ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> DisclosureResponse<R> {
+        let (mut content, mut inner) = (Some(content), None);
+        let shown = self.show_dyn(ui, &mut |ui| inner = content.take().map(|add| add(ui)));
+        DisclosureResponse {
+            trigger: shown.trigger,
+            expanded: shown.expanded,
+            changed: shown.changed,
+            inner,
+        }
+    }
+
+    /// [`Self::show`] without the content's type.
+    fn show_dyn(self, ui: &mut Ui, content: &mut dyn FnMut(&mut Ui)) -> DisclosureResponse<()> {
         crate::common::upright(ui, |ui| {
             without_gaps(ui, |ui, gap| {
-                self.show_upright(ui, |ui| {
+                self.show_upright(ui, &mut |ui| {
                     ui.spacing_mut().item_spacing.y = gap;
-                    content(ui)
+                    content(ui);
                 })
             })
         })
     }
 
     /// [`Self::show`] in a layout that runs down from the top left.
-    fn show_upright<R>(
-        self,
-        ui: &mut Ui,
-        content: impl FnOnce(&mut Ui) -> R,
-    ) -> DisclosureResponse<R> {
+    fn show_upright(self, ui: &mut Ui, content: &mut dyn FnMut(&mut Ui)) -> DisclosureResponse<()> {
         let id = ui.make_persistent_id(self.id);
         let state_id = id.with("expanded");
         let mut expanded = match &self.expanded {
@@ -128,22 +136,17 @@ impl<'a> Disclosure<'a> {
         if changed {
             expanded = !expanded;
         }
-        let inner = if !expanded && crate::form::collapsed(ui) {
+        if !expanded && crate::form::collapsed(ui) {
             // A submit looks into the panel, and opens it for the first field that blocks
             // (RC-DISCLOSURE-1.7).
-            let mut content = Some(content);
-            let mut inner = None;
             let builder = panel_builder(ui, id, self.indicator);
-            if crate::form::unseen(ui, builder, &mut |ui| {
-                inner = content.take().map(|content| content(ui));
-            }) {
+            if crate::form::unseen(ui, builder, content) {
                 expanded = true;
                 changed = true;
             }
-            inner
         } else {
-            panel(ui, id, expanded, self.indicator, content)
-        };
+            panel(ui, id, expanded, self.indicator, content);
+        }
         if let Some(target) = self.expanded {
             *target = expanded;
         } else {
@@ -153,7 +156,7 @@ impl<'a> Disclosure<'a> {
             trigger,
             expanded,
             changed,
-            inner,
+            inner: None,
         }
     }
 }
@@ -304,20 +307,20 @@ fn panel_builder(ui: &Ui, id: Id, indicator: IndicatorPosition) -> UiBuilder {
 }
 
 /// The panel: clipped to its animated height while it opens or closes (RC-DISCLOSURE-1.2).
-fn panel<R>(
+fn panel(
     ui: &mut Ui,
     id: Id,
     expanded: bool,
     indicator: IndicatorPosition,
-    content: impl FnOnce(&mut Ui) -> R,
-) -> Option<R> {
+    content: &mut dyn FnMut(&mut Ui),
+) {
     // `.ui-disclosure__panel { transition: height var(--ref-duration) ease }`.
     let opening = (expanded, Theme::of(ui).tokens.duration);
     let room = (panel_builder(ui, id, indicator), 8.0);
-    let (inner, _, height) = crate::motion::reveal_in(ui, id, opening, room, content)?;
-    let size = vec2(ui.available_width(), height);
-    ui.allocate_rect(Rect::from_min_size(ui.cursor().min, size), Sense::hover());
-    Some(inner)
+    if let Some(((), _, height)) = crate::motion::reveal_in(ui, id, opening, room, content) {
+        let size = vec2(ui.available_width(), height);
+        ui.allocate_rect(Rect::from_min_size(ui.cursor().min, size), Sense::hover());
+    }
 }
 
 /// A group of disclosures that expand together: one at a time by default, or several

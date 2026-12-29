@@ -82,14 +82,7 @@ pub fn show(ui: &mut Ui, id: &str) {
 
 /// A column `width` pixels wide, as the ui-components case's `<div style={{ width }}>`.
 fn width(ui: &mut Ui, width: f32, content: impl FnOnce(&mut Ui)) {
-    let _ = ui.allocate_ui_with_layout(
-        egui::vec2(width, 0.0),
-        egui::Layout::top_down(egui::Align::Min),
-        |ui| {
-            ui.set_width(width);
-            content(ui);
-        },
-    );
+    crate::section::block(ui, egui::vec2(width, 0.0), content);
 }
 
 fn cluster(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {

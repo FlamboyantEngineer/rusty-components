@@ -954,7 +954,8 @@ fn editor_keys(ui: &Ui, memory: &Memory) -> Option<(bool, bool)> {
 
 /// Removes the tags whose keys, their places, a press removed.
 fn remove_tags(value: &mut Vec<String>, removed: &[String]) {
-    let removed: BTreeSet<usize> = removed.iter().filter_map(|key| key.parse().ok()).collect();
+    let places = removed.iter().filter_map(|key| key.parse::<usize>().ok());
+    let removed: BTreeSet<usize> = crate::common::sort::ordered(places);
     let mut index = 0;
     value.retain(|_| {
         let keep = !removed.contains(&index);
