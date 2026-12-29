@@ -195,44 +195,34 @@ fn support(ui: &Ui, font: &FontId, art: EmojiArt) -> Support {
     if let Some(known) = memory::load::<Support>(ui.ctx(), key) {
         return known;
     }
-    if art.is_color() {
-        let known = Support {
-            drawable: Arc::new(
-                bundled_emoji()
-                    .iter()
-                    .filter(|emoji| art::draws_image(&emoji.unicode, art))
-                    .map(|emoji| emoji.unicode.clone())
-                    .collect(),
-            ),
-            tones: true,
-            art,
-        };
-        memory::store(ui.ctx(), key, known.clone());
-        return known;
-    }
-    let one = art::drawn_text("\u{1F600}");
-    let width = if ui.fonts_mut(|fonts| fonts.has_glyphs(font, &one)) {
-        ui.fonts_mut(|fonts| {
-            fonts
-                .layout_no_wrap(art::font_text(&one), font.clone(), Color32::WHITE)
-                .size()
-                .x
-        })
+    let emoji = bundled_emoji().iter();
+    let (drawable, tones): (HashSet<String>, bool) = if art.is_color() {
+        let drawn = emoji.filter(|emoji| art::draws_image(&emoji.unicode, art));
+        (drawn.map(|emoji| emoji.unicode.clone()).collect(), true)
     } else {
-        font.size
+        let one = art::drawn_text("\u{1F600}");
+        let width = if ui.fonts_mut(|fonts| fonts.has_glyphs(font, &one)) {
+            ui.fonts_mut(|fonts| {
+                fonts
+                    .layout_no_wrap(art::font_text(&one), font.clone(), Color32::WHITE)
+                    .size()
+                    .x
+            })
+        } else {
+            font.size
+        };
+        let drawn =
+            emoji.filter(|emoji| draws_as_one(ui, font, &art::drawn_text(&emoji.unicode), width));
+        let drawable = drawn.map(|emoji| emoji.unicode.clone()).collect();
+        let probe = format!(
+            "{TONE_HAND}{}",
+            SkinTone::Medium.modifier().unwrap_or_default()
+        );
+        (drawable, draws_as_one(ui, font, &probe, width))
     };
-    let drawable: HashSet<String> = bundled_emoji()
-        .iter()
-        .filter(|emoji| draws_as_one(ui, font, &art::drawn_text(&emoji.unicode), width))
-        .map(|emoji| emoji.unicode.clone())
-        .collect();
-    let probe = format!(
-        "{TONE_HAND}{}",
-        SkinTone::Medium.modifier().unwrap_or_default()
-    );
     let known = Support {
         drawable: Arc::new(drawable),
-        tones: draws_as_one(ui, font, &probe, width),
+        tones,
         art,
     };
     memory::store(ui.ctx(), key, known.clone());
@@ -566,11 +556,6 @@ impl<'a> EmojiPicker<'a> {
         lists
     }
 
-    /// How the picker draws, as this build and platform allow.
-    fn drawn_art(&self) -> EmojiArt {
-        self.art.available()
-    }
-
     fn font(&self, size: f32) -> FontId {
         FontId::new(
             size,
@@ -581,7 +566,7 @@ impl<'a> EmojiPicker<'a> {
     /// The search field, the tabs or the search results, and the footer.
     fn contents(&self, ui: &mut Ui, id: Id, theme: &Theme, memory: &mut PickerMemory) -> Outcome {
         let cell_font = self.font(theme.tokens.font_size_xl);
-        let drawn_art = self.drawn_art();
+        let drawn_art = self.art.available();
         if drawn_art.is_color() {
             art::install(ui);
         }
@@ -933,6 +918,7 @@ impl<'a> EmojiPicker<'a> {
         let mut active_node = None;
         let mut active_rect = None;
         let mut hovered = None;
+        let art = self.art.available();
         let mut scroll = ScrollArea::vertical()
             .id_salt(id.with(("scroll", &memory.list)))
             .auto_shrink([false, false])
@@ -971,7 +957,7 @@ impl<'a> EmojiPicker<'a> {
                                 tone,
                                 &cell_font,
                                 CellLook {
-                                    art: self.drawn_art(),
+                                    art,
                                     ring: active && grid.has_focus() && memory.keyboard,
                                 },
                             ) {
@@ -1049,7 +1035,7 @@ impl<'a> EmojiPicker<'a> {
         };
         if let Some(entry) = &memory.preview {
             let preview = Rect::from_min_max(body.min, pos2(preview_right, body.bottom()));
-            self.preview(ui, theme, entry, memory.tone, preview, self.drawn_art());
+            self.preview(ui, theme, entry, memory.tone, preview, support.art);
         }
         if show_tones {
             let tones = Rect::from_min_size(
@@ -1118,7 +1104,7 @@ impl<'a> EmojiPicker<'a> {
 
     /// The skin tone radio group: a raised hand in each tone.
     fn skin_tones(&self, ui: &Ui, id: Id, theme: &Theme, memory: &mut PickerMemory, rect: Rect) {
-        let drawn_art = self.drawn_art();
+        let art = self.art.available();
         let group = ui.interact(rect, id.with("tones"), Sense::hover());
         widget_info(&group, &|| {
             WidgetInfo::labeled(Role::RadioGroup, true, strings::SKIN_TONE)
@@ -1169,7 +1155,7 @@ impl<'a> EmojiPicker<'a> {
                 Some(modifier) => format!("{TONE_HAND}{modifier}"),
                 None => TONE_HAND.to_owned(),
             };
-            art::paint_glyph(ui, cell.center(), &hand, &font, theme.text(), drawn_art);
+            art::paint_glyph(ui, cell.center(), &hand, &font, theme.text(), art);
             if focus_visible(&response) {
                 paint_focus_inset(painter, cell, corner, theme);
             }
