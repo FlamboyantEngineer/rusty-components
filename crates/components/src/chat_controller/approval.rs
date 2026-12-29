@@ -19,8 +19,10 @@ impl Levels {
         self.current().map(|level| level.id.as_str())
     }
 
+    /// Whether the level in force approves on its own: an unavailable one never does (5.3).
     pub(super) fn auto_approves(&self) -> bool {
-        self.current().is_some_and(|level| level.auto_approves)
+        self.current()
+            .is_some_and(|level| level.auto_approves && !level.disabled)
     }
 }
 

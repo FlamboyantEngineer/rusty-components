@@ -1738,6 +1738,28 @@ fn rc_chat_controller_5_3_an_automatic_level_approves_from_then_on() {
     assert_eq!(f.stream(0).wait_for("card").try_take(), None);
 }
 
+/// RC-CHAT-CONTROLLER-5.3
+#[test]
+fn rc_chat_controller_5_3_an_unavailable_automatic_level_asks_again() {
+    let mut f = Fixture::new();
+    f.controller.set_approval_levels(approval_levels());
+    f.controller.set_approval_level("auto");
+    f.controller.set_approval_levels(vec![
+        ChatApprovalLevel::new("ask", "Ask first"),
+        ChatApprovalLevel::new("auto", "Automatic")
+            .auto_approves(true)
+            .disabled(true, Some("Turned off by an owner")),
+    ]);
+    assert_eq!(f.controller.approval_level(), Some("auto"));
+    f.send("Delete the drafts");
+    f.emit(0, [call("c1", "delete_file"), approval("c1", true)]);
+    assert_eq!(
+        call_status(f.last(), "c1"),
+        ToolCallStatus::ApprovalRequested
+    );
+    assert_eq!(f.stream(0).wait_for("c1").try_take(), None);
+}
+
 /// RC-CHAT-4.15, RC-CHAT-CONTROLLER-5.1
 #[test]
 fn rc_chat_4_15_the_reader_changes_the_level_in_the_composer() {
