@@ -2,6 +2,7 @@
 //! windowed scroll area with its header, notice and trailing rows.
 
 use std::{
+    cell::Cell,
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
@@ -331,7 +332,7 @@ pub(super) fn show<T>(
         let pages_id = id.with("pagination-height");
         let pages_height: f32 = memory::load(ui.ctx(), pages_id)
             .unwrap_or_else(|| Size::Sm.control_height(theme.tokens));
-        if table.fill_height && page_count.is_some() {
+        if table.fill_height && !table.page_scroll && page_count.is_some() {
             // The pagination stands under the grid, inside the pane both fill.
             let border = grid_frame(theme, table.frameless).total_margin().sum().y;
             let room = (ui.available_height() - border - GAP - pages_height).max(0.0);
@@ -744,6 +745,8 @@ struct Run<'r, 'a, T> {
     groups: Vec<GroupHead<'a, T>>,
     /// A revealed row (from 0) and lane to scroll into view this pass (RC-TABLE-19.1).
     reveal_at: Option<(usize, Option<usize>)>,
+    /// Where a table that scrolls with its page asks the page to scroll to (RC-TABLE-7.7).
+    page_target: Cell<Option<Rect>>,
 }
 
 impl<'r, 'a, T> Run<'r, 'a, T> {
@@ -850,6 +853,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             footer_rows: Vec::new(),
             groups: Vec::new(),
             reveal_at: None,
+            page_target: Cell::new(None),
         };
         // A sort the table owns suspends reordering: it would sort a moved row straight back.
         let grouped = run.page.iter().any(|node| node.kind == NodeKind::Group);
@@ -1441,7 +1445,25 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let content = vec2(self.content_width(), self.content_height());
         let max_height = self.table.max_height.unwrap_or(f32::INFINITY);
         let members = crate::common::access::Members::of(ui);
+        // What shows of the page a table without a vertical scroll of its own is on.
+        let page = self.table.page_scroll.then(|| ui.clip_rect().y_range());
         let inner = frame.show(ui, |ui| {
+            if let Some(page) = page {
+                ScrollArea::horizontal()
+                    .id_salt(self.id.with("scroll"))
+                    .auto_shrink([false, true])
+                    .show_viewport_revealing(ui, |ui, viewport| {
+                        let origin = ui.max_rect().min;
+                        ui.set_min_size(content);
+                        // The header leaves with the last row.
+                        let last = (content.y - self.header_height()).max(0.0);
+                        let top = (page.min - origin.y).clamp(0.0, last);
+                        let bottom = (page.max - origin.y).clamp(top, content.y);
+                        let shown = Rect::from_x_y_ranges(viewport.x_range(), top..=bottom);
+                        self.draw(ui, origin, shown, cell);
+                    });
+                return;
+            }
             let fill = self.table.fill_height && ui.available_height().min(max_height).is_finite();
             let area = ScrollArea::both()
                 .id_salt(self.id.with("scroll"))
@@ -1462,6 +1484,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         });
         let response = inner.response;
         members.join(&response);
+        if let Some(target) = self.page_target.take() {
+            // Asked for here, outside the sideways scroll area, which keeps such asks to itself.
+            ui.scroll_to_rect(target, None);
+        }
         if self.memory.row_drag.is_some() {
             auto_scroll_around(ui, response.rect, &mut self.memory.owed);
         }
@@ -1730,7 +1756,15 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let top = body_top + self.row_top(at);
         let bottom = body_top + self.row_top(at + 1);
         let rect = Rect::from_min_max(pos2(left, top - above), pos2(left + width, bottom + below));
+        self.scroll_to(ui, rect);
+    }
+
+    /// Scrolls `rect` into view, also on the page of a table that scrolls with it.
+    fn scroll_to(&self, ui: &Ui, rect: Rect) {
         ui.scroll_to_rect(rect, None);
+        if self.table.page_scroll {
+            self.page_target.set(Some(rect));
+        }
     }
 
     /// The pinned rows, drawn always and over the rows scrolling under them, on the surface: each
@@ -2752,9 +2786,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             } else {
                 (0.0, 0.0)
             };
-            ui.scroll_to_rect(
+            self.scroll_to(
+                ui,
                 Rect::from_min_max(rect.min - vec2(0.0, above), rect.max + vec2(0.0, below)),
-                None,
             );
         }
         if response.has_focus() {
