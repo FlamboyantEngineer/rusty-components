@@ -230,6 +230,7 @@ impl Drop for WakeOnDrop {
 pub struct ChatSendContext {
     events: Sender<ChatStreamEvent>,
     shared: Arc<RunShared>,
+    level: Option<Arc<str>>,
     /// Declared after `events`, so the channel is closed by the time it wakes the interface.
     _last: Arc<WakeOnDrop>,
 }
@@ -243,13 +244,24 @@ impl fmt::Debug for ChatSendContext {
 }
 
 impl ChatSendContext {
-    pub(super) fn new(events: Sender<ChatStreamEvent>, shared: Arc<RunShared>) -> Self {
+    pub(super) fn new(
+        events: Sender<ChatStreamEvent>,
+        shared: Arc<RunShared>,
+        level: Option<String>,
+    ) -> Self {
         let last = Arc::new(WakeOnDrop(shared.wake.clone()));
         Self {
             events,
             shared,
+            level: level.map(Arc::from),
             _last: last,
         }
+    }
+
+    /// The approval level in force when the reply started, by id; none without
+    /// [levels](crate::ChatController::approval_levels) (RC-CHAT-CONTROLLER-5.2).
+    pub fn approval_level(&self) -> Option<&str> {
+        self.level.as_deref()
     }
 
     /// Streams one event into the reply; `false` once the reply has ended, when the event is

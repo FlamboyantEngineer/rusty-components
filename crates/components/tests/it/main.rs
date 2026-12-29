@@ -27,6 +27,8 @@ mod chat;
 #[cfg(feature = "conversation")]
 mod chat_activity;
 #[cfg(feature = "conversation")]
+mod chat_approval_picker;
+#[cfg(feature = "conversation")]
 mod chat_controller;
 #[cfg(feature = "conversation")]
 mod chat_list;

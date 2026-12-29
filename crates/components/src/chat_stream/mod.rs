@@ -25,6 +25,9 @@ pub type Elapsed<'a> = dyn Fn(&str) -> Option<u64> + 'a;
 pub struct ChatStreamContext<'a> {
     /// The tools the reader always allows: their approval requests are approved without asking.
     pub always_allowed: &'a [String],
+    /// Whether every approval request is approved without asking, as at an approval level that
+    /// approves on its own (RC-CHAT-CONTROLLER-5.3).
+    pub auto_approves: bool,
     /// How long the reasoning part or tool call `id` has run, in milliseconds, for those the
     /// stream does not time.
     pub elapsed: Option<&'a Elapsed<'a>>,
@@ -34,6 +37,7 @@ impl fmt::Debug for ChatStreamContext<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ChatStreamContext")
             .field("always_allowed", &self.always_allowed)
+            .field("auto_approves", &self.auto_approves)
             .field("elapsed", &self.elapsed.map(|_| ".."))
             .finish()
     }
@@ -232,7 +236,7 @@ pub fn reduce_chat_stream(
             id, scope_label, ..
         } => {
             if let Some(call) = tool_call(parts, id) {
-                let auto = context.always_allowed.contains(&call.name);
+                let auto = context.auto_approves || context.always_allowed.contains(&call.name);
                 call.status = if auto {
                     ToolCallStatus::Running
                 } else {

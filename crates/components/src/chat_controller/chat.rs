@@ -32,6 +32,7 @@ impl ChatController {
             .can_retry(|message| self.can_retry(message))
             .approvals(true, true, true)
             .questions(true, true)
+            .approval(self.approval())
             .accepts_files(self.upload_fn.is_some())
             .attachments(&self.attachments)
     }
@@ -57,7 +58,7 @@ impl ChatController {
     }
 
     /// Applies what the reader did in a chat set up by [`ChatController::chat`]: sends, Send
-    /// now, Stop, Retry, Steer, queue changes and edits, approvals, question cards, and files
+    /// now, Stop, Retry, Steer, queue changes and edits, approvals, the approval level, question cards, and files
     /// dropped, pasted, removed or retried. What the controller does not own stays with the host: edits
     /// and deletions of messages, the reader's reactions (apply them with
     /// [`ChatController::update_messages`]), copies, ratings, the "+" menu and the file
@@ -93,6 +94,9 @@ impl ChatController {
         }
         if let Some((target, denial)) = &response.denied {
             self.deny(target, denial.reason.clone());
+        }
+        if let Some(level) = &response.approval_level_changed {
+            self.set_approval_level(level);
         }
         if let Some((target, answers)) = &response.answered {
             self.answer_question(target, answers.clone());

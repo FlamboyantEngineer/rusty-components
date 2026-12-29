@@ -96,9 +96,9 @@ enum Read {
     Ended,
 }
 
-/// The reducer's context: the tools always allowed and the run's clock.
+/// The reducer's context: the tools always allowed, whether the level approves the rest, and the run's clock.
 fn with_context<R>(
-    allowed: &[String],
+    (allowed, auto_approves): (&[String], bool),
     starts: &HashMap<String, i64>,
     now: i64,
     body: impl FnOnce(&ChatStreamContext<'_>) -> R,
@@ -110,6 +110,7 @@ fn with_context<R>(
     };
     body(&ChatStreamContext {
         always_allowed: allowed,
+        auto_approves,
         elapsed: Some(&elapsed),
     })
 }
@@ -235,7 +236,10 @@ impl ChatController {
         else {
             return Ok(());
         };
-        let allowed = self.held_allowed.as_deref().unwrap_or(&self.own_allowed);
+        let allowed = (
+            self.held_allowed.as_deref().unwrap_or(&self.own_allowed),
+            self.approval.auto_approves(),
+        );
         if let ChatStreamEvent::ToolCall(call) = event
             && let Some(original) = self
                 .requests
@@ -364,7 +368,10 @@ impl ChatController {
         run.shared.end();
         let complete = matches!(outcome, ChatReplyOutcome::Complete);
         let now = self.now_ms();
-        let allowed = self.held_allowed.as_deref().unwrap_or(&self.own_allowed);
+        let allowed = (
+            self.held_allowed.as_deref().unwrap_or(&self.own_allowed),
+            self.approval.auto_approves(),
+        );
         if let Some(reply) = self
             .messages
             .iter_mut()
@@ -441,8 +448,9 @@ impl ChatController {
         self.held_for_edit = false;
         self.pending = true;
         self.reply_id = Some(reply_id);
+        let level = self.approval.level().map(str::to_owned);
         let sent = self.messages.get(..count).unwrap_or(&self.messages);
-        (self.send_fn)(sent, ChatSendContext::new(sender, shared));
+        (self.send_fn)(sent, ChatSendContext::new(sender, shared, level));
     }
 
     /// Records the reader's response on the part while it waits for them and the response fits

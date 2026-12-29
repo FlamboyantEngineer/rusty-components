@@ -10,11 +10,11 @@ use egui::accesskit::Role;
 use egui_kittest::{Harness, kittest::Queryable as _};
 
 use rusty_components::{
-    ApprovalDecision, AttachmentData, AttachmentStatus, ChatController, ChatControllerReaction,
-    ChatFile, ChatMessageData, ChatOutgoingMessage, ChatPart, ChatParticipant, ChatPreset,
-    ChatQuestionAnswer, ChatQuestionItem, ChatQuestionStatus, ChatQueueOperation,
-    ChatReaderResponse, ChatReplyEnded, ChatRequestTarget, ChatResponse, ChatSendContext,
-    ChatSendOptions, ChatStatus, ChatStreamEvent, ChatTextPart, ChatUploadContext,
+    ApprovalDecision, AttachmentData, AttachmentStatus, ChatApprovalLevel, ChatController,
+    ChatControllerReaction, ChatFile, ChatMessageData, ChatOutgoingMessage, ChatPart,
+    ChatParticipant, ChatPreset, ChatQuestionAnswer, ChatQuestionItem, ChatQuestionStatus,
+    ChatQueueOperation, ChatReaderResponse, ChatReplyEnded, ChatRequestTarget, ChatResponse,
+    ChatSendContext, ChatSendOptions, ChatStatus, ChatStreamEvent, ChatTextPart, ChatUploadContext,
     ChatUploadResult, ToolCallEvent, ToolCallStatus, is_awaiting_reader,
 };
 
@@ -1510,4 +1510,100 @@ fn rc_chat_controller_3_7_pasted_pictures_are_freed_with_their_file() {
     harness.run_steps(3);
     assert!(!loads(&harness.ctx, &unsent_url), "dropped unsent");
     assert!(loads(&harness.ctx, &sent_url), "sent");
+}
+
+fn approval_levels() -> Vec<ChatApprovalLevel> {
+    vec![
+        ChatApprovalLevel::new("ask", "Ask first"),
+        ChatApprovalLevel::new("auto", "Automatic").auto_approves(true),
+    ]
+}
+
+/// RC-CHAT-CONTROLLER-5.1, RC-CHAT-CONTROLLER-5.4
+#[test]
+fn rc_chat_controller_5_1_the_level_stays_while_listed() {
+    let mut f = Fixture::new();
+    assert_eq!(f.controller.approval_level(), None);
+    f.controller.set_approval_levels(approval_levels());
+    assert_eq!(f.controller.approval_level(), Some("ask"));
+    f.controller.set_approval_level("unknown");
+    assert_eq!(f.controller.approval_level(), Some("ask"));
+    f.controller.set_approval_level("auto");
+    f.controller.reset_conversation(Vec::new());
+    assert_eq!(f.controller.approval_level(), Some("auto"));
+    f.controller.set_approval_levels(vec![
+        ChatApprovalLevel::new("ask", "Ask first"),
+        ChatApprovalLevel::new("never", "Read only"),
+    ]);
+    assert_eq!(f.controller.approval_level(), Some("ask"));
+}
+
+/// RC-CHAT-CONTROLLER-5.2
+#[test]
+fn rc_chat_controller_5_2_a_reply_keeps_the_level_it_started_with() {
+    let mut f = Fixture::new();
+    f.controller.set_approval_levels(approval_levels());
+    f.send("Tidy the notes");
+    f.controller.set_approval_level("auto");
+    assert_eq!(f.stream(0).approval_level(), Some("ask"));
+    f.emit(0, [ChatStreamEvent::Finish]);
+    f.send("Again");
+    assert_eq!(f.stream(1).approval_level(), Some("auto"));
+}
+
+/// RC-CHAT-CONTROLLER-5.3
+#[test]
+fn rc_chat_controller_5_3_an_automatic_level_approves_from_then_on() {
+    let mut f = Fixture::new();
+    f.controller.set_approval_levels(approval_levels());
+    f.send("Delete the drafts");
+    f.emit(0, [call("c1", "delete_file"), approval("c1", true)]);
+    assert_eq!(
+        call_status(f.last(), "c1"),
+        ToolCallStatus::ApprovalRequested
+    );
+    // A request sent before the change is asked under the old level.
+    f.stream(0).emit(call("c2", "delete_file"));
+    f.stream(0).emit(approval("c2", true));
+    f.controller.set_approval_level("auto");
+    let waiter = f.stream(0).wait_for("c3");
+    f.emit(0, [call("c3", "send_mail"), approval("c3", true)]);
+    for id in ["c1", "c2"] {
+        assert_eq!(call_status(f.last(), id), ToolCallStatus::ApprovalRequested);
+        assert_eq!(f.stream(0).wait_for(id).try_take(), None);
+    }
+    assert_eq!(call_status(f.last(), "c3"), ToolCallStatus::Running);
+    assert_eq!(
+        waiter.try_take(),
+        Some(Ok(ChatReaderResponse::Approval {
+            decision: ApprovalDecision::Approved,
+            reason: None,
+            auto_approved: true,
+        }))
+    );
+    f.emit(0, [question("card", true)]);
+    assert_eq!(f.stream(0).wait_for("card").try_take(), None);
+}
+
+/// RC-CHAT-4.15, RC-CHAT-CONTROLLER-5.1
+#[test]
+fn rc_chat_4_15_the_reader_changes_the_level_in_the_composer() {
+    let mut harness = harness();
+    harness.run_steps(2);
+    assert!(!harness.shows(Role::Button, "Approval: Ask first"));
+    let levels = approval_levels();
+    harness
+        .state_mut()
+        .fixture
+        .controller
+        .set_approval_levels(levels);
+    harness.run_steps(2);
+    harness
+        .click(Role::Button, "Approval: Ask first")
+        .run_steps(3);
+    harness.click(Role::MenuItemCheckBox, "Automatic");
+    harness.run_steps(3);
+    assert!(harness.shows(Role::Button, "Approval: Automatic"));
+    let controller = &harness.state().fixture.controller;
+    assert_eq!(controller.approval_level(), Some("auto"));
 }

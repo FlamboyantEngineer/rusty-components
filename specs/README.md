@@ -94,6 +94,7 @@ same pull request.
 | [CHAT-SOURCES.md](CHAT-SOURCES.md) | Cited sources, citation markers and their previews |
 | [CHAT-QUESTION.md](CHAT-QUESTION.md) | Cards of questions: options, Other, free text, tabs, summaries |
 | [CHAT-MESSAGE-ACTIONS.md](CHAT-MESSAGE-ACTIONS.md) | A message's commands: bar, context menu, feedback, reactions |
+| [CHAT-APPROVAL-PICKER.md](CHAT-APPROVAL-PICKER.md) | Choosing how much an assistant may do without asking |
 | [CHAT-MODEL-PICKER.md](CHAT-MODEL-PICKER.md) | Choosing the model and reasoning effort in a composer |
 | [CHAT-STREAM.md](CHAT-STREAM.md) | Chat messages as data, and the reducer folding a streamed reply |
 | [CHAT-CONTROLLER.md](CHAT-CONTROLLER.md) | The chat controller: sending, streaming, queue, responses, history, uploads |

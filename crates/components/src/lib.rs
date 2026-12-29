@@ -88,6 +88,8 @@ mod chat;
 #[cfg(feature = "conversation")]
 mod chat_activity;
 #[cfg(feature = "conversation")]
+mod chat_approval_picker;
+#[cfg(feature = "conversation")]
 mod chat_controller;
 #[cfg(feature = "conversation")]
 mod chat_conversation;
@@ -392,9 +394,9 @@ pub use chart::{
 };
 #[cfg(feature = "conversation")]
 pub use chat::{
-    Chat, ChatComposerHint, ChatHeader, ChatHintAction, ChatOutgoingMessage, ChatParticipant,
-    ChatPreset, ChatProgressAction, ChatQueueOperation, ChatQueuedMessage, ChatResponse,
-    ParticipantKind, ThinkingUntil, chat_prompts,
+    Chat, ChatApproval, ChatComposerHint, ChatHeader, ChatHintAction, ChatOutgoingMessage,
+    ChatParticipant, ChatPreset, ChatProgressAction, ChatQueueOperation, ChatQueuedMessage,
+    ChatResponse, ParticipantKind, ThinkingUntil, chat_prompts,
 };
 #[cfg(feature = "conversation")]
 pub use chat_activity::{
@@ -402,6 +404,8 @@ pub use chat_activity::{
     ChatToolKind, PlanStepStatus, ReasoningFormat, ReasoningStatus, StatusLineActivity,
     StatusLineIcon, StepsAction,
 };
+#[cfg(feature = "conversation")]
+pub use chat_approval_picker::{ChatApprovalLevel, ChatApprovalPicker, ChatApprovalPickerResponse};
 #[cfg(feature = "conversation")]
 pub use chat_controller::{
     ChatController, ChatControllerReaction, ChatFile, ChatReaderResponse, ChatReplyEnded,
