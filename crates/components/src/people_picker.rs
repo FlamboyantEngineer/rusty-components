@@ -267,46 +267,34 @@ impl<'a> PeoplePicker<'a> {
         validation_mode(mode: ValidationMode) = Some(mode);
     }
 
-    /// The people the caller gives, by id: the current user wins over a known person, who wins
-    /// over a recent one.
-    fn given(&self) -> Vec<&PickerPerson> {
-        let mut given: Vec<&PickerPerson> = Vec::new();
-        for person in self
-            .current_user
-            .iter()
-            .chain(&self.known)
-            .chain(&self.recent)
-        {
-            if !given.iter().any(|seen| seen.id == person.id) {
-                given.push(person);
+    /// The people the caller gives, each once by id: the current user and the known people, then
+    /// the recent ones. The current user wins over a known person, who wins over a recent one.
+    fn given(&self) -> (Vec<&PickerPerson>, Vec<&PickerPerson>) {
+        let (mut first, mut recent) = (Vec::<&PickerPerson>::new(), Vec::<&PickerPerson>::new());
+        for person in self.current_user.iter().chain(&self.known) {
+            if !first.iter().any(|seen| seen.id == person.id) {
+                first.push(person);
             }
         }
-        given
+        for person in &self.recent {
+            if !first.iter().chain(&recent).any(|seen| seen.id == person.id) {
+                recent.push(person);
+            }
+        }
+        (first, recent)
     }
 
-    /// The entries listed before a search, each person once: the current user, the known people,
-    /// then the recent ones under a heading (RC-PEOPLE-PICKER-3.2, RC-PEOPLE-PICKER-3.3).
+    /// The entries listed before a search: the current user, the known people, then the recent
+    /// ones under a heading (RC-PEOPLE-PICKER-3.2, RC-PEOPLE-PICKER-3.3).
     fn idle_entries(&self) -> Vec<PickerEntry> {
-        let current = self.current_user.as_ref().map(|person| person.id.as_str());
-        let mut entries: Vec<PickerEntry> = Vec::new();
-        if let Some(person) = &self.current_user {
-            entries.push(person.option(true).into());
-        }
-        let mut seen: Vec<String> = current.map(str::to_owned).into_iter().collect();
-        for person in &self.known {
-            if !seen.contains(&person.id) {
-                seen.push(person.id.clone());
-                entries.push(person.option(false).into());
-            }
-        }
-        let mut recent = Vec::new();
-        for person in &self.recent {
-            if !seen.contains(&person.id) {
-                seen.push(person.id.clone());
-                recent.push(person.option(false));
-            }
-        }
+        let current = self.current_user.as_ref().map(|person| &person.id);
+        let (first, recent) = self.given();
+        let mut entries: Vec<PickerEntry> = first
+            .into_iter()
+            .map(|person| person.option(current == Some(&person.id)).into())
+            .collect();
         if !recent.is_empty() {
+            let recent = recent.into_iter().map(|person| person.option(false));
             entries.push(
                 PickerSection::new("recent", recent)
                     .label(strings::RECENT_PEOPLE)
@@ -346,9 +334,10 @@ impl<'a> PeoplePicker<'a> {
                 .map(|person| person.option(current.as_deref() == Some(&person.id)).into())
                 .collect()
         };
-        let mut known: Vec<PickerOption> = self
-            .given()
+        let (first, recent) = self.given();
+        let mut known: Vec<PickerOption> = first
             .into_iter()
+            .chain(recent)
             .map(|person| person.option(current.as_deref() == Some(&person.id)))
             .collect();
         for person in chosen.iter().filter_map(|id| memory.learned(id)) {

@@ -132,32 +132,21 @@ pub(crate) fn split_question(ctx: &Context, question: &str) -> Arc<SplitQuestion
     let id = Id::unique(("chat-question-split", question));
     memo(ctx, id, question, || {
         let document = parse_markdown(question);
-        let opens_as_text = matches!(
-            document.children.first(),
-            Some(MarkdownBlock::Paragraph(_) | MarkdownBlock::Heading { .. })
-        );
-        if !opens_as_text {
+        if let Some(MarkdownBlock::Paragraph(children) | MarkdownBlock::Heading { children, .. }) =
+            document.children.first()
+        {
+            let title = markdown_plain_text(children).replace('\n', " ");
+            let rest: Vec<MarkdownBlock> = document.children.into_iter().skip(1).collect();
             return Arc::new(SplitQuestion {
-                title: document_plain_text(&document),
-                heads: document.children.is_empty(),
-                body: (!document.children.is_empty()).then_some(document),
+                title,
+                heads: true,
+                body: (!rest.is_empty()).then_some(MarkdownDocument { children: rest }),
             });
         }
-        let mut blocks = document.children.into_iter();
-        Arc::new(match blocks.next() {
-            Some(MarkdownBlock::Paragraph(children) | MarkdownBlock::Heading { children, .. }) => {
-                let rest: Vec<MarkdownBlock> = blocks.collect();
-                SplitQuestion {
-                    title: markdown_plain_text(&children).replace('\n', " "),
-                    heads: true,
-                    body: (!rest.is_empty()).then_some(MarkdownDocument { children: rest }),
-                }
-            }
-            _ => SplitQuestion {
-                title: question.trim().to_owned(),
-                heads: true,
-                body: None,
-            },
+        Arc::new(SplitQuestion {
+            title: document_plain_text(&document),
+            heads: document.children.is_empty(),
+            body: (!document.children.is_empty()).then_some(document),
         })
     })
 }
