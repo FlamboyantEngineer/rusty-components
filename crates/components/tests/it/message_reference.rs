@@ -10,6 +10,7 @@ use rusty_components::{
     MessageReferenceVariant, MessageToken, TokenKind,
 };
 
+use super::drawing::rects;
 use super::support::{Drive as _, button_event, opened_so_far};
 
 const EDITOR: Glyph = Glyph::outline("editor", "M4 4h16v16H4z");
@@ -426,20 +427,9 @@ fn a_chip_alone_is_framed_and_removable() {
     let mut harness = alone(true);
     harness.run_steps(2);
     let tokens = rusty_theme::Theme::of_ctx(&harness.ctx).tokens;
-    let frame = harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape
-                && rect.fill == tokens.field_fill.color()
-                && rect.stroke.width > 0.0
-            {
-                Some(rect.clone())
-            } else {
-                None
-            }
-        })
+    let frame = rects(&harness.output().shapes)
+        .find(|rect| rect.fill == tokens.field_fill.color() && rect.stroke.width > 0.0)
+        .cloned()
         .expect("the chip's frame");
     assert_eq!(
         frame.stroke,

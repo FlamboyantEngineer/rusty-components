@@ -12,6 +12,7 @@ use rusty_components::{
     ThreadActivity, ThreadComment,
 };
 
+use super::drawing::{fill_around, rects, segments, texts};
 use super::support::{Drive as _, focused_label};
 
 /// A host that applies every reported change at once.
@@ -647,30 +648,6 @@ fn body_and_reactions_draw_for_each_comment() {
     harness.get_by_label("Reactions of 2");
 }
 
-/// The smallest filled rectangle painted around `at`.
-fn field_frame<S>(harness: &Harness<'_, S>, at: egui::Pos2) -> egui::Rect {
-    fn walk(shape: &egui::Shape, at: egui::Pos2, found: &mut Vec<egui::Rect>) {
-        if let egui::Shape::Vec(shapes) = shape {
-            for shape in shapes {
-                walk(shape, at, found);
-            }
-        } else if let egui::Shape::Rect(rect) = shape
-            && rect.fill.a() > 0
-            && rect.rect.contains(at)
-        {
-            found.push(rect.rect);
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in &harness.output().shapes {
-        walk(&clipped.shape, at, &mut found);
-    }
-    found
-        .into_iter()
-        .min_by(|a, b| a.area().total_cmp(&b.area()))
-        .unwrap_or(egui::Rect::NOTHING)
-}
-
 /// A thread of `comments` drawn on its own, `highlighted` tinting one of them.
 fn plain_thread(
     comments: Vec<ThreadComment>,
@@ -710,19 +687,9 @@ fn a_highlighted_comment_is_tinted_and_scrolled_to() {
     let mut harness = plain_thread(many_comments(), None, 300.0);
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let tints = |harness: &Harness<'_, Option<&'static str>>| {
-        harness
-            .output()
-            .shapes
-            .iter()
-            .filter_map(|clipped| {
-                if let egui::Shape::Rect(rect) = &clipped.shape
-                    && rect.fill == theme.tokens.highlight.color()
-                {
-                    Some(rect.clone())
-                } else {
-                    None
-                }
-            })
+        rects(&harness.output().shapes)
+            .filter(|rect| rect.fill == theme.tokens.highlight.color())
+            .cloned()
             .collect::<Vec<_>>()
     };
     assert_eq!(tints(&harness).len(), 0);
@@ -760,19 +727,15 @@ fn the_reply_box_sits_under_a_border() {
     );
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let reply = harness.rect_of(Role::MultilineTextInput, "Reply");
-    let line = harness.output().shapes.iter().find_map(|clipped| {
-        if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
-            && *stroke == egui::Stroke::new(1.0, theme.border())
-            && (points[0].y - points[1].y).abs() < 0.01
-            && points[0].y < reply.top()
-        {
-            Some(points[0].y)
-        } else {
-            None
-        }
-    });
+    let line = segments(&harness.output().shapes)
+        .find(|(points, stroke)| {
+            **stroke == egui::Stroke::new(1.0, theme.border())
+                && (points[0].y - points[1].y).abs() < 0.01
+                && points[0].y < reply.top()
+        })
+        .map(|(points, _)| points[0].y);
     let line = line.expect("a border line over the reply box");
-    let frame = field_frame(&harness, reply.center());
+    let frame = fill_around(&harness, reply.center()).expect("a field").0;
     assert!(
         (frame.top() - line - 8.0).abs() <= 1.0,
         "8 px between the line and the composer: {line} {frame:?}"
@@ -889,24 +852,14 @@ fn emoji_in_comments_draw_in_color() {
                 .show(ui);
         });
     harness.run_steps(3);
-    let colored: Vec<bool> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Text(text) = &clipped.shape
-                && text.galley.text().contains('\u{1F44D}')
-            {
-                Some(
-                    text.galley
-                        .rows
-                        .iter()
-                        .flat_map(|row| row.glyphs.iter())
-                        .any(|glyph| glyph.is_color),
-                )
-            } else {
-                None
-            }
+    let colored: Vec<bool> = texts(&harness.output().shapes)
+        .filter(|text| text.galley.text().contains('\u{1F44D}'))
+        .map(|text| {
+            text.galley
+                .rows
+                .iter()
+                .flat_map(|row| row.glyphs.iter())
+                .any(|glyph| glyph.is_color)
         })
         .collect();
     assert_eq!(colored, [true], "the comment's thumb is a color glyph");

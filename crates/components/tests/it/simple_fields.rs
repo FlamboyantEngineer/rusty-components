@@ -13,6 +13,7 @@ use rusty_components::{
     SearchField, SearchLabelLayout, Size, Textarea, ValidationStatus, rating_pick,
 };
 
+use super::drawing::{paths, rects, segments};
 use super::support::{Drive as _, names_of, primary};
 
 fn focus_and_type<S>(harness: &mut Harness<'_, S>, role: Role, label: &str, text: &str) {
@@ -357,12 +358,9 @@ fn pressed_rings<S>(harness: &mut Harness<'_, S>) -> usize {
     harness.event(primary(at, true));
     harness.run_steps(2);
     let focus = rusty_components::Theme::of_ctx(&harness.ctx).focus();
-    let is_ring = |shape: &egui::Shape| {
-        matches!(shape, egui::Shape::Rect(rect)
-            if rect.stroke == egui::Stroke::new(2.0, focus) && rect.rect.contains(at))
-    };
-    let shapes = &harness.output().shapes;
-    shapes.iter().filter(|clip| is_ring(&clip.shape)).count()
+    rects(&harness.output().shapes)
+        .filter(|rect| rect.stroke == egui::Stroke::new(2.0, focus) && rect.rect.contains(at))
+        .count()
 }
 
 // RC-SWITCH-1.1, RC-BOOLEAN-FIELD-1.2: a boolean field's switch is the bare switch: both draw the
@@ -1137,22 +1135,10 @@ fn rating_glyphs_fill_their_share_over_the_empty_outline() {
 
 /// The stroked rectangles painted in the last frame, inside shape lists too: box and stroke.
 fn stroked_rects<S>(harness: &Harness<'_, S>) -> Vec<(egui::Rect, egui::Stroke)> {
-    fn walk(shape: &egui::Shape, found: &mut Vec<(egui::Rect, egui::Stroke)>) {
-        if let egui::Shape::Rect(rect) = shape
-            && rect.stroke.width > 0.0
-        {
-            found.push((rect.rect, rect.stroke));
-        } else if let egui::Shape::Vec(shapes) = shape {
-            for shape in shapes {
-                walk(shape, found);
-            }
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in &harness.output().shapes {
-        walk(&clipped.shape, &mut found);
-    }
-    found
+    rects(&harness.output().shapes)
+        .filter(|rect| rect.stroke.width > 0.0)
+        .map(|rect| (rect.rect, rect.stroke))
+        .collect()
 }
 
 // RC-INLINE-TEXT-FIELD-1.1: a borderless one-line text box that draws a border on hover, the
@@ -1304,26 +1290,13 @@ fn read_only_marks_are_dashed() {
 
 /// The ends of the dashes one pass of `draw` painted.
 fn dash_ends(draw: impl FnMut(&mut egui::Ui) + 'static) -> Vec<egui::Pos2> {
-    fn walk(shape: &egui::Shape, ends: &mut Vec<egui::Pos2>) {
-        if let egui::Shape::Vec(shapes) = shape {
-            for shape in shapes {
-                walk(shape, ends);
-            }
-        } else if let egui::Shape::LineSegment { points, .. } = shape {
-            ends.extend(points);
-        } else if let egui::Shape::Path(path) = shape
-            && is_dash(path)
-        {
-            ends.extend(&path.points);
-        }
-    }
     let mut harness = Harness::new_ui(draw);
     harness.run();
-    let mut ends = Vec::new();
-    for clipped in &harness.output().shapes {
-        walk(&clipped.shape, &mut ends);
-    }
-    ends
+    let lines = segments(&harness.output().shapes).flat_map(|(ends, _)| *ends);
+    let dashes = paths(&harness.output().shapes).filter(|path| is_dash(path));
+    lines
+        .chain(dashes.flat_map(|path| path.points.clone()))
+        .collect()
 }
 
 /// Asserts that dashes ending at `ends` run along a frame whose corners have `radius`.

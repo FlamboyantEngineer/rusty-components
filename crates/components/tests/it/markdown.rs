@@ -11,6 +11,7 @@ use rusty_components::{
     list_markdown_headings, markdown_plain_text, parse_markdown,
 };
 
+use super::drawing::{circles, rects, texts};
 use super::support::{Drive as _, copied_texts, drag, opened_links, opened_so_far, primary};
 
 fn text(value: &str) -> MarkdownInline {
@@ -504,14 +505,8 @@ fn a_wrapped_link_is_one_link() {
 /// Each painted text of the last pass, with where it is, its first section's font and whether
 /// it is italic.
 fn painted_text<S>(harness: &Harness<'_, S>) -> Vec<(String, egui::Rect, egui::FontId, bool)> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            let egui::Shape::Text(shape) = &clipped.shape else {
-                return None;
-            };
+    texts(&harness.output().shapes)
+        .filter_map(|shape| {
             let format = &shape.galley.job.sections.first()?.format;
             Some((
                 shape.galley.text().to_owned(),
@@ -548,14 +543,10 @@ fn rc_markdown_2_4_code_blocks_are_framed_monospace() {
         (font.size - theme.tokens.font_size * 0.9).abs() < 0.01,
         "{font:?}"
     );
-    let framed = harness.output().shapes.iter().any(|clipped| {
-        if let egui::Shape::Rect(frame) = &clipped.shape {
-            frame.fill == theme.surface()
-                && frame.stroke.color == theme.border()
-                && frame.rect.contains_rect(rect)
-        } else {
-            false
-        }
+    let framed = rects(&harness.output().shapes).any(|frame| {
+        frame.fill == theme.surface()
+            && frame.stroke.color == theme.border()
+            && frame.rect.contains_rect(rect)
     });
     assert!(framed, "the code has no frame on the surface");
 }
@@ -843,13 +834,7 @@ fn a_text_has_one_node_with_a_role() {
 fn a_code_span_copies_without_its_padding() {
     let mut harness = document("Run `cargo test` now.");
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let shape = harness.output().shapes.iter().find_map(|clipped| {
-        if let egui::Shape::Text(shape) = &clipped.shape {
-            Some(shape.clone())
-        } else {
-            None
-        }
-    });
+    let shape = texts(&harness.output().shapes).next().cloned();
     let shape = shape.unwrap_or_else(|| panic!("no text"));
     let code = shape
         .galley
@@ -948,27 +933,20 @@ fn list_markers_have_the_texts_color() {
     let harness = document("- one\n  - two\n    - three\n\n1. four\n");
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let radius = 0.175 * theme.tokens.font_size;
-    let (mut disc, mut ring, mut square) = (0, 0, 0);
-    for clipped in &harness.output().shapes {
-        if let egui::Shape::Circle(circle) = &clipped.shape {
-            // egui strokes a circle outside its radius.
-            let across = circle.radius + circle.stroke.width;
-            assert!((across - radius).abs() < 0.1, "{circle:?}");
-            disc += usize::from(circle.fill == theme.text());
-            ring += usize::from(circle.stroke.color == theme.text() && circle.stroke.width > 0.0);
-        }
-        if let egui::Shape::Rect(rect) = &clipped.shape {
-            square += usize::from(rect.fill == theme.text() && rect.rect.width() < 8.0);
-        }
+    let (mut disc, mut ring) = (0, 0);
+    for circle in circles(&harness.output().shapes) {
+        // egui strokes a circle outside its radius.
+        let across = circle.radius + circle.stroke.width;
+        assert!((across - radius).abs() < 0.1, "{circle:?}");
+        disc += usize::from(circle.fill == theme.text());
+        ring += usize::from(circle.stroke.color == theme.text() && circle.stroke.width > 0.0);
     }
+    let square = rects(&harness.output().shapes)
+        .filter(|rect| rect.fill == theme.text() && rect.rect.width() < 8.0)
+        .count();
     assert_eq!((disc, ring, square), (1, 1, 1));
-    let number = harness.output().shapes.iter().find_map(|clipped| {
-        if let egui::Shape::Text(shape) = &clipped.shape {
-            (shape.galley.text() == "1.").then_some(shape.fallback_color)
-        } else {
-            None
-        }
-    });
+    let number = texts(&harness.output().shapes)
+        .find_map(|shape| (shape.galley.text() == "1.").then_some(shape.fallback_color));
     assert_eq!(number, Some(theme.text()));
 }
 

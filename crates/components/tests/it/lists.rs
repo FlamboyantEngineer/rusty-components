@@ -13,6 +13,7 @@ use rusty_components::{
     ListViewEntry, ListViewItem, ListViewSection, SelectionBehavior, SelectionMode,
 };
 
+use super::drawing::{rects, segments, texts};
 use super::support::{
     Drive as _, assert_edge_scrolls_the_page, focused_label, primary, wheel_event,
 };
@@ -573,20 +574,10 @@ fn pointer_drags_move_rows_both_ways() {
 }
 
 /// The accent-filled 2-point lines painted this frame.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only the named variants act here, and egui adds more"
-)]
 fn accent_lines(harness: &Harness<'_, impl Sized>) -> usize {
     let accent = rusty_theme::Theme::of_ctx(&harness.ctx).accent();
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter(|clipped| match &clipped.shape {
-            egui::Shape::Rect(rect) => rect.fill == accent && rect.rect.height() <= 2.5,
-            _ => false,
-        })
+    rects(&harness.output().shapes)
+        .filter(|rect| rect.fill == accent && rect.rect.height() <= 2.5)
         .count()
 }
 
@@ -767,42 +758,25 @@ fn focus_moves_to_the_nearest_row_when_the_focused_one_goes() {
 
 /// Horizontal rules the frame painted, by their height on screen.
 fn rules<S>(harness: &Harness<'_, S>) -> Vec<f32> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::LineSegment { points, .. } = &clipped.shape
-                && (points[0].y - points[1].y).abs() < 0.01
-            {
-                Some(points[0].y)
-            } else {
-                None
-            }
-        })
+    segments(&harness.output().shapes)
+        .filter(|(points, _)| (points[0].y - points[1].y).abs() < 0.01)
+        .map(|(points, _)| points[0].y)
         .collect()
 }
 
 /// The text the frame painted, with its color.
 fn painted<S>(harness: &Harness<'_, S>) -> Vec<(String, egui::Color32, egui::Pos2)> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Text(text) = &clipped.shape {
-                let color = text
-                    .galley
-                    .job
-                    .sections
-                    .first()
-                    .map(|section| section.format.color)
-                    .filter(|color| *color != egui::Color32::PLACEHOLDER)
-                    .unwrap_or(text.fallback_color);
-                Some((text.galley.text().to_owned(), color, text.pos))
-            } else {
-                None
-            }
+    texts(&harness.output().shapes)
+        .map(|text| {
+            let color = text
+                .galley
+                .job
+                .sections
+                .first()
+                .map(|section| section.format.color)
+                .filter(|color| *color != egui::Color32::PLACEHOLDER)
+                .unwrap_or(text.fallback_color);
+            (text.galley.text().to_owned(), color, text.pos)
         })
         .collect()
 }
@@ -1137,16 +1111,14 @@ fn leading_squares(harness: &Harness<'_>) -> (Vec<(egui::Rect, egui::Rect)>, Vec
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let mut images = Vec::new();
     let mut frames = Vec::new();
-    for clipped in &harness.output().shapes {
-        if let egui::Shape::Rect(rect) = &clipped.shape {
-            if let Some(brush) = &rect.brush {
-                images.push((rect.rect, brush.uv));
-            } else if rect.fill == theme.surface()
-                && (rect.stroke.width - 1.0).abs() < 0.01
-                && rect.stroke.color == theme.border()
-            {
-                frames.push(rect.rect);
-            }
+    for rect in rects(&harness.output().shapes) {
+        if let Some(brush) = &rect.brush {
+            images.push((rect.rect, brush.uv));
+        } else if rect.fill == theme.surface()
+            && (rect.stroke.width - 1.0).abs() < 0.01
+            && rect.stroke.color == theme.border()
+        {
+            frames.push(rect.rect);
         }
     }
     (images, frames)

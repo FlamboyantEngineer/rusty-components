@@ -6,6 +6,7 @@ use egui::Role;
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{AssetPicker, AssetPickerItem, AssetSearchState};
 
+use super::drawing::rects;
 use super::support::{Drive as _, drawn_at_every_width};
 
 const PAGE: usize = 4;
@@ -315,13 +316,8 @@ fn the_chosen_result_takes_the_selected_fill() {
     harness.run();
     harness.click(Role::Row, "Forest trail").run();
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
-    let borders = harness.output().shapes.iter().filter_map(|clipped| {
-        if let egui::Shape::Rect(rect) = &clipped.shape {
-            Some((rect.fill == theme.selected(), rect.stroke.color))
-        } else {
-            None
-        }
-    });
+    let borders = rects(&harness.output().shapes)
+        .map(|rect| (rect.fill == theme.selected(), rect.stroke.color));
     let borders: Vec<_> = borders.collect();
     assert!(borders.iter().any(|(selected, _)| *selected));
     assert!(

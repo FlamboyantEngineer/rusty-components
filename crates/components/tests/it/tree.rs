@@ -10,6 +10,7 @@ use rusty_components::{
     TreeState,
 };
 
+use super::drawing::texts;
 use super::{
     drawing::{assert_draws_glyph, outline, painted_text},
     support::{Drive as _, focused_label, names_of},
@@ -327,10 +328,6 @@ fn row_menus_are_built_only_when_opened() {
 
 // RC-TREE-1.2: a long secondary string cannot push the primary label out of a narrow row.
 #[test]
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only the named variants act here, and egui adds more"
-)]
 fn labels_have_priority_over_metadata_and_keep_trailing_space() {
     const META: &str = "the-complete-beginners-guide-to-irrigating-the-garden.md";
     let mut harness = Harness::new_ui_state(
@@ -348,19 +345,18 @@ fn labels_have_priority_over_metadata_and_keep_trailing_space() {
     harness.run();
     harness.get_by_role_and_label(Role::TreeItem, "Getting started");
     let find = |name: &str| {
-        harness
-            .output()
-            .shapes
-            .iter()
-            .find_map(|shape| match &shape.shape {
-                egui::Shape::Text(text) if text.galley.job.text == name => Some((
-                    text.pos.x,
-                    text.pos.x + text.galley.size().x,
-                    text.galley.elided,
-                )),
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("missing text {name}"))
+        texts(&harness.output().shapes)
+            .find(|text| text.galley.job.text == name)
+            .map_or_else(
+                || panic!("missing text {name}"),
+                |text| {
+                    (
+                        text.pos.x,
+                        text.pos.x + text.galley.size().x,
+                        text.galley.elided,
+                    )
+                },
+            )
     };
     let label = find("Getting started");
     let meta = find(META);
@@ -874,17 +870,11 @@ fn picking(tree: Tree<'_>) -> Tree<'_> {
 }
 
 /// The color the row label `text` is painted in.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only the named variants act here, and egui adds more"
-)]
 fn label_color(harness: &Harness<'_, Lab>, text: &str) -> Option<egui::Color32> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(shape) if shape.galley.text() == text => shape
+    texts(&harness.output().shapes)
+        .filter(|shape| shape.galley.text() == text)
+        .find_map(|shape| {
+            shape
                 .galley
                 .job
                 .sections
@@ -892,8 +882,7 @@ fn label_color(harness: &Harness<'_, Lab>, text: &str) -> Option<egui::Color32> 
                 .map(|section| match section.format.color {
                     egui::Color32::PLACEHOLDER => shape.fallback_color,
                     color => color,
-                }),
-            _ => None,
+                })
         })
 }
 
@@ -1267,15 +1256,9 @@ fn a_shrinking_range_leaves_no_descendants_selected() {
 
 /// Where the painted text `text` starts.
 fn text_left<S>(harness: &Harness<'_, S>, text: &str) -> Option<f32> {
-    harness.output().shapes.iter().find_map(|clipped| {
-        if let egui::Shape::Text(shape) = &clipped.shape
-            && shape.galley.text() == text
-        {
-            Some(shape.pos.x)
-        } else {
-            None
-        }
-    })
+    texts(&harness.output().shapes)
+        .find(|shape| shape.galley.text() == text)
+        .map(|shape| shape.pos.x)
 }
 
 // RC-TREE-1.2, 4.2: a row's icon is 16 px, 4 px before its label, and the notice of an empty tree

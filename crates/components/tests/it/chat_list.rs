@@ -10,6 +10,7 @@ use rusty_components::{
     ChatConversation, ChatList, ChatListParticipant, Glyph, ListLoading, MenuItem, PresenceStatus,
 };
 
+use super::drawing::rects;
 use super::support::{Drive as _, names_of, wheel_event};
 
 /// 2025-12-15 12:00 UTC.
@@ -456,16 +457,10 @@ fn rc_chat_list_2_2_rows_and_unread() {
     // Count badges: the subtle wash, or the surface for a muted conversation.
     let badge = |count: &str| {
         let at = crate::drawing::painted_text(&harness, count).rect.center();
-        harness.output().shapes.iter().rev().find_map(|clipped| {
-            if let egui::Shape::Rect(badge) = &clipped.shape
-                && badge.rect.contains(at)
-                && badge.rect.height() <= 18.5
-            {
-                Some(badge.fill)
-            } else {
-                None
-            }
-        })
+        rects(&harness.output().shapes)
+            .rev()
+            .find(|badge| badge.rect.contains(at) && badge.rect.height() <= 18.5)
+            .map(|badge| badge.fill)
     };
     assert_eq!(
         badge("2"),
@@ -535,17 +530,14 @@ fn rc_chat_list_11_3_edge_fades() {
             .collect();
         rows.iter()
             .map(|row| {
-                harness.output().shapes.iter().rev().find_map(|clipped| {
-                    if let egui::Shape::Rect(veil) = &clipped.shape
-                        && veil.rect == *row
-                        && (veil.fill == theme.canvas().gamma_multiply(0.2)
-                            || veil.fill == theme.canvas().gamma_multiply(0.38))
-                    {
-                        Some((f32::from(veil.fill.a()) / 255.0 * 100.0).round() as u8)
-                    } else {
-                        None
-                    }
-                })
+                rects(&harness.output().shapes)
+                    .rev()
+                    .find(|veil| {
+                        veil.rect == *row
+                            && (veil.fill == theme.canvas().gamma_multiply(0.2)
+                                || veil.fill == theme.canvas().gamma_multiply(0.38))
+                    })
+                    .map(|veil| (f32::from(veil.fill.a()) / 255.0 * 100.0).round() as u8)
             })
             .collect::<Vec<_>>()
     };

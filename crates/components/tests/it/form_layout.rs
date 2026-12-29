@@ -15,6 +15,7 @@ use rusty_components::{
     next_form_layout_place, validate_form_layout,
 };
 
+use super::drawing::rects;
 use super::support::{Drive as _, primary};
 
 /// Groups nest anything; rows take only text fields.
@@ -522,14 +523,10 @@ fn clicking_and_focusing_select_nodes() {
     harness.run();
     assert_eq!(harness.state().selected.as_deref(), Some("contact"));
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
-    let drawn = harness.output().shapes.iter().any(|clipped| {
-        if let egui::Shape::Rect(rect) = &clipped.shape {
-            rect.fill == theme.selected()
-                && rect.stroke.color == theme.border()
-                && rect.rect.contains_rect(names)
-        } else {
-            false
-        }
+    let drawn = rects(&harness.output().shapes).any(|rect| {
+        rect.fill == theme.selected()
+            && rect.stroke.color == theme.border()
+            && rect.rect.contains_rect(names)
     });
     assert!(
         drawn,

@@ -1,14 +1,15 @@
 //! Motion: the sliding tab bar and segmented thumb ease between their places over the theme's
 //! duration, and jump under reduced motion (specs/MOTION.md).
 
-use egui::{Color32, Rect, Role, Shape, Ui, epaint::ClippedShape};
+use egui::{Color32, Rect, Role, Ui, epaint::ClippedShape};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     Button, Checkbox, ProgressBar, SegmentedChoice, Skeleton, Spinner, Switch, Tabs,
 };
 use rusty_theme::Theme;
 
-use super::drawing::painted_rects;
+use super::drawing::{painted_rects, paths, rects, texts};
+use super::overlay_drawing::alpha_of;
 use super::support::Drive as _;
 
 /// Every filled rectangle drawn this frame, in `color`.
@@ -37,7 +38,7 @@ fn tabs(ui: &mut Ui, current: &mut usize) {
 
 /// `egui_kittest` turns motion off (`animation_time` 0, as reduced motion asks); the theme's
 /// `animation_time` turns it back on.
-fn set_motion<S>(harness: &Harness<'_, S>, on: bool) {
+pub(super) fn set_motion<S>(harness: &Harness<'_, S>, on: bool) {
     let time = if on {
         Theme::of_ctx(&harness.ctx).tokens.duration_fast
     } else {
@@ -378,17 +379,8 @@ fn transitions_of_parts_gone_leave_nothing_behind() {
 
 /// The lines the frame painted, with their points.
 fn widgets_painted_lines<S>(harness: &Harness<'_, S>) -> Vec<Vec<egui::Pos2>> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Path(path) = &clipped.shape {
-                Some(path.points.clone())
-            } else {
-                None
-            }
-        })
+    paths(&harness.output().shapes)
+        .map(|path| path.points.clone())
         .collect()
 }
 
@@ -426,22 +418,6 @@ fn spinner_arc_turns_unless_still() {
     assert_ne!(before, widgets_painted_lines(&harness), "the arc moved");
 }
 
-/// The last filled rectangle the frame painted: a bar's fill.
-fn last_fill<S>(harness: &Harness<'_, S>) -> Option<egui::Rect> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape {
-                Some(rect.rect)
-            } else {
-                None
-            }
-        })
-        .next_back()
-}
-
 // RC-PROGRESS-2.2: an indeterminate bar slides a fill of 40% of the track across it.
 #[test]
 fn indeterminate_bar_slides_its_fill() {
@@ -453,7 +429,7 @@ fn indeterminate_bar_slides_its_fill() {
     let mut widest = 0.0_f32;
     for _ in 0..40 {
         harness.step();
-        if let Some(fill) = last_fill(&harness) {
+        if let Some(fill) = rects(&harness.output().shapes).last().map(|bar| bar.rect) {
             assert!(fill.width() <= 80.0 + 0.01, "{fill:?}");
             widest = widest.max(fill.width());
             lefts.push(fill.left());
@@ -528,15 +504,11 @@ fn loading_cover_fades_in() {
     let theme = Theme::of_ctx(&harness.ctx);
     let full = theme.canvas().gamma_multiply(theme.tokens.tint_solid);
     let cover_alpha = |harness: &Harness<'_, bool>| {
-        let mut alphas = Vec::new();
-        for clipped in &harness.output().shapes {
-            for rect in filled_rects_where(&clipped.shape, &|rect| {
-                rect.rect.width() > 300.0 && rect.fill.a() > 0 && rect.fill.a() <= full.a()
-            }) {
-                alphas.push(rect.fill.a());
-            }
-        }
-        alphas.into_iter().max()
+        rects(&harness.output().shapes)
+            .filter(|rect| rect.rect.width() > 300.0)
+            .map(|rect| rect.fill.a())
+            .filter(|alpha| (1..=full.a()).contains(alpha))
+            .max()
     };
     *harness.state_mut() = true;
     harness.step();
@@ -564,25 +536,6 @@ fn loading_cover_fades_in() {
     assert_eq!(cover_alpha(&harness), None);
 }
 
-/// The filled rectangles in `shape`, nested ones included, that `keep` keeps.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "egui's shapes: only the named ones hold rectangles, and epaint adds more"
-)]
-fn filled_rects_where(
-    shape: &Shape,
-    keep: &dyn Fn(&egui::epaint::RectShape) -> bool,
-) -> Vec<egui::epaint::RectShape> {
-    match shape {
-        Shape::Vec(shapes) => shapes
-            .iter()
-            .flat_map(|shape| filled_rects_where(shape, keep))
-            .collect(),
-        Shape::Rect(rect) if keep(rect) => vec![rect.clone()],
-        _ => Vec::new(),
-    }
-}
-
 // RC-SAVE-STATUS-1.5: each new phase fades in over the theme's duration, easing out.
 #[test]
 fn save_status_fades_each_new_phase_in() {
@@ -600,20 +553,7 @@ fn save_status_fades_each_new_phase_in() {
     let alphas: Vec<u8> = (0..=steps + 1)
         .map(|_| {
             harness.step();
-            harness
-                .output()
-                .shapes
-                .iter()
-                .find_map(|clipped| {
-                    if let Shape::Text(text) = &clipped.shape
-                        && text.galley.text() == "Not saved"
-                    {
-                        text.galley.job.sections.first().map(|s| s.format.color.a())
-                    } else {
-                        None
-                    }
-                })
-                .unwrap_or(0)
+            alpha_of(&harness, "Not saved").unwrap_or(0)
         })
         .collect();
     assert!(
@@ -642,16 +582,9 @@ fn skeleton_alpha_at(ctx: &egui::Context, time: f64, animated: bool) -> u8 {
         ui.add(Skeleton::new().animated(animated));
     });
     output.textures_delta.clear();
-    output
-        .shapes
-        .iter()
-        .find_map(|clipped| {
-            if let Shape::Rect(rect) = &clipped.shape {
-                Some(rect.fill.a())
-            } else {
-                None
-            }
-        })
+    rects(&output.shapes)
+        .next()
+        .map(|rect| rect.fill.a())
         .unwrap_or_default()
 }
 
@@ -806,18 +739,7 @@ fn an_open_popover_outlasts_another_windows_frames() {
 
 /// How opaque the text `words` is painted, or `None` where it is not.
 fn opacity_of(shapes: &[ClippedShape], words: &str) -> Option<f32> {
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "egui's shapes: only the named ones hold text, and epaint adds more"
-    )]
-    fn walk(shape: &Shape, words: &str) -> Option<f32> {
-        match shape {
-            Shape::Text(text) if text.galley.text() == words => Some(text.opacity_factor),
-            Shape::Vec(shapes) => shapes.iter().find_map(|shape| walk(shape, words)),
-            _ => None,
-        }
-    }
-    shapes
-        .iter()
-        .find_map(|clipped| walk(&clipped.shape, words))
+    texts(shapes)
+        .find(|text| text.galley.text() == words)
+        .map(|text| text.opacity_factor)
 }

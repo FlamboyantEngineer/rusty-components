@@ -1,6 +1,7 @@
 //! References where hosts put them: in Markdown table cells and in comments, and text selected
 //! across their chips (RC-MARKDOWN-2.19, RC-MARKDOWN-2.20, RC-COMMENT-THREAD-3.9).
 
+use super::drawing::texts;
 use super::support::copied_texts;
 use egui::{Event, OutputCommand, PointerButton, accesskit::Role, pos2};
 use egui_kittest::{Harness, kittest::Queryable as _};
@@ -372,16 +373,12 @@ fn a_chip_named_later_stays_in_its_cell() {
     *harness.state_mut() = true;
     harness.run_steps(5);
     let cell = harness.get_by_role_and_label(Role::Cell, "NOTE-4").rect();
-    let chip = harness.output().shapes.iter().find_map(|clipped| {
-        if let egui::Shape::Text(shape) = &clipped.shape {
-            shape
-                .galley
-                .text()
-                .contains("spring trip")
-                .then(|| shape.galley.rect.translate(shape.pos.to_vec2()))
-        } else {
-            None
-        }
+    let chip = texts(&harness.output().shapes).find_map(|shape| {
+        shape
+            .galley
+            .text()
+            .contains("spring trip")
+            .then(|| shape.galley.rect.translate(shape.pos.to_vec2()))
     });
     let chip = chip.unwrap_or_else(|| panic!("the chip has no name"));
     assert!(cell.contains_rect(chip), "{chip:?} leaves {cell:?}");

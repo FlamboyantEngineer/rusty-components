@@ -15,6 +15,7 @@ use rusty_components::{
     Section, SectionHeader, SplitTabs, SplitTabsNode, SplitView, Tabs, ToolbarRow,
 };
 
+use super::drawing::texts;
 use super::support::{Drive as _, hold, primary};
 
 /// Where the text `words` shows this frame, cut by its clip rectangle; `None` where it is not
@@ -279,22 +280,14 @@ fn the_rails_collapse_button_has_one_tooltip() {
         .output()
         .shapes
         .iter()
-        .filter(|clipped| holds_text(&clipped.shape, "Collapse navigation"))
+        .filter(|clipped| holds_text(clipped, "Collapse navigation"))
         .count();
     assert_eq!(tooltips, 1);
 }
 
 /// Whether `shape` paints the text `words`.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "egui's shapes: only the named ones hold text, and epaint adds more"
-)]
-fn holds_text(shape: &Shape, words: &str) -> bool {
-    match shape {
-        Shape::Text(text) => text.galley.text() == words,
-        Shape::Vec(shapes) => shapes.iter().any(|shape| holds_text(shape, words)),
-        _ => false,
-    }
+fn holds_text(shape: &egui::epaint::ClippedShape, words: &str) -> bool {
+    texts(std::slice::from_ref(shape)).any(|text| text.galley.text() == words)
 }
 
 // RC-FOCUS-1.4, RC-SPLIT-1.2: a held Enter collapses the pane once, whatever its repeats.

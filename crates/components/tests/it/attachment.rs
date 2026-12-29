@@ -10,6 +10,7 @@ use egui_kittest::{
 
 use rusty_components::{AttachmentData, AttachmentList, AttachmentListResponse, AttachmentStatus};
 
+use super::drawing::rects;
 use super::support::{Drive as _, TestImages};
 
 struct Host {
@@ -226,19 +227,10 @@ fn composed(parts: Parts) -> Harness<'static, Vec<usize>> {
 }
 
 /// The rectangles filled in `fill`.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "egui's shapes: only filled rectangles are read"
-)]
 fn filled(harness: &Harness<'_, Vec<usize>>, fill: egui::Color32) -> Vec<egui::Rect> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| match &clipped.shape {
-            egui::Shape::Rect(rect) if rect.fill == fill => Some(rect.rect),
-            _ => None,
-        })
+    rects(&harness.output().shapes)
+        .filter(|rect| rect.fill == fill)
+        .map(|rect| rect.rect)
         .collect()
 }
 
@@ -748,7 +740,12 @@ fn a_composers_files_share_one_row() {
         "{first:?} {second:?}"
     );
     let border = rusty_theme::Theme::of_ctx(&two.ctx).border();
-    let chip = crate::drawing::rings_in(&two.output().shapes, border)[0].0;
+    // A chip is 199 points wide, the composer's own frame 420.
+    let chip = crate::drawing::rings_in(&two.output().shapes, border)
+        .into_iter()
+        .find(|(ring, _)| ring.width() < 300.0)
+        .expect("a chip's frame")
+        .0;
     // The composer's frame is the widest outline drawn.
     let composer = crate::drawing::outlines(&two.output().shapes)
         .into_iter()

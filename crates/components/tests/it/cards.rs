@@ -13,6 +13,7 @@ use rusty_components::{
     PresentationSteps, SelectionMode, Size,
 };
 
+use super::drawing::rects;
 use super::support::{Drive as _, focused_label, primary};
 
 // RC-CARD-1.1, RC-CARD-1.2, RC-CARD-1.3: a card is a region named by its title, a heading, with
@@ -254,16 +255,12 @@ fn cards_open_until_some_are_selected() {
 fn card_frame<S>(harness: &Harness<'_, S>) -> Option<egui::epaint::RectShape> {
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let tinted = theme.tint(theme.accent(), theme.tokens.tint);
-    harness.output().shapes.iter().find_map(|clipped| {
-        if let egui::Shape::Rect(rect) = &clipped.shape
-            && [theme.raised(), theme.surface(), tinted].contains(&rect.fill)
-            && (rect.stroke.width - 1.0).abs() < f32::EPSILON
-        {
-            Some(rect.clone())
-        } else {
-            None
-        }
-    })
+    rects(&harness.output().shapes)
+        .find(|rect| {
+            [theme.raised(), theme.surface(), tinted].contains(&rect.fill)
+                && (rect.stroke.width - 1.0).abs() < f32::EPSILON
+        })
+        .cloned()
 }
 
 /// A card built by `build` with a body that records where its `Ui` starts, after `passes`.

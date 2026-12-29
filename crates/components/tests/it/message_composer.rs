@@ -15,6 +15,7 @@ use rusty_components::{
 
 use rusty_theme::Theme;
 
+use super::drawing::{rects, texts};
 use super::support::{Drive as _, assert_no_focus_frame, key_held, key_up};
 
 #[derive(Default)]
@@ -853,29 +854,7 @@ fn menu_harness(read: Read) -> Harness<'static, Read> {
 
 /// Whether `text` is painted in the last pass, nested shapes included.
 fn painted(harness: &Harness<'_, Read>, text: &str) -> bool {
-    fn holds(shape: &egui::Shape, text: &str) -> bool {
-        match shape {
-            egui::Shape::Vec(shapes) => shapes.iter().any(|shape| holds(shape, text)),
-            egui::Shape::Text(shape) => shape.galley.text().contains(text),
-            egui::Shape::Noop
-            | egui::Shape::Circle(_)
-            | egui::Shape::Ellipse(_)
-            | egui::Shape::LineSegment { .. }
-            | egui::Shape::Path(_)
-            | egui::Shape::Band(_)
-            | egui::Shape::Rect(_)
-            | egui::Shape::Mesh(_)
-            | egui::Shape::QuadraticBezier(_)
-            | egui::Shape::CubicBezier(_)
-            | egui::Shape::Callback(_)
-            | egui::Shape::Clear(_) => false,
-        }
-    }
-    harness
-        .output()
-        .shapes
-        .iter()
-        .any(|clipped| holds(&clipped.shape, text))
+    texts(&harness.output().shapes).any(|shape| shape.galley.text().contains(text))
 }
 
 fn open_menu(harness: &mut Harness<'_, Read>) {
@@ -1149,10 +1128,6 @@ fn rc_message_composer_1_5_6_2_attachments_and_controls() {
 
 // RC-MESSAGE-COMPOSER-3.1: the banner draws first, tinted with the accent, in small muted type.
 #[test]
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "egui's shapes: only rectangles are read"
-)]
 fn rc_message_composer_3_1_the_banner() {
     let harness = composed(|composer| {
         composer.banner(|ui| {
@@ -1169,14 +1144,8 @@ fn rc_message_composer_3_1_the_banner() {
     assert_eq!(banner.color, theme.muted());
     assert!((banner.format.font_id.size - theme.tokens.font_size_sm).abs() < 0.01);
     let tint = Theme::mix(theme.surface(), theme.accent(), theme.tokens.tint_subtle);
-    let tinted = harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| match &clipped.shape {
-            egui::Shape::Rect(rect) => (rect.fill == tint).then_some(rect.rect),
-            _ => None,
-        });
+    let tinted =
+        rects(&harness.output().shapes).find_map(|rect| (rect.fill == tint).then_some(rect.rect));
     let tinted = tinted.expect("the banner is tinted with the accent on the surface");
     assert!(tinted.contains_rect(banner.rect));
     assert!(

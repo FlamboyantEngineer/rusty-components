@@ -15,6 +15,7 @@ use rusty_components::{
     TableSlot, TableState, apply_table_move, column_filter_matches, format_table_csv,
 };
 
+use super::drawing::{rects, segments, texts};
 use super::support::{Drive as _, names_of, primary};
 
 #[derive(Clone)]
@@ -2298,17 +2299,8 @@ fn mark_of(row: &Fruit) -> rusty_components::RowMark {
 
 /// The text the frame painted, with the color each piece was painted in.
 fn painted_text<S>(harness: &Harness<'_, S>) -> Vec<(String, egui::Color32, egui::Pos2)> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Text(text) = &clipped.shape {
-                Some((text.galley.text().to_owned(), text.fallback_color, text.pos))
-            } else {
-                None
-            }
-        })
+    texts(&harness.output().shapes)
+        .map(|text| (text.galley.text().to_owned(), text.fallback_color, text.pos))
         .collect()
 }
 
@@ -2320,18 +2312,11 @@ fn row_marks_tint_mute_and_strike() {
     let row = |name: &str| harness.rect_of(Role::Row, name);
     let shapes = &harness.output().shapes;
     let fills_in = |area: egui::Rect| -> Vec<egui::Rect> {
-        shapes
-            .iter()
-            .filter_map(|clipped| {
-                if let egui::Shape::Rect(rect) = &clipped.shape
-                    && rect.fill != egui::Color32::TRANSPARENT
-                    && area.expand(0.5).contains_rect(rect.rect)
-                {
-                    Some(rect.rect)
-                } else {
-                    None
-                }
+        rects(shapes)
+            .filter(|rect| {
+                rect.fill != egui::Color32::TRANSPARENT && area.expand(0.5).contains_rect(rect.rect)
             })
+            .map(|rect| rect.rect)
             .collect()
     };
     let apple = row("Apple");
@@ -2358,13 +2343,11 @@ fn row_marks_tint_mute_and_strike() {
     assert_eq!(color_of("Banana"), Some(theme.muted()));
     assert_eq!(color_of("Éclair"), Some(theme.text()));
     let strikes_in = |area: egui::Rect| {
-        shapes
-            .iter()
-            .filter(|clipped| {
-                matches!(&clipped.shape, egui::Shape::LineSegment { points, .. }
-                    if area.contains(points[0])
-                        && (points[0].y - points[1].y).abs() < 0.01
-                        && (points[0].y - area.center().y).abs() < 2.0)
+        segments(shapes)
+            .filter(|(points, _)| {
+                area.contains(points[0])
+                    && (points[0].y - points[1].y).abs() < 0.01
+                    && (points[0].y - area.center().y).abs() < 2.0
             })
             .count()
     };
@@ -2580,12 +2563,7 @@ fn a_drag_let_go_unseen_moves_nothing_in_a_table() {
             (from, egui::pos2(from.x + 200.0, from.y))
         },
         |harness| {
-            let filled = harness
-                .output()
-                .shapes
-                .iter()
-                .filter(|clipped| matches!(clipped.shape, egui::Shape::Rect(_)))
-                .count();
+            let filled = rects(&harness.output().shapes).count();
             format!("{} {filled}", harness.state().1)
         },
     );
@@ -3281,20 +3259,11 @@ fn row_marks_tint_with_the_tones_fill_in_every_look() {
         let gold = tokens.warning_fill.color();
         let fills = |name: &str| -> Vec<egui::Color32> {
             let row = harness.rect_of(Role::Row, name).expand(0.5);
-            harness
-                .output()
-                .shapes
-                .iter()
-                .filter_map(|clipped| {
-                    if let egui::Shape::Rect(rect) = &clipped.shape
-                        && rect.fill != egui::Color32::TRANSPARENT
-                        && row.contains_rect(rect.rect)
-                    {
-                        Some(rect.fill)
-                    } else {
-                        None
-                    }
+            rects(&harness.output().shapes)
+                .filter(|rect| {
+                    rect.fill != egui::Color32::TRANSPARENT && row.contains_rect(rect.rect)
                 })
+                .map(|rect| rect.fill)
                 .collect()
         };
         assert_eq!(

@@ -12,6 +12,7 @@ use rusty_components::{
     ScatterSeries, Sparkline,
 };
 
+use super::drawing::{circles, meshes, paths, rects, segments, texts};
 use super::support::{Drive as _, focused_label, names_of, primary};
 
 /// What a test keeps of the chart's last response.
@@ -129,19 +130,9 @@ fn hovered_value_is_active() {
 }
 
 /// The stroke color of the last point a frame painted.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only the named variants act here, and egui adds more"
-)]
 fn last_point_stroke(harness: &Harness<'_>) -> Option<egui::Color32> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| match &clipped.shape {
-            egui::Shape::Circle(circle) => Some(circle.stroke.color),
-            _ => None,
-        })
+    circles(&harness.output().shapes)
+        .map(|circle| circle.stroke.color)
         .next_back()
 }
 
@@ -748,9 +739,7 @@ fn an_axis_over_one_value_names_it_whole() {
                 .series(LineSeries::new("a", "Alpha", [(2.5, 4.0)]))
                 .show(ui);
         });
-    let named = harness.output().shapes.iter().any(
-        |clipped| matches!(&clipped.shape, egui::Shape::Text(text) if text.galley.text() == "2.5"),
-    );
+    let named = texts(&harness.output().shapes).any(|text| text.galley.text() == "2.5");
     assert!(named, "the x axis reads 2.5");
 }
 
@@ -901,20 +890,11 @@ fn axes_draw_lines_ticks_and_labels() {
         });
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let segments: Vec<[egui::Pos2; 2]> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
-                && stroke.color == theme.border_strong()
-                && (stroke.width - 1.0).abs() < 0.01
-            {
-                Some(*points)
-            } else {
-                None
-            }
+    let segments: Vec<[egui::Pos2; 2]> = segments(&harness.output().shapes)
+        .filter(|(_, stroke)| {
+            stroke.color == theme.border_strong() && (stroke.width - 1.0).abs() < 0.01
         })
+        .map(|(points, _)| *points)
         .collect();
     let length = |[a, b]: [egui::Pos2; 2]| (b - a).length();
     let horizontal = |[a, b]: &[egui::Pos2; 2]| (a.y - b.y).abs() < 0.01;
@@ -1096,40 +1076,20 @@ struct Marks {
     dots: Vec<(egui::Pos2, f32, egui::Color32)>,
 }
 
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only lines, meshes and circles are marks here, and egui adds more"
-)]
 fn marks(shapes: &[egui::epaint::ClippedShape]) -> Marks {
-    fn walk(shape: &egui::Shape, marks: &mut Marks) {
-        match shape {
-            egui::Shape::Vec(shapes) => {
-                for shape in shapes {
-                    walk(shape, marks);
-                }
-            }
-            egui::Shape::Path(path) if !path.closed && path.stroke.width > 1.0 => {
-                if let egui::epaint::ColorMode::Solid(color) = path.stroke.color {
-                    marks
-                        .lines
-                        .push((path.points.clone(), path.stroke.width, color));
-                }
-            }
-            egui::Shape::Mesh(mesh) => {
-                if let Some(vertex) = mesh.vertices.first() {
-                    marks.fills.push(vertex.color);
-                }
-            }
-            egui::Shape::Circle(circle) if circle.fill != egui::Color32::TRANSPARENT => {
-                marks.dots.push((circle.center, circle.radius, circle.fill));
-            }
-            _ => {}
+    let mut found = Marks::default();
+    for path in paths(shapes).filter(|path| !path.closed && path.stroke.width > 1.0) {
+        if let egui::epaint::ColorMode::Solid(color) = path.stroke.color {
+            found
+                .lines
+                .push((path.points.clone(), path.stroke.width, color));
         }
     }
-    let mut found = Marks::default();
-    for clipped in shapes {
-        walk(&clipped.shape, &mut found);
-    }
+    found.fills = meshes(shapes)
+        .filter_map(|mesh| Some(mesh.vertices.first()?.color))
+        .collect();
+    let dots = circles(shapes).filter(|dot| dot.fill != egui::Color32::TRANSPARENT);
+    found.dots = dots.map(|dot| (dot.center, dot.radius, dot.fill)).collect();
     found
 }
 
@@ -1183,43 +1143,9 @@ fn rc_chart_12_1_a_sparkline_draws_runs_dots_and_gaps() {
     );
 }
 
-/// The straight segments one frame painted: their ends and stroke.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only segments are dashes here, and egui adds more"
-)]
-fn segments(shapes: &[egui::epaint::ClippedShape]) -> Vec<([egui::Pos2; 2], egui::Stroke)> {
-    fn walk(shape: &egui::Shape, found: &mut Vec<([egui::Pos2; 2], egui::Stroke)>) {
-        match shape {
-            egui::Shape::Vec(shapes) => {
-                for shape in shapes {
-                    walk(shape, found);
-                }
-            }
-            egui::Shape::LineSegment { points, stroke } => found.push((*points, *stroke)),
-            _ => {}
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in shapes {
-        walk(&clipped.shape, &mut found);
-    }
-    found
-}
-
 /// The filled rectangles one frame painted.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only rectangles are bands here, and egui adds more"
-)]
 fn filled_rects(shapes: &[egui::epaint::ClippedShape]) -> Vec<(egui::Rect, egui::Color32)> {
-    shapes
-        .iter()
-        .filter_map(|clipped| match &clipped.shape {
-            egui::Shape::Rect(rect) => Some((rect.rect, rect.fill)),
-            _ => None,
-        })
-        .collect()
+    rects(shapes).map(|rect| (rect.rect, rect.fill)).collect()
 }
 
 fn referenced(tone: Option<rusty_components::Tone>) -> Harness<'static> {
@@ -1250,8 +1176,7 @@ fn rc_chart_9_1_references_draw_dashed_lines_and_bands() {
     let harness = referenced(None);
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let shapes = &harness.output().shapes;
-    let dashes: Vec<([egui::Pos2; 2], egui::Stroke)> = segments(shapes)
-        .into_iter()
+    let dashes: Vec<_> = segments(shapes)
         .filter(|(_, stroke)| stroke.color == theme.text() && (stroke.width - 1.5).abs() < 0.01)
         .collect();
     assert!(
@@ -1259,7 +1184,7 @@ fn rc_chart_9_1_references_draw_dashed_lines_and_bands() {
         "dashed across the plot: {}",
         dashes.len()
     );
-    let first = dashes.first().map(|(ends, _)| *ends).unwrap_or_default();
+    let first = dashes.first().map(|(ends, _)| **ends).unwrap_or_default();
     assert!(
         (first[0].distance(first[1]) - 6.0).abs() < 0.01,
         "6 px dashes: {first:?}"
@@ -1297,7 +1222,6 @@ fn rc_chart_9_1_references_draw_dashed_lines_and_bands() {
     let danger = rusty_components::Tone::Danger.color(&theme);
     assert!(
         segments(&toned.output().shapes)
-            .iter()
             .any(|(_, stroke)| stroke.color == danger && (stroke.width - 1.5).abs() < 0.01),
         "in its tone's color"
     );
@@ -1376,9 +1300,7 @@ fn rc_chart_4_1_series_colors_follow_their_place_and_tone() {
         "the neutral series is dashed, not a line"
     );
     assert!(
-        segments(&harness.output().shapes)
-            .iter()
-            .any(|(_, stroke)| stroke.color == theme.border_strong()),
+        segments(&harness.output().shapes).any(|(_, stroke)| stroke.color == theme.border_strong()),
         "the neutral tone takes the strong border"
     );
     harness.click(Role::Button, "First").run();
@@ -1412,26 +1334,15 @@ fn rc_chart_6_2_lines_points_dashes_and_areas() {
         points.windows(2).all(|pair| pair[0].x < pair[1].x),
         "in x order: {points:?}"
     );
-    let rings: Vec<egui::epaint::CircleShape> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Circle(circle) = &clipped.shape
-                && circle.stroke.color == color
-            {
-                Some(*circle)
-            } else {
-                None
-            }
-        })
+    let rings: Vec<egui::epaint::CircleShape> = circles(&harness.output().shapes)
+        .filter(|circle| circle.stroke.color == color)
+        .copied()
         .collect();
     assert_eq!(rings.len(), 3, "a point per value");
     assert!(rings.iter().all(|ring| ring.fill == theme.canvas()
         && (ring.stroke.width - 2.0).abs() < 0.01
         && (ring.radius + ring.stroke.width / 2.0 - 3.0).abs() < 0.01));
-    let dashes: Vec<([egui::Pos2; 2], egui::Stroke)> = segments(&harness.output().shapes)
-        .into_iter()
+    let dashes: Vec<_> = segments(&harness.output().shapes)
         .filter(|(_, stroke)| {
             stroke.color == theme.border_strong() && (stroke.width - 2.0).abs() < 0.01
         })
@@ -1558,17 +1469,9 @@ fn an_active_point_is_filled() {
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let color = rusty_components::series_color(&theme, 0, None);
     let points = |harness: &Harness<'_>| -> Vec<(egui::Pos2, egui::Color32)> {
-        let shapes = harness.output().shapes.iter();
-        shapes
-            .filter_map(|clipped| {
-                if let egui::Shape::Circle(circle) = &clipped.shape
-                    && circle.stroke.color == color
-                {
-                    Some((circle.center, circle.fill))
-                } else {
-                    None
-                }
-            })
+        circles(&harness.output().shapes)
+            .filter(|circle| circle.stroke.color == color)
+            .map(|circle| (circle.center, circle.fill))
             .collect()
     };
     let rest = points(&harness);
@@ -1593,7 +1496,6 @@ fn reference_labels_stand_at_the_end_and_the_top() {
     });
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let mut lines: Vec<egui::Rect> = segments(&harness.output().shapes)
-        .into_iter()
         .filter(|(_, stroke)| stroke.color == theme.text() && (stroke.width - 1.5).abs() < 0.01)
         .map(|(ends, _)| egui::Rect::from_two_pos(ends[0], ends[1]))
         .collect();
@@ -1650,27 +1552,12 @@ fn donut_slices_match_their_legend_in_every_look() {
         harness.ctx.set_theme(mode);
         harness.run();
         let shapes = &harness.output().shapes;
-        let slices: Vec<egui::Color32> = shapes
-            .iter()
-            .filter_map(|clipped| {
-                if let egui::Shape::Mesh(mesh) = &clipped.shape {
-                    mesh.vertices.first().map(|vertex| vertex.color)
-                } else {
-                    None
-                }
-            })
+        let slices: Vec<egui::Color32> = meshes(shapes)
+            .filter_map(|mesh| mesh.vertices.first().map(|vertex| vertex.color))
             .collect();
-        let swatches: Vec<egui::Color32> = shapes
-            .iter()
-            .filter_map(|clipped| {
-                if let egui::Shape::Rect(rect) = &clipped.shape
-                    && rect.rect.size() == egui::vec2(8.0, 8.0)
-                {
-                    Some(rect.fill)
-                } else {
-                    None
-                }
-            })
+        let swatches: Vec<egui::Color32> = rects(shapes)
+            .filter(|rect| rect.rect.size() == egui::vec2(8.0, 8.0))
+            .map(|rect| rect.fill)
             .collect();
         assert_eq!(slices.len(), 13, "one slice per segment");
         assert_eq!(slices, swatches, "{flavor:?} {mode:?}");

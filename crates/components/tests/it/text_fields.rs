@@ -12,7 +12,7 @@ use rusty_components::{
     ValidationMode, ValidationStatus, Validity,
 };
 
-use super::drawing::painted_rects;
+use super::drawing::{painted_rects, texts};
 use super::support::{Drive as _, primary};
 
 #[derive(Default)]
@@ -455,25 +455,13 @@ fn field_label_takes_a_css_line() {
 
 /// Where each run of `text` puts its first glyph's baseline.
 fn baselines(harness: &Harness<'_>, text: &str) -> Vec<f32> {
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "an egui enum: only the named variants act here, and egui adds more"
-    )]
-    fn walk(shape: &egui::Shape, text: &str, found: &mut Vec<f32>) {
-        match shape {
-            egui::Shape::Text(run) if run.galley.job.text == text => {
-                let row = &run.galley.rows[0];
-                found.push(run.pos.y + row.pos.y + row.glyphs[0].pos.y);
-            }
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, text, found)),
-            _ => {}
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in &harness.output().shapes {
-        walk(&clipped.shape, text, &mut found);
-    }
-    found
+    texts(&harness.output().shapes)
+        .filter(|run| run.galley.job.text == text)
+        .map(|run| {
+            let row = &run.galley.rows[0];
+            run.pos.y + row.pos.y + row.glyphs[0].pos.y
+        })
+        .collect()
 }
 
 /// A field of the placeholder test: it shows its placeholder, or the same text typed.
@@ -878,9 +866,7 @@ fn the_field_names_and_describes_its_control() {
         control.accesskit_node().description().as_deref(),
         Some("Where the server runs. A value is required.")
     );
-    let asterisk = harness.output().shapes.iter().any(|clipped| {
-        matches!(&clipped.shape, egui::epaint::Shape::Text(text) if text.galley.text().trim() == "*")
-    });
+    let asterisk = texts(&harness.output().shapes).any(|text| text.galley.text().trim() == "*");
     assert!(asterisk, "the label is followed by an asterisk");
     type_into(&mut harness, "Host", "db1");
     harness.press(Key::Tab).run();
@@ -1021,24 +1007,9 @@ struct Parts {
 
 /// Where `text` is painted, by its galley's rectangle.
 fn painted_at<S>(harness: &Harness<'_, S>, text: &str) -> Option<egui::Rect> {
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "an egui enum: only the named variants act here, and egui adds more"
-    )]
-    fn walk(shape: &egui::Shape, text: &str) -> Option<egui::Rect> {
-        match shape {
-            egui::Shape::Text(run) if run.galley.job.text == text => {
-                Some(run.galley.rect.translate(run.pos.to_vec2()))
-            }
-            egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| walk(shape, text)),
-            _ => None,
-        }
-    }
-    harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| walk(&clipped.shape, text))
+    texts(&harness.output().shapes)
+        .find(|run| run.galley.job.text == text)
+        .map(|run| run.galley.rect.translate(run.pos.to_vec2()))
 }
 
 fn laid_out(layout: rusty_components::LabelLayout) -> Parts {

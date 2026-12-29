@@ -471,7 +471,10 @@ pub(super) fn assert_edge_scrolls_the_page(
 /// and no ring stands around it.
 #[cfg(feature = "conversation")]
 pub(super) fn assert_no_focus_frame<S>(harness: &Harness<'_, S>, label: &str) {
-    assert!(harness.has_focus(Role::MultilineTextInput, label));
+    assert!(
+        harness.has_focus(Role::MultilineTextInput, label),
+        "{label} has the focus"
+    );
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let field = harness.rect_of(Role::MultilineTextInput, label);
     let mut frames = crate::drawing::painted_rects(&harness.output().shapes);

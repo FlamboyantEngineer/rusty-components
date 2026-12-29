@@ -8,6 +8,7 @@ use egui_kittest::{
 };
 use rusty_components::{PeoplePicker, PickerPerson};
 
+use super::drawing::rects;
 use super::support::{Drive as _, names_of};
 
 fn directory() -> Vec<PickerPerson> {
@@ -184,20 +185,11 @@ fn avatar_under(harness: &Harness<'_, State>, initials: &str) -> f32 {
     let at = crate::drawing::painted_text(harness, initials)
         .rect
         .center();
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape
-                && rect.rect.contains(at)
-                && (rect.rect.width() - rect.rect.height()).abs() < 0.01
-            {
-                Some(rect.rect.width())
-            } else {
-                None
-            }
+    rects(&harness.output().shapes)
+        .filter(|rect| {
+            rect.rect.contains(at) && (rect.rect.width() - rect.rect.height()).abs() < 0.01
         })
+        .map(|rect| rect.rect.width())
         .fold(f32::INFINITY, f32::min)
 }
 

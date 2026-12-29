@@ -8,6 +8,7 @@ use egui_kittest::{
 
 use rusty_components::{MergeConflictResolution, MergeView, MergeViewResult};
 
+use super::drawing::rects;
 use super::support::{Drive as _, focused_label, names_of, wheel_event};
 
 const BASE: &str = "title: plan\nbeds: 2\nwater: weekly\nsoil: loam\nrows: 6\nharvest: june\nend\n";
@@ -202,19 +203,9 @@ fn clean_blocks_show_their_merged_lines() {
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let tint = theme.tint(theme.tokens.info.color(), theme.tokens.tint_subtle);
-    let tinted: Vec<egui::Rect> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape
-                && rect.fill == tint
-            {
-                Some(rect.rect)
-            } else {
-                None
-            }
-        })
+    let tinted: Vec<egui::Rect> = rects(&harness.output().shapes)
+        .filter(|rect| rect.fill == tint)
+        .map(|rect| rect.rect)
         .collect();
     let block = |label: &str| harness.rect_of(Role::Label, label);
     // Only theirs changed the soil: the block takes their line, tinted.
@@ -361,11 +352,9 @@ fn the_current_conflict_doubles_its_frame_in_its_tone() {
     harness.click_label("Next conflict").run();
     let frames = |harness: &Harness<'_, Host>| {
         let of = |color: egui::Color32| {
-            let shapes = harness.output().shapes.iter();
-            shapes
-                .filter(|clipped| {
-                    matches!(&clipped.shape, egui::Shape::Rect(rect)
-                        if rect.stroke.color == color && rect.stroke_kind == egui::StrokeKind::Outside)
+            rects(&harness.output().shapes)
+                .filter(|rect| {
+                    rect.stroke.color == color && rect.stroke_kind == egui::StrokeKind::Outside
                 })
                 .count()
         };

@@ -5,10 +5,11 @@ use std::sync::Arc;
 use egui::load::{
     BytesPoll, SizeHint, SizedTexture, TextureLoadResult, TextureLoader, TexturePoll,
 };
-use egui::{Color32, Context, Role, Shape, TextureId, TextureOptions, vec2};
+use egui::{Color32, Context, Role, TextureId, TextureOptions, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{Button, Glyph, Tree, TreeNode, TreeState};
 
+use super::drawing::{meshes, paths};
 use super::support::Drive as _;
 
 const SYMBOL: Glyph = Glyph::outline("peak", "M3 19 L12 4 L21 19");
@@ -41,10 +42,6 @@ impl TextureLoader for Stripe {
 }
 
 #[test]
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "egui's shapes: only the named ones change here, and epaint adds more"
-)]
 fn custom_button_and_tree_glyphs_are_decorative() {
     assert_eq!(SYMBOL.name(), "peak");
     assert_eq!(SYMBOL.path(), "M3 19 L12 4 L21 19");
@@ -66,14 +63,8 @@ fn custom_button_and_tree_glyphs_are_decorative() {
     harness.get_by_role_and_label(Role::TreeItem, "Trail marker");
     harness.click(Role::Button, "Climb").run();
     assert!(harness.state().1);
-    let mesh = harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|shape| match &shape.shape {
-            Shape::Mesh(mesh) if mesh.texture_id == TextureId::User(42) => Some(mesh),
-            _ => None,
-        })
+    let mesh = meshes(&harness.output().shapes)
+        .find(|mesh| mesh.texture_id == TextureId::User(42))
         .expect("expected a full-color stripe");
     let size = mesh.calc_bounds().size();
     assert!(size.y > 0.0 && (size.x - 2.0 * size.y).abs() < 0.01);
@@ -123,34 +114,15 @@ fn the_set_holds_every_source_glyph_by_name() {
 
 /// The open strokes painted in `color`: each one's width and the width of the box its points span.
 fn open_strokes(shapes: &[egui::epaint::ClippedShape], color: Color32) -> Vec<(f32, f32)> {
-    fn walk(shape: &Shape, color: Color32, found: &mut Vec<(f32, f32)>) {
-        match shape {
-            Shape::Vec(shapes) => shapes.iter().for_each(|shape| walk(shape, color, found)),
-            Shape::Path(path) => {
-                if !path.closed && path.stroke.color == egui::epaint::ColorMode::Solid(color) {
-                    let span = egui::Rect::from_points(&path.points);
-                    found.push((path.stroke.width, span.width()));
-                }
-            }
-            Shape::Noop
-            | Shape::Circle(_)
-            | Shape::Ellipse(_)
-            | Shape::LineSegment { .. }
-            | Shape::Rect(_)
-            | Shape::Band(_)
-            | Shape::Text(_)
-            | Shape::Mesh(_)
-            | Shape::QuadraticBezier(_)
-            | Shape::CubicBezier(_)
-            | Shape::Callback(_)
-            | Shape::Clear(_) => {}
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in shapes {
-        walk(&clipped.shape, color, &mut found);
-    }
-    found
+    let open = paths(shapes)
+        .filter(|path| !path.closed && path.stroke.color == egui::epaint::ColorMode::Solid(color));
+    open.map(|path| {
+        (
+            path.stroke.width,
+            egui::Rect::from_points(&path.points).width(),
+        )
+    })
+    .collect()
 }
 
 /// The stroke width of the glyph painted in `color`, on its 24 unit view box, from a glyph whose

@@ -14,6 +14,7 @@ use rusty_components::{
     ToolCallStatus,
 };
 
+use super::drawing::{rects, segments, texts};
 use super::support::{Drive as _, names_of, primary};
 
 /// 2026-03-02 10:05 UTC.
@@ -422,10 +423,6 @@ fn rc_chat_5_5_search_recent_chats_and_choose_by_id() {
 }
 
 #[test]
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only the named variants act here, and egui adds more"
-)]
 fn rc_chat_5_5_truncation_reserves_time_and_preserves_full_title() {
     const TITLE: &str = "Compare the train and ferry schedules for our return journey on Sunday";
     let mut host = host(conversation(), ChatPreset::Assistant);
@@ -438,17 +435,17 @@ fn rc_chat_5_5_truncation_reserves_time_and_preserves_full_title() {
     open_history(&mut h);
     h.get_by_role_and_label(Role::ListBoxOption, TITLE);
     let painted = |label: &str| {
-        h.output()
-            .shapes
-            .iter()
-            .find_map(|s| match &s.shape {
-                egui::Shape::Text(t) if t.galley.job.text == label => Some((
-                    egui::Rect::from_min_size(t.pos, t.galley.size()),
-                    t.galley.elided,
-                )),
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("missing {label}"))
+        texts(&h.output().shapes)
+            .find(|t| t.galley.job.text == label)
+            .map_or_else(
+                || panic!("missing {label}"),
+                |t| {
+                    (
+                        egui::Rect::from_min_size(t.pos, t.galley.size()),
+                        t.galley.elided,
+                    )
+                },
+            )
     };
     let (title, cut) = painted(TITLE);
     let (time, _) = painted("22h");
@@ -757,36 +754,24 @@ fn rc_chat_5_3_search_steps_through_matches() {
 }
 
 /// Each painted text holding `part` with the parts of it drawn on a mark.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only text carries marks, and egui adds more"
-)]
 fn marked_in(harness: &Harness<'_>, part: &str) -> Vec<Vec<String>> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(shape) if shape.galley.job.text.contains(part) => {
-                let job = &shape.galley.job;
-                Some(
-                    job.sections
-                        .iter()
-                        .filter(|section| section.format.background != egui::Color32::TRANSPARENT)
-                        .filter(|section| {
-                            // Inline code keeps its own surface; a mark tints it otherwise.
-                            section.format.background
-                                != rusty_theme::Theme::of_ctx(&harness.ctx).surface()
-                        })
-                        .filter_map(|section| {
-                            job.text
-                                .get(section.byte_range.start.0..section.byte_range.end.0)
-                        })
-                        .map(str::to_owned)
-                        .collect(),
-                )
-            }
-            _ => None,
+    texts(&harness.output().shapes)
+        .filter(|shape| shape.galley.job.text.contains(part))
+        .map(|shape| {
+            let job = &shape.galley.job;
+            job.sections
+                .iter()
+                .filter(|section| section.format.background != egui::Color32::TRANSPARENT)
+                .filter(|section| {
+                    // Inline code keeps its own surface; a mark tints it otherwise.
+                    section.format.background != rusty_theme::Theme::of_ctx(&harness.ctx).surface()
+                })
+                .filter_map(|section| {
+                    job.text
+                        .get(section.byte_range.start.0..section.byte_range.end.0)
+                })
+                .map(str::to_owned)
+                .collect()
         })
         .collect()
 }
@@ -2101,12 +2086,9 @@ fn rc_chat_5_2_chat_header() {
     );
     let border = theme_of(&one).border();
     assert!(
-        one.output().shapes.iter().any(|clipped| matches!(
-            &clipped.shape,
-            egui::Shape::LineSegment { points, stroke }
-                if stroke.color == border && (points[0].y - points[1].y).abs() < 0.01
-                    && points[0].y > search.bottom()
-        )),
+        segments(&one.output().shapes).any(|(points, stroke)| stroke.color == border
+            && (points[0].y - points[1].y).abs() < 0.01
+            && points[0].y > search.bottom()),
         "a bottom border"
     );
 
@@ -2502,10 +2484,7 @@ fn rc_chat_4_1_the_composer() {
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let field = harness.rect_of(input.0, input.1);
     let radius = theme.tokens.radius_xl;
-    let mut found = Vec::new();
-    for clipped in &harness.output().shapes {
-        boxes(&clipped.shape, &mut found);
-    }
+    let found: Vec<_> = rects(&harness.output().shapes).collect();
     assert!(
         found.iter().any(|frame| frame.rect.contains_rect(field)
             && (f32::from(frame.corner_radius.nw) - radius).abs() < 0.5
@@ -2527,10 +2506,7 @@ fn rc_chat_4_1_no_focus_frame() {
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let field = harness.rect_of(input.0, input.1);
     let radius = theme.tokens.radius_xl;
-    let mut found = Vec::new();
-    for clipped in &harness.output().shapes {
-        boxes(&clipped.shape, &mut found);
-    }
+    let found: Vec<_> = rects(&harness.output().shapes).collect();
     let frames: Vec<_> = found
         .iter()
         .filter(|frame| {
@@ -2596,17 +2572,6 @@ fn rc_chat_5_1_the_header() {
             text.text.contains("Ben Okafor is typing") && text.rect.center().y < first.top()
         });
     assert!(status.is_some(), "the header says who is typing");
-}
-
-/// The rectangles in `shape`, nested ones included.
-fn boxes(shape: &egui::Shape, found: &mut Vec<egui::epaint::RectShape>) {
-    if let egui::Shape::Vec(shapes) = shape {
-        for shape in shapes {
-            boxes(shape, found);
-        }
-    } else if let egui::Shape::Rect(frame) = shape {
-        found.push(frame.clone());
-    }
 }
 
 // RC-CHAT-2.3: a quote gives a message's words: Markdown without its marks, plain text and code as

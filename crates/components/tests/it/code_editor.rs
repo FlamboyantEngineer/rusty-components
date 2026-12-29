@@ -10,7 +10,7 @@ use rusty_components::{
     CodeDiagnostic, CodeEditor, Completion, CompletionAnswer, CompletionRequest, Input,
 };
 
-use super::drawing::painted_rects;
+use super::drawing::{painted_rects, paths, rects, texts};
 use super::support::{Drive as _, names_of, primary, type_letters, wheel_event};
 
 #[derive(Default)]
@@ -628,21 +628,10 @@ fn a_source_range_inside_a_character_takes_it_whole() {
 }
 
 /// The laid-out source holding `text`, as drawn in the last frame.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only the named variants act here, and egui adds more"
-)]
 fn drawn(harness: &Harness<'_, Source>, text: &str) -> std::sync::Arc<egui::Galley> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(shape) if shape.galley.text().contains(text) => {
-                Some(shape.galley.clone())
-            }
-            _ => None,
-        })
+    texts(&harness.output().shapes)
+        .find(|shape| shape.galley.text().contains(text))
+        .map(|shape| shape.galley.clone())
         .expect("the source is drawn")
 }
 
@@ -801,20 +790,11 @@ fn the_grip_resizes_the_height() {
 
 /// The numbers the gutter painted, with their heights on screen.
 fn gutter_numbers(harness: &Harness<'_, Source>) -> Vec<(String, f32)> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Text(text) = &clipped.shape
-                && text.galley.text().chars().all(|c| c.is_ascii_digit())
-                && !text.galley.text().is_empty()
-            {
-                Some((text.galley.text().to_owned(), text.pos.y))
-            } else {
-                None
-            }
+    texts(&harness.output().shapes)
+        .filter(|text| {
+            text.galley.text().chars().all(|c| c.is_ascii_digit()) && !text.galley.text().is_empty()
         })
+        .map(|text| (text.galley.text().to_owned(), text.pos.y))
         .collect()
 }
 
@@ -897,19 +877,9 @@ fn long_source(lines: usize, diagnostics: &'static [CodeDiagnostic]) -> Harness<
 /// The source's galley as drawn, and where.
 fn source_galley(harness: &Harness<'_, Source>) -> (std::sync::Arc<egui::Galley>, egui::Pos2) {
     let text = harness.state().text.clone();
-    harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| {
-            if let egui::Shape::Text(shape) = &clipped.shape
-                && shape.galley.text() == text
-            {
-                Some((shape.galley.clone(), shape.pos))
-            } else {
-                None
-            }
-        })
+    texts(&harness.output().shapes)
+        .find(|shape| shape.galley.text() == text)
+        .map(|shape| (shape.galley.clone(), shape.pos))
         .expect("the source draws")
 }
 
@@ -1007,20 +977,9 @@ fn scroll_marks_place_each_problem() {
     let mut harness = long_source(100, diagnostics);
     let tokens = rusty_theme::Theme::of_ctx(&harness.ctx).tokens;
     let marks = |color: egui::Color32| {
-        harness
-            .output()
-            .shapes
-            .iter()
-            .filter_map(|clipped| {
-                if let egui::Shape::Rect(rect) = &clipped.shape
-                    && rect.fill == color
-                    && rect.rect.width() <= 6.0
-                {
-                    Some(rect.rect)
-                } else {
-                    None
-                }
-            })
+        rects(&harness.output().shapes)
+            .filter(|rect| rect.fill == color && rect.rect.width() <= 6.0)
+            .map(|rect| rect.rect)
             .collect::<Vec<_>>()
     };
     let [error] = marks(tokens.danger.color())[..] else {
@@ -1318,17 +1277,8 @@ fn a_wave_under_a_long_line_is_drawn_where_it_shows() {
                     .show(ui);
             });
         harness.run();
-        harness
-            .output()
-            .shapes
-            .iter()
-            .filter_map(|clipped| {
-                if let egui::Shape::Path(path) = &clipped.shape {
-                    Some(path.points.len())
-                } else {
-                    None
-                }
-            })
+        paths(&harness.output().shapes)
+            .map(|path| path.points.len())
             .max()
             .unwrap_or(0)
     };

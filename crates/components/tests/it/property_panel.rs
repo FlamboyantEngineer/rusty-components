@@ -13,6 +13,7 @@ use rusty_components::{
     PropertyScope, PropertySection, PropertyStrip, PropertyStripCell, Variant,
 };
 
+use super::drawing::texts;
 use super::support::Drive as _;
 
 /// A host of one panel: a layout section, a typography section with an overridden size in a
@@ -547,15 +548,9 @@ fn a_titled_group_is_named_by_its_title() {
     harness.run();
     harness.get_by_role_and_label(Role::Group, "Font");
     let size = harness.rect_of(Role::TextInput, "Size");
-    let heading = harness.output().shapes.iter().find_map(|clipped| {
-        if let egui::Shape::Text(text) = &clipped.shape
-            && text.galley.text() == "FONT"
-        {
-            Some(text.pos.y)
-        } else {
-            None
-        }
-    });
+    let heading = texts(&harness.output().shapes)
+        .find(|text| text.galley.text() == "FONT")
+        .map(|text| text.pos.y);
     assert!(
         heading.is_some_and(|top| top < size.top()),
         "{heading:?} {size:?}"

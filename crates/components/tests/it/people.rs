@@ -1,7 +1,7 @@
 //! Behaviour of avatars, avatar groups, user identities, steps, description lists and relative
 //! times, driven through their accessibility tree.
 
-use crate::drawing::{assert_draws_glyph, outline, painted_text};
+use crate::drawing::{assert_draws_glyph, circles, outline, painted_text, segments, texts};
 use egui::Role;
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::Size;
@@ -478,17 +478,8 @@ fn steps_lay_out_in_order() {
             .show(ui);
     });
     harness.run();
-    let words: Vec<String> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Text(text) = &clipped.shape {
-                Some(text.galley.text().to_owned())
-            } else {
-                None
-            }
-        })
+    let words: Vec<String> = texts(&harness.output().shapes)
+        .map(|text| text.galley.text().to_owned())
         .collect();
     assert!(words.iter().any(|word| word == "Prepare"), "{words:?}");
     assert!(
@@ -683,32 +674,16 @@ fn user_identity_lays_out_name_and_description() {
 
 /// The circles the last frame painted: centre, radius, fill and stroke.
 fn painted_circles(shapes: &[egui::epaint::ClippedShape]) -> Vec<egui::epaint::CircleShape> {
-    shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Circle(circle) = &clipped.shape {
-                Some(*circle)
-            } else {
-                None
-            }
-        })
-        .collect()
+    circles(shapes).copied().collect()
 }
 
 /// The horizontal lines the last frame painted, by their left end.
 fn painted_hlines(shapes: &[egui::epaint::ClippedShape]) -> Vec<([egui::Pos2; 2], egui::Stroke)> {
-    let mut lines: Vec<_> = shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
-                && (points[0].y - points[1].y).abs() < 0.01
-                && (points[0].x - points[1].x).abs() > 20.0
-            {
-                Some((*points, *stroke))
-            } else {
-                None
-            }
+    let mut lines: Vec<_> = segments(shapes)
+        .filter(|(points, _)| {
+            (points[0].y - points[1].y).abs() < 0.01 && (points[0].x - points[1].x).abs() > 20.0
         })
+        .map(|(points, stroke)| (*points, *stroke))
         .collect();
     lines.sort_by(|a, b| a.0[0].x.total_cmp(&b.0[0].x));
     lines

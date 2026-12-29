@@ -12,7 +12,7 @@ use rusty_components::{
     MaskedTextField, PinInput, PinInputType, SwatchItem, SwatchSize, Textarea, ValidationStatus,
 };
 
-use super::drawing::painted_rects;
+use super::drawing::{painted_rects, rects};
 use super::support::{Drive as _, key_event};
 
 #[derive(Default)]
@@ -665,17 +665,8 @@ fn pin_input_restores_the_committed_code() {
 fn swatch_rects<S>(
     harness: &Harness<'_, S>,
 ) -> Vec<(egui::Rect, egui::Color32, egui::Stroke, egui::CornerRadius)> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape {
-                Some((rect.rect, rect.fill, rect.stroke, rect.corner_radius))
-            } else {
-                None
-            }
-        })
+    rects(&harness.output().shapes)
+        .map(|rect| (rect.rect, rect.fill, rect.stroke, rect.corner_radius))
         .collect()
 }
 

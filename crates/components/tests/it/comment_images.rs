@@ -17,6 +17,7 @@ use rusty_components::{
     ImageUploadStatus, pending_image_source, serialize_comment_image,
 };
 
+use super::drawing::{rects, texts};
 use super::support::{Drive as _, DroppedPath, TestImages};
 
 fn install(ctx: &Context) {
@@ -383,12 +384,12 @@ fn rc_comment_composer_3_5_unresolved_sources_show_their_alt_text() {
     // The draft's text shows the resolved picture inline, and its row a thumbnail; the
     // unresolved one's row shows none.
     let row = crate::drawing::painted_text(&harness, "Web picture").rect;
-    let in_row = harness
-        .output()
-        .shapes
-        .iter()
-        .filter(|clipped| matches!(&clipped.shape, egui::Shape::Rect(rect)
-            if rect.brush.is_some() && rect.rect.center().y > row.top() - 16.0 && rect.rect.center().y < row.bottom() + 16.0))
+    let in_row = rects(&harness.output().shapes)
+        .filter(|rect| {
+            rect.brush.is_some()
+                && rect.rect.center().y > row.top() - 16.0
+                && rect.rect.center().y < row.bottom() + 16.0
+        })
         .count();
     assert_eq!(in_row, 0, "the unresolved image loads nothing");
     assert_eq!(
@@ -468,12 +469,9 @@ fn rc_comment_thread_3_2_mentions_are_chips() {
     });
     harness.run_steps(2);
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let chip = harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(shape) => shape
+    let chip = texts(&harness.output().shapes)
+        .find_map(|shape| {
+            shape
                 .galley
                 .job
                 .sections
@@ -486,20 +484,7 @@ fn rc_comment_thread_3_2_mentions_are_chips() {
                         .get(section.byte_range.start.0..section.byte_range.end.0)
                         == Some("Ana Lopez")
                 })
-                .map(|section| section.format.clone()),
-            egui::Shape::Noop
-            | egui::Shape::Vec(_)
-            | egui::Shape::Circle(_)
-            | egui::Shape::Ellipse(_)
-            | egui::Shape::LineSegment { .. }
-            | egui::Shape::Path(_)
-            | egui::Shape::Band(_)
-            | egui::Shape::Rect(_)
-            | egui::Shape::Clear(_)
-            | egui::Shape::Mesh(_)
-            | egui::Shape::QuadraticBezier(_)
-            | egui::Shape::CubicBezier(_)
-            | egui::Shape::Callback(_) => None,
+                .map(|section| section.format.clone())
         })
         .expect("the name is painted");
     assert_eq!(
@@ -524,11 +509,8 @@ fn rc_comment_thread_3_2_mentions_are_chips() {
 
 /// How many pictures the last frame painted: rectangles filled from a texture.
 fn pictures<S>(harness: &Harness<'_, S>) -> usize {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter(|clipped| matches!(&clipped.shape, egui::Shape::Rect(rect) if rect.brush.is_some()))
+    rects(&harness.output().shapes)
+        .filter(|rect| rect.brush.is_some())
         .count()
 }
 

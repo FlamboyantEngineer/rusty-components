@@ -11,7 +11,7 @@ use rusty_components::{
     ResizeHandle, SplitState, SplitView,
 };
 
-use super::drawing::fills_in;
+use super::drawing::{fills_in, rects, segments};
 use super::support::{Drive as _, drag};
 
 /// Asserts two lengths match to a hundredth of a pixel.
@@ -778,14 +778,10 @@ fn split_view_calls_each_pane_once_clipped_to_it() {
     );
     // The border is the split's own 1 px line round all of it.
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
-    let outer = harness.output().shapes.iter().any(|clipped| {
-        if let egui::Shape::Rect(rect) = &clipped.shape {
-            (rect.stroke.width - 1.0).abs() < f32::EPSILON
-                && rect.stroke.color == theme.border()
-                && rect.rect.width() > 700.0
-        } else {
-            false
-        }
+    let outer = rects(&harness.output().shapes).any(|rect| {
+        (rect.stroke.width - 1.0).abs() < f32::EPSILON
+            && rect.stroke.color == theme.border()
+            && rect.rect.width() > 700.0
     });
     assert!(outer, "no 1 px border round the split");
 }
@@ -899,13 +895,8 @@ fn dock_panel_takes_its_edge_and_leaves_the_rest() {
             "{position:?}: the main content overlaps the panel"
         );
         let surface = rusty_components::Theme::of_ctx(&harness.ctx).surface();
-        let drawn = harness.output().shapes.iter().any(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape {
-                rect.fill == surface && rect.rect == panel
-            } else {
-                false
-            }
-        });
+        let drawn =
+            rects(&harness.output().shapes).any(|rect| rect.fill == surface && rect.rect == panel);
         assert!(drawn, "{position:?}: the panel is not on the surface");
     }
 }
@@ -968,31 +959,11 @@ fn dock_pane_lays_out_actions_footer_and_content() {
         "content {content:?} in {panel:?}"
     );
     let border = rusty_components::Theme::of_ctx(&harness.ctx).border();
-    let lines: Vec<f32> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| match &clipped.shape {
-            egui::Shape::LineSegment { points, stroke }
-                if stroke.color == border && (points[0].y - points[1].y).abs() < 0.01 =>
-            {
-                Some(points[0].y)
-            }
-            egui::Shape::Noop
-            | egui::Shape::Vec(_)
-            | egui::Shape::Circle(_)
-            | egui::Shape::Ellipse(_)
-            | egui::Shape::LineSegment { .. }
-            | egui::Shape::Path(_)
-            | egui::Shape::Band(_)
-            | egui::Shape::Rect(_)
-            | egui::Shape::Text(_)
-            | egui::Shape::Mesh(_)
-            | egui::Shape::QuadraticBezier(_)
-            | egui::Shape::CubicBezier(_)
-            | egui::Shape::Callback(_)
-            | egui::Shape::Clear(_) => None,
+    let lines: Vec<f32> = segments(&harness.output().shapes)
+        .filter(|(points, stroke)| {
+            stroke.color == border && (points[0].y - points[1].y).abs() < 0.01
         })
+        .map(|(points, _)| points[0].y)
         .collect();
     assert!(
         lines
@@ -1013,22 +984,10 @@ fn filled_in(
     shapes: &[egui::epaint::ClippedShape],
     color: egui::Color32,
 ) -> Vec<egui::epaint::RectShape> {
-    fn walk(shape: &egui::Shape, color: egui::Color32, found: &mut Vec<egui::epaint::RectShape>) {
-        if let egui::Shape::Vec(shapes) = shape {
-            for shape in shapes {
-                walk(shape, color, found);
-            }
-        } else if let egui::Shape::Rect(rect) = shape
-            && rect.fill == color
-        {
-            found.push(rect.clone());
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in shapes {
-        walk(&clipped.shape, color, &mut found);
-    }
-    found
+    rects(shapes)
+        .filter(|rect| rect.fill == color)
+        .cloned()
+        .collect()
 }
 
 fn toolbar_harness(surface: bool) -> Harness<'static, RowRects> {

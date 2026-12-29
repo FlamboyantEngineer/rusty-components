@@ -9,6 +9,7 @@ use rusty_components::{
     DashboardTileAction, DashboardTileMenuEntry, MenuEntry, Politeness,
 };
 
+use super::drawing::rects;
 use super::support::{Drive as _, button_event, drag, primary, right_click};
 
 const ANNOUNCER: &str = "dashboard test announcer";
@@ -446,13 +447,11 @@ fn lift(harness: &Harness<'_, Vec<DashboardItem>>, tile: egui::Rect) -> (f32, f3
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let mut shadow = 0.0;
     let mut surface = 0.0;
-    for clipped in &harness.output().shapes {
-        if let egui::Shape::Rect(rect) = &clipped.shape {
-            if rect.blur_width > 0.0 && rect.rect.intersects(tile) {
-                shadow = f32::from(rect.fill.a());
-            } else if rect.rect == tile && rect.blur_width == 0.0 && rect.brush.is_none() {
-                surface = f32::from(rect.fill.a()) / f32::from(theme.surface().a());
-            }
+    for rect in rects(&harness.output().shapes) {
+        if rect.blur_width > 0.0 && rect.rect.intersects(tile) {
+            shadow = f32::from(rect.fill.a());
+        } else if rect.rect == tile && rect.blur_width == 0.0 && rect.brush.is_none() {
+            surface = f32::from(rect.fill.a()) / f32::from(theme.surface().a());
         }
     }
     (shadow, surface)

@@ -3,9 +3,9 @@
 
 use crate::drawing::{
     assert_draws_glyph, assert_draws_turned_glyph, circles_in, frame_over, outline, painted_text,
-    painted_texts,
+    painted_texts, paths, segments,
 };
-use egui::{Color32, Rect, Role, Shape};
+use egui::{Color32, Rect, Role};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     Badge, BadgeVariant, Button, DropdownMenu, Glyph, Link, Separator, Size, Tone, Underline,
@@ -342,20 +342,13 @@ fn count_badges_centre_a_grouped_count() {
 
 /// The lines painted (the underline and glyph strokes) in `color`.
 fn lines_in(harness: &Harness<'_>, color: Color32) -> usize {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter(|clipped| {
-            if let Shape::LineSegment { stroke, .. } = &clipped.shape {
-                stroke.color == color
-            } else if let Shape::Path(path) = &clipped.shape {
-                path.stroke.color == egui::epaint::ColorMode::Solid(color)
-            } else {
-                false
-            }
-        })
-        .count()
+    let shapes = &harness.output().shapes;
+    let lines = segments(shapes).filter(|(_, stroke)| stroke.color == color);
+    let solid = egui::epaint::ColorMode::Solid(color);
+    lines.count()
+        + paths(shapes)
+            .filter(|path| path.stroke.color == solid)
+            .count()
 }
 
 // RC-LINK-1.1: a link is accent-ink text (secondary: the text color) that reports clicks and opens
@@ -492,20 +485,9 @@ fn separators_rule_the_width_with_a_centred_label() {
     let theme = Theme::of_ctx(&harness.ctx);
     let border = theme.border();
     let area = *harness.state();
-    let rules: Vec<(egui::Pos2, egui::Pos2)> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let Shape::LineSegment { points, stroke } = &clipped.shape
-                && stroke.color == border
-                && (stroke.width - 1.0).abs() < 0.01
-            {
-                Some((points[0], points[1]))
-            } else {
-                None
-            }
-        })
+    let rules: Vec<(egui::Pos2, egui::Pos2)> = segments(&harness.output().shapes)
+        .filter(|(_, stroke)| stroke.color == border && (stroke.width - 1.0).abs() < 0.01)
+        .map(|(points, _)| (points[0], points[1]))
         .collect();
     let [whole, left, right, vertical] = rules.as_slice() else {
         panic!("four rules: {rules:?}");

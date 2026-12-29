@@ -16,6 +16,7 @@ use rusty_components::{
     node_links, port_point, route_diagram_edge, spread_parallel_edges,
 };
 
+use super::drawing::{circles, rects};
 use super::support::{Drive as _, primary};
 
 fn rect(x: f32, y: f32, width: f32, height: f32) -> Rect {
@@ -784,17 +785,9 @@ fn rc_diagram_canvas_6_4_an_outline_entry_says_where_it_is() {
 
 /// The number of dots, circles of radius 1, painted in the last frame.
 fn dots(harness: &Harness<'_, impl Sized>) -> usize {
-    fn count(shape: &egui::Shape) -> usize {
-        if let egui::Shape::Circle(circle) = shape {
-            usize::from(circle.radius <= 1.0)
-        } else if let egui::Shape::Vec(shapes) = shape {
-            shapes.iter().map(count).sum()
-        } else {
-            0
-        }
-    }
-    let shapes = &harness.output().shapes;
-    shapes.iter().map(|clipped| count(&clipped.shape)).sum()
+    circles(&harness.output().shapes)
+        .filter(|circle| circle.radius <= 1.0)
+        .count()
 }
 
 #[test]
@@ -1043,13 +1036,8 @@ fn rc_diagram_canvas_4_2_a_shift_drag_on_the_background_selects_what_it_touches(
         harness.run();
     }
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
-    let marquee = harness.output().shapes.iter().any(|clipped| {
-        if let egui::Shape::Rect(shape) = &clipped.shape {
-            shape.fill == theme.selected() && shape.stroke.color == theme.accent()
-        } else {
-            false
-        }
-    });
+    let marquee = rects(&harness.output().shapes)
+        .any(|shape| shape.fill == theme.selected() && shape.stroke.color == theme.accent());
     assert!(marquee, "no marquee drawn while dragging");
     harness.event(button(to, false));
     harness.event(Event::ModifiersChanged(Modifiers::NONE));
@@ -1109,14 +1097,8 @@ fn held(bare: bool, minimap: bool, default_view: DiagramView) -> Harness<'static
 /// The raised boxes of `size` the canvas painted.
 fn node_boxes(harness: &Harness<'_, Bare>, size: egui::Vec2) -> usize {
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter(|clipped| {
-            matches!(&clipped.shape, egui::Shape::Rect(rect)
-                if rect.fill == theme.raised() && (rect.rect.size() - size).length() < 0.5)
-        })
+    rects(&harness.output().shapes)
+        .filter(|rect| rect.fill == theme.raised() && (rect.rect.size() - size).length() < 0.5)
         .count()
 }
 
@@ -1160,18 +1142,7 @@ fn rc_diagram_canvas_3_5_the_minimap_shows_and_moves_the_view() {
     harness.state_mut().selection.insert("b".to_owned());
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let rects: Vec<egui::epaint::RectShape> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape {
-                Some(rect.clone())
-            } else {
-                None
-            }
-        })
-        .collect();
+    let rects: Vec<egui::epaint::RectShape> = rects(&harness.output().shapes).cloned().collect();
     let map = rects
         .iter()
         .find(|rect| {

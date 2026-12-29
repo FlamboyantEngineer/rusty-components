@@ -12,6 +12,7 @@ use rusty_components::{
     apply_board_move, apply_column_move,
 };
 
+use super::drawing::{flat, rects};
 use super::support::{Drive as _, drag, primary, wheel_event};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -627,7 +628,6 @@ fn column_actions_end_the_open_headers() {
 )]
 fn colors(shape: &egui::Shape, found: &mut Vec<(egui::Color32, egui::Rect)>) {
     match shape {
-        egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| colors(shape, found)),
         egui::Shape::Path(path) => {
             if let egui::epaint::ColorMode::Solid(color) = path.stroke.color {
                 found.push((color, shape.visual_bounding_rect()));
@@ -654,9 +654,7 @@ fn colors(shape: &egui::Shape, found: &mut Vec<(egui::Color32, egui::Rect)>) {
 fn muted_between(harness: &Harness<'_, Desk>, from: f32, to: f32, row: egui::Rect) -> usize {
     let muted = rusty_components::Theme::of_ctx(&harness.ctx).muted();
     let mut found = Vec::new();
-    for clipped in &harness.output().shapes {
-        colors(&clipped.shape, &mut found);
-    }
+    flat(&harness.output().shapes).for_each(|shape| colors(shape, &mut found));
     found
         .iter()
         .filter(|(color, rect)| {
@@ -743,19 +741,9 @@ fn a_dragged_column_shows_its_landing_bar() {
         ));
         harness.run();
     }
-    let bars: Vec<egui::Rect> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape
-                && rect.fill == theme.accent()
-            {
-                Some(rect.rect)
-            } else {
-                None
-            }
-        })
+    let bars: Vec<egui::Rect> = rects(&harness.output().shapes)
+        .filter(|rect| rect.fill == theme.accent())
+        .map(|rect| rect.rect)
         .filter(|rect| (rect.width() - 3.0).abs() < 0.01)
         .collect();
     let done = harness.rect_of(Role::Grid, "Done");

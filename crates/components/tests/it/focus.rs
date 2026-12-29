@@ -14,6 +14,7 @@ use rusty_components::{
     TreeNode, TreeState,
 };
 
+use super::drawing::rects;
 use super::support::{Drive as _, wheel_event};
 
 fn focused(harness: &Harness<'_, impl Sized>) -> Option<(String, Rect)> {
@@ -324,10 +325,8 @@ fn a_toolbar_shows_the_ring_of_the_control_with_focus() {
     let ring = |harness: &Harness<'_, (String, i32)>, name: &str| {
         let around = harness.rect_of_label(name).expand(6.0);
         let color = Theme::of_ctx(&harness.ctx).focus();
-        harness.output().shapes.iter().any(|shape| {
-            matches!(&shape.shape, egui::Shape::Rect(rect)
-                if rect.stroke.color == color && around.contains_rect(rect.rect))
-        })
+        rects(&harness.output().shapes)
+            .any(|rect| rect.stroke.color == color && around.contains_rect(rect.rect))
     };
     walk(&mut harness, &[TAB, TAB, RIGHT]);
     assert!(ring(&harness, "Redo"));
@@ -737,17 +736,9 @@ fn a_list_after_the_focused_control_does_not_move_the_page() {
 fn rings<S>(harness: &Harness<'_, S>) -> Vec<Rect> {
     let color = Theme::of_ctx(&harness.ctx).focus();
     let shapes = &harness.output().shapes;
-    shapes
-        .iter()
-        .filter_map(|shape| {
-            if let egui::Shape::Rect(rect) = &shape.shape
-                && rect.stroke.color == color
-            {
-                Some(rect.rect)
-            } else {
-                None
-            }
-        })
+    rects(shapes)
+        .filter(|rect| rect.stroke.color == color)
+        .map(|rect| rect.rect)
         .collect()
 }
 

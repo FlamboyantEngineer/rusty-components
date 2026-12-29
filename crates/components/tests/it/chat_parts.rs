@@ -18,6 +18,7 @@ use rusty_components::{
     ToolCallData, ToolCallStatus, ToolGrouping, ToolReplaces,
 };
 
+use super::drawing::segments;
 use super::support::{Drive as _, opened_links};
 
 struct Host {
@@ -1205,12 +1206,7 @@ fn rc_chat_sources_2_1_the_marker() {
         marker.rect
     );
     let underline = |harness: &Harness<'_>| {
-        harness.output().shapes.iter().any(|clipped| {
-            matches!(
-                &clipped.shape,
-                egui::Shape::LineSegment { stroke, .. } if stroke.color == theme.accent_ink()
-            )
-        })
+        segments(&harness.output().shapes).any(|(_, stroke)| stroke.color == theme.accent_ink())
     };
     assert!(!underline(&harness), "no underline at rest");
     let link = harness.get_by_role_and_label(Role::Link, "Source 1: Grain storage");

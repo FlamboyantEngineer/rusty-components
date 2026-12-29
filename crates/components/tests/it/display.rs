@@ -12,7 +12,7 @@ use rusty_components::{
     SavePhase, SaveStatus, Section, SectionHeader, Skeleton, SkeletonText, Tone, format_meta_line,
 };
 
-use super::drawing::circles_in;
+use super::drawing::{circles_in, rects, texts};
 use super::support::Drive as _;
 
 fn is_hidden(node: &Node<'_>) -> bool {
@@ -598,17 +598,8 @@ fn a_copy_button_takes_its_name_and_can_be_disabled() {
 
 /// The filled rectangles the frame painted, with their fills.
 fn filled_rects<S>(harness: &Harness<'_, S>) -> Vec<(egui::Rect, egui::Color32)> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape {
-                Some((rect.rect, rect.fill))
-            } else {
-                None
-            }
-        })
+    rects(&harness.output().shapes)
+        .map(|rect| (rect.rect, rect.fill))
         .collect()
 }
 
@@ -1082,20 +1073,12 @@ fn messages_place_their_avatar_header_and_footer() {
     let time = crate::drawing::painted_text(&harness, "09:40").rect;
     assert!(read.top() > hello.bottom(), "after the body");
     // A wrapped row's label starts its galley at the row's start: read where its glyphs start.
-    let time_ink = harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| {
-            if let egui::Shape::Text(text) = &clipped.shape
-                && text.galley.text() == "09:40"
-            {
-                let placed = text.galley.rows.first()?;
-                let glyph = placed.row.glyphs.first()?;
-                Some(text.pos.x + placed.pos.x + glyph.pos.x)
-            } else {
-                None
-            }
+    let time_ink = texts(&harness.output().shapes)
+        .filter(|text| text.galley.text() == "09:40")
+        .find_map(|text| {
+            let placed = text.galley.rows.first()?;
+            let glyph = placed.row.glyphs.first()?;
+            Some(text.pos.x + placed.pos.x + glyph.pos.x)
         })
         .expect("the time paints");
     assert!(
@@ -1139,24 +1122,10 @@ fn a_progress_bar_reads_100_only_when_done() {
 
 /// The texts that end in a percent sign, as painted.
 fn painted_percentages(harness: &Harness<'_>) -> Vec<String> {
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "egui's shapes: only the named ones hold text, and epaint adds more"
-    )]
-    fn walk(shape: &egui::Shape, found: &mut Vec<String>) {
-        match shape {
-            egui::Shape::Text(text) if text.galley.text().ends_with('%') => {
-                found.push(text.galley.text().to_owned());
-            }
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| walk(shape, found)),
-            _ => {}
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in &harness.output().shapes {
-        walk(&clipped.shape, &mut found);
-    }
-    found
+    texts(&harness.output().shapes)
+        .map(|text| text.galley.text().to_owned())
+        .filter(|text| text.ends_with('%'))
+        .collect()
 }
 
 /// The words announced as `harness` goes from one frame to the next that `change` leads to.

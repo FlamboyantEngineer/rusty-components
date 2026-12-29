@@ -1,8 +1,8 @@
 //! What the feedback widgets (inline errors, banners, empty states) draw: their tone glyphs,
 //! chrome, line heights and spacing, read from the shapes egui paints.
 
-use crate::drawing::{assert_draws_glyph, outline, painted_text};
-use egui::{Color32, Pos2, Rect, Shape, epaint::ClippedShape};
+use crate::drawing::{assert_draws_glyph, outline, painted_text, rects, texts};
+use egui::{Color32, Pos2, Rect, epaint::ClippedShape};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{Banner, Button, EmptyState, Glyph, InlineError, Size, Tone};
 use rusty_theme::Theme;
@@ -11,17 +11,9 @@ use super::support::Drive as _;
 
 /// The rectangles painted with `fill`, and their stroke colors.
 fn filled_frames(shapes: &[ClippedShape], fill: Color32) -> Vec<Color32> {
-    shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let Shape::Rect(rect) = &clipped.shape
-                && rect.fill == fill
-            {
-                Some(rect.stroke.color)
-            } else {
-                None
-            }
-        })
+    rects(shapes)
+        .filter(|rect| rect.fill == fill)
+        .map(|rect| rect.stroke.color)
         .collect()
 }
 
@@ -168,15 +160,9 @@ fn inline_banner_runs_as_one_line() {
     assert_eq!(filled_frames(&harness.output().shapes, wash), Vec::new());
     let text = format!("{TITLE}{DESCRIPTION}");
     let rect = painted_text(&harness, &text).rect;
-    let job = harness.output().shapes.iter().find_map(|clipped| {
-        if let Shape::Text(shape) = &clipped.shape
-            && shape.galley.text() == text
-        {
-            Some(shape.galley.job.clone())
-        } else {
-            None
-        }
-    });
+    let job = texts(&harness.output().shapes)
+        .find(|shape| shape.galley.text() == text)
+        .map(|shape| shape.galley.job.clone());
     let gaps: Vec<f32> = job
         .iter()
         .flat_map(|job| job.sections.iter().map(|section| section.leading_space))

@@ -12,6 +12,7 @@ use rusty_components::{
     ChatPreset, Glyph, Tone,
 };
 
+use super::drawing::circles;
 use super::support::{Drive as _, primary};
 
 #[derive(Default)]
@@ -505,23 +506,9 @@ fn sparkle_fill_floats_unless_still() {
 
 /// How many step dots (the slider's 2px circles) the last frame painted.
 fn step_dots(harness: &Harness<'_, Vec<String>>) -> usize {
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "an egui enum: only the named variants act here, and egui adds more"
-    )]
-    fn count(shape: &egui::Shape) -> usize {
-        match shape {
-            egui::Shape::Vec(shapes) => shapes.iter().map(count).sum(),
-            egui::Shape::Circle(circle) if (circle.radius - 2.0).abs() < f32::EPSILON => 1,
-            _ => 0,
-        }
-    }
-    harness
-        .output()
-        .shapes
-        .iter()
-        .map(|clipped| count(&clipped.shape))
-        .sum()
+    circles(&harness.output().shapes)
+        .filter(|dot| (dot.radius - 2.0).abs() < f32::EPSILON)
+        .count()
 }
 
 /// RC-CHAT-MODEL-PICKER-5.5: the host's steps, as many as it lists with its names in its order,
@@ -556,24 +543,9 @@ fn any_steps_take_any_fill_and_sparkles_hide_dots() {
 
 /// The x of the slider thumb's centre in the last frame (its 12px-radius circle).
 fn thumb_x(harness: &Harness<'_, Vec<String>>) -> f32 {
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "an egui enum: only the named variants act here, and egui adds more"
-    )]
-    fn find(shape: &egui::Shape) -> Option<f32> {
-        match shape {
-            egui::Shape::Vec(shapes) => shapes.iter().find_map(find),
-            egui::Shape::Circle(circle) if (circle.radius - 12.0).abs() < f32::EPSILON => {
-                Some(circle.center.x)
-            }
-            _ => None,
-        }
-    }
-    harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| find(&clipped.shape))
+    circles(&harness.output().shapes)
+        .find(|dot| (dot.radius - 12.0).abs() < f32::EPSILON)
+        .map(|dot| dot.center.x)
         .expect("the slider draws its thumb")
 }
 

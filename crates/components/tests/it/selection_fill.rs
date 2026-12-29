@@ -1,6 +1,7 @@
 //! Selected and current items show with a fill of their own, never with a frame in the accent,
 //! which reads as a stray focus mark.
 
+use super::drawing::{flat, rects, texts};
 use std::collections::BTreeSet;
 
 use egui::{Color32, Shape, Stroke, Ui, epaint::ColorMode};
@@ -14,29 +15,22 @@ use rusty_components::{
 
 /// The fills and the border colors one pass painted.
 pub(super) fn painted(harness: &Harness<'_>) -> (Vec<Color32>, Vec<Color32>) {
-    fn walk(shape: &Shape, fills: &mut Vec<Color32>, borders: &mut Vec<Color32>) {
-        let mut stroke = |stroke: &Stroke| {
-            if stroke.width > 0.0 {
-                borders.push(stroke.color);
-            }
-        };
-        if let Shape::Vec(shapes) = shape {
-            for shape in shapes {
-                walk(shape, fills, borders);
-            }
-        } else if let Shape::Rect(rect) = shape {
+    let (mut fills, mut borders) = (Vec::new(), Vec::new());
+    let mut stroke = |stroke: Stroke| {
+        if stroke.width > 0.0 {
+            borders.push(stroke.color);
+        }
+    };
+    for shape in flat(&harness.output().shapes) {
+        if let Shape::Rect(rect) = shape {
             fills.push(rect.fill);
-            stroke(&rect.stroke);
+            stroke(rect.stroke);
         } else if let Shape::Path(path) = shape {
             fills.push(path.fill);
             if let ColorMode::Solid(color) = path.stroke.color {
-                stroke(&Stroke::new(path.stroke.width, color));
+                stroke(Stroke::new(path.stroke.width, color));
             }
         }
-    }
-    let (mut fills, mut borders) = (Vec::new(), Vec::new());
-    for clipped in &harness.output().shapes {
-        walk(&clipped.shape, &mut fills, &mut borders);
     }
     (fills, borders)
 }
@@ -209,10 +203,8 @@ fn a_selected_bar_still_shows_its_progress() {
                 assert!(fills.contains(&fill), "{tone:?} {selected}: {amount}");
             }
             // Dark's white text would not read on the deep gold.
-            let turned = harness.output().shapes.iter().any(|clipped| {
-                matches!(&clipped.shape, egui::Shape::Text(text)
-                    if text.override_text_color == Some(theme.canvas()))
-            });
+            let turned = texts(&harness.output().shapes)
+                .any(|text| text.override_text_color == Some(theme.canvas()));
             assert_eq!(turned, selected && tone == Tone::Warning, "{tone:?}");
         }
     }
@@ -243,13 +235,8 @@ fn threads_lift_and_answers_tint() {
     // Its check is bordered in the accent, as every check is; the answer around it is not.
     let theme = Theme::of_ctx(&harness.ctx);
     let tint = Theme::mix(theme.canvas(), theme.accent(), theme.tokens.tint_subtle);
-    let answer = harness.output().shapes.iter().find_map(|clipped| {
-        if let Shape::Rect(rect) = &clipped.shape {
-            (rect.fill == tint).then_some(rect.stroke.color)
-        } else {
-            None
-        }
-    });
+    let answer = rects(&harness.output().shapes)
+        .find_map(|rect| (rect.fill == tint).then_some(rect.stroke.color));
     assert_eq!(answer, Some(theme.border()));
 }
 
@@ -287,15 +274,9 @@ fn a_done_part_ends_in_a_straight_edge() {
         harness.run_steps(4);
         let theme = Theme::of_ctx(&harness.ctx);
         let done = theme.tint(Tone::Info.fill(&theme), theme.tokens.tint_strong);
-        let corner = harness.output().shapes.iter().find_map(|clipped| {
-            if let Shape::Rect(rect) = &clipped.shape
-                && rect.fill == done
-            {
-                Some(rect.corner_radius)
-            } else {
-                None
-            }
-        });
+        let corner = rects(&harness.output().shapes)
+            .find(|rect| rect.fill == done)
+            .map(|rect| rect.corner_radius);
         let corner = corner.expect("the done part is painted");
         assert!(corner.nw > 0);
         assert_eq!(corner.ne == 0, square, "{progress}");

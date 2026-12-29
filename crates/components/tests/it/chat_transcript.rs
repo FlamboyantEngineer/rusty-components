@@ -13,6 +13,7 @@ use rusty_components::{
     ScrollMode, TranscriptEntry, TranscriptMessage,
 };
 
+use super::drawing::{fill_around, rects};
 use super::support::{Drive as _, primary, wheel_event};
 
 /// The clock the samples read their times against.
@@ -606,10 +607,6 @@ fn a_steer_into_the_running_reply_stays() {
 // RC-CHAT-TRANSCRIPT-2.13: the caret of a streaming message is painted, so it needs no font that holds
 // one; the harness panics for a character without a glyph.
 #[test]
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only the named variants act here, and egui adds more"
-)]
 fn a_streaming_caret_needs_no_font_for_it() {
     let mut harness = Harness::new_ui(|ui| {
         let _ = ChatMessage::new("text")
@@ -623,14 +620,8 @@ fn a_streaming_caret_needs_no_font_for_it() {
     });
     harness.run_steps(3);
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let carets = harness
-        .output()
-        .shapes
-        .iter()
-        .filter(|clipped| match &clipped.shape {
-            egui::Shape::Rect(rect) => rect.fill == theme.muted() && rect.rect.width() < 8.0,
-            _ => false,
-        })
+    let carets = rects(&harness.output().shapes)
+        .filter(|rect| rect.fill == theme.muted() && rect.rect.width() < 8.0)
         .count();
     assert_eq!(carets, 2);
 }
@@ -1030,29 +1021,6 @@ fn read_receipts_name_and_list_the_readers() {
     harness.get_by_label("Eli");
 }
 
-/// The fill of the smallest filled rectangle painted around `at`, inside any group.
-fn fill_around<S>(harness: &Harness<'_, S>, at: egui::Pos2) -> Option<(egui::Rect, egui::Color32)> {
-    fn walk(shape: &egui::Shape, at: egui::Pos2, found: &mut Vec<(egui::Rect, egui::Color32)>) {
-        if let egui::Shape::Vec(shapes) = shape {
-            for shape in shapes {
-                walk(shape, at, found);
-            }
-        } else if let egui::Shape::Rect(rect) = shape
-            && rect.fill.a() > 0
-            && rect.rect.contains(at)
-        {
-            found.push((rect.rect, rect.fill));
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in &harness.output().shapes {
-        walk(&clipped.shape, at, &mut found);
-    }
-    found
-        .into_iter()
-        .min_by(|a, b| a.0.area().total_cmp(&b.0.area()))
-}
-
 /// Two messages drawn on their own, as a host places them.
 fn two_messages(
     build: impl Fn(ChatMessage<'_>, bool) -> ChatMessage<'_> + 'static,
@@ -1277,14 +1245,10 @@ fn rc_chat_transcript_1_7_presentation() {
         "a faint wash"
     );
     let bordered = |harness: &Harness<'_, ()>| {
-        harness.output().shapes.iter().any(|clipped| {
-            if let egui::Shape::Rect(frame) = &clipped.shape {
-                frame.fill == theme.canvas()
-                    && frame.stroke == egui::Stroke::new(1.0, theme.border())
-                    && frame.corner_radius.nw == theme.tokens.radius.round() as u8
-            } else {
-                false
-            }
+        rects(&harness.output().shapes).any(|frame| {
+            frame.fill == theme.canvas()
+                && frame.stroke == egui::Stroke::new(1.0, theme.border())
+                && frame.corner_radius.nw == theme.tokens.radius.round() as u8
         })
     };
     assert!(!bordered(&embedded), "no frame");
@@ -1768,12 +1732,8 @@ fn a_clock_without_a_day_names_the_date() {
 
 /// The bubble of the one message `harness` shows.
 fn bubble_of(harness: &Harness<'_>) -> egui::Rect {
-    let bubble = harness.output().shapes.iter().find_map(|clipped| {
-        if let egui::Shape::Rect(rect) = &clipped.shape {
-            (rect.stroke.width > 0.0 && rect.rect.height() > 20.0).then_some(rect.rect)
-        } else {
-            None
-        }
+    let bubble = rects(&harness.output().shapes).find_map(|rect| {
+        (rect.stroke.width > 0.0 && rect.rect.height() > 20.0).then_some(rect.rect)
     });
     bubble.unwrap_or_else(|| panic!("no bubble"))
 }

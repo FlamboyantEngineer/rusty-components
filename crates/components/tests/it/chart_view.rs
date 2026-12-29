@@ -8,6 +8,7 @@ use rusty_components::{
     LinkedChannel, LinkedLayout, LinkedLineChart, Radix,
 };
 
+use super::drawing::{paths, texts};
 use super::support::Drive as _;
 
 /// What a host gives the chart and reads back.
@@ -105,27 +106,11 @@ fn drag(harness: &mut Harness<'_, impl Sized>, path: &[Pos2], modifiers: Modifie
     harness.run_steps(2);
 }
 
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only the named variants act here, and egui adds more"
-)]
-fn collect(shape: &egui::Shape, texts: &mut Vec<(String, Rect)>) {
-    match shape {
-        egui::Shape::Text(text) => {
-            texts.push((text.galley.text().to_owned(), text.visual_bounding_rect()));
-        }
-        egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, texts)),
-        _ => {}
-    }
-}
-
 /// Every text painted in the last frame, with its place.
 pub(super) fn painted(harness: &Harness<'_, impl Sized>) -> Vec<(String, Rect)> {
-    let mut texts = Vec::new();
-    for clipped in &harness.output().shapes {
-        collect(&clipped.shape, &mut texts);
-    }
-    texts
+    texts(&harness.output().shapes)
+        .map(|text| (text.galley.text().to_owned(), text.visual_bounding_rect()))
+        .collect()
 }
 
 /// The labels painted left of the plot.
@@ -652,25 +637,12 @@ fn only_the_primary_button_drags_on_a_plot() {
 
 /// The traces one frame painted, in paint order, by color. Open paths thinner than a pixel are
 /// glyph strokes, not traces.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only open paths are traces here, and egui adds more"
-)]
 fn trace_colors(harness: &Harness<'_>) -> Vec<egui::Color32> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| match &clipped.shape {
-            egui::Shape::Path(path)
-                if !path.closed && path.points.len() > 2 && path.stroke.width > 1.0 =>
-            {
-                match path.stroke.color {
-                    egui::epaint::ColorMode::Solid(color) => Some(color),
-                    egui::epaint::ColorMode::UV(_) => None,
-                }
-            }
-            _ => None,
+    paths(&harness.output().shapes)
+        .filter(|path| !path.closed && path.points.len() > 2 && path.stroke.width > 1.0)
+        .filter_map(|path| match path.stroke.color {
+            egui::epaint::ColorMode::Solid(color) => Some(color),
+            egui::epaint::ColorMode::UV(_) => None,
         })
         .collect()
 }

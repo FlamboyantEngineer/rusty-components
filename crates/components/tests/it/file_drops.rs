@@ -5,6 +5,7 @@ use egui::{Event, Role, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{CommentComposer, FileUpload, FileUploadVariant, MessageComposer};
 
+use super::drawing::rects;
 use super::support::{Drive as _, drop_file, wheel_event};
 
 #[derive(Default)]
@@ -313,10 +314,7 @@ fn a_drop_zone_shows_a_drag_and_a_disabled_one_takes_nothing() {
     let shapes = &harness.output().shapes;
     let tint = theme.tint(success, theme.tokens.tint_subtle);
     assert!(
-        shapes.iter().any(|clipped| matches!(
-            &clipped.shape,
-            egui::Shape::Rect(fill) if fill.rect == rect && fill.fill == tint
-        )),
+        rects(shapes).any(|fill| fill.rect == rect && fill.fill == tint),
         "the tint fills the panel"
     );
     assert_eq!(

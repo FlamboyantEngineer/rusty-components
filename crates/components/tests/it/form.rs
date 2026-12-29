@@ -18,6 +18,7 @@ use rusty_components::{
 #[cfg(feature = "rich-text")]
 use rusty_components::{RichTextDocument, RichTextEditor};
 
+use super::drawing::texts;
 use super::support::Drive as _;
 
 /// A host of one form: a required name, a code of at least three characters and a read-only
@@ -1328,15 +1329,9 @@ fn a_problems_label_and_message_share_a_baseline() {
     let problems = vec![Problem::new("a", "The title is empty.").label("Title")];
     let harness = list_harness(problems, true);
     let output = harness.output();
-    let galley = output.shapes.iter().find_map(|clipped| {
-        if let egui::Shape::Text(shape) = &clipped.shape
-            && shape.galley.text() == "Title:The title is empty."
-        {
-            Some(shape.galley.clone())
-        } else {
-            None
-        }
-    });
+    let galley = texts(&output.shapes)
+        .find(|shape| shape.galley.text() == "Title:The title is empty.")
+        .map(|shape| shape.galley.clone());
     let galley = galley.expect("one text");
     assert_eq!(galley.job.sections.len(), 2);
     let baselines: Vec<f32> = galley

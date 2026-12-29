@@ -13,6 +13,7 @@ use rusty_components::{
     CalendarWhen, Date, MenuEntry,
 };
 
+use super::drawing::{segments, texts};
 use super::support::{Drive as _, drag, primary, wheel_event};
 
 fn day(text: &str) -> Date {
@@ -691,19 +692,9 @@ fn day_notes_draw_in_their_cells() {
         );
     harness.run();
     let cell = harness.rect_of(Role::GridCell, "Wednesday, March 11, 2026, Today");
-    let notes: Vec<egui::Pos2> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Text(text) = &clipped.shape
-                && text.galley.text() == "On call"
-            {
-                Some(text.pos)
-            } else {
-                None
-            }
-        })
+    let notes: Vec<egui::Pos2> = texts(&harness.output().shapes)
+        .filter(|text| text.galley.text() == "On call")
+        .map(|text| text.pos)
         .collect();
     assert_eq!(notes.len(), 1, "one day has a note");
     assert!(
@@ -934,9 +925,8 @@ fn a_dragged_event_shows_a_dashed_preview() {
     let accent = rusty_components::Theme::of_ctx(&harness.ctx).accent();
     let dashes = |harness: &Harness<'_, Book>| {
         let mut places = egui::Rect::NOTHING;
-        for clipped in &harness.output().shapes {
-            if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
-                && stroke.color == accent
+        for (points, stroke) in segments(&harness.output().shapes) {
+            if stroke.color == accent
                 && (stroke.width - 2.0).abs() < 0.01
                 && points[0].distance(points[1]) < 5.0
             {

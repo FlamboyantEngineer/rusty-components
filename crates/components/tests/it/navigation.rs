@@ -13,6 +13,7 @@ use rusty_components::{
     Trace, TraceLine, ZoomControl, ZoomPreset,
 };
 
+use super::drawing::{circles, paths, rects, texts};
 use super::support::{Drive as _, focused_label, opened_links, press_at, primary, wheel_event};
 
 fn trail() -> Vec<Crumb> {
@@ -1048,24 +1049,18 @@ fn menu_in_motion(dt: f32) -> Harness<'static> {
 
 /// Which way the chevron in `trigger` points, in radians: π/2 down, -π/2 up.
 fn chevron_angle(harness: &Harness<'_>, trigger: egui::Rect) -> f32 {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| {
-            if let egui::Shape::Path(path) = &clipped.shape
-                && !path.closed
+    paths(&harness.output().shapes)
+        .filter(|path| {
+            !path.closed
                 && path.points.len() >= 3
                 && path.points.iter().all(|point| trigger.contains(*point))
-            {
-                let first = path.points.first()?;
-                let last = path.points.last()?;
-                let tip = path.points.get(path.points.len() / 2)?;
-                let toward = *tip - first.lerp(*last, 0.5);
-                Some(toward.y.atan2(toward.x))
-            } else {
-                None
-            }
+        })
+        .find_map(|path| {
+            let first = path.points.first()?;
+            let last = path.points.last()?;
+            let tip = path.points.get(path.points.len() / 2)?;
+            let toward = *tip - first.lerp(*last, 0.5);
+            Some(toward.y.atan2(toward.x))
         })
         .unwrap_or_else(|| panic!("a chevron in {trigger:?}"))
 }
@@ -1113,37 +1108,13 @@ fn navigation_menu_chevron_turns_with_its_panel() {
 /// The panel box: the frame painted from the trigger row's bottom edge plus 8.
 fn panel_box(harness: &Harness<'_>, trigger: egui::Rect) -> Option<egui::Rect> {
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let shapes = harness
-        .output()
-        .shapes
-        .iter()
-        .flat_map(|clipped| match &clipped.shape {
-            egui::Shape::Vec(shapes) => shapes.clone(),
-            shape @ (egui::Shape::Noop
-            | egui::Shape::Circle(_)
-            | egui::Shape::Ellipse(_)
-            | egui::Shape::LineSegment { .. }
-            | egui::Shape::Path(_)
-            | egui::Shape::Rect(_)
-            | egui::Shape::Text(_)
-            | egui::Shape::Mesh(_)
-            | egui::Shape::QuadraticBezier(_)
-            | egui::Shape::CubicBezier(_)
-            | egui::Shape::Callback(_)
-            | egui::Shape::Band(_)
-            | egui::Shape::Clear(_)) => vec![shape.clone()],
-        });
-    shapes.into_iter().find_map(|shape| {
-        if let egui::Shape::Rect(rect) = &shape
-            && (rect.rect.top() - (trigger.bottom() + 8.0)).abs() < 0.5
-            && rect.corner_radius == rusty_theme::radius(theme.tokens.radius_lg)
-            && rect.stroke.width > 0.0
-        {
-            Some(rect.rect)
-        } else {
-            None
-        }
-    })
+    rects(&harness.output().shapes)
+        .find(|rect| {
+            (rect.rect.top() - (trigger.bottom() + 8.0)).abs() < 0.5
+                && rect.corner_radius == rusty_theme::radius(theme.tokens.radius_lg)
+                && rect.stroke.width > 0.0
+        })
+        .map(|rect| rect.rect)
 }
 
 // RC-NAVIGATION-MENU-1.5: one panel box eases its size to the open panel's, clipping its content
@@ -1620,30 +1591,21 @@ fn rc_reaction_bar_1_6_the_bar_is_a_named_group() {
 
 // RC-REACTION-BAR-1.8: the bar installs the color emoji, so its chips draw them in color.
 #[test]
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "egui's shapes: only text is read"
-)]
 fn rc_reaction_bar_1_8_emoji_draw_in_color() {
     let mut harness = Harness::new_ui(|ui| {
         let list = reactions();
         let _ = ReactionBar::new(&list).show(ui);
     });
     harness.run();
-    let colored: Vec<bool> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(text) if text.galley.text().contains('👍') => Some(
-                text.galley
-                    .rows
-                    .iter()
-                    .flat_map(|row| row.glyphs.iter())
-                    .filter(|glyph| glyph.chr == '👍')
-                    .all(|glyph| glyph.is_color),
-            ),
-            _ => None,
+    let colored: Vec<bool> = texts(&harness.output().shapes)
+        .filter(|text| text.galley.text().contains('👍'))
+        .map(|text| {
+            text.galley
+                .rows
+                .iter()
+                .flat_map(|row| row.glyphs.iter())
+                .filter(|glyph| glyph.chr == '👍')
+                .all(|glyph| glyph.is_color)
         })
         .collect();
     assert_eq!(
@@ -1845,17 +1807,8 @@ fn the_summarys_last_emoji_is_whole() {
             .show(ui);
     });
     harness.run();
-    let discs: Vec<f32> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Circle(disc) = &clipped.shape {
-                Some(disc.center.x)
-            } else {
-                None
-            }
-        })
+    let discs: Vec<f32> = circles(&harness.output().shapes)
+        .map(|disc| disc.center.x)
         .collect();
     assert_eq!(discs.len(), 3);
     assert!(discs.is_sorted(), "the last is painted on top: {discs:?}");

@@ -11,6 +11,7 @@ use rusty_components::{
     SequenceMenuTarget, StateMachineSequence, StateMachineState, StateMachineTransition, Tone,
 };
 
+use super::drawing::rects;
 use super::support::{Drive as _, right_click};
 
 struct Owner {
@@ -436,22 +437,17 @@ fn rc_state_machine_view_4_4_marks_the_selected_and_the_outgoing_labels() {
         harness.run();
         let theme = rusty_components::Theme::of_ctx(&harness.ctx);
         let place = harness.rect_of(Role::Button, "submit").center();
-        let shapes = harness.output().shapes.iter();
-        let marks = shapes.filter_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape
-                && rect.stroke.width > 0.0
-                && rect.rect.contains(place)
-                && rect.rect.height() < 40.0
-            {
-                Some((
+        let marks = rects(&harness.output().shapes).filter(|rect| {
+            rect.stroke.width > 0.0 && rect.rect.contains(place) && rect.rect.height() < 40.0
+        });
+        marks
+            .map(|rect| {
+                (
                     rect.fill == theme.selected(),
                     rect.stroke.color == theme.accent(),
-                ))
-            } else {
-                None
-            }
-        });
-        marks.collect::<Vec<_>>()
+                )
+            })
+            .collect::<Vec<_>>()
     };
     assert_eq!(label(None, None), [(false, false)]);
     assert_eq!(label(None, Some("submit")), [(true, false)]);

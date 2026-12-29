@@ -12,6 +12,7 @@ use rusty_components::{
     LinkedChannel, LinkedLayout, LinkedLineChart, ScatterChart, ScatterSeries, Sparkline,
 };
 
+use super::drawing::flat;
 use super::support::Drive as _;
 
 /// Draws `ui` for two frames.
@@ -543,15 +544,7 @@ fn date_axes_reach_the_ends_of_the_calendar() {
 
 /// How many strokes and other shapes the last frame painted.
 fn shape_count(harness: &Harness<'_, impl Sized>) -> usize {
-    fn count(shape: &egui::Shape) -> usize {
-        if let egui::Shape::Vec(shapes) = shape {
-            shapes.iter().map(count).sum()
-        } else {
-            1
-        }
-    }
-    let shapes = harness.output().shapes.iter();
-    shapes.map(|clipped| count(&clipped.shape)).sum()
+    flat(&harness.output().shapes).count()
 }
 
 // RC-CHART-15.1: the dashed reference trace is dashed in the plot only, however far a zoom along

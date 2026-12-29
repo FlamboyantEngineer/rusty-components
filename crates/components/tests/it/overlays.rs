@@ -13,7 +13,7 @@ use rusty_components::{
     ToastQueue, ToastRegion, Tone, Tour, TourStep, TourTarget, UnsavedChangesGuard, UnsavedEditor,
 };
 
-use super::drawing::assert_painted;
+use super::drawing::{assert_painted, fills_in, rects, texts};
 use super::support::{Drive as _, focused_label, names_of, primary};
 
 fn harness<S>(state: S, app: impl FnMut(&mut egui::Ui, &mut S) + 'static) -> Harness<'static, S> {
@@ -783,21 +783,9 @@ fn painted(
 
 /// How the text `needle` is painted: `Some(n)` as `n` copies, `None` when it is not painted.
 fn copies_of(shapes: &[egui::epaint::ClippedShape], needle: &str) -> Option<usize> {
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "an egui enum: only the named variants act here, and egui adds more"
-    )]
-    fn count(shape: &egui::Shape, needle: &str) -> usize {
-        match shape {
-            egui::Shape::Text(text) if text.galley.text() == needle => 1,
-            egui::Shape::Vec(shapes) => shapes.iter().map(|shape| count(shape, needle)).sum(),
-            _ => 0,
-        }
-    }
-    let total: usize = shapes
-        .iter()
-        .map(|clipped| count(&clipped.shape, needle))
-        .sum();
+    let total = texts(shapes)
+        .filter(|text| text.galley.text() == needle)
+        .count();
     (total > 0).then_some(total)
 }
 
@@ -1471,20 +1459,12 @@ fn sheets_stand_against_their_edge() {
 /// The fill and border painted under a button.
 fn fill_under<S>(harness: &Harness<'_, S>, label: &str) -> Option<(egui::Color32, egui::Color32)> {
     let button = harness.rect_of(Role::Button, label);
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape
-                && rect.fill != egui::Color32::TRANSPARENT
+    rects(&harness.output().shapes)
+        .filter(|rect| {
+            rect.fill != egui::Color32::TRANSPARENT
                 && (rect.rect.center() - button.center()).length() < 1.0
-            {
-                Some((rect.fill, rect.stroke.color))
-            } else {
-                None
-            }
         })
+        .map(|rect| (rect.fill, rect.stroke.color))
         .next_back()
 }
 
@@ -1588,20 +1568,11 @@ fn tab_runs_through_triggers_and_open_panels() {
 }
 
 /// The drawer's painted panel: its raised fill, and the rounding of its corners.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only the named variants act here, and egui adds more"
-)]
 fn drawer_panel(harness: &Harness<'_, bool>) -> Option<(egui::Rect, egui::CornerRadius)> {
     let raised = rusty_components::Theme::of_ctx(&harness.ctx).raised();
-    harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| match &clipped.shape {
-            egui::Shape::Rect(rect) if rect.fill == raised => Some((rect.rect, rect.corner_radius)),
-            _ => None,
-        })
+    rects(&harness.output().shapes)
+        .find(|rect| rect.fill == raised)
+        .map(|rect| (rect.rect, rect.corner_radius))
 }
 
 fn drawer_at(
@@ -1749,38 +1720,20 @@ fn flush_popover_drops_the_body_padding() {
 /// The spotlight's ring: a 4 px stroke in the accent ink, as painted.
 pub(super) fn spotlight_ring<S>(harness: &Harness<'_, S>) -> Option<egui::Rect> {
     let ink = rusty_components::Theme::of_ctx(&harness.ctx).accent_ink();
-    harness.output().shapes.iter().find_map(|clipped| {
-        if let egui::Shape::Rect(rect) = &clipped.shape
-            && (rect.stroke.width - 4.0).abs() < f32::EPSILON
-            && rect.stroke.color == ink
-        {
-            Some(rect.rect)
-        } else {
-            None
-        }
-    })
+    rects(&harness.output().shapes)
+        .find(|rect| (rect.stroke.width - 4.0).abs() < f32::EPSILON && rect.stroke.color == ink)
+        .map(|rect| rect.rect)
 }
 
 /// The scrim's fills, as painted.
 fn scrim_fills<S>(harness: &Harness<'_, S>) -> Vec<egui::Rect> {
-    let scrim = rusty_components::Theme::of_ctx(&harness.ctx)
-        .tokens
-        .scrim
-        .color();
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape
-                && rect.fill == scrim
-            {
-                Some(rect.rect)
-            } else {
-                None
-            }
-        })
-        .collect()
+    fills_in(
+        harness,
+        rusty_components::Theme::of_ctx(&harness.ctx)
+            .tokens
+            .scrim
+            .color(),
+    )
 }
 
 const SPOT: egui::Rect = egui::Rect {
@@ -1868,16 +1821,9 @@ fn flat_shapes<S>(harness: &Harness<'_, S>) -> Vec<(usize, egui::Shape)> {
 /// The loading card's frame: the raised fill with a 1 px border.
 fn raised_frame<S>(harness: &Harness<'_, S>) -> Option<egui::Rect> {
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
-    flat_shapes(harness).into_iter().find_map(|(_, shape)| {
-        if let egui::Shape::Rect(rect) = shape
-            && rect.fill == theme.raised()
-            && (rect.stroke.width - 1.0).abs() < f32::EPSILON
-        {
-            Some(rect.rect)
-        } else {
-            None
-        }
-    })
+    rects(&harness.output().shapes)
+        .find(|rect| rect.fill == theme.raised() && (rect.stroke.width - 1.0).abs() < f32::EPSILON)
+        .map(|rect| rect.rect)
 }
 
 // RC-LOADING-1.1: the card says "Loading" by default, is a raised card at most 400 px wide, border
@@ -1897,15 +1843,9 @@ fn loading_card_defaults_and_hint() {
         (title.left() - frame.left() - 17.0).abs() < 0.5 && title.top() - frame.top() >= 17.0,
         "{title:?} in {frame:?}"
     );
-    let rows = harness.output().shapes.iter().find_map(|clipped| {
-        if let egui::Shape::Text(text) = &clipped.shape
-            && text.galley.job.text == hint
-        {
-            Some(text.galley.rows.len())
-        } else {
-            None
-        }
-    });
+    let rows = texts(&harness.output().shapes)
+        .find(|text| text.galley.job.text == hint)
+        .map(|text| text.galley.rows.len());
     assert_eq!(rows, Some(1), "the hint is not one line");
     let narrow = self::harness((), |ui, ()| {
         ui.set_max_width(300.0);

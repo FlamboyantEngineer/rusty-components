@@ -11,6 +11,7 @@ use rusty_components::{
 };
 
 use super::charts::expect_borders_inside_clip;
+use super::drawing::texts;
 use super::support::{Drive as _, focused_label};
 
 #[derive(Default)]
@@ -148,10 +149,6 @@ fn cursor(harness: &Harness<'_, Linked>, id: &str) -> Option<f64> {
 
 // RC-CHART-15.2: a cursor's name stands at the top of its line, lower where a point's label is.
 #[test]
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only the named variants act here, and egui adds more"
-)]
 fn a_cursors_name_keeps_clear_of_a_points_label() {
     let mut harness = Harness::builder()
         .with_size(vec2(720.0, 500.0))
@@ -168,17 +165,12 @@ fn a_cursors_name_keeps_clear_of_a_points_label() {
         });
     harness.run();
     let painted = |label: &str| {
-        harness
-            .output()
-            .shapes
-            .iter()
-            .find_map(|clipped| match &clipped.shape {
-                egui::Shape::Text(text) if text.galley.job.text == label => {
-                    Some(egui::Rect::from_min_size(text.pos, text.galley.size()))
-                }
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("missing {label}"))
+        texts(&harness.output().shapes)
+            .find(|text| text.galley.job.text == label)
+            .map_or_else(
+                || panic!("missing {label}"),
+                |text| egui::Rect::from_min_size(text.pos, text.galley.size()),
+            )
     };
     let (point, a, b) = (painted("Overshoot"), painted("A"), painted("B"));
     assert!(!point.intersects(a), "{a:?} covers {point:?}");

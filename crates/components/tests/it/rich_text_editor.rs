@@ -11,6 +11,7 @@ use rusty_components::{
 };
 use serde_json::{Value, json};
 
+use super::drawing::{rects, segments};
 use super::support::{Drive as _, primary, wheel_event};
 
 #[derive(Default)]
@@ -790,22 +791,14 @@ fn the_toolbar_row_sits_above_and_the_chrome_below() {
     let bold = harness.rect_of(Role::Button, "Make bold");
     assert!(shout.bottom() < document.top(), "{shout:?} {document:?}");
     assert!(bold.top() >= document.bottom(), "{bold:?} {document:?}");
-    let rule = harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| {
-            if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
-                && stroke.color == theme.border()
+    let rule = segments(&harness.output().shapes)
+        .find(|(points, stroke)| {
+            stroke.color == theme.border()
                 && (points[0].y - points[1].y).abs() < 0.01
                 && points[0].y > shout.bottom()
                 && points[0].y <= document.top()
-            {
-                Some((points[0].y, points[0].x.min(points[1].x)))
-            } else {
-                None
-            }
         })
+        .map(|(points, _)| (points[0].y, points[0].x.min(points[1].x)))
         .expect("a border under the toolbar row");
     let (rule, left) = rule;
     assert!(
@@ -937,9 +930,11 @@ fn a_bounded_document_scrolls_inside_its_frame() {
         .find(|(text, _)| *text == name(39))
         .expect("the caret's paragraph comes into view");
     assert!(field.contains_rect(last.1), "{last:?} in {field:?}");
-    let thumb = harness.output().shapes.iter().any(|clipped| {
-        matches!(&clipped.shape, egui::Shape::Rect(rect)
-            if rect.rect.width() <= 10.0 && rect.rect.height() > 4.0 && rect.rect.right() <= field.right() + 0.5 && rect.rect.right() > field.right() - 12.0)
+    let thumb = rects(&harness.output().shapes).any(|rect| {
+        rect.rect.width() <= 10.0
+            && rect.rect.height() > 4.0
+            && rect.rect.right() <= field.right() + 0.5
+            && rect.rect.right() > field.right() - 12.0
     });
     assert!(thumb, "an overlay thumb along the frame's edge");
 
@@ -1002,35 +997,18 @@ fn line_across(
 ) -> bool {
     let from = rect.top() + rect.height() * (share - 0.25);
     let to = rect.bottom() + 3.0;
-    harness.output().shapes.iter().any(|clipped| {
-        let line = match &clipped.shape {
-            egui::Shape::LineSegment { points, stroke } if stroke.color == color => {
-                Some(egui::Rect::from_two_pos(points[0], points[1]))
-            }
-            egui::Shape::Rect(drawn) if drawn.fill == color => Some(drawn.rect),
-            egui::Shape::Noop
-            | egui::Shape::Vec(_)
-            | egui::Shape::Circle(_)
-            | egui::Shape::Ellipse(_)
-            | egui::Shape::LineSegment { .. }
-            | egui::Shape::Path(_)
-            | egui::Shape::Rect(_)
-            | egui::Shape::Text(_)
-            | egui::Shape::Mesh(_)
-            | egui::Shape::QuadraticBezier(_)
-            | egui::Shape::CubicBezier(_)
-            | egui::Shape::Callback(_)
-            | egui::Shape::Band(_)
-            | egui::Shape::Clear(_) => None,
-        };
-        line.is_some_and(|line| {
+    let lines = segments(&harness.output().shapes).filter(|(_, stroke)| stroke.color == color);
+    let bars = rects(&harness.output().shapes).filter(|drawn| drawn.fill == color);
+    lines
+        .map(|(ends, _)| egui::Rect::from_two_pos(ends[0], ends[1]))
+        .chain(bars.map(|drawn| drawn.rect))
+        .any(|line| {
             line.height() < 2.5
                 && line.center().y >= from
                 && line.center().y <= to
                 && line.left() <= rect.left() + 1.0
                 && line.right() >= rect.right() - 1.0
         })
-    })
 }
 
 // RC-RICH-TEXT-EDITOR-1.2: the document draws in the engine's look: lines 1.55 tall, headings at
@@ -1203,32 +1181,11 @@ fn the_document_draws_in_the_editors_look() {
         .expect("the divider");
     near("over the divider", rule - row("Quietly", text_row).1, 12.5);
     near("under the divider", row("Under", text_row).0 - rule, 12.5);
-    let divider = harness
-        .output()
-        .shapes
-        .iter()
-        .any(|clipped| match &clipped.shape {
-            egui::Shape::Rect(rect) => {
-                rect.fill == strong
-                    && (rect.rect.height() - 1.0).abs() < 0.01
-                    && rect.rect.width() > 100.0
-            }
-            egui::Shape::LineSegment { stroke, .. } => {
-                stroke.color == strong && (stroke.width - 1.0).abs() < 0.01
-            }
-            egui::Shape::Noop
-            | egui::Shape::Vec(_)
-            | egui::Shape::Circle(_)
-            | egui::Shape::Ellipse(_)
-            | egui::Shape::Path(_)
-            | egui::Shape::Text(_)
-            | egui::Shape::Mesh(_)
-            | egui::Shape::QuadraticBezier(_)
-            | egui::Shape::CubicBezier(_)
-            | egui::Shape::Callback(_)
-            | egui::Shape::Band(_)
-            | egui::Shape::Clear(_) => false,
-        });
+    let shapes = &harness.output().shapes;
+    let divider = rects(shapes).any(|rect| {
+        rect.fill == strong && (rect.rect.height() - 1.0).abs() < 0.01 && rect.rect.width() > 100.0
+    }) || segments(shapes)
+        .any(|(_, stroke)| stroke.color == strong && (stroke.width - 1.0).abs() < 0.01);
     assert!(divider, "a 1-point strong divider");
 }
 

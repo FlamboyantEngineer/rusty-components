@@ -12,7 +12,7 @@ use rusty_components::{
     filter_picker_entries,
 };
 
-use super::drawing::painted_rects;
+use super::drawing::{circles, painted_rects, segments};
 use super::support::{Drive as _, fruits, names_of, preedit, primary};
 
 #[derive(Default)]
@@ -747,14 +747,8 @@ fn rc_combobox_5_5_the_list_header_sits_above_a_rule() {
     let header = harness.rect_of(Role::Button, "Show all");
     let first = harness.rect_of(Role::ListBoxOption, "Apple");
     assert!(header.bottom() < first.top(), "{header:?} {first:?}");
-    let rule = harness.output().shapes.iter().any(|clipped| {
-        if let egui::Shape::LineSegment { points, stroke } = &clipped.shape {
-            stroke.color == theme.border()
-                && points[0].y > header.bottom()
-                && points[0].y < first.top()
-        } else {
-            false
-        }
+    let rule = segments(&harness.output().shapes).any(|(points, stroke)| {
+        stroke.color == theme.border() && points[0].y > header.bottom() && points[0].y < first.top()
     });
     assert!(rule, "a rule between them");
 }
@@ -817,20 +811,10 @@ fn a_held_remove_button_draws_its_disc() {
         .get_by_role_and_label(Role::Button, "Remove Pear")
         .rect();
     let discs = |harness: &Harness<'_, Picks>| -> Vec<egui::Color32> {
-        let shapes = &harness.output().shapes;
-        shapes
-            .iter()
-            .filter_map(|clipped| {
-                // The cross ends in round caps, far smaller.
-                if let egui::Shape::Circle(disc) = &clipped.shape
-                    && button.contains(disc.center)
-                    && disc.radius > button.width() / 4.0
-                {
-                    Some(disc.fill)
-                } else {
-                    None
-                }
-            })
+        // The cross ends in round caps, far smaller.
+        circles(&harness.output().shapes)
+            .filter(|disc| button.contains(disc.center) && disc.radius > button.width() / 4.0)
+            .map(|disc| disc.fill)
             .collect()
     };
     assert!(discs(&harness).is_empty(), "none at rest");

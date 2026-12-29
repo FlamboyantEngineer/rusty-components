@@ -13,6 +13,7 @@ use rusty_components::{
     PivotTable, PivotTableState, PivotValue, SortDirection,
 };
 
+use super::drawing::texts;
 use super::support::{Drive as _, wheel_event};
 
 struct Sale {
@@ -565,9 +566,7 @@ fn a_new_format_reaches_the_total_under_the_same_revision() {
         );
     harness.run();
     let drawn = |harness: &Harness<'_, _>, text: &str| {
-        harness.output().shapes.iter().any(
-            |shape| matches!(&shape.shape, egui::Shape::Text(drawn) if drawn.galley.text() == text),
-        )
+        texts(&harness.output().shapes).any(|drawn| drawn.galley.text() == text)
     };
     assert!(drawn(&harness, "crates 97") && drawn(&harness, "crates 167"));
     harness.state_mut().0 = "pallets";

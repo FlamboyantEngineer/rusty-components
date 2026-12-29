@@ -14,6 +14,7 @@ use egui_kittest::{
 
 use rusty_components::{MediaItem, MediaStatus, MediaViewer, MediaViewerResponse};
 
+use super::drawing::rects;
 use super::support::{Drive as _, TestImages, focused_label};
 
 struct Host {
@@ -301,10 +302,10 @@ fn the_stage_draws_no_border() {
         .expect("the stage has focus")
         .rect();
     let border = rusty_components::Theme::of_ctx(&harness.ctx).border();
-    let outlined = harness.output().shapes.iter().any(|shape| {
-        matches!(&shape.shape, egui::Shape::Rect(rect)
-            if rect.stroke.color == border && (rect.rect.min - stage.min).length() < 1.5
-                && (rect.rect.max - stage.max).length() < 1.5)
+    let outlined = rects(&harness.output().shapes).any(|rect| {
+        rect.stroke.color == border
+            && (rect.rect.min - stage.min).length() < 1.5
+            && (rect.rect.max - stage.max).length() < 1.5
     });
     assert!(!outlined, "a border around the stage at {stage:?}");
 }

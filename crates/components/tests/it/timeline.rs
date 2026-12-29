@@ -14,6 +14,7 @@ use rusty_components::{
     TimelineItem, TimelineRow, TimelineScale, TimelineView,
 };
 
+use super::drawing::segments;
 use super::support::{Drive as _, drag, primary};
 
 fn day(text: &str) -> Date {
@@ -707,22 +708,10 @@ fn only_the_items_in_view_are_drawn() {
 }
 
 /// The vertical lines painted in `color`, with their width.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "egui's shapes: only line segments are read"
-)]
 fn vertical_lines(harness: &Harness<'_, Plan>, color: egui::Color32) -> Vec<(f32, f32)> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| match &clipped.shape {
-            Shape::LineSegment {
-                points: [a, b],
-                stroke,
-            } if stroke.color == color && (a.x - b.x).abs() < 0.01 => Some((a.x, stroke.width)),
-            _ => None,
-        })
+    segments(&harness.output().shapes)
+        .filter(|([a, b], stroke)| stroke.color == color && (a.x - b.x).abs() < 0.01)
+        .map(|([a, _], stroke)| (a.x, stroke.width))
         .collect()
 }
 

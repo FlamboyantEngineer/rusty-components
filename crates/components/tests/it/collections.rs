@@ -1,7 +1,7 @@
 //! Behaviour of text matches, pagination, load more, segmented bars, prose tables and images,
 //! driven through their accessibility tree.
 
-use crate::drawing::painted_text;
+use crate::drawing::{circles, flat, painted_text, paths, rects, segments, texts};
 use egui::Role;
 use egui_kittest::{
     Harness,
@@ -467,10 +467,6 @@ fn a_long_prose_table_draws_what_is_in_view() {
 
 // RC-IMAGE-1.6: a loaded picture fades in once, not again when it is scrolled back into view.
 #[test]
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only the named variants act here, and egui adds more"
-)]
 fn a_picture_scrolled_back_into_view_is_there_at_once() {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(300.0, 200.0))
@@ -503,22 +499,15 @@ fn a_picture_scrolled_back_into_view_is_there_at_once() {
     // How opaque the picture is, if it is drawn.
     let alpha = |harness: &Harness<'_, (f32, Option<egui::TextureHandle>)>| {
         let texture = harness.state().1.as_ref()?.id();
-        let mut shapes: Vec<&egui::Shape> = harness
-            .output()
-            .shapes
-            .iter()
-            .map(|clipped| &clipped.shape)
-            .collect();
-        while let Some(shape) = shapes.pop() {
-            match shape {
-                egui::Shape::Vec(inner) => shapes.extend(inner),
-                egui::Shape::Rect(rect) if shape.texture_id() == texture => {
-                    return Some(rect.fill.a());
-                }
-                _ => {}
+        flat(&harness.output().shapes).rev().find_map(|shape| {
+            if let egui::Shape::Rect(rect) = shape
+                && shape.texture_id() == texture
+            {
+                Some(rect.fill.a())
+            } else {
+                None
             }
-        }
-        None
+        })
     };
     harness.run_steps(60);
     assert_eq!(alpha(&harness), Some(255));
@@ -598,11 +587,8 @@ fn segmented_bar_total_and_no_focus() {
         let _after = ui.button("After");
     });
     harness.run();
-    let painted = |text: &str| {
-        harness.output().shapes.iter().any(|clipped| {
-            matches!(&clipped.shape, egui::Shape::Text(shape) if shape.galley.text() == text)
-        })
-    };
+    let painted =
+        |text: &str| texts(&harness.output().shapes).any(|shape| shape.galley.text() == text);
     assert!(painted("30.0 total"));
     assert!(!painted("2.0 total"));
     harness.get_by_role_and_label(Role::ListItem, "Passed 24.0 80%");
@@ -641,25 +627,18 @@ fn disabled_pagination_and_load_more_do_nothing() {
 
 /// The text the frame painted, with its color and box.
 fn painted_boxes<S>(harness: &Harness<'_, S>) -> Vec<(String, egui::Color32, egui::Rect)> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Text(text) = &clipped.shape {
-                let color = text
-                    .galley
-                    .job
-                    .sections
-                    .first()
-                    .map(|section| section.format.color)
-                    .filter(|color| *color != egui::Color32::PLACEHOLDER)
-                    .unwrap_or(text.fallback_color);
-                let rect = egui::Rect::from_min_size(text.pos, text.galley.size());
-                Some((text.galley.text().to_owned(), color, rect))
-            } else {
-                None
-            }
+    texts(&harness.output().shapes)
+        .map(|text| {
+            let color = text
+                .galley
+                .job
+                .sections
+                .first()
+                .map(|section| section.format.color)
+                .filter(|color| *color != egui::Color32::PLACEHOLDER)
+                .unwrap_or(text.fallback_color);
+            let rect = egui::Rect::from_min_size(text.pos, text.galley.size());
+            (text.galley.text().to_owned(), color, rect)
         })
         .collect()
 }
@@ -705,13 +684,11 @@ fn prose_table_footer_follows_the_body() {
     let saturn = harness.rect_of(Role::Cell, "Saturn");
     let total = harness.rect_of(Role::Cell, "Total");
     assert!(total.top() >= saturn.bottom() - 0.5, "{saturn:?} {total:?}");
-    let thick = harness.output().shapes.iter().any(|clipped| {
-        let line = matches!(&clipped.shape, egui::Shape::LineSegment { points, stroke }
-            if (stroke.width - 2.0).abs() < 0.01 && (points[0].y - total.top()).abs() < 2.0);
-        let bar = matches!(&clipped.shape, egui::Shape::Rect(rect)
-            if (rect.rect.height() - 2.0).abs() < 0.01
-                && (rect.rect.center().y - total.top()).abs() < 2.0);
-        line || bar
+    let shapes = &harness.output().shapes;
+    let thick = segments(shapes).any(|(points, stroke)| {
+        (stroke.width - 2.0).abs() < 0.01 && (points[0].y - total.top()).abs() < 2.0
+    }) || rects(shapes).any(|rect| {
+        (rect.rect.height() - 2.0).abs() < 0.01 && (rect.rect.center().y - total.top()).abs() < 2.0
     });
     assert!(thick, "a 2 px rule over the footer");
 }
@@ -793,13 +770,9 @@ fn painted_rects(harness: &Harness<'_>) -> Vec<(egui::Rect, egui::Color32, egui:
 
 /// The open lines painted in the last frame: their points and stroke.
 fn painted_lines(harness: &Harness<'_>) -> Vec<(Vec<egui::Pos2>, egui::Stroke)> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Path(path) = &clipped.shape
-                && !path.closed
+    paths(&harness.output().shapes)
+        .filter_map(|path| {
+            if !path.closed
                 && let egui::epaint::ColorMode::Solid(color) = path.stroke.color
             {
                 Some((
@@ -1145,19 +1118,9 @@ fn image_boxes_follow_size_width_and_picture() {
     let harness = picture("pic://small", None);
     assert_eq!(harness.state().status, Some(ImageStatus::Loaded));
     let radius = rusty_theme::radius(rusty_theme::Theme::of_ctx(&harness.ctx).tokens.radius_sm);
-    let drawn: Vec<egui::CornerRadius> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape
-                && rect.brush.is_some()
-            {
-                Some(rect.corner_radius)
-            } else {
-                None
-            }
-        })
+    let drawn: Vec<egui::CornerRadius> = rects(&harness.output().shapes)
+        .filter(|rect| rect.brush.is_some())
+        .map(|rect| rect.corner_radius)
         .collect();
     assert_eq!(drawn, [radius], "the picture has the small radius");
 }
@@ -1504,19 +1467,9 @@ fn rc_text_match_2_3_queries_nest_and_override() {
 
 /// The stroked circles painted in the last frame: radius and stroke.
 fn painted_rings(harness: &Harness<'_>) -> Vec<(egui::Pos2, f32, egui::Stroke)> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Circle(circle) = &clipped.shape
-                && circle.stroke.width > 0.0
-            {
-                Some((circle.center, circle.radius, circle.stroke))
-            } else {
-                None
-            }
-        })
+    circles(&harness.output().shapes)
+        .filter(|circle| circle.stroke.width > 0.0)
+        .map(|circle| (circle.center, circle.radius, circle.stroke))
         .collect()
 }
 

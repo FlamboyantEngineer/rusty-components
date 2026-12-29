@@ -8,6 +8,7 @@ use egui_kittest::{
 };
 use rusty_components::{ColorField, ColorFormat, ValidationStatus, Validity};
 
+use super::drawing::segments;
 use super::support::{Drive as _, Seen};
 
 #[derive(Default)]
@@ -394,16 +395,11 @@ fn a_line_stands_between_the_swatch_and_the_text() {
         .rect();
     let border = rusty_components::Theme::of_ctx(&harness.ctx).border();
     let shapes = &harness.output().shapes;
-    let line = shapes.iter().find_map(|clipped| {
-        if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
-            && stroke.color == border
-            && points[0].x.to_bits() == points[1].x.to_bits()
-        {
-            Some(points[0].x)
-        } else {
-            None
-        }
-    });
+    let line = segments(shapes)
+        .find(|(points, stroke)| {
+            stroke.color == border && points[0].x.to_bits() == points[1].x.to_bits()
+        })
+        .map(|(points, _)| points[0].x);
     let line = line.expect("a line after the swatch");
     assert!((line - button.right()).abs() < 1.0, "{line} {button}");
     let input = harness

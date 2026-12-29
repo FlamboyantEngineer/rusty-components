@@ -14,6 +14,7 @@ use rusty_components::{
     FileVerdict, OfferedFile, RejectionReason,
 };
 
+use super::drawing::{flat, rects, segments};
 use super::support::{Drive as _, drop_file, focused_label, primary};
 
 #[derive(Default)]
@@ -337,7 +338,7 @@ fn drop_zone(
         move |ui, drops: &mut Drops| {
             let zone = FileUpload::new("Upload").variant(FileUploadVariant::Dropzone);
             let response = configure(zone).show(ui);
-            assert_eq!(response.read_failure, None);
+            assert_eq!(response.read_failure, None, "every drop is read");
             drops.take(response);
         },
         Drops::default(),
@@ -489,11 +490,8 @@ fn a_file_removed_during_its_drag_is_not_dragged_when_it_returns() {
     fn accent_strokes(harness: &Harness<'_, UploadState>) -> usize {
         let accent = rusty_theme::Theme::of_ctx(&harness.ctx).accent();
         let shapes = &harness.output().shapes;
-        shapes
-            .iter()
-            .filter(|clipped| {
-                matches!(&clipped.shape, egui::Shape::LineSegment { stroke, .. } if stroke.color == accent)
-            })
+        segments(shapes)
+            .filter(|(_, stroke)| stroke.color == accent)
             .count()
     }
     let files = listed(&["one.pdf", "two.pdf", "three.pdf"]);
@@ -840,20 +838,9 @@ fn an_added_file_has_a_success_border_and_tint() {
     let success = theme.tokens.success.color();
     let frame_of = |name: &str| {
         let text = crate::drawing::painted_text(&harness, name).rect;
-        harness
-            .output()
-            .shapes
-            .iter()
-            .filter_map(|clipped| {
-                if let egui::Shape::Rect(rect) = &clipped.shape
-                    && rect.stroke.width > 0.0
-                    && rect.rect.contains_rect(text)
-                {
-                    Some((rect.rect.area(), rect.fill, rect.stroke))
-                } else {
-                    None
-                }
-            })
+        rects(&harness.output().shapes)
+            .filter(|rect| rect.stroke.width > 0.0 && rect.rect.contains_rect(text))
+            .map(|rect| (rect.rect.area(), rect.fill, rect.stroke))
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, fill, stroke)| (fill, stroke))
     };
@@ -890,12 +877,7 @@ fn a_file_let_go_unseen_stays() {
             (handle("Move one.pdf"), handle("Move three.pdf"))
         },
         |harness| {
-            let lines = harness
-                .output()
-                .shapes
-                .iter()
-                .filter(|clipped| matches!(clipped.shape, egui::Shape::LineSegment { .. }))
-                .count();
+            let lines = segments(&harness.output().shapes).count();
             format!("{:?} {lines}", harness.state().moves)
         },
     );
@@ -904,26 +886,17 @@ fn a_file_let_go_unseen_stays() {
 /// How many lines, curves and dots, the strokes of a glyph, are painted before the size of the
 /// one file in its row.
 fn strokes_before_size(harness: &Harness<'_>) -> usize {
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "egui's shapes: only the named ones are strokes, and epaint adds more"
-    )]
-    fn count(shape: &egui::Shape, area: egui::Rect) -> usize {
-        match shape {
-            egui::Shape::Vec(shapes) => shapes.iter().map(|shape| count(shape, area)).sum(),
-            egui::Shape::Path(_) | egui::Shape::LineSegment { .. } | egui::Shape::Circle(_) => {
-                usize::from(area.contains(shape.visual_bounding_rect().center()))
-            }
-            _ => 0,
-        }
-    }
     let size = harness.rect_of_label("10 B");
     let area = egui::Rect::from_min_max(egui::pos2(0.0, size.top() - 4.0), size.left_bottom());
-    let shapes = &harness.output().shapes;
-    shapes
-        .iter()
-        .map(|clipped| count(&clipped.shape, area))
-        .sum()
+    let strokes = flat(&harness.output().shapes).filter(|shape| {
+        matches!(
+            shape,
+            egui::Shape::Path(_) | egui::Shape::LineSegment { .. } | egui::Shape::Circle(_)
+        )
+    });
+    strokes
+        .filter(|shape| area.contains(shape.visual_bounding_rect().center()))
+        .count()
 }
 
 /// RC-FILE-UPLOAD-3.7: without a preview a file shows its MIME family's glyph: the image badge,
@@ -995,10 +968,7 @@ fn rc_file_field_1_4_required_and_validated() {
     let danger = rusty_components::Tone::Danger.color(&theme);
     assert!(
         !crate::drawing::rings_in(&harness.output().shapes, danger).is_empty()
-            || harness.output().shapes.iter().any(|clipped| matches!(
-                &clipped.shape,
-                egui::Shape::LineSegment { stroke, .. } if stroke.color == danger
-            )),
+            || segments(&harness.output().shapes).any(|(_, stroke)| stroke.color == danger),
         "the drop zone's border is the danger color"
     );
     let checked = field(&["a", "b"], |field| {
@@ -1034,14 +1004,8 @@ fn rc_file_field_1_5_read_only_and_disabled() {
     };
     assert!((border(&enabled) - 1.0).abs() < 0.01, "a solid border");
     assert!(border(&disabled) < 0.01, "no solid border");
-    let dashes = disabled
-        .output()
-        .shapes
-        .iter()
-        .filter(|clipped| {
-            matches!(&clipped.shape, egui::Shape::LineSegment { points, .. }
-            if row(&disabled).expand(1.0).contains(points[0]))
-        })
+    let dashes = segments(&disabled.output().shapes)
+        .filter(|(points, _)| row(&disabled).expand(1.0).contains(points[0]))
         .count();
     assert!(dashes > 8, "a dashed border: {dashes}");
 }
@@ -1075,13 +1039,10 @@ fn rc_file_upload_2_8_a_drag_shows_whether_its_files_pass() {
     let border_in = |harness: &Harness<'_>, color: egui::Color32| {
         !crate::drawing::rings_in(&harness.output().shapes, color).is_empty()
     };
-    let tinted =
-        |harness: &Harness<'_>, color: egui::Color32| {
-            harness.output().shapes.iter().any(|clipped| matches!(
-            &clipped.shape,
-            egui::Shape::Rect(rect) if rect.fill == theme.tint(color, theme.tokens.tint_subtle)
-        ))
-        };
+    let tinted = |harness: &Harness<'_>, color: egui::Color32| {
+        rects(&harness.output().shapes)
+            .any(|rect| rect.fill == theme.tint(color, theme.tokens.tint_subtle))
+    };
     let success = theme.tokens.success.color();
     let danger = theme.tokens.danger.color();
     drag(&mut harness, &["text/csv"]);

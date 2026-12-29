@@ -11,7 +11,7 @@ use rusty_components::{
 };
 
 use super::assistive::{ask, reach};
-use super::drawing::{painted_rects, painted_texts};
+use super::drawing::{painted_rects, painted_texts, segments};
 use super::support::Drive as _;
 
 /// One field's value and what the field reported.
@@ -668,20 +668,11 @@ fn the_number_frame_and_its_stepper() {
                 && fills.contains(&(increase, theme.surface())),
             "{size:?}: the buttons are on the surface fill"
         );
-        let borders: Vec<f32> = harness
-            .output()
-            .shapes
-            .iter()
-            .filter_map(|clipped| {
-                if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
-                    && stroke.color == theme.border()
-                    && (points[0].x - points[1].x).abs() < 0.01
-                {
-                    Some(points[0].x)
-                } else {
-                    None
-                }
+        let borders: Vec<f32> = segments(&harness.output().shapes)
+            .filter(|(points, stroke)| {
+                stroke.color == theme.border() && (points[0].x - points[1].x).abs() < 0.01
             })
+            .map(|(points, _)| points[0].x)
             .collect();
         assert_eq!(
             borders,

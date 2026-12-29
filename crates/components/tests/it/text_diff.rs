@@ -10,6 +10,7 @@ use rusty_components::{
     InlineTextDiff, InlineTextDiffView, TextDiff, TextDiffLayout, TextDiffLine, inline_word_diff,
 };
 
+use super::drawing::{segments, texts};
 use super::support::{Drive as _, focused_label};
 
 struct Host {
@@ -217,19 +218,9 @@ fn the_largest_context_shows_every_line() {
 
 /// Where `text` paints in each pane, left to right.
 fn runs_of(harness: &Harness<'_, Host>, text: &str) -> Vec<egui::Pos2> {
-    let mut runs: Vec<egui::Pos2> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Text(shape) = &clipped.shape
-                && shape.galley.text() == text
-            {
-                Some(shape.pos)
-            } else {
-                None
-            }
-        })
+    let mut runs: Vec<egui::Pos2> = texts(&harness.output().shapes)
+        .filter(|shape| shape.galley.text() == text)
+        .map(|shape| shape.pos)
         .collect();
     runs.sort_by(|a, b| a.x.total_cmp(&b.x));
     runs
@@ -375,19 +366,9 @@ fn tab_reaches_the_folds_out_of_view() {
 }
 
 /// The text of each section painted, with its format, in the last frame.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "egui's shapes: only text is read"
-)]
 fn sections<S>(harness: &Harness<'_, S>) -> Vec<(String, egui::TextFormat, usize)> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(text) => Some(text.galley.clone()),
-            _ => None,
-        })
+    texts(&harness.output().shapes)
+        .map(|text| text.galley.clone())
         .flat_map(|galley| {
             let rows = galley.rows.len();
             galley
@@ -504,12 +485,7 @@ fn a_tall_empty_cell_draws_only_what_shows() {
                     .show(ui);
             });
         harness.run();
-        harness
-            .output()
-            .shapes
-            .iter()
-            .filter(|clipped| matches!(clipped.shape, egui::Shape::LineSegment { .. }))
-            .count()
+        segments(&harness.output().shapes).count()
     };
     let (short, tall) = (lines(20), lines(20_000));
     assert!(

@@ -13,7 +13,7 @@ use rusty_components::{
     Shortcut, SkeletonText, Switch, Tabs, ToggleButton, Tone, Wizard, WizardStep,
 };
 
-use super::drawing::{assert_painted, circles_in, dash_ends_in};
+use super::drawing::{assert_painted, circles, circles_in, dash_ends_in, paths, rects, texts};
 use super::support::Drive as _;
 
 /// A harness whose state counts the clicks on `button`.
@@ -749,22 +749,16 @@ fn block_widgets_keep_their_width_in_a_grid() {
 
 /// The lines the frame painted.
 fn painted_lines<S>(harness: &Harness<'_, S>) -> Vec<(Vec<egui::Pos2>, egui::Stroke)> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            let egui::Shape::Path(path) = &clipped.shape else {
-                return None;
-            };
+    paths(&harness.output().shapes)
+        .map(|path| {
             let color = match path.stroke.color {
                 egui::epaint::ColorMode::Solid(color) => color,
                 egui::epaint::ColorMode::UV(_) => egui::Color32::TRANSPARENT,
             };
-            Some((
+            (
                 path.points.clone(),
                 egui::Stroke::new(path.stroke.width, color),
-            ))
+            )
         })
         .collect()
 }
@@ -867,17 +861,8 @@ fn tabs_descriptions_and_counts() {
         0,
     );
     harness.run();
-    let words: Vec<String> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Text(text) = &clipped.shape {
-                Some(text.galley.text().to_owned())
-            } else {
-                None
-            }
-        })
+    let words: Vec<String> = texts(&harness.output().shapes)
+        .map(|text| text.galley.text().to_owned())
         .collect();
     assert!(words.iter().any(|word| word == "7"), "{words:?}");
     assert!(words.iter().any(|word| word == "99+"), "{words:?}");
@@ -927,20 +912,6 @@ struct DrawnButton {
 }
 
 fn drawn_button(button: impl Fn() -> Button + 'static) -> DrawnButton {
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "an egui enum: only the named variants act here, and egui adds more"
-    )]
-    fn label(shape: &egui::Shape) -> Option<(f32, f32)> {
-        match shape {
-            egui::Shape::Text(run) if run.galley.job.text == "Save" => Some((
-                run.galley.rect.width(),
-                run.galley.job.sections.first()?.format.font_id.size,
-            )),
-            egui::Shape::Vec(shapes) => shapes.iter().find_map(label),
-            _ => None,
-        }
-    }
     let mut harness = Harness::new_ui_state(
         move |ui, rect: &mut egui::Rect| *rect = ui.add(button()).rect,
         egui::Rect::NOTHING,
@@ -948,21 +919,22 @@ fn drawn_button(button: impl Fn() -> Button + 'static) -> DrawnButton {
     harness.run();
     let rect = *harness.state();
     let shapes = &harness.output().shapes;
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "an egui enum: only the named variants act here, and egui adds more"
-    )]
-    let frame = shapes.iter().find_map(|clipped| match &clipped.shape {
-        // The frame is the stroked rectangle; egui paints an unstroked one under it.
-        egui::Shape::Rect(frame) if frame.rect == rect && frame.stroke.width > 0.0 => {
-            Some((frame.fill, frame.stroke.color, frame.corner_radius))
-        }
-        _ => None,
-    });
+    // The frame is the stroked rectangle; egui paints an unstroked one under it.
+    let frame = rects(shapes)
+        .find(|frame| frame.rect == rect && frame.stroke.width > 0.0)
+        .map(|frame| (frame.fill, frame.stroke.color, frame.corner_radius));
+    let label = texts(shapes)
+        .filter(|run| run.galley.job.text == "Save")
+        .find_map(|run| {
+            Some((
+                run.galley.rect.width(),
+                run.galley.job.sections.first()?.format.font_id.size,
+            ))
+        });
     DrawnButton {
         rect,
         frame,
-        label: shapes.iter().find_map(|clipped| label(&clipped.shape)),
+        label,
         theme: rusty_components::Theme::of_ctx(&harness.ctx),
     }
 }
@@ -1062,29 +1034,16 @@ fn button_groups_space_or_attach() {
             Vec::new(),
         );
         harness.run();
-        let rects = harness.state().clone();
-        #[expect(
-            clippy::wildcard_enum_match_arm,
-            reason = "an egui enum: only the named variants act here, and egui adds more"
-        )]
-        let corners: Vec<egui::CornerRadius> = rects
+        let places = harness.state().clone();
+        let corners: Vec<egui::CornerRadius> = places
             .iter()
             .filter_map(|rect| {
-                harness
-                    .output()
-                    .shapes
-                    .iter()
-                    .find_map(|clipped| match &clipped.shape {
-                        egui::Shape::Rect(frame)
-                            if frame.rect == *rect && frame.stroke.width > 0.0 =>
-                        {
-                            Some(frame.corner_radius)
-                        }
-                        _ => None,
-                    })
+                rects(&harness.output().shapes)
+                    .find(|frame| frame.rect == *rect && frame.stroke.width > 0.0)
+                    .map(|frame| frame.corner_radius)
             })
             .collect();
-        (rects, corners)
+        (places, corners)
     };
     let (apart, _) = group(false);
     for pair in apart.windows(2) {
@@ -1248,20 +1207,13 @@ fn a_picked_ring_thickens() {
 
 /// The outer width of every circle painted in `color`, filled or as a ring.
 fn circle_widths<S>(harness: &Harness<'_, S>, color: egui::Color32) -> Vec<f32> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Circle(circle) = &clipped.shape {
-                if circle.fill == color {
-                    Some(circle.radius * 2.0)
-                } else if circle.stroke.color == color && circle.stroke.width > 0.0 {
-                    // egui strokes a circle outside its radius.
-                    Some((circle.radius + circle.stroke.width) * 2.0)
-                } else {
-                    None
-                }
+    circles(&harness.output().shapes)
+        .filter_map(|circle| {
+            if circle.fill == color {
+                Some(circle.radius * 2.0)
+            } else if circle.stroke.color == color && circle.stroke.width > 0.0 {
+                // egui strokes a circle outside its radius.
+                Some((circle.radius + circle.stroke.width) * 2.0)
             } else {
                 None
             }
@@ -1291,19 +1243,9 @@ fn a_radio_is_as_wide_picked_as_not() {
 
 /// The rectangles painted within `track`, in order.
 fn track_shapes<S>(harness: &Harness<'_, S>, track: egui::Rect) -> Vec<egui::epaint::RectShape> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape
-                && track.contains_rect(rect.rect)
-            {
-                Some(rect.clone())
-            } else {
-                None
-            }
-        })
+    rects(&harness.output().shapes)
+        .filter(|rect| track.contains_rect(rect.rect))
+        .cloned()
         .collect()
 }
 
@@ -1324,19 +1266,9 @@ fn a_disabled_switch_has_no_darker_edge() {
 
 /// The lines painted in `color`: the points of each.
 pub(crate) fn lines_in<S>(harness: &Harness<'_, S>, color: egui::Color32) -> Vec<Vec<egui::Pos2>> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Path(path) = &clipped.shape
-                && path.stroke.color == egui::epaint::ColorMode::Solid(color)
-            {
-                Some(path.points.clone())
-            } else {
-                None
-            }
-        })
+    paths(&harness.output().shapes)
+        .filter(|path| path.stroke.color == egui::epaint::ColorMode::Solid(color))
+        .map(|path| path.points.clone())
         .collect()
 }
 
@@ -1531,17 +1463,9 @@ fn an_accent_bar_marks_the_current_thumbnail() {
         harness.run();
         let picture = harness.get_by_role_and_label(Role::Button, slide).rect();
         let shapes = &harness.output().shapes;
-        let bars: Vec<egui::Rect> = shapes
-            .iter()
-            .filter_map(|clipped| {
-                if let egui::Shape::Rect(bar) = &clipped.shape
-                    && bar.fill == accent
-                {
-                    Some(bar.rect)
-                } else {
-                    None
-                }
-            })
+        let bars: Vec<egui::Rect> = rects(shapes)
+            .filter(|bar| bar.fill == accent)
+            .map(|bar| bar.rect)
             .collect();
         assert_eq!(bars.len(), 1, "{slide}: {bars:?}");
         assert_eq!(bars[0].x_range(), picture.x_range(), "{slide}");

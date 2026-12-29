@@ -15,7 +15,7 @@ use rusty_components::{
     format_outline_number, overview_segments, rail_count_text, scroll_spy,
 };
 
-use super::drawing::fills_in;
+use super::drawing::{fills_in, meshes, texts};
 use super::support::{Drive as _, drawn_at_every_width, primary, wheel_event};
 
 // RC-SCROLL-REGION-4.5: the last heading whose top reached the offset is current, the first
@@ -664,11 +664,8 @@ fn outline_nests_and_numbers_its_entries() {
         (x("Next") - x("Introduction")).abs() < 0.5,
         "both are top entries"
     );
-    let painted = |text: &str| {
-        harness.output().shapes.iter().any(|clipped| {
-            matches!(&clipped.shape, egui::Shape::Text(shape) if shape.galley.text() == text)
-        })
-    };
+    let painted =
+        |text: &str| texts(&harness.output().shapes).any(|shape| shape.galley.text() == text);
     assert!(painted("1") && painted("1.1") && painted("2"));
 }
 
@@ -778,17 +775,8 @@ fn rail_resize_handle_bounds_the_width() {
 
 /// The text the frame painted.
 fn painted_words<S>(harness: &Harness<'_, S>) -> Vec<String> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Text(text) = &clipped.shape {
-                Some(text.galley.text().to_owned())
-            } else {
-                None
-            }
-        })
+    texts(&harness.output().shapes)
+        .map(|text| text.galley.text().to_owned())
         .collect()
 }
 
@@ -948,22 +936,14 @@ fn fades(harness: &Harness<'_, Drawn>) -> Vec<(bool, f32)> {
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let shade = rusty_components::Theme::mix(Color32::TRANSPARENT, theme.text(), theme.tokens.tint);
     let viewport = harness.state().viewport.unwrap_or(egui::Rect::NOTHING);
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Mesh(mesh) = &clipped.shape
-                && mesh.vertices.iter().any(|vertex| vertex.color == shade)
-            {
-                let bounds = mesh.calc_bounds();
-                Some((
-                    (bounds.top() - viewport.top()).abs() < 0.01,
-                    bounds.height(),
-                ))
-            } else {
-                None
-            }
+    meshes(&harness.output().shapes)
+        .filter(|mesh| mesh.vertices.iter().any(|vertex| vertex.color == shade))
+        .map(|mesh| {
+            let bounds = mesh.calc_bounds();
+            (
+                (bounds.top() - viewport.top()).abs() < 0.01,
+                bounds.height(),
+            )
         })
         .collect()
 }

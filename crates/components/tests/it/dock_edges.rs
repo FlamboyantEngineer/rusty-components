@@ -1,5 +1,6 @@
 //! The dock panel's separator and flush panes (specs/DOCK-PANEL.md).
 
+use super::drawing::rects;
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, Role, Sense, Ui, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{Button, DockPane, DockPanel, DockPosition, Theme, Tone};
@@ -26,15 +27,9 @@ fn a_highlighted_count_follows_its_pane_to_the_rail() {
     harness.run();
     let fill = Tone::Warning.fill(&Theme::of_ctx(&harness.ctx));
     let highlights = |h: &Harness<'_, u32>| {
-        h.output()
-            .shapes
-            .iter()
-            .filter_map(|clipped| {
-                if let egui::Shape::Rect(rect) = &clipped.shape {
-                    return (rect.fill == fill).then_some(rect.rect);
-                }
-                None
-            })
+        rects(&h.output().shapes)
+            .filter(|rect| rect.fill == fill)
+            .map(|rect| rect.rect)
             .collect::<Vec<_>>()
     };
     for role in [Role::Tab, Role::Button] {

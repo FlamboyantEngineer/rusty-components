@@ -8,6 +8,7 @@ use egui_kittest::{
 
 use rusty_components::{CodeBlock, CodeBlockVariant};
 
+use super::drawing::{rects, segments, texts};
 use super::support::{Drive as _, copied_texts};
 
 #[derive(Default)]
@@ -97,31 +98,18 @@ fn overflowing_code_takes_focus() {
 
 /// Every painted text section of the last frame: its text, colour and whether it is italic.
 fn painted_sections(harness: &Harness<'_, Host>) -> Vec<(String, egui::Color32, bool)> {
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "an egui enum: only the named variants act here, and egui adds more"
-    )]
-    fn collect(shape: &egui::Shape, out: &mut Vec<(String, egui::Color32, bool)>) {
-        match shape {
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, out)),
-            egui::Shape::Text(text) => {
-                let job = &text.galley.job;
-                for section in &job.sections {
-                    out.push((
-                        job.text[section.byte_range.start.0..section.byte_range.end.0].to_owned(),
-                        section.format.color,
-                        section.format.italics,
-                    ));
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut out = Vec::new();
-    for clipped in &harness.output().shapes {
-        collect(&clipped.shape, &mut out);
-    }
-    out
+    texts(&harness.output().shapes)
+        .flat_map(|text| {
+            let job = &text.galley.job;
+            job.sections.iter().map(|section| {
+                (
+                    job.text[section.byte_range.start.0..section.byte_range.end.0].to_owned(),
+                    section.format.color,
+                    section.format.italics,
+                )
+            })
+        })
+        .collect()
 }
 
 // RC-CODE-BLOCK-1.4: code is coloured by its tokens' types, on every line a token reaches:
@@ -172,9 +160,7 @@ fn tokens_of_earlier_code_show_the_code_whole() {
         CodeBlock::new("let naïve = 1;").tokens(&tokens).show(ui);
     });
     harness.run();
-    let shown = harness.output().shapes.iter().any(|clipped| {
-        matches!(&clipped.shape, egui::Shape::Text(text) if text.galley.text() == "let naïve = 1;")
-    });
+    let shown = texts(&harness.output().shapes).any(|text| text.galley.text() == "let naïve = 1;");
     assert!(shown);
 }
 
@@ -250,15 +236,9 @@ fn only_the_primary_button_drags_the_code_sideways() {
         },
         |harness| {
             let shapes = &harness.output().shapes;
-            let left = shapes.iter().find_map(|clipped| {
-                if let egui::Shape::Text(text) = &clipped.shape
-                    && text.galley.text().starts_with("xxx")
-                {
-                    Some(text.pos.x)
-                } else {
-                    None
-                }
-            });
+            let left = texts(shapes)
+                .find(|text| text.galley.text().starts_with("xxx"))
+                .map(|text| text.pos.x);
             format!("{left:?}")
         },
     );
@@ -276,14 +256,8 @@ struct Drawn {
 }
 
 fn drawn(harness: &Harness<'_, Host>) -> Vec<Drawn> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            let egui::Shape::Text(shape) = &clipped.shape else {
-                return None;
-            };
+    texts(&harness.output().shapes)
+        .filter_map(|shape| {
             let format = &shape.galley.job.sections.first()?.format;
             Some(Drawn {
                 text: shape.galley.text().to_owned(),
@@ -428,17 +402,8 @@ fn marked_lines_and_footer() {
     let tint = |tone: egui::Color32, amount: f32| {
         rusty_theme::Theme::mix(egui::Color32::TRANSPARENT, tone, amount)
     };
-    let fills: Vec<(egui::Rect, egui::Color32)> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape {
-                Some((rect.rect, rect.fill))
-            } else {
-                None
-            }
-        })
+    let fills: Vec<(egui::Rect, egui::Color32)> = rects(&harness.output().shapes)
+        .map(|rect| (rect.rect, rect.fill))
         .collect();
     let row_of = |text: &str| find(&harness, text).map(|found| found.at.y);
     for (text, fill) in [
@@ -468,15 +433,11 @@ fn marked_lines_and_footer() {
                 && (found.font.size - tokens.font_size_sm).abs() < 0.01),
         "{footer:?}"
     );
-    let rule = harness.output().shapes.iter().any(|clipped| {
-        if let egui::Shape::LineSegment { points, stroke } = &clipped.shape {
-            stroke.color == theme.border()
-                && footer.as_ref().is_some_and(|found| {
-                    points[0].y < found.at.y && found.at.y - points[0].y < 12.0
-                })
-        } else {
-            false
-        }
+    let rule = segments(&harness.output().shapes).any(|(points, stroke)| {
+        stroke.color == theme.border()
+            && footer
+                .as_ref()
+                .is_some_and(|found| points[0].y < found.at.y && found.at.y - points[0].y < 12.0)
     });
     assert!(rule, "no rule over the footer");
 }
@@ -559,15 +520,9 @@ fn a_long_line_out_of_sight_counts_for_the_width() {
 fn wrapped_code_breaks_at_spaces() {
     let rows = |harness: &Harness<'_, Host>, start: &str| -> Vec<String> {
         let shapes = &harness.output().shapes;
-        let galley = shapes.iter().find_map(|clipped| {
-            if let egui::Shape::Text(text) = &clipped.shape
-                && text.galley.text().starts_with(start)
-            {
-                Some(text.galley.clone())
-            } else {
-                None
-            }
-        });
+        let galley = texts(shapes)
+            .find(|text| text.galley.text().starts_with(start))
+            .map(|text| text.galley.clone());
         let galley = galley.map(|galley| galley.rows.iter().map(|row| row.text()).collect());
         galley.unwrap_or_default()
     };
