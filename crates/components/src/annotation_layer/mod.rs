@@ -106,22 +106,8 @@ impl AnnotationTargets {
         galley: &Galley,
         chars: Range<usize>,
     ) {
-        let mut start = 0;
-        for row in &galley.rows {
-            let count = row.char_count_including_newline().0;
-            let glyphs = row.char_count_excluding_newline().0;
-            let from = chars.start.max(start) - start;
-            let to = chars.end.min(start + glyphs).saturating_sub(start);
-            if from < to {
-                let x0 = row.x_offset(egui::epaint::text::CharIndex(from));
-                let x1 = row.x_offset(egui::epaint::text::CharIndex(to));
-                let rect = Rect::from_min_max(
-                    galley_pos + vec2(row.pos.x + x0, row.min_y()),
-                    galley_pos + vec2(row.pos.x + x1, row.max_y()),
-                );
-                self.mark(ui, target, rect);
-            }
-            start += count;
+        for rect in crate::token_text::row_rects(galley, &chars) {
+            self.mark(ui, target, rect.translate(galley_pos.to_vec2()));
         }
     }
 }

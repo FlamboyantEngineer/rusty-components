@@ -317,6 +317,7 @@ mod tests {
             marks(source, &[CodeDiagnostic::error(41, "x")], 40).len(),
             1
         );
+        assert_eq!(marks(source, &[], 1), [], "the editor asks for none");
     }
 
     #[test]

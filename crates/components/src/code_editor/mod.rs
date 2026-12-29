@@ -463,7 +463,7 @@ impl<'a> CodeEditor<'a> {
         let mark_painter = ui.painter().with_clip_rect(scroll_clip);
         for mark in marks.iter().filter(|mark| near(&mark.range)) {
             let chars = mark.chars.start..mark.chars.end.max(mark.chars.start + 1);
-            for rect in paint::range_rects(&galley, chars) {
+            for rect in crate::token_text::row_rects(&galley, &chars) {
                 diagnostics::squiggle(
                     &mark_painter,
                     rect.translate(galley_pos.to_vec2()),
@@ -677,6 +677,9 @@ impl<'a> CodeEditor<'a> {
 
     /// The ranges the diagnostics mark, kept until they or the source (of this `hash`) change.
     fn marks(&self, ui: &Ui, id: Id, hash: u64) -> Arc<Vec<diagnostics::Mark>> {
+        if self.diagnostics.is_empty() {
+            return Arc::default();
+        }
         let inputs = (hash, self.diagnostics, self.first_line_number);
         memory::memo(ui.ctx(), id.with("marks"), &inputs, || {
             Arc::new(diagnostics::marks(
@@ -797,18 +800,18 @@ impl<'a> CodeEditor<'a> {
         }
         let before = crate::common::typing::before_edit(ui, text_id, self.value);
         if !self.multiline {
-            let mut output = if self.read_only {
-                let mut view = self.value.as_str();
-                look.apply(TextEdit::singleline(&mut view))
-                    .return_key(None)
-                    .layouter(&mut layouter)
-                    .show(&mut child)
+            let mut view;
+            let text: &mut dyn egui::TextBuffer = if self.read_only {
+                view = self.value.as_str();
+                &mut view
             } else {
-                look.apply(TextEdit::singleline(self.value))
-                    .return_key(None)
-                    .layouter(&mut layouter)
-                    .show(&mut child)
+                &mut *self.value
             };
+            let mut output = look
+                .apply(TextEdit::singleline(text))
+                .return_key(None)
+                .layouter(&mut layouter)
+                .show(&mut child);
             before.settle(&mut output.response.response, self.value);
             return (output, rect);
         }
@@ -824,18 +827,18 @@ impl<'a> CodeEditor<'a> {
         let read_only = self.read_only;
         let value = &mut *self.value;
         let shown = scroll.show(&mut child, |ui| {
-            let output = if read_only {
-                let mut view = value.as_str();
-                look.apply(TextEdit::multiline(&mut view))
-                    .desired_rows(1)
-                    .layouter(&mut layouter)
-                    .show(ui)
+            let mut view;
+            let text: &mut dyn egui::TextBuffer = if read_only {
+                view = value.as_str();
+                &mut view
             } else {
-                look.apply(TextEdit::multiline(value))
-                    .desired_rows(1)
-                    .layouter(&mut layouter)
-                    .show(ui)
+                &mut *value
             };
+            let output = look
+                .apply(TextEdit::multiline(text))
+                .desired_rows(1)
+                .layouter(&mut layouter)
+                .show(ui);
             // The scroll area follows a reveal asked for in the same frame.
             let chars = match reveal {
                 Some(Reveal::Caret) => output
@@ -1126,6 +1129,24 @@ pub(crate) fn apply_edit(ui: &Ui, text_id: Id, text: &mut String, edit: &indent:
     state.store(ui.ctx(), text_id);
 }
 
+/// Adds a box for each row `chars` covers of a galley at `galley_pos`: its fill, then its outline.
+fn push_boxes(
+    shapes: &mut Vec<Shape>,
+    (galley, galley_pos): (&egui::Galley, egui::Pos2),
+    chars: &Range<usize>,
+    corner: egui::CornerRadius,
+    (fill, outline): (egui::Color32, Option<egui::Color32>),
+) {
+    for rect in crate::token_text::row_rects(galley, chars) {
+        let rect = rect.translate(galley_pos.to_vec2());
+        shapes.push(Shape::rect_filled(rect, corner, fill));
+        shapes.extend(outline.map(|outline| {
+            let stroke = Stroke::new(1.0, outline);
+            Shape::rect_stroke(rect, corner, stroke, egui::StrokeKind::Outside)
+        }));
+    }
+}
+
 /// The fills and outlines of a bracket and its partner, in the danger tone while it has none
 /// (RC-CODE-EDITOR-6.5).
 fn bracket_shapes(
@@ -1152,16 +1173,8 @@ fn bracket_shapes(
     let mut shapes = Vec::new();
     for range in std::iter::once(pair.at.clone()).chain(pair.partner.clone()) {
         let chars = byte_to_char(source, range.start)..byte_to_char(source, range.end);
-        for rect in paint::range_rects(galley, chars) {
-            let rect = rect.translate(galley_pos.to_vec2());
-            shapes.push(Shape::rect_filled(rect, corner, fill));
-            shapes.push(Shape::rect_stroke(
-                rect,
-                corner,
-                Stroke::new(1.0, outline),
-                egui::StrokeKind::Outside,
-            ));
-        }
+        let look = (fill, Some(outline));
+        push_boxes(&mut shapes, (galley, galley_pos), &chars, corner, look);
     }
     shapes
 }
@@ -1172,7 +1185,7 @@ fn match_shapes(
     source: &str,
     shown: &[(usize, Range<usize>)],
     current: Option<usize>,
-    (galley, galley_pos): (&egui::Galley, egui::Pos2),
+    placed: (&egui::Galley, egui::Pos2),
     theme: &Theme,
 ) -> Vec<Shape> {
     let corner = rusty_theme::radius(theme.tokens.radius_xs);
@@ -1189,18 +1202,9 @@ fn match_shapes(
         } else {
             theme.tokens.highlight.color()
         };
-        for rect in paint::range_rects(galley, counted..counted + length) {
-            let rect = rect.translate(galley_pos.to_vec2());
-            shapes.push(Shape::rect_filled(rect, corner, fill));
-            if is_current {
-                shapes.push(Shape::rect_stroke(
-                    rect,
-                    corner,
-                    Stroke::new(1.0, theme.tokens.warning.color()),
-                    egui::StrokeKind::Outside,
-                ));
-            }
-        }
+        let outline = is_current.then(|| theme.tokens.warning.color());
+        let chars = counted..counted + length;
+        push_boxes(&mut shapes, placed, &chars, corner, (fill, outline));
     }
     shapes
 }
