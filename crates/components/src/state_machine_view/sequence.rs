@@ -246,13 +246,12 @@ impl<'a> StateMachineSequence<'a> {
 
         // A selection whose target was shown and is gone (or disabled, or unnamed) is released
         // once; one not shown yet is left alone (RC-STATE-MACHINE-VIEW-5.3).
-        let state_valid = |key: &Option<String>| {
-            key.as_ref().is_some_and(|key| {
-                self.states
-                    .iter()
-                    .any(|state| &state.id == key && !state.disabled)
-            })
+        let enabled = |key: &str| {
+            self.states
+                .iter()
+                .any(|state| state.id == key && !state.disabled)
         };
+        let state_valid = |key: &Option<String>| key.as_deref().is_some_and(enabled);
         if selected.is_some() && !state_valid(&selected) && memory.selected_shown {
             selected = None;
         }
@@ -299,10 +298,10 @@ impl<'a> StateMachineSequence<'a> {
         // Focus recovery: the focused state removed or disabled hands focus to its nearest
         // surviving neighbour in the previous order, the next first, else the empty note
         // (RC-STATE-MACHINE-VIEW-5.2).
-        let enabled = |key: &str| {
-            self.states
-                .iter()
-                .any(|state| state.id == key && !state.disabled)
+        let first_enabled = || {
+            let mut states = self.states.iter();
+            let state = states.find(|state| !state.disabled)?;
+            Some(state.id.clone())
         };
         if memory.had_focus
             && let Some(lost) = memory.focused.clone()
@@ -310,12 +309,7 @@ impl<'a> StateMachineSequence<'a> {
         {
             let at = memory.order.iter().position(|key| *key == lost);
             let near = at.and_then(|at| crate::fit::nearest(&memory.order, at, |key| enabled(key)));
-            let next = near.cloned().or_else(|| {
-                self.states
-                    .iter()
-                    .find(|state| !state.disabled)
-                    .map(|state| state.id.clone())
-            });
+            let next = near.cloned().or_else(first_enabled);
             memory.focused.clone_from(&next);
             memory.pending.clone_from(&next);
             memory.pending_note = next.is_none() && self.states.is_empty();
@@ -331,12 +325,7 @@ impl<'a> StateMachineSequence<'a> {
         .flatten()
         .find(|key| enabled(key))
         .cloned()
-        .or_else(|| {
-            self.states
-                .iter()
-                .find(|state| !state.disabled)
-                .map(|state| state.id.clone())
-        });
+        .or_else(first_enabled);
 
         let group = egui::UiBuilder::new()
             .id_salt(("state-machine-sequence", id))
