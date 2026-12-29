@@ -8,7 +8,7 @@ use egui_kittest::{
 };
 use rusty_components::{CascaderField, CascaderOption};
 
-use super::support::Drive as _;
+use super::support::{Drive as _, page_of};
 
 struct State {
     value: Option<Vec<String>>,
@@ -39,21 +39,21 @@ fn field(
     value: Option<&[&str]>,
     build: impl Fn(CascaderField<'_>) -> CascaderField<'_> + 'static,
 ) -> Harness<'static, State> {
-    Harness::new_ui_state(
-        move |ui, state: &mut State| {
-            let options = state.options.clone();
-            let response =
-                build(CascaderField::new("Place", &mut state.value).options(&options)).show(ui);
-            state.changes += usize::from(response.changed);
-            state.open = response.open;
-            state.loads.extend(response.load_requested);
-        },
+    page_of(
         State {
             value: value.map(|path| path.iter().map(|id| (*id).to_owned()).collect()),
             options: options(),
             changes: 0,
             open: false,
             loads: Vec::new(),
+        },
+        move |ui, state| {
+            let options = state.options.clone();
+            let response =
+                build(CascaderField::new("Place", &mut state.value).options(&options)).show(ui);
+            state.changes += usize::from(response.changed);
+            state.open = response.open;
+            state.loads.extend(response.load_requested);
         },
     )
 }

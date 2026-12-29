@@ -13,11 +13,11 @@ use rusty_components::{
 };
 
 use super::drawing::flat;
-use super::support::Drive as _;
+use super::support::{Drive as _, window, window_of};
 
 /// Draws `ui` for two frames.
 fn drawn(size: Vec2, ui: impl FnMut(&mut egui::Ui) + 'static) -> Harness<'static> {
-    let mut harness = Harness::builder().with_size(size).build_ui(ui);
+    let mut harness = window(size, ui);
     harness.run_steps(2);
     harness
 }
@@ -78,21 +78,20 @@ fn values_too_close_for_a_tick_step_still_draw() {
 // stop differing, and no further.
 #[test]
 fn nanosecond_stamps_zoom_to_a_readable_axis() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 300.0))
-        .build_ui_state(
-            |ui, visible: &mut (f64, f64)| {
-                let samples = (0..1000).map(|i| (1.76e18 + f64::from(i) * 1e5, f64::from(i % 7)));
-                *visible = LinkedLineChart::new("l", "Capture")
-                    .show_readings(false)
-                    .default_cursors(Vec::new())
-                    .channel(LinkedChannel::new("a", "Alpha", samples))
-                    .show(ui)
-                    .view
-                    .visible_range;
-            },
-            (0.0, 0.0),
-        );
+    let mut harness = window_of(
+        vec2(600.0, 300.0),
+        (0.0, 0.0),
+        |ui, visible: &mut (f64, f64)| {
+            let samples = (0..1000).map(|i| (1.76e18 + f64::from(i) * 1e5, f64::from(i % 7)));
+            *visible = LinkedLineChart::new("l", "Capture")
+                .show_readings(false)
+                .default_cursors(Vec::new())
+                .channel(LinkedChannel::new("a", "Alpha", samples))
+                .show(ui)
+                .view
+                .visible_range;
+        },
+    );
     harness.run_steps(2);
     let at = harness.rect_of(Role::Pane, "Alpha plot").center();
     harness.event(Event::PointerMoved(at));
@@ -114,23 +113,22 @@ fn nanosecond_stamps_zoom_to_a_readable_axis() {
 // RC-CHART-15.6: zooming a y axis stops at a millionth of its full range.
 #[test]
 fn zooming_a_y_axis_stops_at_a_millionth_of_its_range() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(700.0, 400.0))
-        .build_ui_state(
-            |ui, ranges: &mut Vec<(String, (f64, f64))>| {
-                *ranges = LinkedLineChart::new("l", "Capture")
-                    .allows_y_zoom(true)
-                    .show_readings(false)
-                    .channel(LinkedChannel::new(
-                        "a",
-                        "Alpha",
-                        [(0.0, 1000.0), (4.0, 1003.0)],
-                    ))
-                    .show(ui)
-                    .y_ranges;
-            },
-            Vec::new(),
-        );
+    let mut harness = window_of(
+        vec2(700.0, 400.0),
+        Vec::new(),
+        |ui, ranges: &mut Vec<(String, (f64, f64))>| {
+            *ranges = LinkedLineChart::new("l", "Capture")
+                .allows_y_zoom(true)
+                .show_readings(false)
+                .channel(LinkedChannel::new(
+                    "a",
+                    "Alpha",
+                    [(0.0, 1000.0), (4.0, 1003.0)],
+                ))
+                .show(ui)
+                .y_ranges;
+        },
+    );
     harness.run_steps(2);
     let plot = harness.rect_of(Role::Pane, "Alpha plot");
     harness.event(Event::PointerMoved(pos2(
@@ -163,12 +161,9 @@ fn bounds_that_are_not_finite_are_left_out() {
         &[f64::MAX, f64::MAX],
     ];
     for values in sets {
-        let mut harness = Harness::builder()
-            .with_size(vec2(600.0, 2400.0))
-            .build_ui_state(
-                move |ui, bounds| every_chart(ui, values, *bounds),
-                (None, None),
-            );
+        let mut harness = window_of(vec2(600.0, 2400.0), (None, None), move |ui, bounds| {
+            every_chart(ui, values, *bounds);
+        });
         for low in ends {
             for high in ends {
                 *harness.state_mut() = (low, high);
@@ -472,31 +467,30 @@ fn a_tick_label_taller_than_its_row_draws() {
 // RC-CHART-17.3: a bus value that only just fits its segment draws at every width around it.
 #[test]
 fn a_segment_name_that_only_just_fits_draws() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(1900.0 - 2.0 * 6.37, 120.0))
-        .build_ui_state(
-            |ui, end: &mut f64| {
-                let _ = LinkedLineChart::new("l", "Rows")
-                    .layout(LinkedLayout::Rows)
-                    .show_readings(false)
-                    .default_cursors(Vec::new())
-                    .visible_range(0.62, *end)
-                    .channel(LinkedChannel::bus(
-                        "b",
-                        "B",
-                        16,
-                        [],
-                        (0..200).map(|i| {
-                            (
-                                f64::from(i),
-                                BusValue::Value([0x1234, 0x4321][i as usize % 2]),
-                            )
-                        }),
-                    ))
-                    .show(ui);
-            },
-            20.0,
-        );
+    let mut harness = window_of(
+        vec2(1900.0 - 2.0 * 6.37, 120.0),
+        20.0,
+        |ui, end: &mut f64| {
+            let _ = LinkedLineChart::new("l", "Rows")
+                .layout(LinkedLayout::Rows)
+                .show_readings(false)
+                .default_cursors(Vec::new())
+                .visible_range(0.62, *end)
+                .channel(LinkedChannel::bus(
+                    "b",
+                    "B",
+                    16,
+                    [],
+                    (0..200).map(|i| {
+                        (
+                            f64::from(i),
+                            BusValue::Value([0x1234, 0x4321][i as usize % 2]),
+                        )
+                    }),
+                ))
+                .show(ui);
+        },
+    );
     let mut names = |end: f64| {
         *harness.state_mut() = end;
         harness.step();
@@ -552,17 +546,15 @@ fn shape_count(harness: &Harness<'_, impl Sized>) -> usize {
 #[test]
 fn a_reference_trace_is_dashed_in_the_plot_only() {
     let wave = |i: i32| (f64::from(i), (f64::from(i) * 0.1).sin());
-    let mut harness = Harness::builder()
-        .with_size(vec2(700.0, 400.0))
-        .build_ui(move |ui| {
-            let channel =
-                LinkedChannel::new("a", "Alpha", (0..600).map(wave)).reference((0..600).map(wave));
-            let _ = LinkedLineChart::new("l", "Capture")
-                .allows_y_zoom(true)
-                .show_readings(false)
-                .channel(channel)
-                .show(ui);
-        });
+    let mut harness = window(vec2(700.0, 400.0), move |ui| {
+        let channel =
+            LinkedChannel::new("a", "Alpha", (0..600).map(wave)).reference((0..600).map(wave));
+        let _ = LinkedLineChart::new("l", "Capture")
+            .allows_y_zoom(true)
+            .show_readings(false)
+            .channel(channel)
+            .show(ui);
+    });
     harness.run_steps(2);
     let plot = harness.rect_of(Role::Pane, "Alpha plot");
     harness.event(Event::PointerMoved(pos2(
@@ -608,17 +600,14 @@ fn marks_that_are_no_number_let_the_chart_rest() {
         }),
     ];
     for (case, options) in cases {
-        let mut harness =
-            Harness::builder()
-                .with_size(vec2(600.0, 400.0))
-                .build_ui_state(
-                    move |ui, changes: &mut usize| {
-                        let chart = LinkedLineChart::new("l", "Capture")
-                            .channel(LinkedChannel::new("a", "Alpha", [(0.0, 1.0), (5.0, 2.0)]));
-                        *changes += usize::from(options(chart).show(ui).changed);
-                    },
-                    0,
-                );
+        let mut harness = window_of(vec2(600.0, 400.0), 0, move |ui, changes: &mut usize| {
+            let chart = LinkedLineChart::new("l", "Capture").channel(LinkedChannel::new(
+                "a",
+                "Alpha",
+                [(0.0, 1.0), (5.0, 2.0)],
+            ));
+            *changes += usize::from(options(chart).show(ui).changed);
+        });
         assert!(harness.try_run().is_ok(), "{case}: never rests");
         assert_eq!(*harness.state(), 0, "{case}");
     }

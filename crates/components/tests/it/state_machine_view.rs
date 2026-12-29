@@ -13,7 +13,7 @@ use rusty_components::{
     layout_layered_graph,
 };
 
-use super::support::Drive as _;
+use super::support::{Drive as _, window_of};
 
 fn boxes(ids: &[&str]) -> Vec<LayeredNode> {
     ids.iter()
@@ -174,22 +174,17 @@ fn door() -> Owner {
 }
 
 fn graph(owner: Owner) -> Harness<'static, Owner> {
-    Harness::builder()
-        .with_size(vec2(700.0, 520.0))
-        .build_ui_state(
-            |ui, owner: &mut Owner| {
-                let response = StateMachineGraph::new(&mut owner.states, &mut owner.transitions)
-                    .label("Door")
-                    .current(Some("open"))
-                    .editing(owner.editing)
-                    .view(&mut owner.view)
-                    .show(ui);
-                if let Some(request) = response.transition_add {
-                    owner.added = Some(request);
-                }
-            },
-            owner,
-        )
+    window_of(vec2(700.0, 520.0), owner, |ui, owner: &mut Owner| {
+        let response = StateMachineGraph::new(&mut owner.states, &mut owner.transitions)
+            .label("Door")
+            .current(Some("open"))
+            .editing(owner.editing)
+            .view(&mut owner.view)
+            .show(ui);
+        if let Some(request) = response.transition_add {
+            owner.added = Some(request);
+        }
+    })
 }
 
 fn description(harness: &Harness<'_, Owner>, label: &str) -> String {

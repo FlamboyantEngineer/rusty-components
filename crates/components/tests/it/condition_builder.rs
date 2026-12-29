@@ -12,7 +12,7 @@ use rusty_components::{
     FilterOption, FilterRecordValue, FilterValue,
 };
 
-use super::support::{Drive as _, button_event, calendar_button};
+use super::support::{Drive as _, button_event, calendar_button, window_of};
 
 fn fields() -> Vec<FilterField> {
     vec![
@@ -114,24 +114,23 @@ struct Host {
 }
 
 fn builder(tree: ConditionGroup) -> Harness<'static, Host> {
-    Harness::builder()
-        .with_size(egui::vec2(900.0, 700.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                let response = ConditionBuilder::new("conditions", &host.fields, &mut host.tree)
-                    .validate(|rule| {
-                        (rule.condition.value == FilterValue::Text("bad".to_owned()))
-                            .then(|| "That value is not allowed.".to_owned())
-                    })
-                    .show(ui);
-                host.changes += u32::from(response.changed);
-            },
-            Host {
-                fields: fields(),
-                tree,
-                changes: 0,
-            },
-        )
+    window_of(
+        egui::vec2(900.0, 700.0),
+        Host {
+            fields: fields(),
+            tree,
+            changes: 0,
+        },
+        |ui, host| {
+            let response = ConditionBuilder::new("conditions", &host.fields, &mut host.tree)
+                .validate(|rule| {
+                    (rule.condition.value == FilterValue::Text("bad".to_owned()))
+                        .then(|| "That value is not allowed.".to_owned())
+                })
+                .show(ui);
+            host.changes += u32::from(response.changed);
+        },
+    )
 }
 
 fn ids(group: &ConditionGroup) -> Vec<String> {
@@ -308,17 +307,16 @@ fn a_date_rules_calendar_opens_on_today() {
     let fields = vec![FilterField::new("due", "Due", FilterFieldType::Date)];
     let mut root = ConditionGroup::new("root");
     root.rules = vec![rule("a", "due", FilterOperator::Equals, FilterValue::Null)];
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(700.0, 700.0))
-        .build_ui_state(
-            |ui, root: &mut ConditionGroup| {
-                // Noon, June 15, 2026.
-                ConditionBuilder::new("tree", &fields, root)
-                    .now(1_781_524_800.0)
-                    .show(ui);
-            },
-            root,
-        );
+    let mut harness = window_of(
+        egui::vec2(700.0, 700.0),
+        root,
+        |ui, root: &mut ConditionGroup| {
+            // Noon, June 15, 2026.
+            ConditionBuilder::new("tree", &fields, root)
+                .now(1_781_524_800.0)
+                .show(ui);
+        },
+    );
     harness.run();
     calendar_button(&harness).click();
     harness.run();
@@ -465,16 +463,15 @@ fn a_secondary_click_opens_the_innermost_nodes_actions() {
 #[test]
 fn add_group_stops_at_the_depth_limit() {
     for (depth, offered) in [(1, 0), (2, 1), (3, 2)] {
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(900.0, 700.0))
-            .build_ui_state(
-                move |ui, tree: &mut ConditionGroup| {
-                    let _ = ConditionBuilder::new("conditions", &fields(), tree)
-                        .max_depth(depth)
-                        .show(ui);
-                },
-                tree(),
-            );
+        let mut harness = window_of(
+            egui::vec2(900.0, 700.0),
+            tree(),
+            move |ui, tree: &mut ConditionGroup| {
+                let _ = ConditionBuilder::new("conditions", &fields(), tree)
+                    .max_depth(depth)
+                    .show(ui);
+            },
+        );
         harness.run();
         let count = harness
             .query_all_by_role_and_label(Role::Button, "Add group")
@@ -545,16 +542,15 @@ fn the_menu_moves_a_node_up_and_down() {
 #[test]
 fn a_read_only_builder_is_read_and_not_changed() {
     let fields = fields();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(900.0, 700.0))
-        .build_ui_state(
-            move |ui, tree: &mut ConditionGroup| {
-                let _ = ConditionBuilder::new("conditions", &fields, tree)
-                    .read_only(true)
-                    .show(ui);
-            },
-            tree(),
-        );
+    let mut harness = window_of(
+        egui::vec2(900.0, 700.0),
+        tree(),
+        move |ui, tree: &mut ConditionGroup| {
+            let _ = ConditionBuilder::new("conditions", &fields, tree)
+                .read_only(true)
+                .show(ui);
+        },
+    );
     harness.run();
     for name in ["Add rule", "Add group", "Actions"] {
         let mut buttons = harness.query_all_by_role_and_label(Role::Button, name);

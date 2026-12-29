@@ -11,7 +11,7 @@ use rusty_components::{
 };
 
 use super::drawing::rects;
-use super::support::{Drive as _, button_event, opened_so_far};
+use super::support::{Drive as _, button_event, opened_so_far, page_of, window_of};
 
 const EDITOR: Glyph = Glyph::outline("editor", "M4 4h16v16H4z");
 
@@ -39,24 +39,23 @@ struct Alone {
 }
 
 fn alone(label_link: bool) -> Harness<'static, Alone> {
-    Harness::builder()
-        .with_size(egui::vec2(640.0, 200.0))
-        .build_ui_state(
-            |ui, state: &mut Alone| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let response = MessageReference::new("NOTE-4")
-                    .presentation(presentation(state.label_link))
-                    .removable(true)
-                    .show(ui);
-                state.opened.extend(response.opened);
-                state.removed += usize::from(response.removed);
-                state.urls.extend(opened_so_far(ui));
-            },
-            Alone {
-                label_link,
-                ..Alone::default()
-            },
-        )
+    window_of(
+        egui::vec2(640.0, 200.0),
+        Alone {
+            label_link,
+            ..Alone::default()
+        },
+        |ui, state| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let response = MessageReference::new("NOTE-4")
+                .presentation(presentation(state.label_link))
+                .removable(true)
+                .show(ui);
+            state.opened.extend(response.opened);
+            state.removed += usize::from(response.removed);
+            state.urls.extend(opened_so_far(ui));
+        },
+    )
 }
 
 // RC-MESSAGE-REFERENCE-1.1, RC-MESSAGE-REFERENCE-1.2, RC-MESSAGE-REFERENCE-1.3: the label links to
@@ -123,37 +122,35 @@ fn lookup(reference: &MessageReferenceData) -> Option<MessageReferencePresentati
 }
 
 fn in_text(text: &str, format: ChatTextFormat) -> Harness<'static, InText> {
-    Harness::builder()
-        .with_size(egui::vec2(640.0, 300.0))
-        .build_ui_state(
-            |ui, state: &mut InText| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let start = state.text.find("NOTE-4").unwrap_or(0);
-                let mut token = MessageToken::new(TokenKind::Reference, "note-4", "NOTE-4");
-                token.range = start..start + 6;
-                let mut other = MessageToken::new(TokenKind::Reference, "note-9", "NOTE-9");
-                if let Some(at) = state.text.find("NOTE-9") {
-                    other.range = at..at + 6;
-                }
-                let parts = [ChatPart::Text(ChatTextPart {
-                    text: state.text.clone(),
-                    format: state.format,
-                    tokens: vec![token, other],
-                    ..ChatTextPart::default()
-                })];
-                let resolve: &dyn Fn(
-                    &MessageReferenceData,
-                ) -> Option<MessageReferencePresentation> = &lookup;
-                let shown = ChatParts::new("m1", &parts).references(resolve).show(ui);
-                state.clicked.extend(shown.clicked_link);
-                state.urls.extend(opened_so_far(ui));
-            },
-            InText {
-                format: Some(format),
-                text: text.to_owned(),
-                ..InText::default()
-            },
-        )
+    window_of(
+        egui::vec2(640.0, 300.0),
+        InText {
+            format: Some(format),
+            text: text.to_owned(),
+            ..InText::default()
+        },
+        |ui, state| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let start = state.text.find("NOTE-4").unwrap_or(0);
+            let mut token = MessageToken::new(TokenKind::Reference, "note-4", "NOTE-4");
+            token.range = start..start + 6;
+            let mut other = MessageToken::new(TokenKind::Reference, "note-9", "NOTE-9");
+            if let Some(at) = state.text.find("NOTE-9") {
+                other.range = at..at + 6;
+            }
+            let parts = [ChatPart::Text(ChatTextPart {
+                text: state.text.clone(),
+                format: state.format,
+                tokens: vec![token, other],
+                ..ChatTextPart::default()
+            })];
+            let resolve: &dyn Fn(&MessageReferenceData) -> Option<MessageReferencePresentation> =
+                &lookup;
+            let shown = ChatParts::new("m1", &parts).references(resolve).show(ui);
+            state.clicked.extend(shown.clicked_link);
+            state.urls.extend(opened_so_far(ui));
+        },
+    )
 }
 
 // RC-CHAT-PARTS-2.4, RC-MESSAGE-REFERENCE-1.3: a reference token draws as its chip in both formats,
@@ -196,29 +193,24 @@ struct Flow {
 // wrapped row of words at their height.
 #[test]
 fn takes_one_line_of_text() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(640.0, 200.0))
-        .build_ui_state(
-            |ui, state: &mut Flow| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let mut job = egui::text::LayoutJob::default();
-                let theme = rusty_theme::Theme::of(ui);
-                job.append(
-                    "Word",
-                    0.0,
-                    egui::TextFormat::simple(
-                        theme.font(theme.tokens.font_size, rusty_theme::Weight::Regular),
-                        theme.text(),
-                    ),
-                );
-                state.line = ui.fonts_mut(|fonts| fonts.layout_job(job)).size().y;
-                let response = MessageReference::new("NOTE-4")
-                    .presentation(presentation(false))
-                    .show(ui);
-                state.chip = Some(response.response.rect);
-            },
-            Flow::default(),
+    let mut harness = window_of(egui::vec2(640.0, 200.0), Flow::default(), |ui, state| {
+        rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        let mut job = egui::text::LayoutJob::default();
+        let theme = rusty_theme::Theme::of(ui);
+        job.append(
+            "Word",
+            0.0,
+            egui::TextFormat::simple(
+                theme.font(theme.tokens.font_size, rusty_theme::Weight::Regular),
+                theme.text(),
+            ),
         );
+        state.line = ui.fonts_mut(|fonts| fonts.layout_job(job)).size().y;
+        let response = MessageReference::new("NOTE-4")
+            .presentation(presentation(false))
+            .show(ui);
+        state.chip = Some(response.response.rect);
+    });
     harness.run_steps(2);
     let state = harness.state();
     let chip = state.chip.expect("drawn");
@@ -231,32 +223,25 @@ fn takes_one_line_of_text() {
 }
 
 fn markdown_flow(width: f32) -> Harness<'static, Flow> {
-    Harness::builder()
-        .with_size(egui::vec2(width, 400.0))
-        .build_ui_state(
-            |ui, state: &mut Flow| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let text =
-                    "Compare NOTE-4 with the others before the review tomorrow, then NOTE-4 again.";
-                let tokens: Vec<MessageToken> = text
-                    .match_indices("NOTE-4")
-                    .map(|(start, label)| {
-                        let mut token = MessageToken::new(TokenKind::Reference, "note-4", label);
-                        token.range = start..start + label.len();
-                        token
-                    })
-                    .collect();
-                let resolve: &dyn Fn(
-                    &MessageReferenceData,
-                ) -> Option<MessageReferencePresentation> = &lookup;
-                let shown = rusty_components::Markdown::new("flow", text)
-                    .tokens(&tokens)
-                    .references(resolve)
-                    .show(ui);
-                state.clicked.extend(shown.clicked_link);
-            },
-            Flow::default(),
-        )
+    window_of(egui::vec2(width, 400.0), Flow::default(), |ui, state| {
+        rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        let text = "Compare NOTE-4 with the others before the review tomorrow, then NOTE-4 again.";
+        let tokens: Vec<MessageToken> = text
+            .match_indices("NOTE-4")
+            .map(|(start, label)| {
+                let mut token = MessageToken::new(TokenKind::Reference, "note-4", label);
+                token.range = start..start + label.len();
+                token
+            })
+            .collect();
+        let resolve: &dyn Fn(&MessageReferenceData) -> Option<MessageReferencePresentation> =
+            &lookup;
+        let shown = rusty_components::Markdown::new("flow", text)
+            .tokens(&tokens)
+            .references(resolve)
+            .show(ui);
+        state.clicked.extend(shown.clicked_link);
+    })
 }
 
 // RC-MARKDOWN-2.15, RC-MESSAGE-REFERENCE-1.5: Markdown draws a host's reference tokens as chips in
@@ -308,45 +293,44 @@ struct Options {
 }
 
 fn with_options(variant: MessageReferenceVariant, menu: Option<&str>) -> Harness<'static, Options> {
-    Harness::builder()
-        .with_size(egui::vec2(480.0, 400.0))
-        .build_ui_state(
-            |ui, state: &mut Options| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let mut alone = presentation(false);
-                alone.variant = state.variant;
-                alone.links_menu.clone_from(&state.menu);
-                state.chip = Some(
-                    MessageReference::new("NOTE-4")
-                        .presentation(alone)
-                        .show(ui)
-                        .response
-                        .rect,
-                );
-                let text = "See NOTE-4 before lunch.";
-                let mut token = MessageToken::new(TokenKind::Reference, "note-4", "NOTE-4");
-                token.range = 4..10;
-                let tokens = [token];
-                let (variant, menu) = (state.variant, state.menu.clone());
-                let resolve = move |reference: &MessageReferenceData| {
-                    let mut shown = lookup(reference)?;
-                    shown.variant = variant;
-                    shown.links_menu.clone_from(&menu);
-                    Some(shown)
-                };
-                let shown = rusty_components::Markdown::new("options", text)
-                    .tokens(&tokens)
-                    .references(&resolve)
-                    .show(ui);
-                state.clicked.extend(shown.clicked_link);
-                state.urls.extend(opened_so_far(ui));
-            },
-            Options {
-                variant,
-                menu: menu.map(str::to_owned),
-                ..Options::default()
-            },
-        )
+    window_of(
+        egui::vec2(480.0, 400.0),
+        Options {
+            variant,
+            menu: menu.map(str::to_owned),
+            ..Options::default()
+        },
+        |ui, state| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let mut alone = presentation(false);
+            alone.variant = state.variant;
+            alone.links_menu.clone_from(&state.menu);
+            state.chip = Some(
+                MessageReference::new("NOTE-4")
+                    .presentation(alone)
+                    .show(ui)
+                    .response
+                    .rect,
+            );
+            let text = "See NOTE-4 before lunch.";
+            let mut token = MessageToken::new(TokenKind::Reference, "note-4", "NOTE-4");
+            token.range = 4..10;
+            let tokens = [token];
+            let (variant, menu) = (state.variant, state.menu.clone());
+            let resolve = move |reference: &MessageReferenceData| {
+                let mut shown = lookup(reference)?;
+                shown.variant = variant;
+                shown.links_menu.clone_from(&menu);
+                Some(shown)
+            };
+            let shown = rusty_components::Markdown::new("options", text)
+                .tokens(&tokens)
+                .references(&resolve)
+                .show(ui);
+            state.clicked.extend(shown.clicked_link);
+            state.urls.extend(opened_so_far(ui));
+        },
+    )
 }
 
 // RC-MESSAGE-REFERENCE-1.6: an inline reference draws no box, so it is narrower than its chip and
@@ -462,22 +446,21 @@ fn a_chip_alone_is_framed_and_removable() {
 #[test]
 fn a_reference_to_a_script_address_opens_nothing() {
     let script = "javascript:alert(1)";
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(640.0, 200.0))
-        .build_ui_state(
-            |ui, (opened, urls): &mut (Vec<String>, Vec<(String, bool)>)| {
-                let response = MessageReference::new("NOTE-4")
-                    .presentation(MessageReferencePresentation {
-                        href: Some(script.into()),
-                        links: vec![MessageReferenceLink::new("Open", EDITOR, script)],
-                        ..presentation(true)
-                    })
-                    .show(ui);
-                opened.extend(response.opened);
-                urls.extend(opened_so_far(ui));
-            },
-            Default::default(),
-        );
+    let mut harness = window_of(
+        egui::vec2(640.0, 200.0),
+        Default::default(),
+        |ui, (opened, urls): &mut (Vec<String>, Vec<(String, bool)>)| {
+            let response = MessageReference::new("NOTE-4")
+                .presentation(MessageReferencePresentation {
+                    href: Some(script.into()),
+                    links: vec![MessageReferenceLink::new("Open", EDITOR, script)],
+                    ..presentation(true)
+                })
+                .show(ui);
+            opened.extend(response.opened);
+            urls.extend(opened_so_far(ui));
+        },
+    );
     harness.run_steps(2);
     for name in ["NOTE-4 Packing list", "Open"] {
         harness.click(Role::Link, name).run_steps(2);
@@ -492,27 +475,26 @@ fn a_reference_to_a_script_address_opens_nothing() {
 #[test]
 fn opens_addresses_with_a_scheme() {
     for menu in [None, Some("Open in…")] {
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(640.0, 300.0))
-            .build_ui_state(
-                |ui, (opened, urls): &mut (Vec<String>, Vec<(String, bool)>)| {
-                    let response = MessageReference::new("NOTE-4")
-                        .presentation(MessageReferencePresentation {
-                            href: Some("https://notes.example/4".into()),
-                            links: vec![
-                                MessageReferenceLink::new("Desk", EDITOR, "desk:note-4"),
-                                MessageReferenceLink::new("Window", EDITOR, "desk:note-4/window")
-                                    .external(true),
-                            ],
-                            links_menu: menu.map(str::to_owned),
-                            ..presentation(true)
-                        })
-                        .show(ui);
-                    opened.extend(response.opened);
-                    urls.extend(opened_so_far(ui));
-                },
-                Default::default(),
-            );
+        let mut harness = window_of(
+            egui::vec2(640.0, 300.0),
+            Default::default(),
+            |ui, (opened, urls): &mut (Vec<String>, Vec<(String, bool)>)| {
+                let response = MessageReference::new("NOTE-4")
+                    .presentation(MessageReferencePresentation {
+                        href: Some("https://notes.example/4".into()),
+                        links: vec![
+                            MessageReferenceLink::new("Desk", EDITOR, "desk:note-4"),
+                            MessageReferenceLink::new("Window", EDITOR, "desk:note-4/window")
+                                .external(true),
+                        ],
+                        links_menu: menu.map(str::to_owned),
+                        ..presentation(true)
+                    })
+                    .show(ui);
+                opened.extend(response.opened);
+                urls.extend(opened_so_far(ui));
+            },
+        );
         harness.run_steps(2);
         harness
             .click(Role::Link, "NOTE-4 Packing list")
@@ -546,15 +528,12 @@ fn opens_addresses_with_a_scheme() {
 #[test]
 fn a_removable_chip_keeps_the_gap_after_it() {
     let gap = |removable: bool| {
-        let mut harness = Harness::new_ui_state(
-            move |ui, gap: &mut f32| {
-                ui.horizontal(|ui| {
-                    let chip = MessageReference::new("Plan").removable(removable).show(ui);
-                    *gap = ui.label("After").rect.left() - chip.response.rect.right();
-                });
-            },
-            0.0,
-        );
+        let mut harness = page_of(0.0, move |ui, gap: &mut f32| {
+            ui.horizontal(|ui| {
+                let chip = MessageReference::new("Plan").removable(removable).show(ui);
+                *gap = ui.label("After").rect.left() - chip.response.rect.right();
+            });
+        });
         harness.run();
         *harness.state()
     };

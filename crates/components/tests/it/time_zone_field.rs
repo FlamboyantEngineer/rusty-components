@@ -8,7 +8,7 @@ use egui_kittest::{
 };
 use rusty_components::{TimeZoneField, ValidationStatus};
 
-use super::support::{Drive as _, Seen, names_of};
+use super::support::{Drive as _, Seen, names_of, page_of};
 
 #[derive(Default)]
 struct State {
@@ -23,15 +23,15 @@ fn field(
     value: Option<&str>,
     build: impl Fn(TimeZoneField<'_>) -> TimeZoneField<'_> + 'static,
 ) -> Harness<'static, State> {
-    Harness::new_ui_state(
-        move |ui, state: &mut State| {
-            let response = build(TimeZoneField::new("Zone", &mut state.value)).show(ui);
-            state.seen.changes += usize::from(response.changed);
-            state.seen.validation(&response.validation);
-        },
+    page_of(
         State {
             value: value.map(str::to_owned),
             ..State::default()
+        },
+        move |ui, state| {
+            let response = build(TimeZoneField::new("Zone", &mut state.value)).show(ui);
+            state.seen.changes += usize::from(response.changed);
+            state.seen.validation(&response.validation);
         },
     )
 }

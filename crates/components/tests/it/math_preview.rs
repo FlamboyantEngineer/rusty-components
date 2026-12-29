@@ -13,7 +13,7 @@ use rusty_components::{
 };
 
 use super::drawing::{paths, segments, texts};
-use super::support::Drive as _;
+use super::support::{Drive as _, page_of, window, window_of};
 
 #[derive(Default)]
 struct Shown {
@@ -22,19 +22,18 @@ struct Shown {
 }
 
 fn preview(source: &'static str, max_length: usize) -> Harness<'static, Shown> {
-    Harness::builder()
-        .with_size(egui::vec2(420.0, 300.0))
-        .build_ui_state(
-            move |ui, shown: &mut Shown| {
-                let response = MathPreview::new(source)
-                    .display(MathDisplay::Display)
-                    .max_length(max_length)
-                    .show(ui);
-                shown.status = response.status;
-                shown.stale = response.stale;
-            },
-            Shown::default(),
-        )
+    window_of(
+        egui::vec2(420.0, 300.0),
+        Shown::default(),
+        move |ui, shown| {
+            let response = MathPreview::new(source)
+                .display(MathDisplay::Display)
+                .max_length(max_length)
+                .show(ui);
+            shown.status = response.status;
+            shown.stale = response.stale;
+        },
+    )
 }
 
 // RC-MATH-PREVIEW-1.1: typeset math is drawn and named by its source.
@@ -79,28 +78,27 @@ fn keeps_the_last_math_while_newer_source_typesets() {
         ready: Cell<bool>,
         shown: Shown,
     }
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(420.0, 300.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                let ready = &host.ready;
-                let renderer = |source: &str, _display: MathDisplay| {
-                    if ready.get() {
-                        MathTypeset::Ready(format!("<math><mi>{source}</mi></math>"))
-                    } else {
-                        MathTypeset::Pending
-                    }
-                };
-                let response = MathPreview::new(host.source).renderer(&renderer).show(ui);
-                host.shown.status = response.status;
-                host.shown.stale = response.stale;
-            },
-            Host {
-                source: "a",
-                ready: Cell::new(true),
-                shown: Shown::default(),
-            },
-        );
+    let mut harness = window_of(
+        egui::vec2(420.0, 300.0),
+        Host {
+            source: "a",
+            ready: Cell::new(true),
+            shown: Shown::default(),
+        },
+        |ui, host| {
+            let ready = &host.ready;
+            let renderer = |source: &str, _display: MathDisplay| {
+                if ready.get() {
+                    MathTypeset::Ready(format!("<math><mi>{source}</mi></math>"))
+                } else {
+                    MathTypeset::Pending
+                }
+            };
+            let response = MathPreview::new(host.source).renderer(&renderer).show(ui);
+            host.shown.status = response.status;
+            host.shown.stale = response.stale;
+        },
+    );
     harness.run_steps(2);
     assert_eq!(harness.state().shown.status, MathStatus::Ready);
     harness.state_mut().source = "b";
@@ -124,11 +122,9 @@ fn draws_host_markup_through_the_allow_list() {
                 .to_owned(),
         )
     };
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(420.0, 200.0))
-        .build_ui(move |ui| {
-            let _ = MathPreview::new("x").renderer(&renderer).show(ui);
-        });
+    let mut harness = window(egui::vec2(420.0, 200.0), move |ui| {
+        let _ = MathPreview::new("x").renderer(&renderer).show(ui);
+    });
     harness.run();
     assert!(harness.query_by_role(Role::Math).is_some());
     let math =
@@ -142,11 +138,9 @@ fn draws_host_markup_through_the_allow_list() {
 // RC-MATH-PREVIEW-1.1: math wider than its room takes keyboard focus so it can scroll.
 #[test]
 fn wide_math_takes_focus() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(160.0, 120.0))
-        .build_ui(|ui| {
-            let _ = MathPreview::new("a + b + c + d + e + f + g + h + i + j + k").show(ui);
-        });
+    let mut harness = window(egui::vec2(160.0, 120.0), |ui| {
+        let _ = MathPreview::new("a + b + c + d + e + f + g + h + i + j + k").show(ui);
+    });
     harness.run();
     harness.press(Key::Tab).run();
     assert!(harness.get_by_role(Role::Math).is_focused());
@@ -161,24 +155,23 @@ struct FieldHost {
 }
 
 fn field(display: MathDisplay) -> Harness<'static, FieldHost> {
-    Harness::builder()
-        .with_size(egui::vec2(420.0, 400.0))
-        .build_ui_state(
-            move |ui, host: &mut FieldHost| {
-                let response = MathField::new("Equation", &mut host.source)
-                    .display(display)
-                    .submits(true)
-                    .cancels(true)
-                    .show(ui);
-                host.submitted.extend(response.submitted);
-                host.cancelled += usize::from(response.cancelled);
-                host.status = response.status;
-            },
-            FieldHost {
-                source: "x^2".to_owned(),
-                ..FieldHost::default()
-            },
-        )
+    window_of(
+        egui::vec2(420.0, 400.0),
+        FieldHost {
+            source: "x^2".to_owned(),
+            ..FieldHost::default()
+        },
+        move |ui, host| {
+            let response = MathField::new("Equation", &mut host.source)
+                .display(display)
+                .submits(true)
+                .cancels(true)
+                .show(ui);
+            host.submitted.extend(response.submitted);
+            host.cancelled += usize::from(response.cancelled);
+            host.status = response.status;
+        },
+    )
 }
 
 /// The field's source editor: several lines, or one for inline math that submits.
@@ -422,14 +415,11 @@ fn text_reads_on_a_ground_the_source_names() {
 
 /// A preview whose renderer answers `markup` inside `<math>`.
 fn typeset(markup: &'static str) -> Harness<'static, Shown> {
-    let mut harness = Harness::new_ui_state(
-        move |ui, _: &mut Shown| {
-            let renderer =
-                |_: &str, _: MathDisplay| MathTypeset::Ready(format!("<math>{markup}</math>"));
-            let _ = MathPreview::new("x").renderer(&renderer).show(ui);
-        },
-        Shown::default(),
-    );
+    let mut harness = page_of(Shown::default(), move |ui, _| {
+        let renderer =
+            |_: &str, _: MathDisplay| MathTypeset::Ready(format!("<math>{markup}</math>"));
+        let _ = MathPreview::new("x").renderer(&renderer).show(ui);
+    });
     install_theme(&mut harness);
     harness
 }
@@ -534,15 +524,12 @@ fn styled_letters_draw_from_the_math_letters() {
         } else {
             format!("{command}{{{letters}}}")
         };
-        let mut harness = Harness::new_ui_state(
-            move |ui, _: &mut Shown| {
-                // egui's own fonts, which draw until the theme is installed, lack some letters.
-                if rusty_theme::math_family(ui.ctx()).is_some() {
-                    let _ = MathPreview::new(&source).show(ui);
-                }
-            },
-            Shown::default(),
-        );
+        let mut harness = page_of(Shown::default(), move |ui, _| {
+            // egui's own fonts, which draw until the theme is installed, lack some letters.
+            if rusty_theme::math_family(ui.ctx()).is_some() {
+                let _ = MathPreview::new(&source).show(ui);
+            }
+        });
         rusty_theme::install(&harness.ctx, rusty_theme::Flavor::Reference);
         harness.run_steps(3);
         let family = rusty_theme::math_family(&harness.ctx).expect("the theme has math letters");

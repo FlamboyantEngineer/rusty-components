@@ -11,7 +11,7 @@ use rusty_components::{
 };
 
 use super::drawing::{segments, texts};
-use super::support::{Drive as _, focused_label};
+use super::support::{Drive as _, focused_label, window, window_of};
 
 struct Host {
     old: String,
@@ -32,25 +32,20 @@ fn host(old: &str, new: &str, layout: TextDiffLayout) -> Host {
 }
 
 fn harness(host: Host) -> Harness<'static, Host> {
-    Harness::builder()
-        .with_size(egui::vec2(640.0, 500.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                let mut widget = |ui: &mut egui::Ui, line: &TextDiffLine| {
-                    if line.id == "a2" {
-                        ui.label("Note on the new line");
-                    }
-                };
-                let mut diff = TextDiff::new(&host.old, &host.new)
-                    .layout(host.layout)
-                    .label("Changes");
-                if host.widgets {
-                    diff = diff.line_widget(&mut widget);
-                }
-                host.current = diff.show(ui).current;
-            },
-            host,
-        )
+    window_of(egui::vec2(640.0, 500.0), host, |ui, host: &mut Host| {
+        let mut widget = |ui: &mut egui::Ui, line: &TextDiffLine| {
+            if line.id == "a2" {
+                ui.label("Note on the new line");
+            }
+        };
+        let mut diff = TextDiff::new(&host.old, &host.new)
+            .layout(host.layout)
+            .label("Changes");
+        if host.widgets {
+            diff = diff.line_widget(&mut widget);
+        }
+        host.current = diff.show(ui).current;
+    })
 }
 
 fn numbered(lines: std::ops::Range<usize>) -> String {
@@ -204,13 +199,11 @@ fn steps_to_changes_far_below_the_view() {
 #[test]
 fn the_largest_context_shows_every_line() {
     for context in [usize::MAX, usize::MAX / 2 + 2] {
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(640.0, 500.0))
-            .build_ui(move |ui| {
-                let _ = TextDiff::new("a\nsame\nb\n", "x\nsame\ny\n")
-                    .context(context)
-                    .show(ui);
-            });
+        let mut harness = window(egui::vec2(640.0, 500.0), move |ui| {
+            let _ = TextDiff::new("a\nsame\nb\n", "x\nsame\ny\n")
+                .context(context)
+                .show(ui);
+        });
         harness.run();
         assert!(harness.shows(Role::Row, "Unchanged, old line 2, new line 2"));
     }
@@ -325,15 +318,13 @@ fn tab_reaches_the_folds_out_of_view() {
     let new = old
         .replace("line 100\n", "line one hundred\n")
         .replace("line 300\n", "line three hundred\n");
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(640.0, 500.0))
-        .build_ui(move |ui| {
-            let _ = TextDiff::new(&old, &new)
-                .context(20)
-                .max_height(300.0)
-                .show(ui);
-            ui.add(egui::Button::new("after"));
-        });
+    let mut harness = window(egui::vec2(640.0, 500.0), move |ui| {
+        let _ = TextDiff::new(&old, &new)
+            .context(20)
+            .max_height(300.0)
+            .show(ui);
+        ui.add(egui::Button::new("after"));
+    });
     harness.run();
     let step = |harness: &mut Harness<'_>, modifiers| {
         harness.press_with(modifiers, Key::Tab).run_steps(60);
@@ -392,15 +383,13 @@ fn sections<S>(harness: &Harness<'_, S>) -> Vec<(String, egui::TextFormat, usize
 // tone, each over its tone's subtle tint, as wrapping text (`inline_diff_reads_changes` reads it).
 #[test]
 fn rc_text_diff_5_1_inline_changes_in_their_tones() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(140.0, 300.0))
-        .build_ui(|ui| {
-            let segments = inline_word_diff(
-                "the quick brown fox jumps over the dog",
-                "the slow brown fox jumps over the dog",
-            );
-            let _ = InlineTextDiff::new(&segments).show(ui);
-        });
+    let mut harness = window(egui::vec2(140.0, 300.0), |ui| {
+        let segments = inline_word_diff(
+            "the quick brown fox jumps over the dog",
+            "the slow brown fox jumps over the dog",
+        );
+        let _ = InlineTextDiff::new(&segments).show(ui);
+    });
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let danger = theme.tokens.danger.color();
@@ -477,13 +466,11 @@ fn a_tall_empty_cell_draws_only_what_shows() {
             rusty_components::DocumentBlock::paragraph("Start"),
             rusty_components::DocumentBlock::paragraph("word ".repeat(length)),
         ];
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(700.0, 400.0))
-            .build_ui(move |ui| {
-                let _ = rusty_components::RedlineCompare::new("r", &before, &after)
-                    .layout(rusty_components::RedlineCompareLayout::Split)
-                    .show(ui);
-            });
+        let mut harness = window(egui::vec2(700.0, 400.0), move |ui| {
+            let _ = rusty_components::RedlineCompare::new("r", &before, &after)
+                .layout(rusty_components::RedlineCompareLayout::Split)
+                .show(ui);
+        });
         harness.run();
         segments(&harness.output().shapes).count()
     };
@@ -501,23 +488,22 @@ fn keys_in_a_dialog_over_the_diff_are_the_dialogs() {
     let old = numbered(0..40);
     // Every line differs, so none is folded away and the diff lies under the whole dialog.
     let new = old.replace("line", "row");
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(640.0, 500.0))
-        .build_ui_state(
-            move |ui, current: &mut Option<usize>| {
-                *current = TextDiff::new(&old, &new).label("Changes").show(ui).current;
-                egui::Modal::new(egui::Id::unique("dialog")).show(ui.ctx(), |ui| {
-                    ui.set_width(200.0);
-                    let fruit = ["Apple", "Nectarine", "Pear"]
-                        .map(|name| rusty_components::ListViewItem::new(name, name).into());
-                    let mut picked = std::collections::BTreeSet::new();
-                    let _ = rusty_components::ListView::new("fruit")
-                        .label("Fruit")
-                        .show(ui, &fruit, &mut picked, |_, _| {});
-                });
-            },
-            None,
-        );
+    let mut harness = window_of(
+        egui::vec2(640.0, 500.0),
+        None,
+        move |ui, current: &mut Option<usize>| {
+            *current = TextDiff::new(&old, &new).label("Changes").show(ui).current;
+            egui::Modal::new(egui::Id::unique("dialog")).show(ui.ctx(), |ui| {
+                ui.set_width(200.0);
+                let fruit = ["Apple", "Nectarine", "Pear"]
+                    .map(|name| rusty_components::ListViewItem::new(name, name).into());
+                let mut picked = std::collections::BTreeSet::new();
+                let _ = rusty_components::ListView::new("fruit")
+                    .label("Fruit")
+                    .show(ui, &fruit, &mut picked, |_, _| {});
+            });
+        },
+    );
     harness.run();
     harness.focus(Role::Row, "Apple").run();
     harness.press(Key::N);

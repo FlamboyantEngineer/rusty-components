@@ -136,6 +136,27 @@ impl<S> Drive for Harness<'_, S> {
     }
 }
 
+/// A window of `size` that shows `page`; the test says how many frames follow.
+pub(super) fn window<'a>(size: Vec2, page: impl FnMut(&mut Ui) + 'a) -> Harness<'a> {
+    Harness::builder().with_size(size).build_ui(page)
+}
+
+/// A window of `size` that shows `page` with `state`.
+pub(super) fn window_of<'a, S>(
+    size: Vec2,
+    state: S,
+    page: impl FnMut(&mut Ui, &mut S) + 'a,
+) -> Harness<'a, S> {
+    Harness::builder()
+        .with_size(size)
+        .build_ui_state(page, state)
+}
+
+/// A window of the usual size that shows `page` with `state`.
+pub(super) fn page_of<'a, S>(state: S, page: impl FnMut(&mut Ui, &mut S) + 'a) -> Harness<'a, S> {
+    Harness::new_ui_state(page, state)
+}
+
 /// `button` going down or up at `pos`, no modifier held.
 pub(super) fn button_event(pos: Pos2, button: PointerButton, pressed: bool) -> Event {
     Event::PointerButton {

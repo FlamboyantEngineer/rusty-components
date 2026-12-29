@@ -17,18 +17,17 @@ use rusty_components::{
     ChatQuote, ChatSource, ChatSources, ChatToolCall, ToolCallData, ToolCallStatus,
 };
 
-use super::support::{Drive as _, hold, key_held, key_up, opened_so_far};
+use super::support::{
+    Drive as _, hold, key_held, key_up, opened_so_far, page_of, window, window_of,
+};
 
 // RC-FOCUS-1.4: a held Enter or Space presses a button once; the next press counts again.
 #[test]
 fn a_held_key_presses_a_button_once() {
     for key in [Key::Enter, Key::Space] {
-        let mut harness = Harness::new_ui_state(
-            |ui, clicks: &mut usize| {
-                *clicks += usize::from(ui.add(Button::new("Save")).clicked());
-            },
-            0,
-        );
+        let mut harness = page_of(0, |ui, clicks: &mut usize| {
+            *clicks += usize::from(ui.add(Button::new("Save")).clicked());
+        });
         harness.focus_label("Save").run();
         hold(&mut harness, Modifiers::NONE, key, |_| ());
         assert_eq!(*harness.state(), 1, "{key:?} held");
@@ -49,16 +48,13 @@ struct Marks {
 // RC-FOCUS-1.4: a held Space turns a checkbox, a switch and a choice of a group once.
 #[test]
 fn a_held_space_turns_a_mark_once() {
-    let mut harness = Harness::new_ui_state(
-        |ui, marks: &mut Marks| {
-            ui.add(Checkbox::new(&mut marks.check, "Active"));
-            ui.add(Switch::new(&mut marks.switch, "Sounds"));
-            MultiChoiceGroup::new("Days", &mut marks.group)
-                .choice(Choice::new("mon", "Monday"))
-                .show(ui);
-        },
-        Marks::default(),
-    );
+    let mut harness = page_of(Marks::default(), |ui, marks| {
+        ui.add(Checkbox::new(&mut marks.check, "Active"));
+        ui.add(Switch::new(&mut marks.switch, "Sounds"));
+        MultiChoiceGroup::new("Days", &mut marks.group)
+            .choice(Choice::new("mon", "Monday"))
+            .show(ui);
+    });
     for label in ["Active", "Sounds", "Monday"] {
         harness.focus_label(label).run();
         // An even number of toggles would leave the mark off, an odd one on: check every frame.
@@ -85,15 +81,14 @@ fn followed(
     modifiers: Modifiers,
     show: impl Fn(&mut Ui),
 ) -> Vec<(String, bool)> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 300.0))
-        .build_ui_state(
-            |ui, opened: &mut Vec<(String, bool)>| {
-                show(ui);
-                opened.extend(opened_so_far(ui));
-            },
-            Vec::new(),
-        );
+    let mut harness = window_of(
+        vec2(600.0, 300.0),
+        Vec::new(),
+        |ui, opened: &mut Vec<(String, bool)>| {
+            show(ui);
+            opened.extend(opened_so_far(ui));
+        },
+    );
     harness.run();
     harness
         .get_by_role_and_label(role, label)
@@ -180,7 +175,8 @@ fn held<S, T>(
 #[test]
 fn a_held_enter_opens_a_list_and_picks_nothing() {
     use rusty_components::{CascaderField, CascaderOption, PickerOption, SelectField};
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        (None, false),
         |ui, (value, open): &mut (Option<String>, bool)| {
             let options = ["Apple", "Pear"].map(|name| PickerOption::new(name, name));
             *open = SelectField::single("Fruit", value)
@@ -188,7 +184,6 @@ fn a_held_enter_opens_a_list_and_picks_nothing() {
                 .show(ui)
                 .open;
         },
-        (None, false),
     );
     let seen = held(
         &mut harness,
@@ -197,7 +192,8 @@ fn a_held_enter_opens_a_list_and_picks_nothing() {
         Clone::clone,
     );
     assert_eq!(seen, vec![(None, true); 5]);
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        (None, false),
         |ui, (value, open): &mut (Option<Vec<String>>, bool)| {
             let items = ["Apple", "Pear"].map(|name| CascaderOption::new(name, name));
             *open = CascaderField::new("Fruit", value)
@@ -205,7 +201,6 @@ fn a_held_enter_opens_a_list_and_picks_nothing() {
                 .show(ui)
                 .open;
         },
-        (None, false),
     );
     let seen = held(
         &mut harness,
@@ -222,28 +217,22 @@ fn a_held_enter_opens_a_list_and_picks_nothing() {
 fn a_held_key_acts_once_in_a_collection() {
     use rusty_components::{Reaction, ReactionBar, Tag, TagGroup, Tree, TreeNode, TreeState};
     let nodes = [TreeNode::new("fruit", "Fruit").children(vec![TreeNode::new("pear", "Pear")])];
-    let mut harness = Harness::new_ui_state(
-        move |ui, state: &mut TreeState| {
-            let _ = Tree::new("tree", "Produce")
-                .selection_mode(SelectionMode::Multiple)
-                .show(ui, &nodes, state, |_, _| {});
-        },
-        TreeState::default(),
-    );
+    let mut harness = page_of(TreeState::default(), move |ui, state| {
+        let _ = Tree::new("tree", "Produce")
+            .selection_mode(SelectionMode::Multiple)
+            .show(ui, &nodes, state, |_, _| {});
+    });
     let fruit = (Role::TreeItem, "Fruit");
     let chosen = held(&mut harness, fruit, Key::Space, |state| {
         state.selected.len()
     });
     assert_eq!(chosen, [1; 5]);
 
-    let mut harness = Harness::new_ui_state(
-        |ui, selection: &mut BTreeSet<String>| {
-            let _ = TagGroup::new("Labels")
-                .selection_mode(SelectionMode::Multiple)
-                .show(ui, &[Tag::new("a", "Alpha")], selection);
-        },
-        BTreeSet::new(),
-    );
+    let mut harness = page_of(BTreeSet::new(), |ui, selection: &mut BTreeSet<String>| {
+        let _ = TagGroup::new("Labels")
+            .selection_mode(SelectionMode::Multiple)
+            .show(ui, &[Tag::new("a", "Alpha")], selection);
+    });
     let chosen = held(
         &mut harness,
         (Role::Row, "Alpha"),
@@ -252,27 +241,21 @@ fn a_held_key_acts_once_in_a_collection() {
     );
     assert_eq!(chosen, [1; 5]);
 
-    let mut harness = Harness::new_ui_state(
-        |ui, toggled: &mut usize| {
-            let reactions = [Reaction::new("👍").count(2)];
-            *toggled += usize::from(ReactionBar::new(&reactions).show(ui).toggled.is_some());
-        },
-        0,
-    );
+    let mut harness = page_of(0, |ui, toggled: &mut usize| {
+        let reactions = [Reaction::new("👍").count(2)];
+        *toggled += usize::from(ReactionBar::new(&reactions).show(ui).toggled.is_some());
+    });
     let toggled = held(&mut harness, (Role::Button, "👍 2"), Key::Enter, |count| {
         *count
     });
     assert_eq!(toggled, [1; 5]);
 
-    let mut harness = Harness::new_ui_state(
-        |ui, selection: &mut BTreeSet<String>| {
-            let entries = [ListViewItem::new("a", "Alpha").into()];
-            ListView::new("list")
-                .selection_mode(SelectionMode::Multiple)
-                .show(ui, &entries, selection, |_, _| ());
-        },
-        BTreeSet::new(),
-    );
+    let mut harness = page_of(BTreeSet::new(), |ui, selection: &mut BTreeSet<String>| {
+        let entries = [ListViewItem::new("a", "Alpha").into()];
+        ListView::new("list")
+            .selection_mode(SelectionMode::Multiple)
+            .show(ui, &entries, selection, |_, _| ());
+    });
     let chosen = held(
         &mut harness,
         (Role::Row, "Alpha"),
@@ -286,18 +269,15 @@ fn a_held_key_acts_once_in_a_collection() {
 #[test]
 fn a_held_submit_runs_a_dialogs_action_once() {
     use rusty_components::{Dialog, DialogAction, DialogActionKind};
-    let mut harness = Harness::new_ui_state(
-        |ui, ran: &mut usize| {
-            let response = Dialog::new("dialog")
-                .title("New plan")
-                .primary_action(DialogAction::new("Create"))
-                .show(ui.ctx(), &mut true, |ui, _| {
-                    ui.label("Body");
-                });
-            *ran += usize::from(response.action == Some(DialogActionKind::Primary));
-        },
-        0,
-    );
+    let mut harness = page_of(0, |ui, ran: &mut usize| {
+        let response = Dialog::new("dialog")
+            .title("New plan")
+            .primary_action(DialogAction::new("Create"))
+            .show(ui.ctx(), &mut true, |ui, _| {
+                ui.label("Body");
+            });
+        *ran += usize::from(response.action == Some(DialogActionKind::Primary));
+    });
     harness.run_steps(3);
     hold(&mut harness, Modifiers::COMMAND, Key::Enter, |_| ());
     assert_eq!(*harness.state(), 1);
@@ -361,9 +341,7 @@ fn told<S>(
 /// Holds Space on the control named `label`: its state changes with the press and then stays.
 #[cfg(any(feature = "charts", feature = "conversation"))]
 fn expect_one_change(name: &str, label: &str, show: impl Fn(&mut Ui)) {
-    let mut harness = Harness::builder()
-        .with_size(vec2(640.0, 480.0))
-        .build_ui(show);
+    let mut harness = window(vec2(640.0, 480.0), show);
     harness.run_steps(3);
     if let Some(control) = harness.query_all_by_label(label).next() {
         control.focus();
@@ -386,16 +364,13 @@ fn expect_one_change(name: &str, label: &str, show: impl Fn(&mut Ui)) {
 fn a_held_space_turns_a_boolean_switch_once() {
     let changes = std::rc::Rc::new(std::cell::Cell::new(0));
     let seen = std::rc::Rc::clone(&changes);
-    let mut harness = Harness::new_ui_state(
-        move |ui, value: &mut Option<bool>| {
-            let before = *value;
-            let _ = BooleanField::new("Alerts", value)
-                .variant(BooleanVariant::Switch)
-                .show(ui);
-            seen.set(seen.get() + usize::from(*value != before));
-        },
-        Some(false),
-    );
+    let mut harness = page_of(Some(false), move |ui, value: &mut Option<bool>| {
+        let before = *value;
+        let _ = BooleanField::new("Alerts", value)
+            .variant(BooleanVariant::Switch)
+            .show(ui);
+        seen.set(seen.get() + usize::from(*value != before));
+    });
     harness.focus(Role::Switch, "Alerts").run();
     hold(&mut harness, Modifiers::NONE, Key::Space, |_| ());
     assert_eq!(changes.get(), 1);
@@ -432,13 +407,10 @@ fn a_held_space_turns_the_disclosures_of_a_chat_once() {
     expect_one_change("sources", "Sources (1)", |ui| {
         ChatSources::new("sources", &[ChatSource::new("Field guide")]).show(ui);
     });
-    let mut harness = Harness::new_ui_state(
-        |ui, presses: &mut usize| {
-            let quote = ChatQuote::new("Ana", "See you at noon").pressable(true);
-            *presses += usize::from(quote.show(ui).clicked());
-        },
-        0,
-    );
+    let mut harness = page_of(0, |ui, presses: &mut usize| {
+        let quote = ChatQuote::new("Ana", "See you at noon").pressable(true);
+        *presses += usize::from(quote.show(ui).clicked());
+    });
     harness.focus_label("Quote from Ana: See you at noon").run();
     hold(&mut harness, Modifiers::NONE, Key::Space, |_| ());
     assert_eq!(*harness.state(), 1);
@@ -471,18 +443,15 @@ fn an_external_link_says_it_opens_a_new_tab() {
 // RC-FOCUS-1.4, RC-INLINE-EDIT-1.3: a held Enter opens an inline edit and saves nothing.
 #[test]
 fn a_held_enter_opens_an_inline_edit_and_keeps_it() {
-    let mut harness = Harness::new_ui_state(
-        |ui, seen: &mut Vec<&'static str>| {
-            let edit = rusty_components::InlineEdit::new("Title", "Plan").show(ui);
-            if edit.opened {
-                seen.push("opened");
-            }
-            if edit.closed {
-                seen.push("closed");
-            }
-        },
-        Vec::new(),
-    );
+    let mut harness = page_of(Vec::new(), |ui, seen: &mut Vec<&'static str>| {
+        let edit = rusty_components::InlineEdit::new("Title", "Plan").show(ui);
+        if edit.opened {
+            seen.push("opened");
+        }
+        if edit.closed {
+            seen.push("closed");
+        }
+    });
     let read = (Role::Button, "Edit Title Plan");
     let seen = held(&mut harness, read, Key::Enter, Vec::len);
     assert_eq!(seen.last(), Some(&1), "{:?}", harness.state());
@@ -496,25 +465,22 @@ fn a_held_enter_opens_an_inline_edit_and_keeps_it() {
 fn a_held_key_decides_a_tool_call_once() {
     use rusty_components::{ChatToolCall, ToolCallData, ToolCallStatus};
     let asking = || {
-        Harness::new_ui_state(
-            |ui, decisions: &mut Vec<String>| {
-                let call = ToolCallData {
-                    status: ToolCallStatus::ApprovalRequested,
-                    ..ToolCallData::new("c", "set_oven_temperature")
-                };
-                let shown = ChatToolCall::new(&call)
-                    .approvable(true)
-                    .deniable(true)
-                    .show(ui);
-                if shown.approved {
-                    decisions.push("approved".to_owned());
-                }
-                if let Some(denial) = shown.denied {
-                    decisions.push(format!("denied {:?}", denial.reason));
-                }
-            },
-            Vec::new(),
-        )
+        page_of(Vec::new(), |ui, decisions: &mut Vec<String>| {
+            let call = ToolCallData {
+                status: ToolCallStatus::ApprovalRequested,
+                ..ToolCallData::new("c", "set_oven_temperature")
+            };
+            let shown = ChatToolCall::new(&call)
+                .approvable(true)
+                .deniable(true)
+                .show(ui);
+            if shown.approved {
+                decisions.push("approved".to_owned());
+            }
+            if let Some(denial) = shown.denied {
+                decisions.push(format!("denied {:?}", denial.reason));
+            }
+        })
     };
     let mut harness = asking();
     held(&mut harness, (Role::Button, "Deny"), Key::Enter, |_| ());

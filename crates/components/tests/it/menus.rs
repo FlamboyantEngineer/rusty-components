@@ -9,7 +9,7 @@ use egui_kittest::{
 use rusty_components::{Button, DropdownMenu, MenuItem, Menubar, Select, context_menu};
 
 use super::drawing::{fills_in, segments, texts};
-use super::support::{Drive as _, focused_label, primary};
+use super::support::{Drive as _, focused_label, primary, window_of};
 
 /// Passes a menu takes to open, close or settle at most.
 pub(super) const PASSES: usize = 20;
@@ -23,9 +23,7 @@ pub(super) fn sized<S>(
     state: S,
     app: impl FnMut(&mut egui::Ui, &mut S) + 'static,
 ) -> Harness<'static, S> {
-    let mut harness = Harness::builder()
-        .with_size(size)
-        .build_ui_state(app, state);
+    let mut harness = window_of(size, state, app);
     harness.run_steps(PASSES);
     harness
 }

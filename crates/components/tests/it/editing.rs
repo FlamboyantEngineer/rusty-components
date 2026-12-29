@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use rusty_components::{Button, InlineEdit, SelectionMode, Tag, TagGroup, TagsInput};
 
-use super::support::{Drive as _, key_held, key_up};
+use super::support::{Drive as _, key_held, key_up, page_of};
 
 /// A host of one inline edit that saves at once, or later while `slow`.
 #[derive(Default)]
@@ -35,31 +35,28 @@ impl Host {
 }
 
 fn harness(host: Host) -> Harness<'static, Host> {
-    Harness::new_ui_state(
-        |ui, host: &mut Host| {
-            let edit = InlineEdit::new("Title", &host.value)
-                .placeholder("Untitled")
-                .show_actions(host.actions)
-                .pending(host.pending)
-                .error(host.error.as_deref())
-                .enabled(!host.disabled)
-                .show(ui);
-            if edit.cancelled {
-                host.cancels += 1;
+    page_of(host, |ui, host: &mut Host| {
+        let edit = InlineEdit::new("Title", &host.value)
+            .placeholder("Untitled")
+            .show_actions(host.actions)
+            .pending(host.pending)
+            .error(host.error.as_deref())
+            .enabled(!host.disabled)
+            .show(ui);
+        if edit.cancelled {
+            host.cancels += 1;
+        }
+        if let Some(saved) = edit.save {
+            host.saves.push(saved.clone());
+            host.error = None;
+            if host.slow {
+                host.pending = true;
+            } else {
+                host.value = saved;
             }
-            if let Some(saved) = edit.save {
-                host.saves.push(saved.clone());
-                host.error = None;
-                if host.slow {
-                    host.pending = true;
-                } else {
-                    host.value = saved;
-                }
-            }
-            ui.add(Button::new("Elsewhere"));
-        },
-        host,
-    )
+        }
+        ui.add(Button::new("Elsewhere"));
+    })
 }
 
 fn open(harness: &mut Harness<'_, Host>, name: &str) {
@@ -234,16 +231,7 @@ struct Group {
 }
 
 fn group_harness(mode: SelectionMode) -> Harness<'static, Group> {
-    Harness::new_ui_state(
-        |ui, group: &mut Group| {
-            let response = TagGroup::new("Labels")
-                .removable(true)
-                .selection_mode(group.mode)
-                .show(ui, &group.tags, &mut group.selection);
-            group
-                .tags
-                .retain(|tag| !response.removed.iter().any(|key| key == tag.key()));
-        },
+    page_of(
         Group {
             tags: vec![
                 Tag::new("a", "Alpha"),
@@ -253,6 +241,15 @@ fn group_harness(mode: SelectionMode) -> Harness<'static, Group> {
             ],
             selection: BTreeSet::new(),
             mode,
+        },
+        |ui, group| {
+            let response = TagGroup::new("Labels")
+                .removable(true)
+                .selection_mode(group.mode)
+                .show(ui, &group.tags, &mut group.selection);
+            group
+                .tags
+                .retain(|tag| !response.removed.iter().any(|key| key == tag.key()));
         },
     )
 }
@@ -335,23 +332,20 @@ fn tags_harness(value: &[&str]) -> Harness<'static, Tags> {
 }
 
 fn tags_harness_with(tags: Tags) -> Harness<'static, Tags> {
-    Harness::new_ui_state(
-        |ui, tags: &mut Tags| {
-            let mut field = TagsInput::new("Labels", &mut tags.value)
-                .placeholder("Add a label")
-                .allows_editing(tags.editing)
-                .add_on_blur(true);
-            if let Some(max) = tags.max {
-                field = field.max_values(max);
-            }
-            let response = field.show(ui);
-            if let Some(committed) = response.committed {
-                tags.commits.push(committed);
-            }
-            ui.add(Button::new("Elsewhere"));
-        },
-        tags,
-    )
+    page_of(tags, |ui, tags: &mut Tags| {
+        let mut field = TagsInput::new("Labels", &mut tags.value)
+            .placeholder("Add a label")
+            .allows_editing(tags.editing)
+            .add_on_blur(true);
+        if let Some(max) = tags.max {
+            field = field.max_values(max);
+        }
+        let response = field.show(ui);
+        if let Some(committed) = response.committed {
+            tags.commits.push(committed);
+        }
+        ui.add(Button::new("Elsewhere"));
+    })
 }
 
 fn input(harness: &Harness<'_, Tags>) -> String {
@@ -482,14 +476,14 @@ fn tags_input_emptying_the_only_tag_focuses_the_input() {
 
 /// A title whose host stores saves with `store`, which may change or refuse them.
 fn stored_harness(store: fn(&mut String, &str)) -> Harness<'static, (String, Vec<String>)> {
-    Harness::new_ui_state(
+    page_of(
+        ("Plan".to_owned(), Vec::new()),
         move |ui, (value, saves): &mut (String, Vec<String>)| {
             if let Some(saved) = InlineEdit::new("Title", value).show(ui).save {
                 store(value, &saved);
                 saves.push(saved);
             }
         },
-        ("Plan".to_owned(), Vec::new()),
     )
 }
 
@@ -783,14 +777,11 @@ fn a_split_keeps_the_caret_before_the_rest() {
 #[test]
 fn duplicates_are_taken_where_allowed() {
     for (allowed, expected) in [(false, vec!["red"]), (true, vec!["red", "red"])] {
-        let mut harness = Harness::new_ui_state(
-            move |ui, tags: &mut Vec<String>| {
-                let _ = TagsInput::new("Labels", tags)
-                    .allows_duplicates(allowed)
-                    .show(ui);
-            },
-            vec!["red".to_owned()],
-        );
+        let mut harness = page_of(vec!["red".to_owned()], move |ui, tags: &mut Vec<String>| {
+            let _ = TagsInput::new("Labels", tags)
+                .allows_duplicates(allowed)
+                .show(ui);
+        });
         harness.run();
         harness.focus(Role::TextInput, "Labels").run();
         harness.type_in(Role::TextInput, "Labels", "red").run();
@@ -803,7 +794,8 @@ fn duplicates_are_taken_where_allowed() {
 // nothing removes or selects one.
 #[test]
 fn a_read_only_tag_group_is_read_and_not_changed() {
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        (BTreeSet::from(["b".to_owned()]), 0),
         |ui, (selection, reports): &mut (BTreeSet<String>, usize)| {
             let tags = [Tag::new("a", "Alpha"), Tag::new("b", "Beta")];
             let response = TagGroup::new("Labels")
@@ -813,7 +805,6 @@ fn a_read_only_tag_group_is_read_and_not_changed() {
                 .show(ui, &tags, selection);
             *reports += response.removed.len() + usize::from(response.selection_changed);
         },
-        (BTreeSet::from(["b".to_owned()]), 0),
     );
     harness.run();
     assert!(!harness.shows(Role::Button, "Remove Alpha"));

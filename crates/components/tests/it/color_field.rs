@@ -9,7 +9,7 @@ use egui_kittest::{
 use rusty_components::{ColorField, ColorFormat, ValidationStatus, Validity};
 
 use super::drawing::segments;
-use super::support::{Drive as _, Seen};
+use super::support::{Drive as _, Seen, page_of, window_of};
 
 #[derive(Default)]
 struct State {
@@ -22,8 +22,12 @@ fn field(
     value: Option<&str>,
     build: impl Fn(ColorField<'_>) -> ColorField<'_> + 'static,
 ) -> Harness<'static, State> {
-    Harness::new_ui_state(
-        move |ui, state: &mut State| {
+    page_of(
+        State {
+            value: value.map(str::to_owned),
+            ..State::default()
+        },
+        move |ui, state| {
             let response = build(ColorField::new("Accent", &mut state.value)).show(ui);
             state.seen.changes += usize::from(response.changed);
             state.seen.commits += usize::from(response.committed);
@@ -32,10 +36,6 @@ fn field(
                 state.format = response.format_changed;
             }
             state.seen.validation(&response.validation);
-        },
-        State {
-            value: value.map(str::to_owned),
-            ..State::default()
         },
     )
 }
@@ -306,18 +306,17 @@ fn the_hue_reads_in_degrees() {
 fn the_picker_opens_at_its_top_in_a_short_window() {
     for space in [0.0, 100.0, 200.0, 300.0, 360.0] {
         for height in [260.0, 340.0, 420.0] {
-            let mut harness = Harness::builder()
-                .with_size(egui::vec2(600.0, height))
-                .build_ui_state(
-                    move |ui, value: &mut Option<String>| {
-                        ui.add_space(f32::min(space, height - 60.0));
-                        ColorField::new("Accent", value)
-                            .formats([ColorFormat::Hex, ColorFormat::Rgb])
-                            .swatches(["#7c4a00", "#0b57d0"])
-                            .show(ui);
-                    },
-                    Some("#336699".to_owned()),
-                );
+            let mut harness = window_of(
+                egui::vec2(600.0, height),
+                Some("#336699".to_owned()),
+                move |ui, value: &mut Option<String>| {
+                    ui.add_space(f32::min(space, height - 60.0));
+                    ColorField::new("Accent", value)
+                        .formats([ColorFormat::Hex, ColorFormat::Rgb])
+                        .swatches(["#7c4a00", "#0b57d0"])
+                        .show(ui);
+                },
+            );
             harness.click(Role::Button, "Accent");
             for _ in 0..30 {
                 harness.step();

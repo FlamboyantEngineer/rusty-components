@@ -9,7 +9,7 @@ use rusty_components::{
 };
 
 use super::drawing::{paths, texts};
-use super::support::Drive as _;
+use super::support::{Drive as _, window, window_of};
 
 /// What a host gives the chart and reads back.
 struct Host {
@@ -43,19 +43,14 @@ fn linked(
     host: Host,
     options: impl Fn(LinkedChannel, &Host) -> LinkedLineChart + 'static,
 ) -> Harness<'static, Host> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(700.0, 400.0))
-        .build_ui_state(
-            move |ui, host: &mut Host| {
-                ui.set_max_width(500.0);
-                let channel = LinkedChannel::new("a", "Alpha", host.samples.clone());
-                let response = options(channel, host).layout(host.layout).show(ui);
-                host.visible = response.view.visible_range;
-                host.changes += usize::from(response.view.range_changed);
-                host.cursors = response.cursors.iter().map(ChartCursor::value).collect();
-            },
-            host,
-        );
+    let mut harness = window_of(vec2(700.0, 400.0), host, move |ui, host: &mut Host| {
+        ui.set_max_width(500.0);
+        let channel = LinkedChannel::new("a", "Alpha", host.samples.clone());
+        let response = options(channel, host).layout(host.layout).show(ui);
+        host.visible = response.view.visible_range;
+        host.changes += usize::from(response.view.range_changed);
+        host.cursors = response.cursors.iter().map(ChartCursor::value).collect();
+    });
     harness.run_steps(3);
     harness
 }
@@ -246,30 +241,21 @@ fn a_bus_value_is_whole_or_left_out() {
     for (radix, whole) in [(Radix::Hex, "0xA5"), (Radix::Dec, "165")] {
         let mut seen = 0;
         for width in [120.0, 160.0, 200.0, 600.0] {
-            let mut harness =
-                Harness::builder()
-                    .with_size(vec2(width, 300.0))
-                    .build_ui(move |ui| {
-                        let samples = (0..4)
-                            .map(|i| (f64::from(i), BusValue::Value(0xA5)))
-                            .chain([(4.0, BusValue::Mark(0)), (5.0, BusValue::Idle)]);
-                        let _ = LinkedLineChart::new("l", "Capture")
-                            .layout(LinkedLayout::Rows)
-                            .default_cursors(Vec::new())
-                            .show_readings(false)
-                            .format_x(|_| "x".to_owned())
-                            .channel(
-                                LinkedChannel::bus(
-                                    "a",
-                                    "Alpha",
-                                    8,
-                                    [ChannelState::new("Zed")],
-                                    samples,
-                                )
-                                .radix(radix),
-                            )
-                            .show(ui);
-                    });
+            let mut harness = window(vec2(width, 300.0), move |ui| {
+                let samples = (0..4)
+                    .map(|i| (f64::from(i), BusValue::Value(0xA5)))
+                    .chain([(4.0, BusValue::Mark(0)), (5.0, BusValue::Idle)]);
+                let _ = LinkedLineChart::new("l", "Capture")
+                    .layout(LinkedLayout::Rows)
+                    .default_cursors(Vec::new())
+                    .show_readings(false)
+                    .format_x(|_| "x".to_owned())
+                    .channel(
+                        LinkedChannel::bus("a", "Alpha", 8, [ChannelState::new("Zed")], samples)
+                            .radix(radix),
+                    )
+                    .show(ui);
+            });
             harness.run_steps(3);
             let plot = plot(&harness);
             let texts: Vec<String> = painted(&harness)
@@ -414,21 +400,20 @@ fn zooming_works_over_the_marks_of_a_plot() {
 
 #[test]
 fn zooming_works_over_an_event() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(640.0, 260.0))
-        .build_ui_state(
-            |ui, visible: &mut (f64, f64)| {
-                *visible = EventChart::new("events", "Test run")
-                    .events([
-                        ChartEvent::point("start", "Start", 0.0),
-                        ChartEvent::interval("run", "Run", 4.0, 6.0),
-                        ChartEvent::point("stop", "Stop", 10.0),
-                    ])
-                    .show(ui)
-                    .visible_range;
-            },
-            (0.0, 0.0),
-        );
+    let mut harness = window_of(
+        vec2(640.0, 260.0),
+        (0.0, 0.0),
+        |ui, visible: &mut (f64, f64)| {
+            *visible = EventChart::new("events", "Test run")
+                .events([
+                    ChartEvent::point("start", "Start", 0.0),
+                    ChartEvent::interval("run", "Run", 4.0, 6.0),
+                    ChartEvent::point("stop", "Stop", 10.0),
+                ])
+                .show(ui)
+                .visible_range;
+        },
+    );
     harness.run_steps(2);
     let at = harness.rect_of(Role::Image, "Run, 4 – 6").center();
     point_at(&mut harness, at);
@@ -441,19 +426,17 @@ fn zooming_works_over_an_event() {
 // RC-CHART-17.2: a zoomed state channel names only the levels inside its plot.
 #[test]
 fn a_zoomed_state_axis_names_only_levels_in_its_plot() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(700.0, 700.0))
-        .build_ui(|ui| {
-            let _ = bare(LinkedChannel::new("b", "Before", [(0.0, 1.0), (4.0, 2.0)]))
-                .allows_y_zoom(true)
-                .channel(LinkedChannel::states(
-                    "a",
-                    "Alpha",
-                    ["Idle", "Run", "Stop", "Fault"].map(ChannelState::new),
-                    (0..4).map(|i| (i as f64, i)),
-                ))
-                .show(ui);
-        });
+    let mut harness = window(vec2(700.0, 700.0), |ui| {
+        let _ = bare(LinkedChannel::new("b", "Before", [(0.0, 1.0), (4.0, 2.0)]))
+            .allows_y_zoom(true)
+            .channel(LinkedChannel::states(
+                "a",
+                "Alpha",
+                ["Idle", "Run", "Stop", "Fault"].map(ChannelState::new),
+                (0..4).map(|i| (i as f64, i)),
+            ))
+            .show(ui);
+    });
     harness.run_steps(3);
     let plot = plot(&harness);
     point_at(
@@ -538,17 +521,16 @@ fn drags_start_where_the_button_went_down() {
 
 #[test]
 fn a_y_axis_moves_from_where_the_button_went_down() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(700.0, 400.0))
-        .build_ui_state(
-            |ui, range: &mut Option<(f64, f64)>| {
-                let response = bare(LinkedChannel::new("a", "Alpha", [(0.0, 10.0), (1.0, 20.0)]))
-                    .allows_y_pan(true)
-                    .show(ui);
-                *range = response.y_ranges.first().map(|(_, range)| *range);
-            },
-            None,
-        );
+    let mut harness = window_of(
+        vec2(700.0, 400.0),
+        None,
+        |ui, range: &mut Option<(f64, f64)>| {
+            let response = bare(LinkedChannel::new("a", "Alpha", [(0.0, 10.0), (1.0, 20.0)]))
+                .allows_y_pan(true)
+                .show(ui);
+            *range = response.y_ranges.first().map(|(_, range)| *range);
+        },
+    );
     harness.run_steps(3);
     let rect = plot(&harness);
     let at = |t: f32| pos2(rect.min.x - 10.0, rect.min.y + rect.height() * t);
@@ -583,17 +565,16 @@ fn zooming_all_the_way_out_follows_a_growing_capture() {
 #[test]
 fn an_axis_over_one_event_names_its_place() {
     for at in [0.4, 0.0] {
-        let mut harness = Harness::builder()
-            .with_size(vec2(640.0, 260.0))
-            .build_ui_state(
-                move |ui, visible: &mut (f64, f64)| {
-                    *visible = EventChart::new("events", "Test run")
-                        .event(ChartEvent::point("a", "Start", at))
-                        .show(ui)
-                        .visible_range;
-                },
-                (0.0, 0.0),
-            );
+        let mut harness = window_of(
+            vec2(640.0, 260.0),
+            (0.0, 0.0),
+            move |ui, visible: &mut (f64, f64)| {
+                *visible = EventChart::new("events", "Test run")
+                    .event(ChartEvent::point("a", "Start", at))
+                    .show(ui)
+                    .visible_range;
+            },
+        );
         harness.run_steps(2);
         let by = if at == 0.0 { 1.0 } else { at * 0.05 };
         assert!(
@@ -652,24 +633,22 @@ fn trace_colors(harness: &Harness<'_>) -> Vec<egui::Color32> {
 // a channel's toggle draws it above the others.
 #[test]
 fn rc_chart_15_5_the_overlay_draws_every_channel_in_one_plot() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(700.0, 500.0))
-        .build_ui(|ui| {
-            let _ = LinkedLineChart::new("o", "Capture")
-                .layout(LinkedLayout::Overlay)
-                .default_cursors(Vec::new())
-                .show_readings(false)
-                .channel(LinkedChannel::new("v", "Voltage", wave(20)).unit("V"))
-                .channel(
-                    LinkedChannel::new(
-                        "i",
-                        "Current",
-                        (0..=20).map(|i| (f64::from(i), f64::from(i % 3))),
-                    )
-                    .unit("A"),
+    let mut harness = window(vec2(700.0, 500.0), |ui| {
+        let _ = LinkedLineChart::new("o", "Capture")
+            .layout(LinkedLayout::Overlay)
+            .default_cursors(Vec::new())
+            .show_readings(false)
+            .channel(LinkedChannel::new("v", "Voltage", wave(20)).unit("V"))
+            .channel(
+                LinkedChannel::new(
+                    "i",
+                    "Current",
+                    (0..=20).map(|i| (f64::from(i), f64::from(i % 3))),
                 )
-                .show(ui);
-        });
+                .unit("A"),
+            )
+            .show(ui);
+    });
     harness.run_steps(3);
     let panes: Vec<Rect> = harness
         .get_all_by_role(Role::Pane)
@@ -722,23 +701,21 @@ fn rc_chart_15_5_the_overlay_draws_every_channel_in_one_plot() {
 #[test]
 fn rc_chart_17_1_states_hold_until_the_next_sample() {
     let read = |states: Vec<ChannelState>, at: [f64; 2]| {
-        let harness = Harness::builder()
-            .with_size(vec2(640.0, 400.0))
-            .build_ui(move |ui| {
-                let _ = LinkedLineChart::new("s", "Capture")
-                    .layout(LinkedLayout::Rows)
-                    .default_cursors(vec![
-                        ChartCursor::new("A", at[0]),
-                        ChartCursor::new("B", at[1]),
-                    ])
-                    .channel(LinkedChannel::states(
-                        "m",
-                        "Mode",
-                        states.clone(),
-                        [(0.0, 0), (2.0, 1), (4.0, 9), (6.0, 2), (8.0, 2)],
-                    ))
-                    .show(ui);
-            });
+        let harness = window(vec2(640.0, 400.0), move |ui| {
+            let _ = LinkedLineChart::new("s", "Capture")
+                .layout(LinkedLayout::Rows)
+                .default_cursors(vec![
+                    ChartCursor::new("A", at[0]),
+                    ChartCursor::new("B", at[1]),
+                ])
+                .channel(LinkedChannel::states(
+                    "m",
+                    "Mode",
+                    states.clone(),
+                    [(0.0, 0), (2.0, 1), (4.0, 9), (6.0, 2), (8.0, 2)],
+                ))
+                .show(ui);
+        });
         let mut harness = harness;
         harness.run_steps(3);
         let value = |name: &str| harness.value_of(Role::Slider, name).unwrap_or_default();
@@ -797,18 +774,17 @@ fn a_zoom_during_a_drag_is_kept() {
     let after = harness.state().visible;
     assert!(close(after, zoomed, 0.5), "{after:?} after {zoomed:?}");
 
-    let mut harness = Harness::builder()
-        .with_size(vec2(700.0, 400.0))
-        .build_ui_state(
-            |ui, range: &mut Option<(f64, f64)>| {
-                let response = bare(LinkedChannel::new("a", "Alpha", [(0.0, 10.0), (1.0, 20.0)]))
-                    .allows_y_pan(true)
-                    .allows_y_zoom(true)
-                    .show(ui);
-                *range = response.y_ranges.first().map(|(_, range)| *range);
-            },
-            None,
-        );
+    let mut harness = window_of(
+        vec2(700.0, 400.0),
+        None,
+        |ui, range: &mut Option<(f64, f64)>| {
+            let response = bare(LinkedChannel::new("a", "Alpha", [(0.0, 10.0), (1.0, 20.0)]))
+                .allows_y_pan(true)
+                .allows_y_zoom(true)
+                .show(ui);
+            *range = response.y_ranges.first().map(|(_, range)| *range);
+        },
+    );
     harness.run_steps(3);
     let rect = plot(&harness);
     let at = |t: f32| pos2(rect.min.x - 10.0, rect.min.y + rect.height() * t);

@@ -9,7 +9,7 @@ use egui_kittest::{
 
 use rusty_components::{Button, CommentComposer, MentionCandidate, MentionSearch, Submission};
 
-use super::support::{Drive as _, assert_no_focus_frame, key_held, key_up, names_of};
+use super::support::{Drive as _, assert_no_focus_frame, key_held, key_up, names_of, page_of};
 
 /// A host of one composer that saves at once, or later while `slow`.
 #[derive(Default)]
@@ -41,39 +41,36 @@ fn people(query: &str) -> MentionSearch {
 }
 
 fn harness(host: Host) -> Harness<'static, Host> {
-    Harness::new_ui_state(
-        |ui, host: &mut Host| {
-            let mut queries = Vec::new();
-            let mut search = |query: &str| {
-                queries.push(query.to_owned());
-                people(query)
-            };
-            let mut composer = CommentComposer::new("reply")
-                .label("Reply")
-                .submission(host.submission)
-                .enabled(!host.disabled)
-                .cancellable(host.cancellable)
-                .actions_on_focus(host.on_focus)
-                .width(360.0);
-            if host.mentions {
-                composer = composer.mentions(&mut search);
+    page_of(host, |ui, host: &mut Host| {
+        let mut queries = Vec::new();
+        let mut search = |query: &str| {
+            queries.push(query.to_owned());
+            people(query)
+        };
+        let mut composer = CommentComposer::new("reply")
+            .label("Reply")
+            .submission(host.submission)
+            .enabled(!host.disabled)
+            .cancellable(host.cancellable)
+            .actions_on_focus(host.on_focus)
+            .width(360.0);
+        if host.mentions {
+            composer = composer.mentions(&mut search);
+        }
+        let response = composer.show(ui);
+        host.draft.clone_from(&response.draft);
+        host.queries.extend(queries);
+        if response.cancelled {
+            host.cancels += 1;
+        }
+        if let Some(text) = response.submitted {
+            host.submitted.push(text);
+            if host.slow {
+                host.submission = Submission::Pending;
             }
-            let response = composer.show(ui);
-            host.draft.clone_from(&response.draft);
-            host.queries.extend(queries);
-            if response.cancelled {
-                host.cancels += 1;
-            }
-            if let Some(text) = response.submitted {
-                host.submitted.push(text);
-                if host.slow {
-                    host.submission = Submission::Pending;
-                }
-            }
-            ui.add(Button::new("Elsewhere"));
-        },
-        host,
-    )
+        }
+        ui.add(Button::new("Elsewhere"));
+    })
 }
 
 fn type_reply(harness: &mut Harness<'_, Host>, text: &str) {
@@ -261,17 +258,14 @@ fn arrows_wrap_and_escape_closes_the_list() {
 
 /// A composer over `draft`, which holds mention tokens, focused with the caret at its start.
 fn drafted(draft: &str) -> Harness<'static, String> {
-    let mut harness = Harness::new_ui_state(
-        |ui, draft: &mut String| {
-            let mut search = people;
-            let _ = CommentComposer::new("reply")
-                .label("Reply")
-                .value(draft)
-                .mentions(&mut search)
-                .show(ui);
-        },
-        draft.to_owned(),
-    );
+    let mut harness = page_of(draft.to_owned(), |ui, draft: &mut String| {
+        let mut search = people;
+        let _ = CommentComposer::new("reply")
+            .label("Reply")
+            .value(draft)
+            .mentions(&mut search)
+            .show(ui);
+    });
     harness.run();
     harness.focus(Role::MultilineTextInput, "Reply").run();
     harness.press_with(Modifiers::COMMAND, Key::Home).run();
@@ -301,19 +295,16 @@ fn a_paste_over_a_draft_with_a_mention_replaces_it() {
 
 /// A composer whose mention search always gives `answer`.
 fn answering(answer: MentionSearch) -> Harness<'static, (String, u32)> {
-    Harness::new_ui_state(
-        move |ui, state: &mut (String, u32)| {
-            let mut search = |_: &str| answer.clone();
-            let shown = CommentComposer::new("reply")
-                .label("Reply")
-                .width(360.0)
-                .mentions(&mut search)
-                .show(ui);
-            state.0 = shown.draft;
-            state.1 += u32::from(shown.cancelled);
-        },
-        (String::new(), 0),
-    )
+    page_of((String::new(), 0), move |ui, state: &mut (String, u32)| {
+        let mut search = |_: &str| answer.clone();
+        let shown = CommentComposer::new("reply")
+            .label("Reply")
+            .width(360.0)
+            .mentions(&mut search)
+            .show(ui);
+        state.0 = shown.draft;
+        state.1 += u32::from(shown.cancelled);
+    })
 }
 
 // RC-COMMENT-COMPOSER-2.2: Escape closes a list that shows only a message (loading, failed, no
@@ -378,17 +369,14 @@ fn a_composition_ends_when_focus_leaves() {
 // RC-COMMENT-COMPOSER-1.7: `auto_focus` focuses the text box each time the composer comes back.
 #[test]
 fn auto_focus_works_each_time_it_shows() {
-    let mut harness = Harness::new_ui_state(
-        |ui, shown: &mut bool| {
-            if *shown {
-                CommentComposer::new("reply")
-                    .label("Reply")
-                    .auto_focus(true)
-                    .show(ui);
-            }
-        },
-        true,
-    );
+    let mut harness = page_of(true, |ui, shown: &mut bool| {
+        if *shown {
+            CommentComposer::new("reply")
+                .label("Reply")
+                .auto_focus(true)
+                .show(ui);
+        }
+    });
     for _ in 0..2 {
         *harness.state_mut() = true;
         harness.run();
@@ -499,18 +487,15 @@ fn tab_leaves_a_list_without_options() {
 #[test]
 fn an_emptied_draft_leaves_nothing_behind() {
     for (default, kept) in [("", None), ("Hello", Some(String::new()))] {
-        let mut harness = Harness::new_ui_state(
-            move |ui, id: &mut egui::Id| {
-                *id = ui
-                    .make_persistent_id(egui::IdSalt::new("reply"))
-                    .with("draft");
-                CommentComposer::new("reply")
-                    .label("Reply")
-                    .default_value(default)
-                    .show(ui);
-            },
-            egui::Id::NULL,
-        );
+        let mut harness = page_of(egui::Id::NULL, move |ui, id: &mut egui::Id| {
+            *id = ui
+                .make_persistent_id(egui::IdSalt::new("reply"))
+                .with("draft");
+            CommentComposer::new("reply")
+                .label("Reply")
+                .default_value(default)
+                .show(ui);
+        });
         harness.run();
         harness.focus(Role::MultilineTextInput, "Reply").run();
         harness.event(egui::Event::Text("x".to_owned()));
@@ -560,18 +545,15 @@ fn rc_comment_composer_2_4_kinds_of_mentions() {
 // picks nothing.
 #[test]
 fn shift_tab_goes_back_from_an_open_list() {
-    let mut harness = Harness::new_ui_state(
-        |ui, draft: &mut String| {
-            ui.add(Button::new("Before"));
-            let mut search = people;
-            let response = CommentComposer::new("reply")
-                .label("Reply")
-                .mentions(&mut search)
-                .show(ui);
-            draft.clone_from(&response.draft);
-        },
-        String::new(),
-    );
+    let mut harness = page_of(String::new(), |ui, draft| {
+        ui.add(Button::new("Before"));
+        let mut search = people;
+        let response = CommentComposer::new("reply")
+            .label("Reply")
+            .mentions(&mut search)
+            .show(ui);
+        draft.clone_from(&response.draft);
+    });
     harness.run();
     harness
         .focus(Role::MultilineTextInput, "Reply")

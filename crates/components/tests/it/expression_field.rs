@@ -13,7 +13,7 @@ use rusty_components::{
     ValidationMode,
 };
 
-use super::support::{Drive as _, names_of, type_letters};
+use super::support::{Drive as _, names_of, page_of, type_letters};
 
 const EXACT: &str = "9007199254740993.0000000000000001";
 
@@ -40,8 +40,13 @@ fn harness_with(
     result: Option<ExpressionResult>,
     build: Build,
 ) -> Harness<'static, Sheet> {
-    Harness::new_ui_state(
-        move |ui, sheet: &mut Sheet| {
+    page_of(
+        Sheet {
+            source: source.to_owned(),
+            result,
+            ..Sheet::default()
+        },
+        move |ui, sheet| {
             let mut field = build(ExpressionField::new("Area", &mut sheet.source));
             if let Some(result) = &sheet.result {
                 field = field.result(result);
@@ -52,11 +57,6 @@ fn harness_with(
             sheet.invalid = response.validation.is_invalid();
             sheet.reverted += usize::from(response.reverted);
             ui.add(Input::new(&mut sheet.other).label("Other"));
-        },
-        Sheet {
-            source: source.to_owned(),
-            result,
-            ..Sheet::default()
         },
     )
 }
@@ -221,8 +221,12 @@ fn harness_fn_required() -> Harness<'static, Sheet> {
 // RC-EXPRESSION-FIELD-1.1: the unit and the host's actions follow the source.
 #[test]
 fn unit_and_actions_follow_the_source() {
-    let mut harness = Harness::new_ui_state(
-        |ui, sheet: &mut Sheet| {
+    let mut harness = page_of(
+        Sheet {
+            source: "width".to_owned(),
+            ..Sheet::default()
+        },
+        |ui, sheet| {
             let mut applied = false;
             let _ = ExpressionField::new("Area", &mut sheet.source)
                 .unit("m2")
@@ -232,10 +236,6 @@ fn unit_and_actions_follow_the_source() {
                 sheet.source.push_str(" * rate");
                 sheet.applied += 1;
             }
-        },
-        Sheet {
-            source: "width".to_owned(),
-            ..Sheet::default()
         },
     );
     let editor = harness.rect_of(Role::TextInput, "Area");
@@ -248,17 +248,17 @@ fn unit_and_actions_follow_the_source() {
 // RC-EXPRESSION-FIELD-2.3: two fields keep their own source and committed state.
 #[test]
 fn fields_are_independent() {
-    let mut harness = Harness::new_ui_state(
-        |ui, sheet: &mut Sheet| {
-            let first = ExpressionField::new("Area", &mut sheet.source).show(ui);
-            let second = ExpressionField::new("Depth", &mut sheet.other).show(ui);
-            sheet.dirty = first.dirty;
-            sheet.committed.extend(second.committed);
-        },
+    let mut harness = page_of(
         Sheet {
             source: "1".to_owned(),
             other: "2".to_owned(),
             ..Sheet::default()
+        },
+        |ui, sheet| {
+            let first = ExpressionField::new("Area", &mut sheet.source).show(ui);
+            let second = ExpressionField::new("Depth", &mut sheet.other).show(ui);
+            sheet.dirty = first.dirty;
+            sheet.committed.extend(second.committed);
         },
     );
     harness.focus(Role::TextInput, "Depth").run();

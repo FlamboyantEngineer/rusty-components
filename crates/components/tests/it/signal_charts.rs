@@ -11,7 +11,7 @@ use rusty_components::{
     LinkedLineChart, Tone,
 };
 
-use super::support::{Drive as _, button_event, drag};
+use super::support::{Drive as _, button_event, drag, window, window_of};
 
 struct Live {
     stream: Arc<ChannelStream>,
@@ -23,26 +23,25 @@ struct Live {
 fn live_harness(layout: LinkedLayout) -> Harness<'static, Live> {
     let stream = Arc::new(ChannelStream::new(LinkedChannel::new("v", "Voltage", [])));
     stream.extend((0..=200).map(|i| (f64::from(i) / 10.0, f64::from(i % 7))));
-    let mut harness = Harness::builder()
-        .with_size(vec2(640.0, 520.0))
-        .build_ui_state(
-            move |ui, live: &mut Live| {
-                let response = LinkedLineChart::new("live", "Live")
-                    .layout(layout)
-                    .channel(live.stream.channel())
-                    .live(10.0)
-                    .show_readings(false)
-                    .show(ui);
-                live.visible = response.view.visible_range;
-                live.y_ranges = response.y_ranges;
-            },
-            Live {
-                stream,
-                newest: 20.0,
-                visible: (0.0, 0.0),
-                y_ranges: Vec::new(),
-            },
-        );
+    let mut harness = window_of(
+        vec2(640.0, 520.0),
+        Live {
+            stream,
+            newest: 20.0,
+            visible: (0.0, 0.0),
+            y_ranges: Vec::new(),
+        },
+        move |ui, live| {
+            let response = LinkedLineChart::new("live", "Live")
+                .layout(layout)
+                .channel(live.stream.channel())
+                .live(10.0)
+                .show_readings(false)
+                .show(ui);
+            live.visible = response.view.visible_range;
+            live.y_ranges = response.y_ranges;
+        },
+    );
     harness.run();
     harness
 }
@@ -215,30 +214,29 @@ fn capture_harness(readings: bool) -> Harness<'static, Capture> {
             (2.5, BusValue::Idle),
         ],
     ));
-    let mut harness = Harness::builder()
-        .with_size(vec2(640.0, 560.0))
-        .build_ui_state(
-            move |ui, capture: &mut Capture| {
-                let mut chart = LinkedLineChart::new("capture", "Capture")
-                    .layout(LinkedLayout::Rows)
-                    .default_cursors(vec![ChartCursor::new("A", 1.5), ChartCursor::new("B", 3.0)])
-                    .show_readings(capture.readings);
-                if capture.with_voltage {
-                    chart = chart.channel(Arc::clone(&voltage));
-                }
-                let response = chart
-                    .channel(Arc::clone(&current))
-                    .channel(Arc::clone(&enable))
-                    .channel(Arc::clone(&bus))
-                    .show(ui);
-                capture.y_ranges = response.y_ranges;
-            },
-            Capture {
-                with_voltage: true,
-                readings,
-                y_ranges: Vec::new(),
-            },
-        );
+    let mut harness = window_of(
+        vec2(640.0, 560.0),
+        Capture {
+            with_voltage: true,
+            readings,
+            y_ranges: Vec::new(),
+        },
+        move |ui, capture| {
+            let mut chart = LinkedLineChart::new("capture", "Capture")
+                .layout(LinkedLayout::Rows)
+                .default_cursors(vec![ChartCursor::new("A", 1.5), ChartCursor::new("B", 3.0)])
+                .show_readings(capture.readings);
+            if capture.with_voltage {
+                chart = chart.channel(Arc::clone(&voltage));
+            }
+            let response = chart
+                .channel(Arc::clone(&current))
+                .channel(Arc::clone(&enable))
+                .channel(Arc::clone(&bus))
+                .show(ui);
+            capture.y_ranges = response.y_ranges;
+        },
+    );
     harness.run();
     harness
 }
@@ -326,21 +324,20 @@ fn removing_a_row_keeps_the_others_state() {
 
 /// A chart of one channel whose axis shows `range`, with its Set range dialog open.
 fn range_dialog(range: (f64, f64)) -> Harness<'static, Option<(f64, f64)>> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(640.0, 560.0))
-        .build_ui_state(
-            move |ui, set: &mut Option<(f64, f64)>| {
-                let response = LinkedLineChart::new("capture", "Capture")
-                    .show_readings(false)
-                    .channel(
-                        LinkedChannel::new("v", "Voltage", [(0.0, range.0), (4.0, range.1)])
-                            .y_range(range.0, range.1),
-                    )
-                    .show(ui);
-                *set = response.y_ranges.first().map(|(_, range)| *range);
-            },
-            None,
-        );
+    let mut harness = window_of(
+        vec2(640.0, 560.0),
+        None,
+        move |ui, set: &mut Option<(f64, f64)>| {
+            let response = LinkedLineChart::new("capture", "Capture")
+                .show_readings(false)
+                .channel(
+                    LinkedChannel::new("v", "Voltage", [(0.0, range.0), (4.0, range.1)])
+                        .y_range(range.0, range.1),
+                )
+                .show(ui);
+            *set = response.y_ranges.first().map(|(_, range)| *range);
+        },
+    );
     harness.run();
     open_axis_menu(&mut harness, "Voltage");
     harness.click_label("Set range…");
@@ -379,16 +376,14 @@ fn set_range_tells_narrow_bounds_apart() {
 // RC-CHART-15.2: a reading keeps up to twelve digits, and a power of ten where it is tiny.
 #[test]
 fn readings_keep_twelve_digits() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(640.0, 520.0))
-        .build_ui(|ui| {
-            let samples = [(0.0, 1.0001), (1.0, 1.0002), (2.0, 2.5e-7)];
-            let cursors = ["A", "B", "C"].iter().zip([0.0, 1.0, 2.0]);
-            let _ = LinkedLineChart::new("signal", "Signal")
-                .default_cursors(cursors.map(|(id, x)| ChartCursor::new(*id, x)).collect())
-                .channel(LinkedChannel::new("v", "Voltage", samples))
-                .show(ui);
-        });
+    let mut harness = window(vec2(640.0, 520.0), |ui| {
+        let samples = [(0.0, 1.0001), (1.0, 1.0002), (2.0, 2.5e-7)];
+        let cursors = ["A", "B", "C"].iter().zip([0.0, 1.0, 2.0]);
+        let _ = LinkedLineChart::new("signal", "Signal")
+            .default_cursors(cursors.map(|(id, x)| ChartCursor::new(*id, x)).collect())
+            .channel(LinkedChannel::new("v", "Voltage", samples))
+            .show(ui);
+    });
     harness.run();
     for (cursor, reading) in [
         ("Cursor A", "Voltage 1.0001"),

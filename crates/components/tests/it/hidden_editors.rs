@@ -5,7 +5,7 @@ use egui::{Event, Key, Modifiers, Role, Ui};
 use egui_kittest::Harness;
 use rusty_components::{CodeEditor, CodeField, EmojiPicker, RichTextDocument, RichTextEditor};
 
-use super::support::Drive as _;
+use super::support::{Drive as _, page_of};
 
 #[derive(Clone, Copy, Debug)]
 enum Editor {
@@ -62,14 +62,14 @@ impl Page {
 }
 
 fn harness(editor: Editor) -> Harness<'static, Page> {
-    Harness::new_ui_state(
-        |ui, page: &mut Page| page.show(ui),
+    page_of(
         Page {
             editor,
             text: "[1]".to_owned(),
             doc: RichTextDocument::empty(),
             record: Some(0),
         },
+        |ui, page| page.show(ui),
     )
 }
 

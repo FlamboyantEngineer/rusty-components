@@ -1,7 +1,7 @@
 //! One link policy for every widget that opens links (RC-LINK-2): the links the host follows
 //! itself are reported and never opened, the others open as before.
 
-use super::support::opened_so_far;
+use super::support::{opened_so_far, window_of};
 use egui::accesskit::Role;
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
@@ -33,17 +33,16 @@ impl Seen {
 type Draw = fn(&mut egui::Ui) -> Option<String>;
 
 fn page(draw: Draw) -> Harness<'static, Seen> {
-    Harness::builder()
-        .with_size(egui::vec2(720.0, 640.0))
-        .build_ui_state(
-            move |ui, seen: &mut Seen| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                set_host_links(ui.ctx(), |url| url.starts_with("https://app.example/"));
-                let clicked = draw(ui);
-                seen.record(ui, clicked);
-            },
-            Seen::default(),
-        )
+    window_of(
+        egui::vec2(720.0, 640.0),
+        Seen::default(),
+        move |ui, seen| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            set_host_links(ui.ctx(), |url| url.starts_with("https://app.example/"));
+            let clicked = draw(ui);
+            seen.record(ui, clicked);
+        },
+    )
 }
 
 /// Follows the link named `label` and answers what the page saw.
@@ -171,16 +170,11 @@ fn message_reference_reports_host_links_and_opens_others() {
 // RC-LINK-2.2: without a policy every link opens.
 #[test]
 fn without_a_policy_every_link_opens() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(720.0, 200.0))
-        .build_ui_state(
-            |ui, seen: &mut Seen| {
-                rusty_components::clear_host_links(ui.ctx());
-                let clicked = Markdown::new("doc", SOURCE).show(ui).clicked_link;
-                seen.record(ui, clicked);
-            },
-            Seen::default(),
-        );
+    let mut harness = window_of(egui::vec2(720.0, 200.0), Seen::default(), |ui, seen| {
+        rusty_components::clear_host_links(ui.ctx());
+        let clicked = Markdown::new("doc", SOURCE).show(ui).clicked_link;
+        seen.record(ui, clicked);
+    });
     let plan = follow(&mut harness, "the plan");
     assert_eq!(plan.followed, Vec::<String>::new());
     assert_eq!(plan.opened, [PLAN]);

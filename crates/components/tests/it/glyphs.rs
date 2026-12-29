@@ -10,7 +10,7 @@ use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{Button, Glyph, Tree, TreeNode, TreeState};
 
 use super::drawing::{meshes, paths};
-use super::support::Drive as _;
+use super::support::{Drive as _, page_of};
 
 const SYMBOL: Glyph = Glyph::outline("peak", "M3 19 L12 4 L21 19");
 const URI: &str = "bytes://stripe.test";
@@ -48,7 +48,8 @@ fn custom_button_and_tree_glyphs_are_decorative() {
     assert_eq!(STRIPE.name(), URI);
     assert_eq!(STRIPE.path(), "");
     assert!(!Glyph::ALL.contains(&STRIPE));
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        (TreeState::default(), false),
         |ui, (tree, clicked): &mut (TreeState, bool)| {
             if !ui.ctx().is_loader_installed(Stripe.id()) {
                 ui.ctx().add_texture_loader(Arc::new(Stripe));
@@ -57,7 +58,6 @@ fn custom_button_and_tree_glyphs_are_decorative() {
             let nodes = [TreeNode::new("marker", "Trail marker").icon(STRIPE)];
             let _ = Tree::new("trails", "Trails").show(ui, &nodes, tree, |_, _| {});
         },
-        (TreeState::default(), false),
     );
     harness.run();
     harness.get_by_role_and_label(Role::TreeItem, "Trail marker");
@@ -152,14 +152,9 @@ fn rc_glyph_1_3_strokes_and_the_checkbox_mark() {
     );
 
     for (indeterminate, units) in [(false, 15.0), (true, 14.0)] {
-        let mut harness = Harness::new_ui_state(
-            move |ui, on: &mut bool| {
-                ui.add(
-                    rusty_components::Checkbox::new(on, "Remember me").indeterminate(indeterminate),
-                );
-            },
-            true,
-        );
+        let mut harness = page_of(true, move |ui, on: &mut bool| {
+            ui.add(rusty_components::Checkbox::new(on, "Remember me").indeterminate(indeterminate));
+        });
         harness.run();
         let on_fill = rusty_theme::Theme::of_ctx(&harness.ctx).on_fill();
         let width = view_box_width(&harness.output().shapes, on_fill, units);

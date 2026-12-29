@@ -8,7 +8,7 @@ use egui_kittest::Harness;
 use rusty_components::{ChartCursor, LinkedChannel, LinkedLineChart};
 use rusty_components::{DragTrigger, ListView, ListViewItem, Tabs};
 
-use super::support::{Drive as _, primary};
+use super::support::{Drive as _, primary, window, window_of};
 
 /// A finger's events, as eframe sends them: the touch and the pointer it stands for in one pass.
 fn finger<S>(harness: &mut Harness<'_, S>, phase: TouchPhase, pos: Pos2) {
@@ -73,31 +73,30 @@ fn middle<S>(harness: &Harness<'_, S>, role: Role, label: &str) -> Pos2 {
 #[test]
 fn a_swipe_over_a_board_scrolls_it_and_a_long_press_carries_a_card() {
     use rusty_components::{Board, BoardColumn};
-    let mut harness = Harness::builder()
-        .with_size(vec2(400.0, 400.0))
-        .build_ui_state(
-            |ui, moves: &mut Vec<String>| {
-                let columns = ["one", "two", "three", "four"].map(|id| BoardColumn::new(id, id));
-                let cards = [("apples", "one"), ("pears", "one"), ("plums", "two")];
-                let out = Board::new(
-                    "Chores",
-                    &columns,
-                    &cards,
-                    |card| card.0.to_owned(),
-                    |card| card.1.to_owned(),
-                )
-                .text(|card: &(&str, &str)| card.0.to_owned())
-                .reorder(true)
-                .show(ui, |ui, card, _| {
-                    ui.label(card.0);
-                });
-                moves.extend(
-                    out.moved
-                        .map(|moved| format!("{} {}", moved.key, moved.column)),
-                );
-            },
-            Vec::new(),
-        );
+    let mut harness = window_of(
+        vec2(400.0, 400.0),
+        Vec::new(),
+        |ui, moves: &mut Vec<String>| {
+            let columns = ["one", "two", "three", "four"].map(|id| BoardColumn::new(id, id));
+            let cards = [("apples", "one"), ("pears", "one"), ("plums", "two")];
+            let out = Board::new(
+                "Chores",
+                &columns,
+                &cards,
+                |card| card.0.to_owned(),
+                |card| card.1.to_owned(),
+            )
+            .text(|card: &(&str, &str)| card.0.to_owned())
+            .reorder(true)
+            .show(ui, |ui, card, _| {
+                ui.label(card.0);
+            });
+            moves.extend(
+                out.moved
+                    .map(|moved| format!("{} {}", moved.key, moved.column)),
+            );
+        },
+    );
     harness.run();
     tap(&mut harness, pos2(390.0, 390.0));
     let from = middle(&harness, Role::Row, "apples");
@@ -119,22 +118,17 @@ const FRUIT: [&str; 12] = [
 // RC-DRAG-HANDLE-1.4
 #[test]
 fn a_swipe_over_a_list_whose_rows_drag_scrolls_it() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(300.0, 400.0))
-        .build_ui_state(
-            |ui, moves: &mut usize| {
-                let items: Vec<_> = FRUIT
-                    .iter()
-                    .map(|name| ListViewItem::new(*name, *name).into())
-                    .collect();
-                let out = ListView::new("fruit")
-                    .max_height(200.0)
-                    .reorder(Some(DragTrigger::Row))
-                    .show(ui, &items, &mut BTreeSet::new(), |_, _| ());
-                *moves += usize::from(out.moved.is_some());
-            },
-            0,
-        );
+    let mut harness = window_of(vec2(300.0, 400.0), 0, |ui, moves: &mut usize| {
+        let items: Vec<_> = FRUIT
+            .iter()
+            .map(|name| ListViewItem::new(*name, *name).into())
+            .collect();
+        let out = ListView::new("fruit")
+            .max_height(200.0)
+            .reorder(Some(DragTrigger::Row))
+            .show(ui, &items, &mut BTreeSet::new(), |_, _| ());
+        *moves += usize::from(out.moved.is_some());
+    });
     harness.run();
     tap(&mut harness, pos2(290.0, 390.0));
     let from = middle(&harness, Role::Row, "Figs");
@@ -147,16 +141,11 @@ fn a_swipe_over_a_list_whose_rows_drag_scrolls_it() {
 // RC-DRAG-HANDLE-1.4
 #[test]
 fn a_swipe_over_tabs_that_reorder_scrolls_the_strip() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(300.0, 200.0))
-        .build_ui_state(
-            |ui, moves: &mut usize| {
-                let tabs = FRUIT.map(|name| (name, name)).to_vec();
-                let out = Tabs::new(&mut "Apples", tabs).reorder(true).show(ui);
-                *moves += usize::from(out.moved.is_some());
-            },
-            0,
-        );
+    let mut harness = window_of(vec2(300.0, 200.0), 0, |ui, moves: &mut usize| {
+        let tabs = FRUIT.map(|name| (name, name)).to_vec();
+        let out = Tabs::new(&mut "Apples", tabs).reorder(true).show(ui);
+        *moves += usize::from(out.moved.is_some());
+    });
     harness.run();
     tap(&mut harness, pos2(290.0, 190.0));
     let from = middle(&harness, Role::Tab, "Plums");
@@ -177,23 +166,18 @@ fn a_swipe_over_a_linked_charts_axis_or_cursor_scrolls_the_page() {
         cursors: Vec<f64>,
     }
     let page = || {
-        let mut harness = Harness::builder()
-            .with_size(vec2(500.0, 300.0))
-            .build_ui_state(
-                |ui, page: &mut Page| {
-                    let scrolled = egui::ScrollArea::vertical().show(ui, |ui| {
-                        let samples = (0..=100).map(|x| (f64::from(x), f64::from(x % 5)));
-                        let chart = LinkedLineChart::new("l", "Capture")
-                            .show_readings(false)
-                            .channel(LinkedChannel::new("a", "Alpha", samples))
-                            .show(ui);
-                        page.cursors = chart.cursors.iter().map(ChartCursor::value).collect();
-                        ui.add_space(1000.0);
-                    });
-                    page.offset = scrolled.state.clamped_offset().y;
-                },
-                Page::default(),
-            );
+        let mut harness = window_of(vec2(500.0, 300.0), Page::default(), |ui, page| {
+            let scrolled = egui::ScrollArea::vertical().show(ui, |ui| {
+                let samples = (0..=100).map(|x| (f64::from(x), f64::from(x % 5)));
+                let chart = LinkedLineChart::new("l", "Capture")
+                    .show_readings(false)
+                    .channel(LinkedChannel::new("a", "Alpha", samples))
+                    .show(ui);
+                page.cursors = chart.cursors.iter().map(ChartCursor::value).collect();
+                ui.add_space(1000.0);
+            });
+            page.offset = scrolled.state.clamped_offset().y;
+        });
         harness.run_steps(3);
         harness
     };
@@ -236,13 +220,11 @@ fn swiped<S>(harness: &mut Harness<'_, S>, role: Role, text: &str) -> f32 {
 #[test]
 fn a_swipe_over_markdown_scrolls_the_page() {
     let text: String = (0..60).fold(String::new(), |text, n| text + &format!("Line {n}\n\n"));
-    let mut harness = Harness::builder()
-        .with_size(vec2(300.0, 400.0))
-        .build_ui(move |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                rusty_components::Markdown::new("doc", &text).show(ui);
-            });
+    let mut harness = window(vec2(300.0, 400.0), move |ui| {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            rusty_components::Markdown::new("doc", &text).show(ui);
         });
+    });
     let moved = swiped(&mut harness, Role::Label, "Line 7");
     assert!(moved > 60.0, "the text follows the finger: {moved}");
 }
@@ -268,14 +250,12 @@ fn a_swipe_over_an_answer_scrolls_the_chat() {
         ChatParticipant::new("me", "Sam"),
         ChatParticipant::assistant("bot", "Planner"),
     ];
-    let mut harness = Harness::builder()
-        .with_size(vec2(300.0, 400.0))
-        .build_ui(move |ui| {
-            Chat::new("chat", &messages, &people, "me")
-                .preset(ChatPreset::Assistant)
-                .height(380.0)
-                .show(ui);
-        });
+    let mut harness = window(vec2(300.0, 400.0), move |ui| {
+        Chat::new("chat", &messages, &people, "me")
+            .preset(ChatPreset::Assistant)
+            .height(380.0)
+            .show(ui);
+    });
     harness.run_steps(6);
     tap(&mut harness, pos2(299.0, 399.0));
     let from = middle(&harness, Role::Label, "Answer 39");

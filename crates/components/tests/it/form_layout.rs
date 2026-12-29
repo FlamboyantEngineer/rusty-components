@@ -16,7 +16,7 @@ use rusty_components::{
 };
 
 use super::drawing::rects;
-use super::support::{Drive as _, primary};
+use super::support::{Drive as _, page_of, primary};
 
 /// Groups nest anything; rows take only text fields.
 fn types() -> FormLayoutTypes {
@@ -142,8 +142,14 @@ struct FormHost {
 #[test]
 fn the_layout_draws_the_host_fields_inside_a_form() {
     let types = types();
-    let mut harness = Harness::new_ui_state(
-        move |ui, host: &mut FormHost| {
+    let mut harness = page_of(
+        FormHost {
+            layout: sample(),
+            values: std::collections::BTreeMap::new(),
+            submitted: 0,
+            blocked: 0,
+        },
+        move |ui, host| {
             let values = &mut host.values;
             let layout = &host.layout;
             let form = Form::new("layout").show(ui, |ui, form| {
@@ -160,12 +166,6 @@ fn the_layout_draws_the_host_fields_inside_a_form() {
             });
             host.submitted += u32::from(form.submitted);
             host.blocked += u32::from(form.blocked);
-        },
-        FormHost {
-            layout: sample(),
-            values: std::collections::BTreeMap::new(),
-            submitted: 0,
-            blocked: 0,
         },
     );
     assert!(harness.shows(Role::Group, "Names"));
@@ -185,8 +185,15 @@ struct DesignerHost {
 
 fn designer(layout: Vec<FormLayoutNode>, read_only: bool) -> Harness<'static, DesignerHost> {
     let types = types();
-    Harness::new_ui_state(
-        move |ui, host: &mut DesignerHost| {
+    page_of(
+        DesignerHost {
+            layout,
+            selected: None,
+            read_only,
+            changes: Vec::new(),
+            next: 1,
+        },
+        move |ui, host| {
             let next = host.next;
             let palette = [
                 FormLayoutPaletteEntry::new("text", "Text field", "text", move || {
@@ -223,13 +230,6 @@ fn designer(layout: Vec<FormLayoutNode>, read_only: bool) -> Harness<'static, De
                 }
                 host.changes.push(change);
             }
-        },
-        DesignerHost {
-            layout,
-            selected: None,
-            read_only,
-            changes: Vec::new(),
-            next: 1,
         },
     )
 }

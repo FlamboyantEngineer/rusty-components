@@ -12,7 +12,7 @@ use rusty_components::{
     RelationAxisOperation, RelationKind, RelationMatrix, Tone, set_relation, toggle_relation,
 };
 
-use super::support::{Drive as _, right_click};
+use super::support::{Drive as _, right_click, window_of};
 
 struct Desk {
     rows: Vec<MatrixItem>,
@@ -41,39 +41,32 @@ fn desk() -> Desk {
 }
 
 fn matrix(desk: Desk) -> Harness<'static, Desk> {
-    Harness::builder()
-        .with_size(egui::vec2(700.0, 500.0))
-        .build_ui_state(
-            |ui, desk: &mut Desk| {
-                let kinds = [
-                    RelationKind::new("full", "Covers").tone(Tone::Success),
-                    RelationKind::new("part", "Partly covers").tone(Tone::Warning),
-                ];
-                let response =
-                    RelationMatrix::new("Coverage", &desk.rows, &desk.columns, &desk.relations)
-                        .kinds(&kinds)
-                        .cell_actions(true)
-                        .relation_menu(true)
-                        .axis_menu(&[
-                            RelationAxisGroup::Move,
-                            RelationAxisGroup::Insert,
-                            RelationAxisGroup::Remove,
-                        ])
-                        .show(ui);
-                if let Some(cell) = response.cell_action {
-                    desk.relations =
-                        toggle_relation(&desk.relations, &cell.row, &cell.column, Some("full"));
-                }
-                if let Some(cell) = response.relation_change {
-                    desk.relations =
-                        set_relation(&desk.relations, &cell.row, &cell.column, cell.relation);
-                }
-                if let Some(action) = response.axis_action {
-                    desk.axis.push(action);
-                }
-            },
-            desk,
-        )
+    window_of(egui::vec2(700.0, 500.0), desk, |ui, desk: &mut Desk| {
+        let kinds = [
+            RelationKind::new("full", "Covers").tone(Tone::Success),
+            RelationKind::new("part", "Partly covers").tone(Tone::Warning),
+        ];
+        let response = RelationMatrix::new("Coverage", &desk.rows, &desk.columns, &desk.relations)
+            .kinds(&kinds)
+            .cell_actions(true)
+            .relation_menu(true)
+            .axis_menu(&[
+                RelationAxisGroup::Move,
+                RelationAxisGroup::Insert,
+                RelationAxisGroup::Remove,
+            ])
+            .show(ui);
+        if let Some(cell) = response.cell_action {
+            desk.relations =
+                toggle_relation(&desk.relations, &cell.row, &cell.column, Some("full"));
+        }
+        if let Some(cell) = response.relation_change {
+            desk.relations = set_relation(&desk.relations, &cell.row, &cell.column, cell.relation);
+        }
+        if let Some(action) = response.axis_action {
+            desk.axis.push(action);
+        }
+    })
 }
 
 fn value(harness: &Harness<'_, Desk>, label: &str) -> Option<String> {

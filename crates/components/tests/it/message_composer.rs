@@ -16,7 +16,7 @@ use rusty_components::{
 use rusty_theme::Theme;
 
 use super::drawing::{rects, texts};
-use super::support::{Drive as _, assert_no_focus_frame, key_held, key_up};
+use super::support::{Drive as _, assert_no_focus_frame, key_held, key_up, page_of, window_of};
 
 #[derive(Default)]
 struct Host {
@@ -58,107 +58,101 @@ fn host() -> Host {
 }
 
 fn harness(host: Host) -> Harness<'static, Host> {
-    Harness::builder()
-        .with_size(vec2(600.0, 500.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                ui.add_space(260.0);
-                let options = [
-                    ComposerOption::new("a", "Ask first"),
-                    ComposerOption::new("b", "Auto edit"),
-                ];
-                let sections = [ComposerMenuSection::new(
-                    "s",
-                    "Add",
-                    vec![
-                        ComposerMenuItem::new("hello", "Greeting")
-                            .action(ComposerAction::InsertText("Hello".to_owned())),
-                        ComposerMenuItem::new("files", "Files").action(ComposerAction::AttachFiles),
-                        ComposerMenuItem::new("note", "Reference NOTE-9").action(
-                            ComposerAction::InsertPill(MessageToken::new(
-                                TokenKind::Reference,
-                                "note-9",
-                                "NOTE-9",
-                            )),
-                        ),
-                        ComposerMenuItem::new("plan", "Plan first").selected(false),
-                    ],
-                )];
-                let history = host.history.clone();
-                let people = [
-                    ComposerSuggestion::new("u1", "Ana Lopez"),
-                    ComposerSuggestion::new("u2", "Ben Okafor"),
-                ];
-                let commands = [
-                    ComposerSuggestion::new("c1", "summarize"),
-                    ComposerSuggestion::new("c2", "settings").runs(true),
-                ];
-                let (people, commands): (&[ComposerSuggestion], &[ComposerSuggestion]) =
-                    if host.rich {
-                        (&people, &commands)
-                    } else {
-                        (&[], &[])
-                    };
-                let mut mode = host.mode.clone();
-                let mut toggle = host.toggle;
-                let mut composer = MessageComposer::new("composer")
-                    .value(&mut host.draft)
-                    .pending(host.pending)
-                    .stoppable(host.stoppable)
-                    .allows_pending_submit(host.queues)
-                    .submit_now(host.queues)
-                    .submission(host.submission)
-                    .enabled(host.enabled)
-                    .history(&history)
-                    .mentions(people)
-                    .commands(commands)
-                    .edit_last(host.edit_last)
-                    .accepts_files(!host.refuses_files)
-                    .clipboard_files(|| std::mem::take(&mut host.clipboard))
-                    .start_controls(|ui, controls| {
-                        controls.menu(ui, &sections);
-                        controls.attach(ui);
-                        controls.emoji(ui);
-                    })
-                    .end_controls(|ui, controls| {
-                        controls.select(ui, ComposerSelect::new("Approval", &options, &mut mode));
-                        controls.toggle(
-                            ui,
-                            ComposerToggle::new("Search", &mut toggle)
-                                .glyph(rusty_components::Glyph::GlobeAlt),
-                        );
-                    });
-                if let Some(width) = host.width {
-                    composer = composer.width(width);
-                }
-                if let Some(text) = host.editing.clone() {
-                    composer = composer.edit(1, text);
-                }
-                let out = composer.show(ui);
-                host.mode = mode;
-                host.toggle = toggle;
-                host.tokens
-                    .extend(out.submitted.iter().flat_map(|m| m.tokens.clone()));
-                host.sent.extend(out.submitted.map(|m| m.text));
-                host.ran.extend(out.ran);
-                host.sent_now.extend(out.submitted_now.map(|m| m.text));
-                if let Some(message) = out.saved {
-                    host.saved.push(message.text);
-                    host.editing = None;
-                }
-                if out.cancelled {
-                    host.cancels += 1;
-                    host.editing = None;
-                }
-                host.stops += u32::from(out.stopped);
-                host.edit_lasts += u32::from(out.edit_last);
-                host.attaches += u32::from(out.attach);
-                host.pasted.extend(out.pasted_files);
-                host.menu.extend(out.menu);
-                host.compact = out.compact;
-            },
-            host,
-        )
+    window_of(vec2(600.0, 500.0), host, |ui, host: &mut Host| {
+        ui.add_space(260.0);
+        let options = [
+            ComposerOption::new("a", "Ask first"),
+            ComposerOption::new("b", "Auto edit"),
+        ];
+        let sections = [ComposerMenuSection::new(
+            "s",
+            "Add",
+            vec![
+                ComposerMenuItem::new("hello", "Greeting")
+                    .action(ComposerAction::InsertText("Hello".to_owned())),
+                ComposerMenuItem::new("files", "Files").action(ComposerAction::AttachFiles),
+                ComposerMenuItem::new("note", "Reference NOTE-9").action(
+                    ComposerAction::InsertPill(MessageToken::new(
+                        TokenKind::Reference,
+                        "note-9",
+                        "NOTE-9",
+                    )),
+                ),
+                ComposerMenuItem::new("plan", "Plan first").selected(false),
+            ],
+        )];
+        let history = host.history.clone();
+        let people = [
+            ComposerSuggestion::new("u1", "Ana Lopez"),
+            ComposerSuggestion::new("u2", "Ben Okafor"),
+        ];
+        let commands = [
+            ComposerSuggestion::new("c1", "summarize"),
+            ComposerSuggestion::new("c2", "settings").runs(true),
+        ];
+        let (people, commands): (&[ComposerSuggestion], &[ComposerSuggestion]) = if host.rich {
+            (&people, &commands)
+        } else {
+            (&[], &[])
+        };
+        let mut mode = host.mode.clone();
+        let mut toggle = host.toggle;
+        let mut composer = MessageComposer::new("composer")
+            .value(&mut host.draft)
+            .pending(host.pending)
+            .stoppable(host.stoppable)
+            .allows_pending_submit(host.queues)
+            .submit_now(host.queues)
+            .submission(host.submission)
+            .enabled(host.enabled)
+            .history(&history)
+            .mentions(people)
+            .commands(commands)
+            .edit_last(host.edit_last)
+            .accepts_files(!host.refuses_files)
+            .clipboard_files(|| std::mem::take(&mut host.clipboard))
+            .start_controls(|ui, controls| {
+                controls.menu(ui, &sections);
+                controls.attach(ui);
+                controls.emoji(ui);
+            })
+            .end_controls(|ui, controls| {
+                controls.select(ui, ComposerSelect::new("Approval", &options, &mut mode));
+                controls.toggle(
+                    ui,
+                    ComposerToggle::new("Search", &mut toggle)
+                        .glyph(rusty_components::Glyph::GlobeAlt),
+                );
+            });
+        if let Some(width) = host.width {
+            composer = composer.width(width);
+        }
+        if let Some(text) = host.editing.clone() {
+            composer = composer.edit(1, text);
+        }
+        let out = composer.show(ui);
+        host.mode = mode;
+        host.toggle = toggle;
+        host.tokens
+            .extend(out.submitted.iter().flat_map(|m| m.tokens.clone()));
+        host.sent.extend(out.submitted.map(|m| m.text));
+        host.ran.extend(out.ran);
+        host.sent_now.extend(out.submitted_now.map(|m| m.text));
+        if let Some(message) = out.saved {
+            host.saved.push(message.text);
+            host.editing = None;
+        }
+        if out.cancelled {
+            host.cancels += 1;
+            host.editing = None;
+        }
+        host.stops += u32::from(out.stopped);
+        host.edit_lasts += u32::from(out.edit_last);
+        host.attaches += u32::from(out.attach);
+        host.pasted.extend(out.pasted_files);
+        host.menu.extend(out.menu);
+        host.compact = out.compact;
+    })
 }
 
 fn type_message(harness: &mut Harness<'_, Host>, text: &str) {
@@ -704,23 +698,22 @@ fn controlled(
     mode: &str,
     enabled: bool,
 ) -> Harness<'static, (String, bool)> {
-    Harness::builder()
-        .with_size(vec2(600.0, 500.0))
-        .build_ui_state(
-            move |ui, (mode, on): &mut (String, bool)| {
-                ui.add_space(260.0);
-                let mut draft = ComposerMessage::default();
-                let _ = MessageComposer::new("controlled")
-                    .value(&mut draft)
-                    .enabled(enabled)
-                    .end_controls(|ui, controls| {
-                        controls.select(ui, ComposerSelect::new("Approval", &options, mode));
-                        controls.toggle(ui, ComposerToggle::new("Search", on));
-                    })
-                    .show(ui);
-            },
-            (mode.to_owned(), false),
-        )
+    window_of(
+        vec2(600.0, 500.0),
+        (mode.to_owned(), false),
+        move |ui, (mode, on): &mut (String, bool)| {
+            ui.add_space(260.0);
+            let mut draft = ComposerMessage::default();
+            let _ = MessageComposer::new("controlled")
+                .value(&mut draft)
+                .enabled(enabled)
+                .end_controls(|ui, controls| {
+                    controls.select(ui, ComposerSelect::new("Approval", &options, mode));
+                    controls.toggle(ui, ComposerToggle::new("Search", on));
+                })
+                .show(ui);
+        },
+    )
 }
 
 fn approval_options() -> Vec<ComposerOption> {
@@ -821,33 +814,28 @@ fn menu_sections() -> Vec<ComposerMenuSection> {
 }
 
 fn menu_harness(read: Read) -> Harness<'static, Read> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 700.0))
-        .build_ui_state(
-            |ui, read: &mut Read| {
-                ui.add_space(500.0);
-                let sections = menu_sections();
-                let mut draft = ComposerMessage::default();
-                let mut seen = (None, None);
-                let mut composer = MessageComposer::new("menu-composer")
-                    .value(&mut draft)
-                    .enabled(read.enabled)
-                    .start_controls(|ui, controls| {
-                        seen = (Some(controls.compact()), Some(controls.enabled()));
-                        controls.menu(ui, &sections);
-                        // A host's own control, too wide for a narrow row.
-                        ui.add(rusty_components::Button::new(
-                            "A host control with a long label",
-                        ));
-                    });
-                if let Some(width) = read.width {
-                    composer = composer.width(width);
-                }
-                let _ = composer.show(ui);
-                (read.compact, read.controls_enabled) = seen;
-            },
-            read,
-        );
+    let mut harness = window_of(vec2(600.0, 700.0), read, |ui, read: &mut Read| {
+        ui.add_space(500.0);
+        let sections = menu_sections();
+        let mut draft = ComposerMessage::default();
+        let mut seen = (None, None);
+        let mut composer = MessageComposer::new("menu-composer")
+            .value(&mut draft)
+            .enabled(read.enabled)
+            .start_controls(|ui, controls| {
+                seen = (Some(controls.compact()), Some(controls.enabled()));
+                controls.menu(ui, &sections);
+                // A host's own control, too wide for a narrow row.
+                ui.add(rusty_components::Button::new(
+                    "A host control with a long label",
+                ));
+            });
+        if let Some(width) = read.width {
+            composer = composer.width(width);
+        }
+        let _ = composer.show(ui);
+        (read.compact, read.controls_enabled) = seen;
+    });
     harness.run_steps(4);
     harness
 }
@@ -1039,21 +1027,20 @@ type Compose = for<'a> fn(MessageComposer<'a>) -> MessageComposer<'a>;
 
 /// A composer near the bottom of the window, set up by `setup`.
 fn composed(setup: Compose) -> Harness<'static, Composed> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 600.0))
-        .build_ui_state(
-            move |ui, composed: &mut Composed| {
-                ui.add_space(400.0);
-                let _ = setup(MessageComposer::new("composed").value(&mut composed.draft)).show(ui);
-                // The host's own buttons say when they are pressed by their painted label.
-                let pressed: Vec<String> = ui.data(|data| {
-                    data.get_temp::<Vec<String>>(egui::Id::unique("composed-pressed"))
-                        .unwrap_or_default()
-                });
-                composed.pressed = pressed;
-            },
-            Composed::default(),
-        );
+    let mut harness = window_of(
+        vec2(600.0, 600.0),
+        Composed::default(),
+        move |ui, composed| {
+            ui.add_space(400.0);
+            let _ = setup(MessageComposer::new("composed").value(&mut composed.draft)).show(ui);
+            // The host's own buttons say when they are pressed by their painted label.
+            let pressed: Vec<String> = ui.data(|data| {
+                data.get_temp::<Vec<String>>(egui::Id::unique("composed-pressed"))
+                    .unwrap_or_default()
+            });
+            composed.pressed = pressed;
+        },
+    );
     harness.run_steps(3);
     harness
 }
@@ -1252,31 +1239,30 @@ struct Caption {
 }
 
 fn caption_harness() -> Harness<'static, Caption> {
-    Harness::builder()
-        .with_size(vec2(380.0, 300.0))
-        .build_ui_state(
-            |ui, state: &mut Caption| {
-                let label = if state.long {
-                    "Detailed reasoning with every source checked twice"
-                } else {
-                    "Quick"
-                };
-                let options = [ComposerOption::new("m", label).glyph(Glyph::Sparkles)];
-                let value = &mut state.value;
-                let out = MessageComposer::new("composer")
-                    .label("Message")
-                    .end_controls(|ui, controls| {
-                        let _ = controls.select(ui, ComposerSelect::new("Model", &options, value));
-                    })
-                    .show(ui);
-                state.passes.push(out.compact);
-            },
-            Caption {
-                long: true,
-                value: "m".to_owned(),
-                passes: Vec::new(),
-            },
-        )
+    window_of(
+        vec2(380.0, 300.0),
+        Caption {
+            long: true,
+            value: "m".to_owned(),
+            passes: Vec::new(),
+        },
+        |ui, state| {
+            let label = if state.long {
+                "Detailed reasoning with every source checked twice"
+            } else {
+                "Quick"
+            };
+            let options = [ComposerOption::new("m", label).glyph(Glyph::Sparkles)];
+            let value = &mut state.value;
+            let out = MessageComposer::new("composer")
+                .label("Message")
+                .end_controls(|ui, controls| {
+                    let _ = controls.select(ui, ComposerSelect::new("Model", &options, value));
+                })
+                .show(ui);
+            state.passes.push(out.compact);
+        },
+    )
 }
 
 /// Runs a few passes, then answers whether the row stayed in one mode over the last six.
@@ -1380,17 +1366,14 @@ fn a_message_is_typed_in_the_size_it_is_read_in() {
 // picks nothing.
 #[test]
 fn shift_tab_goes_back_from_open_suggestions() {
-    let mut harness = Harness::new_ui_state(
-        |ui, draft: &mut ComposerMessage| {
-            ui.add(rusty_components::Button::new("Before"));
-            let people = [ComposerSuggestion::new("u1", "Ana Lopez")];
-            let _ = MessageComposer::new("composer")
-                .value(draft)
-                .mentions(&people)
-                .show(ui);
-        },
-        ComposerMessage::default(),
-    );
+    let mut harness = page_of(ComposerMessage::default(), |ui, draft| {
+        ui.add(rusty_components::Button::new("Before"));
+        let people = [ComposerSuggestion::new("u1", "Ana Lopez")];
+        let _ = MessageComposer::new("composer")
+            .value(draft)
+            .mentions(&people)
+            .show(ui);
+    });
     harness.run();
     harness
         .focus(Role::MultilineTextInput, "Message")
@@ -1408,28 +1391,27 @@ fn shift_tab_goes_back_from_open_suggestions() {
 // shows once, a shortcut read among the controls arrives, and a fixed id stands in one place.
 #[test]
 fn the_hosts_controls_run_once_a_pass() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(500.0, 300.0))
-        .build_ui_state(
-            |ui, (runs, hits): &mut (Vec<usize>, u32)| {
-                let mut ran = 0;
-                let _ = MessageComposer::new("once")
-                    .end_controls(|ui, _| {
-                        ran += 1;
-                        let shortcut = |input: &mut egui::InputState| {
-                            input.consume_key(Modifiers::COMMAND, Key::M)
-                        };
-                        *hits += u32::from(ui.input_mut(shortcut));
-                        let budget = ui.button("Budget");
-                        egui::Popup::from_response(&budget)
-                            .open(true)
-                            .show(|ui| ui.button("Apply"));
-                    })
-                    .show(ui);
-                runs.push(ran);
-            },
-            (Vec::new(), 0),
-        );
+    let mut harness = window_of(
+        vec2(500.0, 300.0),
+        (Vec::new(), 0),
+        |ui, (runs, hits): &mut (Vec<usize>, u32)| {
+            let mut ran = 0;
+            let _ = MessageComposer::new("once")
+                .end_controls(|ui, _| {
+                    ran += 1;
+                    let shortcut = |input: &mut egui::InputState| {
+                        input.consume_key(Modifiers::COMMAND, Key::M)
+                    };
+                    *hits += u32::from(ui.input_mut(shortcut));
+                    let budget = ui.button("Budget");
+                    egui::Popup::from_response(&budget)
+                        .open(true)
+                        .show(|ui| ui.button("Apply"));
+                })
+                .show(ui);
+            runs.push(ran);
+        },
+    );
     harness.run_steps(4);
     assert_eq!(harness.query_all_by_label("Apply").count(), 1);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::M);
@@ -1451,29 +1433,28 @@ struct Shortening {
 #[test]
 fn a_hosts_shortening_control_returns_to_full_size() {
     for reports in [true, false] {
-        let mut harness = Harness::builder()
-            .with_size(vec2(700.0, 300.0))
-            .build_ui_state(
-                |ui, state: &mut Shortening| {
-                    let reports = state.reports;
-                    let out = MessageComposer::new("own")
-                        .width(state.width)
-                        .end_controls(move |ui, controls| {
-                            let width = if controls.compact() { 60.0 } else { 220.0 };
-                            ui.allocate_space(vec2(width, 20.0));
-                            if controls.compact() && reports {
-                                controls.left_out(160.0);
-                            }
-                        })
-                        .show(ui);
-                    state.passes.push(out.compact);
-                },
-                Shortening {
-                    width: 200.0,
-                    reports,
-                    passes: Vec::new(),
-                },
-            );
+        let mut harness = window_of(
+            vec2(700.0, 300.0),
+            Shortening {
+                width: 200.0,
+                reports,
+                passes: Vec::new(),
+            },
+            |ui, state| {
+                let reports = state.reports;
+                let out = MessageComposer::new("own")
+                    .width(state.width)
+                    .end_controls(move |ui, controls| {
+                        let width = if controls.compact() { 60.0 } else { 220.0 };
+                        ui.allocate_space(vec2(width, 20.0));
+                        if controls.compact() && reports {
+                            controls.left_out(160.0);
+                        }
+                    })
+                    .show(ui);
+                state.passes.push(out.compact);
+            },
+        );
         for (width, compact) in [(200.0, true), (400.0, false), (150.0, true), (400.0, false)] {
             harness.state_mut().width = width;
             harness.run_steps(4);

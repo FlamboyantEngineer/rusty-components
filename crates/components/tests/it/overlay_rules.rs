@@ -17,7 +17,7 @@ use rusty_components::{
 };
 
 use super::menus::{PASSES, click, focus, press, sized};
-use super::support::{Drive as _, calendar_button, focused_label, wheel_event};
+use super::support::{Drive as _, calendar_button, focused_label, page_of, wheel_event};
 
 fn harness<S>(state: S, app: impl FnMut(&mut egui::Ui, &mut S) + 'static) -> Harness<'static, S> {
     sized(vec2(900.0, 700.0), state, app)
@@ -300,15 +300,12 @@ fn pass_at<S>(harness: &mut Harness<'_, S>, time: f64) {
 fn a_toast_added_after_a_pause_lives_its_whole_time() {
     let queue = ToastQueue::new();
     let shown_queue = queue.clone();
-    let mut harness = Harness::new_ui_state(
-        move |ui, add: &mut Option<&'static str>| {
-            if let Some(title) = add.take() {
-                shown_queue.add(ToastContent::new(title), ToastOptions::default());
-            }
-            ToastRegion::new(&shown_queue).show(ui.ctx());
-        },
-        None,
-    );
+    let mut harness = page_of(None, move |ui, add: &mut Option<&'static str>| {
+        if let Some(title) = add.take() {
+            shown_queue.add(ToastContent::new(title), ToastOptions::default());
+        }
+        ToastRegion::new(&shown_queue).show(ui.ctx());
+    });
     pass_at(&mut harness, 1.0);
     *harness.state_mut() = Some("Saved");
     pass_at(&mut harness, 61.0);

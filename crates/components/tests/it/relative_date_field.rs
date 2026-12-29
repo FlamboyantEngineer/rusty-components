@@ -10,7 +10,7 @@ use rusty_components::{
     DateRange, DateUnit, PresetValue, Relation, RelativeDateField, RelativePreset, Validity,
 };
 
-use super::support::{Drive as _, Seen, now};
+use super::support::{Drive as _, Seen, now, page_of};
 
 #[derive(Default)]
 struct State {
@@ -31,16 +31,16 @@ fn date(
     value: Option<&str>,
     build: impl Fn(RelativeDateField<'_>) -> RelativeDateField<'_> + 'static,
 ) -> Harness<'static, State> {
-    Harness::new_ui_state(
-        move |ui, state: &mut State| {
+    page_of(
+        State {
+            value: value.map(str::to_owned),
+            ..State::default()
+        },
+        move |ui, state| {
             let response =
                 build(RelativeDateField::date("Due", &mut state.value).now(now())).show(ui);
             record(state, &response);
             let _elsewhere = ui.button("Elsewhere");
-        },
-        State {
-            value: value.map(str::to_owned),
-            ..State::default()
         },
     )
 }
@@ -124,15 +124,12 @@ fn keys_open_and_pick() {
 // RC-RELATIVE-DATE-FIELD-1.3: a date and time preset commits the minute.
 #[test]
 fn date_time_presets_keep_the_time() {
-    let mut harness = Harness::new_ui_state(
-        |ui, state: &mut State| {
-            let response = RelativeDateField::date_time("Due", &mut state.value)
-                .now(now())
-                .show(ui);
-            record(state, &response);
-        },
-        State::default(),
-    );
+    let mut harness = page_of(State::default(), |ui, state| {
+        let response = RelativeDateField::date_time("Due", &mut state.value)
+            .now(now())
+            .show(ui);
+        record(state, &response);
+    });
     open(&mut harness);
     harness.click(Role::ListBoxOption, "Tomorrow").run();
     assert_eq!(harness.state().value.as_deref(), Some("2026-03-06T09:30"));
@@ -169,15 +166,12 @@ fn labels_and_computed_presets() {
 // RC-RELATIVE-DATE-FIELD-2.3: range presets cover their count of units, today included.
 #[test]
 fn range_presets() {
-    let mut harness = Harness::new_ui_state(
-        |ui, state: &mut State| {
-            let response = RelativeDateField::date_range("Due", &mut state.range)
-                .now(now())
-                .show(ui);
-            record(state, &response);
-        },
-        State::default(),
-    );
+    let mut harness = page_of(State::default(), |ui, state| {
+        let response = RelativeDateField::date_range("Due", &mut state.range)
+            .now(now())
+            .show(ui);
+        record(state, &response);
+    });
     open(&mut harness);
     assert_eq!(
         options(&harness),
@@ -230,16 +224,13 @@ fn the_calendar_picks() {
     assert_eq!(harness.state().value.as_deref(), Some("2026-03-20"));
     assert!(!harness.state().seen.open);
 
-    let mut harness = Harness::new_ui_state(
-        |ui, state: &mut State| {
-            let response = RelativeDateField::date_range("Due", &mut state.range)
-                .now(now())
-                .show_calendar(true)
-                .show(ui);
-            record(state, &response);
-        },
-        State::default(),
-    );
+    let mut harness = page_of(State::default(), |ui, state| {
+        let response = RelativeDateField::date_range("Due", &mut state.range)
+            .now(now())
+            .show_calendar(true)
+            .show(ui);
+        record(state, &response);
+    });
     open(&mut harness);
     harness
         .click(Role::Button, "Thursday, March 12, 2026")
@@ -302,20 +293,17 @@ fn presets_past_the_calendar_are_disabled() {
 // RC-RELATIVE-DATE-FIELD-1.3: the words of a preset hold any count.
 #[test]
 fn any_count_has_words() {
-    let mut harness = Harness::new_ui_state(
-        |ui, state: &mut State| {
-            let presets = [
-                RelativePreset::new(i64::MIN, DateUnit::Day),
-                RelativePreset::new(i64::MAX, DateUnit::Week),
-            ];
-            let field = RelativeDateField::date_range("Due", &mut state.range)
-                .now(now())
-                .presets(presets);
-            let response = field.show(ui);
-            record(state, &response);
-        },
-        State::default(),
-    );
+    let mut harness = page_of(State::default(), |ui, state| {
+        let presets = [
+            RelativePreset::new(i64::MIN, DateUnit::Day),
+            RelativePreset::new(i64::MAX, DateUnit::Week),
+        ];
+        let field = RelativeDateField::date_range("Due", &mut state.range)
+            .now(now())
+            .presets(presets);
+        let response = field.show(ui);
+        record(state, &response);
+    });
     open(&mut harness);
     harness.get_by_label("Last 9,223,372,036,854,775,808 days");
     harness.get_by_label("Next 9,223,372,036,854,775,807 weeks");
@@ -366,30 +354,30 @@ fn rc_relative_date_field_1_1_the_trigger_and_the_date() {
     assert!(chevron, "a chevron at the trigger's end");
     assert!(trigger.contains_rect(words), "the words inside the trigger");
 
-    let timed = Harness::new_ui_state(
-        |ui, state: &mut State| {
+    let timed = page_of(
+        State {
+            value: Some("2026-03-05T07:10".to_owned()),
+            ..State::default()
+        },
+        |ui, state| {
             let response = RelativeDateField::date_time("Due", &mut state.value)
                 .now(now())
                 .show(ui);
             record(state, &response);
         },
-        State {
-            value: Some("2026-03-05T07:10".to_owned()),
-            ..State::default()
-        },
     );
     assert_eq!(absolute_after(&timed), ["Mar 5, 2026, 7:10 AM"]);
 
-    let range = Harness::new_ui_state(
-        |ui, state: &mut State| {
+    let range = page_of(
+        State {
+            range: Some(DateRange::new("2026-02-27", "2026-03-05")),
+            ..State::default()
+        },
+        |ui, state| {
             let response = RelativeDateField::date_range("Due", &mut state.range)
                 .now(now())
                 .show(ui);
             record(state, &response);
-        },
-        State {
-            range: Some(DateRange::new("2026-02-27", "2026-03-05")),
-            ..State::default()
         },
     );
     assert_eq!(absolute_after(&range), ["Feb 27, 2026 – Mar 5, 2026"]);

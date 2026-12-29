@@ -12,7 +12,9 @@ use rusty_components::{
 };
 
 use super::drawing::{circles, rects, texts};
-use super::support::{Drive as _, copied_texts, drag, opened_links, opened_so_far, primary};
+use super::support::{
+    Drive as _, copied_texts, drag, opened_links, opened_so_far, primary, window, window_of,
+};
 
 fn text(value: &str) -> MarkdownInline {
     MarkdownInline::Text(value.to_owned())
@@ -196,17 +198,16 @@ fn rc_markdown_1_13_bounds_table_padding() {
 const PAGE: &str = "# Guide\n\nRead the [setup](#setup) first.\n\n- [x] Water the beds\n- Plant beans\n\n## Setup\n\n![Seed tray](https://example.com/tray.png)\n";
 
 fn harness(images: MarkupImagePolicy) -> Harness<'static, Option<String>> {
-    Harness::builder()
-        .with_size(egui::vec2(600.0, 700.0))
-        .build_ui_state(
-            move |ui, clicked: &mut Option<String>| {
-                let response = Markdown::new("doc", PAGE).images(images).show(ui);
-                if response.clicked_link.is_some() {
-                    clicked.clone_from(&response.clicked_link);
-                }
-            },
-            None,
-        )
+    window_of(
+        egui::vec2(600.0, 700.0),
+        None,
+        move |ui, clicked: &mut Option<String>| {
+            let response = Markdown::new("doc", PAGE).images(images).show(ui);
+            if response.clicked_link.is_some() {
+                clicked.clone_from(&response.clicked_link);
+            }
+        },
+    )
 }
 
 // RC-MARKDOWN-2.1, 2.3, 2.6, 3.1: headings, paragraphs, links, lists and read-only task boxes
@@ -264,21 +265,20 @@ fn rc_markdown_1_parses_once_and_frees_when_hidden() {
 fn rc_markdown_2_2_prefixes_heading_ids() {
     const LINKED: &str = "# Guide\n\n[plain](#setup) [prefixed](#doc-setup) \
                           [missing](#nowhere)\n\n> ## Setup\n\n- # Steps\n";
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 400.0))
-        .build_ui_state(
-            |ui, state: &mut (Vec<String>, usize)| {
-                let response = Markdown::new("doc", LINKED)
-                    .heading_id_prefix("doc-")
-                    .show(ui);
-                state.0 = list_markdown_headings(&response.document, "")
-                    .into_iter()
-                    .map(|heading| heading.id)
-                    .collect();
-                state.1 += opened_so_far(ui).len();
-            },
-            (Vec::new(), 0),
-        );
+    let mut harness = window_of(
+        egui::vec2(600.0, 400.0),
+        (Vec::new(), 0),
+        |ui, state: &mut (Vec<String>, usize)| {
+            let response = Markdown::new("doc", LINKED)
+                .heading_id_prefix("doc-")
+                .show(ui);
+            state.0 = list_markdown_headings(&response.document, "")
+                .into_iter()
+                .map(|heading| heading.id)
+                .collect();
+            state.1 += opened_so_far(ui).len();
+        },
+    );
     harness.run();
     assert_eq!(harness.state().0, ["doc-guide", "doc-setup", "doc-steps"]);
     for (link, opened) in [("plain", 0), ("prefixed", 0), ("missing", 0)] {
@@ -306,18 +306,17 @@ fn rc_markdown_2_1_draws_a_shared_document() {
 
 /// `source` in a scroll area at the state's offset, under an animation-free context.
 fn scrolled(source: String) -> Harness<'static, f32> {
-    Harness::builder()
-        .with_size(egui::vec2(500.0, 300.0))
-        .build_ui_state(
-            move |ui, offset: &mut f32| {
-                let area = egui::ScrollArea::vertical().vertical_scroll_offset(*offset);
-                area.show(ui, |ui| {
-                    let _ = Markdown::new("doc", &source).show(ui);
-                    ui.label("after");
-                });
-            },
-            0.0,
-        )
+    window_of(
+        egui::vec2(500.0, 300.0),
+        0.0,
+        move |ui, offset: &mut f32| {
+            let area = egui::ScrollArea::vertical().vertical_scroll_offset(*offset);
+            area.show(ui, |ui| {
+                let _ = Markdown::new("doc", &source).show(ui);
+                ui.label("after");
+            });
+        },
+    )
 }
 
 // RC-MARKDOWN-2.17: a long document draws what is near the view, each part at its own place.
@@ -384,18 +383,17 @@ fn rc_markdown_2_17_tab_reaches_links_out_of_view() {
 
 /// Clicks the only link of `source`: the reported destination and what the platform opens.
 fn follow(source: &'static str) -> (Option<String>, Vec<(String, bool)>) {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(500.0, 300.0))
-        .build_ui_state(
-            move |ui, state: &mut (Option<String>, Vec<(String, bool)>)| {
-                let shown = Markdown::new("doc", source).show(ui);
-                if shown.clicked_link.is_some() {
-                    state.0 = shown.clicked_link;
-                }
-                state.1.extend(opened_so_far(ui));
-            },
-            (None, Vec::new()),
-        );
+    let mut harness = window_of(
+        egui::vec2(500.0, 300.0),
+        (None, Vec::new()),
+        move |ui, state: &mut (Option<String>, Vec<(String, bool)>)| {
+            let shown = Markdown::new("doc", source).show(ui);
+            if shown.clicked_link.is_some() {
+                state.0 = shown.clicked_link;
+            }
+            state.1.extend(opened_so_far(ui));
+        },
+    );
     harness.run();
     harness.click(Role::Link, "Report").run();
     harness.state().clone()
@@ -442,11 +440,9 @@ fn rc_markdown_2_3_other_sites_open_in_a_new_tab() {
 fn rc_markdown_2_18_links_say_where_they_go() {
     let source =
         "[https://bank.example](https://other.example/x \"A title\") <https://plain.example>";
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(500.0, 300.0))
-        .build_ui(move |ui| {
-            Markdown::new("doc", source).show(ui);
-        });
+    let mut harness = window(egui::vec2(500.0, 300.0), move |ui| {
+        Markdown::new("doc", source).show(ui);
+    });
     harness.run();
     let hint = "A title\nhttps://other.example/x";
     let link = harness.get_by_role_and_label(Role::Link, "https://bank.example");
@@ -473,14 +469,13 @@ fn rc_markdown_2_18_links_say_where_they_go() {
 #[test]
 fn a_wrapped_link_is_one_link() {
     let text = "Before the [long name of a page about seed trays](https://a.example/trays) and [after](https://a.example/after)";
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(220.0, 300.0))
-        .build_ui_state(
-            move |ui, clicked: &mut Vec<String>| {
-                clicked.extend(Markdown::new("wrap", text).show(ui).clicked_link);
-            },
-            Vec::new(),
-        );
+    let mut harness = window_of(
+        egui::vec2(220.0, 300.0),
+        Vec::new(),
+        move |ui, clicked: &mut Vec<String>| {
+            clicked.extend(Markdown::new("wrap", text).show(ui).clicked_link);
+        },
+    );
     harness.run();
     let name = "long name of a page about seed trays";
     let first = harness.rect_of(Role::Link, name);
@@ -519,11 +514,9 @@ fn painted_text<S>(harness: &Harness<'_, S>) -> Vec<(String, egui::Rect, egui::F
 }
 
 fn document(source: &'static str) -> Harness<'static> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 500.0))
-        .build_ui(move |ui| {
-            let _ = Markdown::new("doc", source).show(ui);
-        });
+    let mut harness = window(egui::vec2(600.0, 500.0), move |ui| {
+        let _ = Markdown::new("doc", source).show(ui);
+    });
     harness.run();
     harness
 }
@@ -579,36 +572,35 @@ fn rc_markdown_2_5_tables_follow_their_divider_alignment() {
 // answers `true` for is its own: the document does not draw it again.
 #[test]
 fn rc_markdown_2_8_render_block_draws_the_blocks_it_takes() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 500.0))
-        .build_ui_state(
-            |ui, asked: &mut Vec<&'static str>| {
-                asked.clear();
-                let mut render = |ui: &mut egui::Ui, block: &MarkdownBlock| {
-                    asked.push(match block {
-                        MarkdownBlock::Heading { .. } => "heading",
-                        MarkdownBlock::Paragraph(_) => "paragraph",
-                        MarkdownBlock::CodeBlock { .. } => "code",
-                        MarkdownBlock::Blockquote(_)
-                        | MarkdownBlock::List(_)
-                        | MarkdownBlock::Table(_)
-                        | MarkdownBlock::ThematicBreak => "other",
-                    });
-                    let code = matches!(block, MarkdownBlock::CodeBlock { .. });
-                    if code {
-                        ui.label("Drawn by the host");
-                    }
-                    code
-                };
-                let _ = Markdown::new(
-                    "doc",
-                    "# Notes\n\nSome text.\n\n```\nlet seeds = 12;\n```\n",
-                )
-                .render_block(&mut render)
-                .show(ui);
-            },
-            Vec::new(),
-        );
+    let mut harness = window_of(
+        egui::vec2(600.0, 500.0),
+        Vec::new(),
+        |ui, asked: &mut Vec<&'static str>| {
+            asked.clear();
+            let mut render = |ui: &mut egui::Ui, block: &MarkdownBlock| {
+                asked.push(match block {
+                    MarkdownBlock::Heading { .. } => "heading",
+                    MarkdownBlock::Paragraph(_) => "paragraph",
+                    MarkdownBlock::CodeBlock { .. } => "code",
+                    MarkdownBlock::Blockquote(_)
+                    | MarkdownBlock::List(_)
+                    | MarkdownBlock::Table(_)
+                    | MarkdownBlock::ThematicBreak => "other",
+                });
+                let code = matches!(block, MarkdownBlock::CodeBlock { .. });
+                if code {
+                    ui.label("Drawn by the host");
+                }
+                code
+            };
+            let _ = Markdown::new(
+                "doc",
+                "# Notes\n\nSome text.\n\n```\nlet seeds = 12;\n```\n",
+            )
+            .render_block(&mut render)
+            .show(ui);
+        },
+    );
     harness.run();
     assert_eq!(harness.state(), &["heading", "paragraph", "code"]);
     assert!(harness.shows_label("Drawn by the host"));
@@ -626,16 +618,14 @@ fn rc_markdown_2_14_images_show_or_become_links() {
     shown.run();
     assert!(shown.shows(Role::Image, "Seed tray"));
     assert!(!shown.shows(Role::Link, "Seed tray"));
-    let mut linked = Harness::builder()
-        .with_size(egui::vec2(600.0, 500.0))
-        .build_ui(|ui| {
-            let _ = Markdown::new(
-                "doc",
-                "![Seed tray](https://example.com/tray.png)\n\n![](https://example.com/bare.png)\n",
-            )
-            .images(MarkupImagePolicy::Link)
-            .show(ui);
-        });
+    let mut linked = window(egui::vec2(600.0, 500.0), |ui| {
+        let _ = Markdown::new(
+            "doc",
+            "![Seed tray](https://example.com/tray.png)\n\n![](https://example.com/bare.png)\n",
+        )
+        .images(MarkupImagePolicy::Link)
+        .show(ui);
+    });
     linked.run();
     assert!(linked.shows(Role::Link, "Seed tray"));
     assert!(linked.shows(Role::Link, "https://example.com/bare.png"));
@@ -676,30 +666,29 @@ struct Counted {
 }
 
 fn counted(source: String) -> Harness<'static, Counted> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 400.0))
-        .build_ui_state(
-            |ui, state: &mut Counted| {
-                state.drawn = 0;
-                let drawn = &mut state.drawn;
-                let mut count = |_: &mut egui::Ui, _: &MarkdownBlock| {
-                    *drawn += 1;
-                    false
-                };
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.set_max_width(state.width);
-                    let _ = Markdown::new("doc", state.source.as_str())
-                        .render_block(&mut count)
-                        .show(ui);
-                    ui.label("after");
-                });
-            },
-            Counted {
-                source,
-                width: 500.0,
-                drawn: 0,
-            },
-        );
+    let mut harness = window_of(
+        egui::vec2(600.0, 400.0),
+        Counted {
+            source,
+            width: 500.0,
+            drawn: 0,
+        },
+        |ui, state| {
+            state.drawn = 0;
+            let drawn = &mut state.drawn;
+            let mut count = |_: &mut egui::Ui, _: &MarkdownBlock| {
+                *drawn += 1;
+                false
+            };
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.set_max_width(state.width);
+                let _ = Markdown::new("doc", state.source.as_str())
+                    .render_block(&mut count)
+                    .show(ui);
+                ui.label("after");
+            });
+        },
+    );
     harness.run();
     harness
 }
@@ -874,11 +863,9 @@ fn a_cell_shows_an_image_as_its_link() {
 
 /// Tabs to the one scroller of `source` in a narrow window and scrolls it by the keys.
 fn check_scrolls_by_key(source: &'static str, painted: &str) {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(300.0, 300.0))
-        .build_ui(move |ui| {
-            let _ = Markdown::new("doc", source).show(ui);
-        });
+    let mut harness = window(egui::vec2(300.0, 300.0), move |ui| {
+        let _ = Markdown::new("doc", source).show(ui);
+    });
     harness.run();
     let left = |harness: &Harness<'_>| {
         painted_text(harness)

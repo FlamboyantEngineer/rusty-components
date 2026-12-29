@@ -11,7 +11,7 @@ use rusty_components::{
     record_recent_character,
 };
 
-use super::support::{Drive as _, focused_label, names_of};
+use super::support::{Drive as _, focused_label, names_of, window_of};
 
 fn categories() -> Vec<CharacterCategory> {
     let set = |id: &str, label: &str, chars: &[(&str, &str)]| {
@@ -56,21 +56,20 @@ struct Lab {
 
 fn harness(columns: usize, recent: &[&str]) -> Harness<'static, Lab> {
     let categories = categories();
-    Harness::builder()
-        .with_size(egui::vec2(400.0, 600.0))
-        .build_ui_state(
-            move |ui, lab: &mut Lab| {
-                let grid = CharacterGrid::new("symbols", &categories)
-                    .columns(columns)
-                    .recent(&mut lab.recent)
-                    .show(ui);
-                lab.chosen.extend(grid.chosen.map(|c| c.char));
-            },
-            Lab {
-                recent: recent.iter().map(|c| (*c).to_owned()).collect(),
-                ..Lab::default()
-            },
-        )
+    window_of(
+        egui::vec2(400.0, 600.0),
+        Lab {
+            recent: recent.iter().map(|c| (*c).to_owned()).collect(),
+            ..Lab::default()
+        },
+        move |ui, lab| {
+            let grid = CharacterGrid::new("symbols", &categories)
+                .columns(columns)
+                .recent(&mut lab.recent)
+                .show(ui);
+            lab.chosen.extend(grid.chosen.map(|c| c.char));
+        },
+    )
 }
 
 /// The names of the shown cells, in order.
@@ -230,16 +229,11 @@ fn styled_harness(
     build: impl Fn(CharacterGrid<'_>) -> CharacterGrid<'_> + 'static,
 ) -> Harness<'static, Lab> {
     let categories = categories();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(400.0, 600.0))
-        .build_ui_state(
-            move |ui, lab: &mut Lab| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let grid = build(CharacterGrid::new("symbols", &categories)).show(ui);
-                lab.chosen.extend(grid.chosen.map(|c| c.char));
-            },
-            Lab::default(),
-        );
+    let mut harness = window_of(egui::vec2(400.0, 600.0), Lab::default(), move |ui, lab| {
+        rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        let grid = build(CharacterGrid::new("symbols", &categories)).show(ui);
+        lab.chosen.extend(grid.chosen.map(|c| c.char));
+    });
     harness.run();
     harness
 }
@@ -336,18 +330,13 @@ fn a_long_grid_draws_the_cells_near_the_view() {
     };
     let build = |count| {
         let categories = set(count);
-        Harness::builder()
-            .with_size(egui::vec2(400.0, 600.0))
-            .build_ui_state(
-                move |ui, lab: &mut Lab| {
-                    // The bundled fonts have none of these signs.
-                    ui.ctx()
-                        .set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
-                    let grid = CharacterGrid::new("symbols", &categories).show(ui);
-                    lab.chosen.extend(grid.chosen.map(|c| c.char));
-                },
-                Lab::default(),
-            )
+        window_of(egui::vec2(400.0, 600.0), Lab::default(), move |ui, lab| {
+            // The bundled fonts have none of these signs.
+            ui.ctx()
+                .set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+            let grid = CharacterGrid::new("symbols", &categories).show(ui);
+            lab.chosen.extend(grid.chosen.map(|c| c.char));
+        })
     };
     let mut short = build(800);
     short.run();

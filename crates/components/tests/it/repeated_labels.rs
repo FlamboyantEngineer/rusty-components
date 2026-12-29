@@ -16,7 +16,7 @@ use rusty_components::{
 };
 
 use super::drawing::texts;
-use super::support::Drive as _;
+use super::support::{Drive as _, page_of, window};
 
 type Show = fn(&mut Ui);
 
@@ -234,12 +234,10 @@ fn id_clashes(harness: &Harness<'_>) -> Vec<String> {
 }
 
 fn twice(show: impl Fn(&mut Ui) + 'static) -> Harness<'static> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 1600.0))
-        .build_ui(move |ui| {
-            show(ui);
-            show(ui);
-        });
+    let mut harness = window(vec2(900.0, 1600.0), move |ui| {
+        show(ui);
+        show(ui);
+    });
     harness.run_steps(4);
     harness
 }
@@ -268,12 +266,12 @@ struct Pair {
 }
 
 fn pair(draw: fn(&mut Ui, &mut [String; 2])) -> Harness<'static, Pair> {
-    let mut harness = Harness::new_ui_state(
-        |ui, pair: &mut Pair| (pair.draw)(ui, &mut pair.values),
+    let mut harness = page_of(
         Pair {
             values: ["Anna", "Boris"].map(str::to_owned),
             draw,
         },
+        |ui, pair| (pair.draw)(ui, &mut pair.values),
     );
     harness.run();
     harness

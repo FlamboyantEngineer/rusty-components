@@ -9,7 +9,7 @@ use egui_kittest::{
 use rusty_components::{CloseReason, Command, CommandEntry, CommandPalette, Input};
 
 use super::drawing::marks_in;
-use super::support::{Drive as _, names_of, primary, wheel_event};
+use super::support::{Drive as _, names_of, primary, wheel_event, window_of};
 
 struct Host {
     notes: String,
@@ -46,24 +46,23 @@ fn entries() -> Vec<CommandEntry> {
 }
 
 fn harness() -> Harness<'static, Host> {
-    Harness::builder()
-        .with_size(egui::vec2(800.0, 600.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                ui.add(Input::new(&mut host.notes).label("Notes").id_salt("notes"));
-                let response =
-                    CommandPalette::new("commands", &host.entries).show(ui.ctx(), &mut host.open);
-                host.actions.extend(response.action);
-                host.closed.extend(response.closed);
-            },
-            Host {
-                notes: String::new(),
-                entries: entries(),
-                open: false,
-                actions: Vec::new(),
-                closed: Vec::new(),
-            },
-        )
+    window_of(
+        egui::vec2(800.0, 600.0),
+        Host {
+            notes: String::new(),
+            entries: entries(),
+            open: false,
+            actions: Vec::new(),
+            closed: Vec::new(),
+        },
+        |ui, host| {
+            ui.add(Input::new(&mut host.notes).label("Notes").id_salt("notes"));
+            let response =
+                CommandPalette::new("commands", &host.entries).show(ui.ctx(), &mut host.open);
+            host.actions.extend(response.action);
+            host.closed.extend(response.closed);
+        },
+    )
 }
 
 fn open_from_notes(harness: &mut Harness<'_, Host>) {
@@ -207,14 +206,13 @@ fn typing_shows_the_highlighted_match() {
     let entries: Vec<CommandEntry> = (0..41)
         .map(|index| Command::new(format!("c{index}"), format!("Command {index}")).into())
         .collect();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(700.0, 500.0))
-        .build_ui_state(
-            move |ui, open: &mut bool| {
-                CommandPalette::new("commands", &entries).show(ui.ctx(), open);
-            },
-            true,
-        );
+    let mut harness = window_of(
+        egui::vec2(700.0, 500.0),
+        true,
+        move |ui, open: &mut bool| {
+            CommandPalette::new("commands", &entries).show(ui.ctx(), open);
+        },
+    );
     harness.run_steps(20);
     harness.press(Key::ArrowUp).run_steps(20);
     let window = harness.ctx.content_rect();
@@ -252,20 +250,19 @@ fn configured(
     build: for<'a> fn(CommandPalette<'a>) -> CommandPalette<'a>,
 ) -> Harness<'static, Configured> {
     let entries = entries();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(800.0, 600.0))
-        .build_ui_state(
-            move |ui, host: &mut Configured| {
-                ui.add(Input::new(&mut host.notes).label("Notes").id_salt("notes"));
-                if ui.button("Count").clicked() {
-                    host.presses += 1;
-                }
-                let response =
-                    build(CommandPalette::new("commands", &entries)).show(ui.ctx(), &mut host.open);
-                host.queries.push(response.query);
-            },
-            Configured::default(),
-        );
+    let mut harness = window_of(
+        egui::vec2(800.0, 600.0),
+        Configured::default(),
+        move |ui, host| {
+            ui.add(Input::new(&mut host.notes).label("Notes").id_salt("notes"));
+            if ui.button("Count").clicked() {
+                host.presses += 1;
+            }
+            let response =
+                build(CommandPalette::new("commands", &entries)).show(ui.ctx(), &mut host.open);
+            host.queries.push(response.query);
+        },
+    );
     harness.run();
     harness.focus_label("Notes").run();
     harness.press_with(Modifiers::COMMAND, Key::K).run();

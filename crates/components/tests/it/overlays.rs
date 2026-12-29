@@ -14,21 +14,17 @@ use rusty_components::{
 };
 
 use super::drawing::{assert_painted, fills_in, rects, texts};
-use super::support::{Drive as _, focused_label, names_of, primary};
+use super::support::{Drive as _, focused_label, names_of, page_of, primary, window, window_of};
 
 fn harness<S>(state: S, app: impl FnMut(&mut egui::Ui, &mut S) + 'static) -> Harness<'static, S> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 700.0))
-        .build_ui_state(app, state);
+    let mut harness = window_of(vec2(900.0, 700.0), state, app);
     harness.run();
     harness
 }
 
 /// A harness for a page with a spinner, which repaints for ever: it runs a fixed number of passes.
 fn spinning<S>(state: S, app: impl FnMut(&mut egui::Ui, &mut S) + 'static) -> Harness<'static, S> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 700.0))
-        .build_ui_state(app, state);
+    let mut harness = window_of(vec2(900.0, 700.0), state, app);
     harness.run_steps(PASSES);
     harness
 }
@@ -1372,11 +1368,9 @@ fn the_toast_region_shows_the_newest_five() {
         );
     }
     let shown = queue;
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 700.0))
-        .build_ui(move |ui| {
-            let _ = ToastRegion::new(&shown).show(ui.ctx());
-        });
+    let mut harness = window(vec2(900.0, 700.0), move |ui| {
+        let _ = ToastRegion::new(&shown).show(ui.ctx());
+    });
     harness.run_steps(PASSES);
     harness.get_by_label("Notifications");
     // Piled, only the newest is whole; the pointer over the pile spreads it.
@@ -1403,20 +1397,17 @@ fn the_toast_region_shows_the_newest_five() {
 
 /// The room a dialog's body had, shown open in a 1400 by 900 window with `build`.
 fn dialog_body(build: fn(Dialog<'_>) -> Dialog<'_>) -> egui::Rect {
-    let mut harness = Harness::builder()
-        .with_size(vec2(1400.0, 900.0))
-        .build_ui_state(
-            move |ui, (open, body): &mut (bool, egui::Rect)| {
-                let _ = build(Dialog::new("sized").title("Sized")).show(ui.ctx(), open, |ui, _| {
-                    *body = egui::Rect::from_min_size(
-                        ui.max_rect().min,
-                        vec2(ui.available_width(), 1.0),
-                    );
-                    ui.label("Body");
-                });
-            },
-            (true, egui::Rect::NOTHING),
-        );
+    let mut harness = window_of(
+        vec2(1400.0, 900.0),
+        (true, egui::Rect::NOTHING),
+        move |ui, (open, body): &mut (bool, egui::Rect)| {
+            let _ = build(Dialog::new("sized").title("Sized")).show(ui.ctx(), open, |ui, _| {
+                *body =
+                    egui::Rect::from_min_size(ui.max_rect().min, vec2(ui.available_width(), 1.0));
+                ui.label("Body");
+            });
+        },
+    );
     harness.run();
     harness.state().1
 }
@@ -1580,20 +1571,15 @@ fn drawer_at(
     edge: rusty_components::Edge,
     size: rusty_components::DrawerSize,
 ) -> Harness<'static, bool> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(width, 700.0))
-        .build_ui_state(
-            move |ui, open| {
-                Drawer::new("details")
-                    .title("Order details")
-                    .side(edge)
-                    .size(size)
-                    .show(ui.ctx(), open, |ui, _| {
-                        ui.label("Order body");
-                    });
-            },
-            true,
-        );
+    let mut harness = window_of(vec2(width, 700.0), true, move |ui, open| {
+        Drawer::new("details")
+            .title("Order details")
+            .side(edge)
+            .size(size)
+            .show(ui.ctx(), open, |ui, _| {
+                ui.label("Order body");
+            });
+    });
     harness.run();
     harness
 }
@@ -1923,26 +1909,23 @@ fn control_enter_in_a_dialog_leaves_the_focused_control_alone() {
         (Role::Button, "Note"),
         (Role::Button, "Cancel"),
     ] {
-        let mut harness = Harness::new_ui_state(
-            |ui, seen: &mut Seen| {
-                let response = Dialog::new("dialog")
-                    .title("New plan")
-                    .primary_action(DialogAction::new("Create"))
-                    .show(ui.ctx(), &mut true, |ui, _| {
-                        let field = SelectField::single("Fruit", &mut seen.value)
-                            .options([PickerOption::new("a", "Apple")])
-                            .show(ui);
-                        let menu = DropdownMenu::new("More").show(ui, |menu| {
-                            menu.item("Open");
-                        });
-                        seen.open |= field.open || menu.1.is_some();
-                        seen.pressed += usize::from(ui.add(Button::new("Note")).clicked());
+        let mut harness = page_of(Seen::default(), |ui, seen| {
+            let response = Dialog::new("dialog")
+                .title("New plan")
+                .primary_action(DialogAction::new("Create"))
+                .show(ui.ctx(), &mut true, |ui, _| {
+                    let field = SelectField::single("Fruit", &mut seen.value)
+                        .options([PickerOption::new("a", "Apple")])
+                        .show(ui);
+                    let menu = DropdownMenu::new("More").show(ui, |menu| {
+                        menu.item("Open");
                     });
-                seen.ran += usize::from(response.action == Some(DialogActionKind::Primary));
-                seen.pressed += usize::from(response.closed.is_some());
-            },
-            Seen::default(),
-        );
+                    seen.open |= field.open || menu.1.is_some();
+                    seen.pressed += usize::from(ui.add(Button::new("Note")).clicked());
+                });
+            seen.ran += usize::from(response.action == Some(DialogActionKind::Primary));
+            seen.pressed += usize::from(response.closed.is_some());
+        });
         harness.run_steps(PASSES);
         harness.focus(role, label).run_steps(2);
         harness
@@ -1988,27 +1971,26 @@ fn escape_gives_up_a_toasts_swipe() {
 #[test]
 fn the_page_spacing_stays_out_of_a_disclosure() {
     let heights = |gap: f32| {
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(400.0, 500.0))
-            .build_ui_state(
-                move |ui, inside: &mut f32| {
-                    ui.spacing_mut().item_spacing.y = gap;
-                    rusty_components::Accordion::new("faq").show(ui, |group| {
-                        for name in ["One", "Two", "Three"] {
-                            group.item(name, name, |ui| {
-                                ui.label("Text");
-                            });
-                        }
-                    });
-                    rusty_components::Disclosure::new("d", "Alone")
-                        .default_expanded(true)
-                        .show(ui, |ui| {
-                            *inside = ui.spacing().item_spacing.y;
-                            ui.label("Shown")
+        let mut harness = window_of(
+            egui::vec2(400.0, 500.0),
+            0.0,
+            move |ui, inside: &mut f32| {
+                ui.spacing_mut().item_spacing.y = gap;
+                rusty_components::Accordion::new("faq").show(ui, |group| {
+                    for name in ["One", "Two", "Three"] {
+                        group.item(name, name, |ui| {
+                            ui.label("Text");
                         });
-                },
-                0.0,
-            );
+                    }
+                });
+                rusty_components::Disclosure::new("d", "Alone")
+                    .default_expanded(true)
+                    .show(ui, |ui| {
+                        *inside = ui.spacing().item_spacing.y;
+                        ui.label("Shown")
+                    });
+            },
+        );
         harness.run();
         assert_eq!(*harness.state(), gap, "the content keeps the page's");
         let top = |name| {
@@ -2034,17 +2016,16 @@ fn the_page_spacing_stays_out_of_a_disclosure() {
 #[test]
 fn escape_gives_up_a_drawers_swipe() {
     for escape_closes in [true, false] {
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(900.0, 600.0))
-            .build_ui_state(
-                move |ui, open: &mut bool| {
-                    let _ = rusty_components::Drawer::new("d")
-                        .title("Filters")
-                        .escape_dismiss_disabled(!escape_closes)
-                        .show(ui.ctx(), open, |ui, _| ui.label("Body"));
-                },
-                true,
-            );
+        let mut harness = window_of(
+            egui::vec2(900.0, 600.0),
+            true,
+            move |ui, open: &mut bool| {
+                let _ = rusty_components::Drawer::new("d")
+                    .title("Filters")
+                    .escape_dismiss_disabled(!escape_closes)
+                    .show(ui.ctx(), open, |ui, _| ui.label("Body"));
+            },
+        );
         harness.run_steps(30);
         let label = crate::drawing::painted_text(&harness, "Body").rect;
         let start = egui::pos2(label.left() + 20.0, 400.0);
@@ -2074,14 +2055,13 @@ fn escape_gives_up_a_drawers_swipe() {
 #[test]
 fn a_tour_the_host_closed_starts_over() {
     let steps = ["One", "Two"].map(|name| rusty_components::TourStep::new(name, "Text"));
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 500.0))
-        .build_ui_state(
-            move |ui, (open, step): &mut (bool, usize)| {
-                let _ = rusty_components::Tour::new("t", &steps).show(ui.ctx(), open, step);
-            },
-            (true, 0),
-        );
+    let mut harness = window_of(
+        egui::vec2(600.0, 500.0),
+        (true, 0),
+        move |ui, (open, step): &mut (bool, usize)| {
+            let _ = rusty_components::Tour::new("t", &steps).show(ui.ctx(), open, step);
+        },
+    );
     harness.run_steps(4);
     harness.click(Role::Button, "Next").run_steps(4);
     assert_eq!(harness.state().1, 1);

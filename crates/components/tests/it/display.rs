@@ -13,7 +13,7 @@ use rusty_components::{
 };
 
 use super::drawing::{circles_in, rects, texts};
-use super::support::Drive as _;
+use super::support::{Drive as _, page_of, window, window_of};
 
 fn is_hidden(node: &Node<'_>) -> bool {
     node.accesskit_node().is_hidden()
@@ -127,15 +127,12 @@ fn named_meta_line_is_a_group() {
 // RC-SKELETON-2.1, RC-SKELETON-4.1: loading content is hidden and busy, and shows when loaded.
 #[test]
 fn skeleton_hides_content_while_loading() {
-    let mut harness = Harness::new_ui_state(
-        |ui, loading: &mut bool| {
-            Skeleton::new().loading(*loading).show(ui, |ui| {
-                ui.add(Button::new("Open"));
-            });
-            ui.add(SkeletonText::new(2));
-        },
-        true,
-    );
+    let mut harness = page_of(true, |ui, loading: &mut bool| {
+        Skeleton::new().loading(*loading).show(ui, |ui| {
+            ui.add(Button::new("Open"));
+        });
+        ui.add(SkeletonText::new(2));
+    });
     harness.run_steps(2);
     let hidden = harness
         .query_by_role_and_label(Role::Button, "Open")
@@ -202,21 +199,18 @@ fn inline_error_message_is_the_live_region() {
 // RC-INLINE-ERROR-1.3, RC-INLINE-ERROR-1.6: Retry and suggested actions report activation.
 #[test]
 fn inline_error_reports_retry_and_actions() {
-    let mut harness = Harness::new_ui_state(
-        |ui, events: &mut Events| {
-            let response = InlineError::new("Could not load")
-                .retry()
-                .action(FeedbackAction::new("details", "Show details"))
-                .show(ui);
-            if response.retry {
-                events.log.push("retry".to_owned());
-            }
-            if let Some(action) = response.action {
-                events.log.push(action);
-            }
-        },
-        Events::default(),
-    );
+    let mut harness = page_of(Events::default(), |ui, events| {
+        let response = InlineError::new("Could not load")
+            .retry()
+            .action(FeedbackAction::new("details", "Show details"))
+            .show(ui);
+        if response.retry {
+            events.log.push("retry".to_owned());
+        }
+        if let Some(action) = response.action {
+            events.log.push(action);
+        }
+    });
     harness.click(Role::Button, "Retry").run();
     harness.click(Role::Button, "Show details").run();
     assert_eq!(harness.state().log, ["retry", "details"]);
@@ -225,20 +219,17 @@ fn inline_error_reports_retry_and_actions() {
 // RC-BANNER-2.1, RC-BANNER-1.3: a banner's content is its live region and dismiss reports.
 #[test]
 fn banner_announces_and_dismisses() {
-    let mut harness = Harness::new_ui_state(
-        |ui, events: &mut Events| {
-            let response = Banner::new("offline")
-                .tone(Tone::Danger)
-                .title("Offline")
-                .description("Changes are kept until you reconnect.")
-                .dismissible(true)
-                .show(ui);
-            if response.dismissed {
-                events.log.push("dismissed".to_owned());
-            }
-        },
-        Events::default(),
-    );
+    let mut harness = page_of(Events::default(), |ui, events| {
+        let response = Banner::new("offline")
+            .tone(Tone::Danger)
+            .title("Offline")
+            .description("Changes are kept until you reconnect.")
+            .dismissible(true)
+            .show(ui);
+        if response.dismissed {
+            events.log.push("dismissed".to_owned());
+        }
+    });
     harness.run();
     let alert =
         harness.get_by_role_and_label(Role::Alert, "Offline Changes are kept until you reconnect.");
@@ -250,12 +241,9 @@ fn banner_announces_and_dismisses() {
 // RC-SAVE-STATUS-1.1 to 1.3: the label follows the phase; Retry shows only after a failure.
 #[test]
 fn save_status_words_each_phase() {
-    let mut harness = Harness::new_ui_state(
-        |ui, phase: &mut SavePhase| {
-            let _ = SaveStatus::new("status", *phase).retry(true).show(ui);
-        },
-        SavePhase::Saving,
-    );
+    let mut harness = page_of(SavePhase::Saving, |ui, phase: &mut SavePhase| {
+        let _ = SaveStatus::new("status", *phase).retry(true).show(ui);
+    });
     harness.run();
     harness.get_by_role(Role::Status);
     harness.get_by_label("Saving…");
@@ -365,12 +353,9 @@ fn collapsible_section_toggles_its_content() {
 // next action.
 #[test]
 fn expand_toggle_flips_and_renames() {
-    let mut harness = Harness::new_ui_state(
-        |ui, expanded: &mut bool| {
-            ui.add(ExpandToggle::new(expanded));
-        },
-        false,
-    );
+    let mut harness = page_of(false, |ui, expanded: &mut bool| {
+        ui.add(ExpandToggle::new(expanded));
+    });
     harness.run();
     let toggle = harness.get_by_role_and_label(Role::Button, "Expand");
     assert_eq!(expanded(&toggle), Some(false));
@@ -384,12 +369,9 @@ fn expand_toggle_flips_and_renames() {
 // RC-EXPAND-TOGGLE-1.5: a row that cannot expand keeps an empty box and no button.
 #[test]
 fn leaf_expand_toggle_draws_no_button() {
-    let mut harness = Harness::new_ui_state(
-        |ui, expanded: &mut bool| {
-            ui.add(ExpandToggle::new(expanded).expandable(false));
-        },
-        false,
-    );
+    let mut harness = page_of(false, |ui, expanded: &mut bool| {
+        ui.add(ExpandToggle::new(expanded).expandable(false));
+    });
     harness.run();
     assert_eq!(harness.query_all_by_role(Role::Button).count(), 0);
 }
@@ -397,14 +379,11 @@ fn leaf_expand_toggle_draws_no_button() {
 // RC-COPY-BUTTON-1.1: pressing copies the value and reads "Copied".
 #[test]
 fn copy_button_copies_and_announces() {
-    let mut harness = Harness::new_ui_state(
-        |ui, events: &mut Events| {
-            if CopyButton::new("  token-42 ").show(ui).copied {
-                events.log.push("copied".to_owned());
-            }
-        },
-        Events::default(),
-    );
+    let mut harness = page_of(Events::default(), |ui, events| {
+        if CopyButton::new("  token-42 ").show(ui).copied {
+            events.log.push("copied".to_owned());
+        }
+    });
     harness.click(Role::Button, "Copy").run_steps(2);
     assert_eq!(harness.state().log, ["copied"]);
     let status = harness.get_by_role_and_label(Role::Status, "Copied");
@@ -414,16 +393,13 @@ fn copy_button_copies_and_announces() {
 // RC-COPY-BUTTON-1.5: two copy buttons with the same name keep their own "Copied" state.
 #[test]
 fn copy_buttons_with_one_name_announce_apart() {
-    let mut harness = Harness::new_ui_state(
-        |ui, events: &mut Events| {
-            for value in ["first value", "second value"] {
-                if CopyButton::new(value).show(ui).copied {
-                    events.log.push(value.to_owned());
-                }
+    let mut harness = page_of(Events::default(), |ui, events| {
+        for value in ["first value", "second value"] {
+            if CopyButton::new(value).show(ui).copied {
+                events.log.push(value.to_owned());
             }
-        },
-        Events::default(),
-    );
+        }
+    });
     harness
         .query_all_by_role_and_label(Role::Button, "Copy")
         .nth(1)
@@ -442,14 +418,11 @@ fn copy_buttons_with_one_name_announce_apart() {
 // RC-EMPTY-STATE-1.1: the title takes a `line-height: 1.5` line of the body size.
 #[test]
 fn empty_state_title_takes_a_css_line() {
-    let mut harness = Harness::new_ui_state(
-        |ui, line: &mut f32| {
-            let theme = rusty_theme::Theme::of(ui);
-            *line = theme.line_height(theme.tokens.font_size);
-            EmptyState::new("No files yet").show(ui, |_| {});
-        },
-        0.0,
-    );
+    let mut harness = page_of(0.0, |ui, line: &mut f32| {
+        let theme = rusty_theme::Theme::of(ui);
+        *line = theme.line_height(theme.tokens.font_size);
+        EmptyState::new("No files yet").show(ui, |_| {});
+    });
     harness.run();
     let line = *harness.state();
     let title = harness.rect_of(Role::Heading, "No files yet");
@@ -481,21 +454,18 @@ fn saved_label_leaves_at_once_with_reduced_motion() {
 // tone; a pending action and a disabled one report nothing when pressed.
 #[test]
 fn a_pending_message_is_polite_and_held_actions_do_nothing() {
-    let mut harness = Harness::new_ui_state(
-        |ui, events: &mut Events| {
-            let pending = InlineError::new("Saving the draft")
-                .pending(true)
-                .action(FeedbackAction::new("wait", "Waiting").pending(true))
-                .show(ui);
-            let held = InlineError::new("Could not load")
-                .action(FeedbackAction::new("open", "Open").enabled(false))
-                .show(ui);
-            events
-                .log
-                .extend(pending.action.into_iter().chain(held.action));
-        },
-        Events::default(),
-    );
+    let mut harness = page_of(Events::default(), |ui, events| {
+        let pending = InlineError::new("Saving the draft")
+            .pending(true)
+            .action(FeedbackAction::new("wait", "Waiting").pending(true))
+            .show(ui);
+        let held = InlineError::new("Could not load")
+            .action(FeedbackAction::new("open", "Open").enabled(false))
+            .show(ui);
+        events
+            .log
+            .extend(pending.action.into_iter().chain(held.action));
+    });
     harness.run();
     let status = harness.get_by_role_and_label(Role::Status, "Saving the draft");
     assert_eq!(live(&status), Live::Polite);
@@ -565,27 +535,24 @@ fn empty_and_error_notices_are_plain_text() {
 // nothing.
 #[test]
 fn a_copy_button_takes_its_name_and_can_be_disabled() {
-    let mut harness = Harness::new_ui_state(
-        |ui, events: &mut Events| {
-            if CopyButton::new("token-42")
-                .label("Copy the token")
-                .show(ui)
-                .copied
-            {
-                events.log.push("token".to_owned());
-            }
-            if CopyButton::new("link")
-                .label("Copy the link")
-                .id_salt("link")
-                .enabled(false)
-                .show(ui)
-                .copied
-            {
-                events.log.push("link".to_owned());
-            }
-        },
-        Events::default(),
-    );
+    let mut harness = page_of(Events::default(), |ui, events| {
+        if CopyButton::new("token-42")
+            .label("Copy the token")
+            .show(ui)
+            .copied
+        {
+            events.log.push("token".to_owned());
+        }
+        if CopyButton::new("link")
+            .label("Copy the link")
+            .id_salt("link")
+            .enabled(false)
+            .show(ui)
+            .copied
+        {
+            events.log.push("link".to_owned());
+        }
+    });
     harness.run();
     let link = harness.get_by_role_and_label(Role::Button, "Copy the link");
     assert!(link.accesskit_node().is_disabled());
@@ -606,23 +573,20 @@ fn filled_rects<S>(harness: &Harness<'_, S>) -> Vec<(egui::Rect, egui::Color32)>
 // RC-LABEL-1.2: `size` sets the glyph and the gap after it: Sm 12/4, Md 16/8, Lg 20/12.
 #[test]
 fn label_size_sets_its_glyph_and_gap() {
-    let mut harness = Harness::new_ui_state(
-        |ui, widths: &mut Vec<f32>| {
-            widths.clear();
-            widths.push(ui.add(Label::new("Notes")).rect.width());
-            for size in [
-                rusty_components::Size::Sm,
-                rusty_components::Size::Md,
-                rusty_components::Size::Lg,
-            ] {
-                let label = Label::new("Notes")
-                    .glyph(rusty_components::Glyph::Check)
-                    .size(size);
-                widths.push(ui.add(label).rect.width());
-            }
-        },
-        Vec::new(),
-    );
+    let mut harness = page_of(Vec::new(), |ui, widths: &mut Vec<f32>| {
+        widths.clear();
+        widths.push(ui.add(Label::new("Notes")).rect.width());
+        for size in [
+            rusty_components::Size::Sm,
+            rusty_components::Size::Md,
+            rusty_components::Size::Lg,
+        ] {
+            let label = Label::new("Notes")
+                .glyph(rusty_components::Glyph::Check)
+                .size(size);
+            widths.push(ui.add(label).rect.width());
+        }
+    });
     harness.run();
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let tokens = theme.tokens;
@@ -642,20 +606,17 @@ fn label_size_sets_its_glyph_and_gap() {
 // growing one takes the row's free width.
 #[test]
 fn label_truncates_and_grows() {
-    let mut harness = Harness::new_ui_state(
-        |ui, widths: &mut Vec<f32>| {
-            widths.clear();
-            ui.set_width(120.0);
-            widths.push(
-                ui.add(Label::new("A label far too long for its narrow row").truncate(true))
-                    .rect
-                    .width(),
-            );
-            widths.push(ui.add(Label::new("Short").grow(true)).rect.width());
-            widths.push(ui.available_width());
-        },
-        Vec::new(),
-    );
+    let mut harness = page_of(Vec::new(), |ui, widths: &mut Vec<f32>| {
+        widths.clear();
+        ui.set_width(120.0);
+        widths.push(
+            ui.add(Label::new("A label far too long for its narrow row").truncate(true))
+                .rect
+                .width(),
+        );
+        widths.push(ui.add(Label::new("Short").grow(true)).rect.width());
+        widths.push(ui.available_width());
+    });
     harness.run();
     let widths = harness.state().clone();
     assert!(widths[0] <= 120.0 + 0.01, "{widths:?}");
@@ -679,21 +640,18 @@ fn label_truncates_and_grows() {
 #[test]
 fn skeleton_shapes_and_fill() {
     use rusty_components::SkeletonShape;
-    let mut harness = Harness::new_ui_state(
-        |ui, rects: &mut Vec<egui::Rect>| {
-            rects.clear();
-            ui.set_width(300.0);
-            for skeleton in [
-                Skeleton::new(),
-                Skeleton::new().shape(SkeletonShape::Text),
-                Skeleton::new().shape(SkeletonShape::Circle),
-                Skeleton::new().size(egui::vec2(60.0, 10.0)),
-            ] {
-                rects.push(ui.add(skeleton.animated(false)).rect);
-            }
-        },
-        Vec::new(),
-    );
+    let mut harness = page_of(Vec::new(), |ui, rects: &mut Vec<egui::Rect>| {
+        rects.clear();
+        ui.set_width(300.0);
+        for skeleton in [
+            Skeleton::new(),
+            Skeleton::new().shape(SkeletonShape::Text),
+            Skeleton::new().shape(SkeletonShape::Circle),
+            Skeleton::new().size(egui::vec2(60.0, 10.0)),
+        ] {
+            rects.push(ui.add(skeleton.animated(false)).rect);
+        }
+    });
     harness.run();
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let em = theme.tokens.font_size;
@@ -759,16 +717,13 @@ fn skeleton_text_lines() {
 // RC-SKELETON-2.2: content shown after loading works and keeps its state.
 #[test]
 fn skeleton_content_keeps_its_state() {
-    let mut harness = Harness::new_ui_state(
-        |ui, loading: &mut bool| {
-            Skeleton::new().loading(*loading).show(ui, |ui| {
-                egui::CollapsingHeader::new("More").show(ui, |ui| {
-                    ui.label("Inside");
-                });
+    let mut harness = page_of(false, |ui, loading: &mut bool| {
+        Skeleton::new().loading(*loading).show(ui, |ui| {
+            egui::CollapsingHeader::new("More").show(ui, |ui| {
+                ui.label("Inside");
             });
-        },
-        false,
-    );
+        });
+    });
     harness.run();
     harness.click_label("More").run();
     harness.get_by_label("Inside");
@@ -785,13 +740,10 @@ fn skeleton_content_keeps_its_state() {
 // adds "Loading" to its name.
 #[test]
 fn expand_toggle_disabled_and_pending() {
-    let mut harness = Harness::new_ui_state(
-        |ui, (first, second): &mut (bool, bool)| {
-            ui.add(ExpandToggle::new(first).label("Details").enabled(false));
-            ui.add(ExpandToggle::new(second).label("History").pending(true));
-        },
-        (false, false),
-    );
+    let mut harness = page_of((false, false), |ui, (first, second): &mut (bool, bool)| {
+        ui.add(ExpandToggle::new(first).label("Details").enabled(false));
+        ui.add(ExpandToggle::new(second).label("History").pending(true));
+    });
     harness.run();
     let details = harness.get_by_role_and_label(Role::Button, "Details");
     assert!(details.accesskit_node().is_disabled());
@@ -805,20 +757,17 @@ fn expand_toggle_disabled_and_pending() {
 #[test]
 fn expand_toggle_sizes() {
     use rusty_components::Size;
-    let mut harness = Harness::new_ui_state(
-        |ui, heights: &mut Vec<f32>| {
-            heights.clear();
-            for size in [Size::Xs, Size::Sm, Size::Md, Size::Lg] {
-                let mut open = false;
-                heights.push(
-                    ui.add(ExpandToggle::new(&mut open).size(size))
-                        .rect
-                        .height(),
-                );
-            }
-        },
-        Vec::new(),
-    );
+    let mut harness = page_of(Vec::new(), |ui, heights: &mut Vec<f32>| {
+        heights.clear();
+        for size in [Size::Xs, Size::Sm, Size::Md, Size::Lg] {
+            let mut open = false;
+            heights.push(
+                ui.add(ExpandToggle::new(&mut open).size(size))
+                    .rect
+                    .height(),
+            );
+        }
+    });
     harness.run();
     let tokens = rusty_components::Theme::of_ctx(&harness.ctx).tokens;
     let expected: Vec<f32> = [Size::Xs, Size::Sm, Size::Md, Size::Lg]
@@ -832,19 +781,13 @@ fn expand_toggle_sizes() {
 #[test]
 fn expand_toggle_glyph() {
     let draw = |expanded: bool| {
-        let mut harness = Harness::new_ui_state(
-            move |ui, open: &mut bool| {
-                ui.add(ExpandToggle::new(open).glyph(rusty_components::Glyph::Plus));
-            },
-            expanded,
-        );
+        let mut harness = page_of(expanded, move |ui, open: &mut bool| {
+            ui.add(ExpandToggle::new(open).glyph(rusty_components::Glyph::Plus));
+        });
         harness.run();
-        let plain = Harness::new_ui_state(
-            move |ui, open: &mut bool| {
-                ui.add(ExpandToggle::new(open));
-            },
-            expanded,
-        );
+        let plain = page_of(expanded, move |ui, open: &mut bool| {
+            ui.add(ExpandToggle::new(open));
+        });
         (harness, plain)
     };
     for expanded in [false, true] {
@@ -1004,32 +947,30 @@ fn meta_line_draws_muted_separators_and_small_labels() {
 // the footer lays out after the body, 4 px apart, at the end edge for an end message.
 #[test]
 fn messages_place_their_avatar_header_and_footer() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(520.0, 500.0))
-        .build_ui(|ui| {
-            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-            ui.set_width(500.0);
-            rusty_components::message_group(ui, |ui| {
-                Message::new("From Ada")
-                    .avatar("AL")
-                    .header("Ada")
-                    .show(ui, |ui| drop(ui.label("Good morning")));
-                Message::new("From you")
-                    .align(MessageAlign::End)
-                    .avatar("ME")
-                    .footer(|ui| {
-                        ui.label("Read");
-                        ui.label("09:40");
-                    })
-                    .show(ui, |ui| drop(ui.label("Hello")));
-                Message::new("Plain").show(ui, |ui| drop(ui.label("No avatar")));
-                Message::new("Seen by them")
-                    .align(MessageAlign::End)
-                    .avatar("ME")
-                    .footer(|ui| drop(ui.label("Seen")))
-                    .show(ui, |ui| drop(ui.label("Fine")));
-            });
+    let mut harness = window(egui::vec2(520.0, 500.0), |ui| {
+        rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        ui.set_width(500.0);
+        rusty_components::message_group(ui, |ui| {
+            Message::new("From Ada")
+                .avatar("AL")
+                .header("Ada")
+                .show(ui, |ui| drop(ui.label("Good morning")));
+            Message::new("From you")
+                .align(MessageAlign::End)
+                .avatar("ME")
+                .footer(|ui| {
+                    ui.label("Read");
+                    ui.label("09:40");
+                })
+                .show(ui, |ui| drop(ui.label("Hello")));
+            Message::new("Plain").show(ui, |ui| drop(ui.label("No avatar")));
+            Message::new("Seen by them")
+                .align(MessageAlign::End)
+                .avatar("ME")
+                .footer(|ui| drop(ui.label("Seen")))
+                .show(ui, |ui| drop(ui.label("Fine")));
         });
+    });
     harness.run_steps(2);
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let slots = circles_in(&harness, theme.surface());
@@ -1152,25 +1093,22 @@ fn a_message_is_announced_once() {
         above: 0,
         error: "Enter a name.",
     };
-    let mut harness = Harness::new_ui_state(
-        |ui, page: &mut Page| {
-            for line in 0..page.above {
-                ui.label(format!("Line {line}"));
-            }
-            InlineError::new(page.error).show(ui);
-            InlineError::new("Enter a name.").show(ui);
-            Banner::new("offline")
-                .title("Saved offline")
-                .description("Changes are sent later.")
-                .show(ui);
-            SaveStatus::new("save", SavePhase::Saved).show(ui);
-            EmptyState::new("Loading fruit")
-                .description("One moment.")
-                .variant(EmptyVariant::Loading)
-                .show(ui, |_| {});
-        },
-        page,
-    );
+    let mut harness = page_of(page, |ui, page: &mut Page| {
+        for line in 0..page.above {
+            ui.label(format!("Line {line}"));
+        }
+        InlineError::new(page.error).show(ui);
+        InlineError::new("Enter a name.").show(ui);
+        Banner::new("offline")
+            .title("Saved offline")
+            .description("Changes are sent later.")
+            .show(ui);
+        SaveStatus::new("save", SavePhase::Saved).show(ui);
+        EmptyState::new("Loading fruit")
+            .description("One moment.")
+            .variant(EmptyVariant::Loading)
+            .show(ui, |_| {});
+    });
     harness.run_steps(3);
     let mut first: Vec<_> = super::support::spoken(&harness)
         .into_iter()
@@ -1201,12 +1139,9 @@ fn a_file_error_is_announced_once() {
         let file = FileUploadItem::new(name, name).size(10);
         file.error("The server refused the file.")
     });
-    let mut harness = Harness::new_ui_state(
-        |ui, files: &mut Vec<FileUploadItem>| {
-            FileUpload::new("Upload files").files(files).show(ui);
-        },
-        files.to_vec(),
-    );
+    let mut harness = page_of(files.to_vec(), |ui, files: &mut Vec<FileUploadItem>| {
+        FileUpload::new("Upload files").files(files).show(ui);
+    });
     harness.run_steps(3);
     let again = announced(&mut harness, |files| {
         *files = files.split_off(1);
@@ -1217,24 +1152,23 @@ fn a_file_error_is_announced_once() {
 /// Where each run of `texts` ends, a message `align`ed in a 200 px column drawing them as the
 /// labels of its footer; the message arrives in an application that was at rest.
 fn late_footer(align: MessageAlign, texts: &'static [&'static str]) -> Vec<egui::Rect> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 200.0))
-        .build_ui_state(
-            move |ui, arrived: &mut bool| {
-                ui.set_max_width(200.0);
-                if *arrived {
-                    Message::new("Late")
-                        .align(align)
-                        .footer(|ui| {
-                            for text in texts {
-                                ui.label(*text);
-                            }
-                        })
-                        .show(ui, |ui| drop(ui.label("Body")));
-                }
-            },
-            false,
-        );
+    let mut harness = window_of(
+        egui::vec2(600.0, 200.0),
+        false,
+        move |ui, arrived: &mut bool| {
+            ui.set_max_width(200.0);
+            if *arrived {
+                Message::new("Late")
+                    .align(align)
+                    .footer(|ui| {
+                        for text in texts {
+                            ui.label(*text);
+                        }
+                    })
+                    .show(ui, |ui| drop(ui.label("Body")));
+            }
+        },
+    );
     harness.run();
     *harness.state_mut() = true;
     // Every frame the message asks for, and none beyond.

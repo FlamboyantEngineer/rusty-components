@@ -7,7 +7,7 @@ use egui_kittest::{Harness, kittest::NodeT as _, kittest::Queryable as _};
 
 use rusty_components::{Hotspot, HotspotRect, ImageHotspots, ImageStatus, Tone};
 
-use super::support::{Drive as _, TestImages, wheel_event};
+use super::support::{Drive as _, TestImages, wheel_event, window, window_of};
 
 struct Host {
     source: String,
@@ -19,36 +19,35 @@ struct Host {
 }
 
 fn harness(source: &str, hotspots: Vec<Hotspot>) -> Harness<'static, Host> {
-    Harness::builder()
-        .with_size(vec2(600.0, 420.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                ui.ctx().add_image_loader(Arc::new(TestImages));
-                let response = ImageHotspots::new(
-                    host.source.clone(),
-                    "A test card",
-                    vec2(400.0, 200.0),
-                    &host.hotspots,
-                )
-                .label("Card")
-                .zoom(&mut host.zoom)
-                .show_zoom_reset(true)
-                .zooms_on_wheel(host.wheel)
-                .show(ui);
-                host.status = response.status;
-                if let Some(id) = response.action {
-                    host.actions.push(id);
-                }
-            },
-            Host {
-                source: source.to_owned(),
-                hotspots,
-                zoom: 100.0,
-                actions: Vec::new(),
-                status: ImageStatus::Loading,
-                wheel: false,
-            },
-        )
+    window_of(
+        vec2(600.0, 420.0),
+        Host {
+            source: source.to_owned(),
+            hotspots,
+            zoom: 100.0,
+            actions: Vec::new(),
+            status: ImageStatus::Loading,
+            wheel: false,
+        },
+        |ui, host| {
+            ui.ctx().add_image_loader(Arc::new(TestImages));
+            let response = ImageHotspots::new(
+                host.source.clone(),
+                "A test card",
+                vec2(400.0, 200.0),
+                &host.hotspots,
+            )
+            .label("Card")
+            .zoom(&mut host.zoom)
+            .show_zoom_reset(true)
+            .zooms_on_wheel(host.wheel)
+            .show(ui);
+            host.status = response.status;
+            if let Some(id) = response.action {
+                host.actions.push(id);
+            }
+        },
+    )
 }
 
 fn sample() -> Vec<Hotspot> {
@@ -167,19 +166,18 @@ fn rectangles_stay_on_the_image() {
 // RC-IMAGE-HOTSPOTS-1.2: two images in one place zoom apart without a salt of their own.
 #[test]
 fn two_images_zoom_apart() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 900.0))
-        .build_ui_state(
-            |ui, zoom: &mut (f64, f64)| {
-                ui.ctx().add_image_loader(Arc::new(TestImages));
-                for zoom in [&mut zoom.0, &mut zoom.1] {
-                    ImageHotspots::new("test://image", "A test card", vec2(400.0, 200.0), &[])
-                        .zoom(zoom)
-                        .show(ui);
-                }
-            },
-            (100.0, 100.0),
-        );
+    let mut harness = window_of(
+        vec2(600.0, 900.0),
+        (100.0, 100.0),
+        |ui, zoom: &mut (f64, f64)| {
+            ui.ctx().add_image_loader(Arc::new(TestImages));
+            for zoom in [&mut zoom.0, &mut zoom.1] {
+                ImageHotspots::new("test://image", "A test card", vec2(400.0, 200.0), &[])
+                    .zoom(zoom)
+                    .show(ui);
+            }
+        },
+    );
     harness.run_steps(3);
     let sliders: Vec<_> = harness.get_all_by_role(Role::Slider).collect();
     assert_eq!(sliders.len(), 2);
@@ -195,16 +193,14 @@ fn two_images_zoom_apart() {
 #[test]
 fn a_viewport_without_a_usable_height_keeps_its_own() {
     for height in [f32::INFINITY, f32::NAN, -5.0] {
-        let mut harness = Harness::builder()
-            .with_size(vec2(600.0, 900.0))
-            .build_ui(move |ui| {
-                ui.ctx().add_image_loader(Arc::new(TestImages));
-                let hotspots = sample();
-                ImageHotspots::new("test://image", "A test card", vec2(400.0, 200.0), &hotspots)
-                    .label("Card")
-                    .height(height)
-                    .show(ui);
-            });
+        let mut harness = window(vec2(600.0, 900.0), move |ui| {
+            ui.ctx().add_image_loader(Arc::new(TestImages));
+            let hotspots = sample();
+            ImageHotspots::new("test://image", "A test card", vec2(400.0, 200.0), &hotspots)
+                .label("Card")
+                .height(height)
+                .show(ui);
+        });
         harness.run_steps(3);
         let viewport = harness.rect_of(Role::Group, "Card");
         assert!(
@@ -304,24 +300,23 @@ fn zoom_keys_work_on_a_focused_hotspot() {
 // RC-IMAGE-HOTSPOTS-1.2: the wheel scrolls the zoomed image to its edge, then the page around it.
 #[test]
 fn the_wheel_goes_on_to_the_page_at_the_edge_of_the_image() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 420.0))
-        .build_ui_state(
-            |ui, scrolled: &mut egui::Vec2| {
-                ui.ctx().add_image_loader(Arc::new(TestImages));
-                let mut zoom = 300.0;
-                let page = egui::ScrollArea::both().show(ui, |ui| {
-                    ui.set_width(1200.0);
-                    ImageHotspots::new("test://400x200", "A test card", vec2(400.0, 200.0), &[])
-                        .label("Card")
-                        .zoom(&mut zoom)
-                        .show(ui);
-                    ui.allocate_space(vec2(1200.0, 2000.0));
-                });
-                *scrolled = page.state.clamped_offset();
-            },
-            egui::Vec2::ZERO,
-        );
+    let mut harness = window_of(
+        vec2(600.0, 420.0),
+        egui::Vec2::ZERO,
+        |ui, scrolled: &mut egui::Vec2| {
+            ui.ctx().add_image_loader(Arc::new(TestImages));
+            let mut zoom = 300.0;
+            let page = egui::ScrollArea::both().show(ui, |ui| {
+                ui.set_width(1200.0);
+                ImageHotspots::new("test://400x200", "A test card", vec2(400.0, 200.0), &[])
+                    .label("Card")
+                    .zoom(&mut zoom)
+                    .show(ui);
+                ui.allocate_space(vec2(1200.0, 2000.0));
+            });
+            *scrolled = page.state.clamped_offset();
+        },
+    );
     harness.run();
     let image = |harness: &Harness<'_, egui::Vec2>| {
         let image = harness.get_by_role_and_label(Role::Image, "A test card");

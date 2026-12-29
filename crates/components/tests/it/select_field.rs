@@ -11,7 +11,9 @@ use rusty_components::{
     ValidationMode, ValidationStatus, ValueDisplay,
 };
 
-use super::support::{Drive as _, fruits, key_event, names_of, primary, wheel_event};
+use super::support::{
+    Drive as _, fruits, key_event, names_of, page_of, primary, wheel_event, window_of,
+};
 
 #[derive(Default)]
 struct Picks {
@@ -36,13 +38,10 @@ fn record(picks: &mut Picks, response: &SelectFieldResponse) {
 fn page(
     show: impl Fn(&mut egui::Ui, &mut Picks) -> SelectFieldResponse + 'static,
 ) -> Harness<'static, Picks> {
-    Harness::new_ui_state(
-        move |ui, picks: &mut Picks| {
-            let response = show(ui, picks);
-            record(picks, &response);
-        },
-        Picks::default(),
-    )
+    page_of(Picks::default(), move |ui, picks| {
+        let response = show(ui, picks);
+        record(picks, &response);
+    })
 }
 
 fn single(build: impl Fn(SelectField<'_>) -> SelectField<'_> + 'static) -> Harness<'static, Picks> {
@@ -363,7 +362,8 @@ fn a_press_on_a_row_keeps_the_keyboard() {
 #[test]
 fn a_press_on_a_row_keeps_the_keyboard_on_a_page_that_reads_the_focus() {
     for filterable in [false, true] {
-        let mut harness = Harness::new_ui_state(
+        let mut harness = page_of(
+            (Vec::new(), 0),
             move |ui, (values, read): &mut (Vec<String>, usize)| {
                 let focused = ui.memory(egui::Memory::focused);
                 *read += usize::from(focused.and_then(|id| ui.ctx().read_response(id)).is_some());
@@ -372,7 +372,6 @@ fn a_press_on_a_row_keeps_the_keyboard_on_a_page_that_reads_the_focus() {
                     .filterable(filterable)
                     .show(ui);
             },
-            (Vec::new(), 0),
         );
         harness.click(Role::ComboBox, "Fruit").run();
         let row = harness.get_by_role_and_label(Role::ListBoxOption, "Banana");
@@ -628,29 +627,28 @@ fn tree_multiple_without_propagation() {
 // RC-OVERLAY-1.4, RC-SELECT-FIELD-3.5: the mouse wheel over an open long list scrolls it.
 #[test]
 fn the_wheel_scrolls_a_long_list() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 600.0))
-        .build_ui_state(
-            |ui, value: &mut Option<String>| {
-                let sections = (0..6).map(|group| {
-                    PickerSection::new(
-                        format!("group-{group}"),
-                        (0..10).map(move |item| {
-                            PickerOption::new(
-                                format!("{group}-{item}"),
-                                format!("Option {group}-{item}"),
-                            )
-                        }),
-                    )
-                    .label(format!("Group {group}"))
-                });
-                SelectField::single("Long", value)
-                    .options(sections)
-                    .filterable(true)
-                    .show(ui);
-            },
-            None,
-        );
+    let mut harness = window_of(
+        egui::vec2(600.0, 600.0),
+        None,
+        |ui, value: &mut Option<String>| {
+            let sections = (0..6).map(|group| {
+                PickerSection::new(
+                    format!("group-{group}"),
+                    (0..10).map(move |item| {
+                        PickerOption::new(
+                            format!("{group}-{item}"),
+                            format!("Option {group}-{item}"),
+                        )
+                    }),
+                )
+                .label(format!("Group {group}"))
+            });
+            SelectField::single("Long", value)
+                .options(sections)
+                .filterable(true)
+                .show(ui);
+        },
+    );
     harness.click(Role::ComboBox, "Long").run_steps(5);
     let before = harness.rect_of_label("Option 0-3");
     harness.event(egui::Event::PointerMoved(before.center()));
@@ -680,8 +678,12 @@ fn trigger_width(harness: &Harness<'_, Labels>) -> f32 {
 #[test]
 fn the_trigger_fits_the_widest_label_and_follows_new_labels() {
     // RC-SELECT-FIELD-2.2
-    let mut harness = Harness::new_ui_state(
-        |ui, state: &mut Labels| {
+    let mut harness = page_of(
+        Labels {
+            labels: vec!["Fig".to_owned(), "Kiwi".to_owned()],
+            ..Labels::default()
+        },
+        |ui, state| {
             let options: Vec<PickerEntry> = state
                 .labels
                 .iter()
@@ -691,10 +693,6 @@ fn the_trigger_fits_the_widest_label_and_follows_new_labels() {
                 .placeholder("Pick")
                 .options_ref(&options)
                 .show(ui);
-        },
-        Labels {
-            labels: vec!["Fig".to_owned(), "Kiwi".to_owned()],
-            ..Labels::default()
         },
     );
     harness.run();
@@ -890,17 +888,16 @@ fn open_long(count: usize) -> Harness<'static, Picks> {
             if at % 7 == 0 { described } else { option }.into()
         })
         .collect();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 600.0))
-        .build_ui_state(
-            move |ui, picks: &mut Picks| {
-                let response = SelectField::single("Fruit", &mut picks.value)
-                    .options_ref(&options)
-                    .show(ui);
-                record(picks, &response);
-            },
-            Picks::default(),
-        );
+    let mut harness = window_of(
+        egui::vec2(600.0, 600.0),
+        Picks::default(),
+        move |ui, picks| {
+            let response = SelectField::single("Fruit", &mut picks.value)
+                .options_ref(&options)
+                .show(ui);
+            record(picks, &response);
+        },
+    );
     open(&mut harness);
     harness
 }
@@ -972,16 +969,13 @@ fn the_wheel_brings_in_the_options_out_of_view() {
 // space among them is one of them.
 #[test]
 fn letters_on_the_closed_trigger_add_up() {
-    let mut harness = Harness::new_ui_state(
-        |ui, value: &mut Option<String>| {
-            let options = [
-                "Avocado", "Cherry", "Carrot", "Cabbage", "New beet", "New yam", "Évora",
-            ]
-            .map(|name| PickerOption::new(name, name));
-            SelectField::single("Food", value).options(options).show(ui);
-        },
-        None,
-    );
+    let mut harness = page_of(None, |ui, value: &mut Option<String>| {
+        let options = [
+            "Avocado", "Cherry", "Carrot", "Cabbage", "New beet", "New yam", "Évora",
+        ]
+        .map(|name| PickerOption::new(name, name));
+        SelectField::single("Food", value).options(options).show(ui);
+    });
     harness.run();
     harness.focus(Role::ComboBox, "Food").run();
     let mut type_all = |letters: &str| {

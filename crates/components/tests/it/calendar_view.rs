@@ -14,7 +14,7 @@ use rusty_components::{
 };
 
 use super::drawing::{segments, texts};
-use super::support::{Drive as _, drag, primary, wheel_event};
+use super::support::{Drive as _, drag, page_of, primary, wheel_event, window_of};
 
 fn day(text: &str) -> Date {
     Date::parse(text).expect("a date")
@@ -86,45 +86,40 @@ fn book(view: CalendarViewKind) -> Book {
 }
 
 fn calendar(book: Book) -> Harness<'static, Book> {
-    Harness::builder()
-        .with_size(egui::vec2(1100.0, 1400.0))
-        .build_ui_state(
-            |ui, book: &mut Book| {
-                let refuse = book.refuse_move;
-                let response = CalendarView::new("Team", &book.events, &mut book.state)
-                    .views(&book.views)
-                    .today(day("2026-03-11"))
-                    .editable(true)
-                    .drag_mode(book.drag_mode)
-                    .can_change(move |_, change| !(refuse && change == CalendarChangeKind::Move))
-                    .menu(vec![
-                        CalendarMenuEntry::Edit,
-                        CalendarMenuEntry::Entry(MenuEntry::Item(MenuEntry::item("copy", "Copy"))),
-                    ])
-                    .show(ui);
-                if let Some(id) = response.action {
-                    book.actions.push(id);
-                }
-                if let Some(change) = response.change {
-                    if !book.keeps_events
-                        && let Some(event) = book
-                            .events
-                            .iter_mut()
-                            .find(|event| event.id == change.next.id)
-                    {
-                        *event = change.next.clone();
-                    }
-                    book.changes.push(change);
-                }
-                if let Some(chosen) = response.menu_action {
-                    book.menu.push(chosen);
-                }
-                if response.date_changed {
-                    book.date_changes += 1;
-                }
-            },
-            book,
-        )
+    window_of(egui::vec2(1100.0, 1400.0), book, |ui, book: &mut Book| {
+        let refuse = book.refuse_move;
+        let response = CalendarView::new("Team", &book.events, &mut book.state)
+            .views(&book.views)
+            .today(day("2026-03-11"))
+            .editable(true)
+            .drag_mode(book.drag_mode)
+            .can_change(move |_, change| !(refuse && change == CalendarChangeKind::Move))
+            .menu(vec![
+                CalendarMenuEntry::Edit,
+                CalendarMenuEntry::Entry(MenuEntry::Item(MenuEntry::item("copy", "Copy"))),
+            ])
+            .show(ui);
+        if let Some(id) = response.action {
+            book.actions.push(id);
+        }
+        if let Some(change) = response.change {
+            if !book.keeps_events
+                && let Some(event) = book
+                    .events
+                    .iter_mut()
+                    .find(|event| event.id == change.next.id)
+            {
+                *event = change.next.clone();
+            }
+            book.changes.push(change);
+        }
+        if let Some(chosen) = response.menu_action {
+            book.menu.push(chosen);
+        }
+        if response.date_changed {
+            book.date_changes += 1;
+        }
+    })
 }
 
 fn when(harness: &Harness<'_, Book>, id: &str) -> CalendarWhen {
@@ -415,12 +410,9 @@ fn only_the_primary_button_moves_an_event() {
 // RC-CALENDAR-VIEW-1.3: without a today there is nowhere for Today to go.
 #[test]
 fn today_is_off_without_a_today() {
-    let mut harness = Harness::new_ui_state(
-        |ui, book: &mut Book| {
-            CalendarView::new("Team", &book.events, &mut book.state).show(ui);
-        },
-        book(CalendarViewKind::Month),
-    );
+    let mut harness = page_of(book(CalendarViewKind::Month), |ui, book: &mut Book| {
+        CalendarView::new("Team", &book.events, &mut book.state).show(ui);
+    });
     harness.run();
     assert!(harness.is_disabled(Role::Button, "Today"));
 }
@@ -679,17 +671,16 @@ fn noted(date: Date) -> Option<String> {
 // RC-CALENDAR-VIEW-3.1: `day_note` draws its text in the day's cell; no note draws nothing.
 #[test]
 fn day_notes_draw_in_their_cells() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(1100.0, 1400.0))
-        .build_ui_state(
-            |ui, book: &mut Book| {
-                let _ = CalendarView::new("Team", &book.events, &mut book.state)
-                    .today(day("2026-03-11"))
-                    .day_note(|day| noted(day.date))
-                    .show(ui);
-            },
-            book(CalendarViewKind::Month),
-        );
+    let mut harness = window_of(
+        egui::vec2(1100.0, 1400.0),
+        book(CalendarViewKind::Month),
+        |ui, book: &mut Book| {
+            let _ = CalendarView::new("Team", &book.events, &mut book.state)
+                .today(day("2026-03-11"))
+                .day_note(|day| noted(day.date))
+                .show(ui);
+        },
+    );
     harness.run();
     let cell = harness.rect_of(Role::GridCell, "Wednesday, March 11, 2026, Today");
     let notes: Vec<egui::Pos2> = texts(&harness.output().shapes)
@@ -761,19 +752,14 @@ fn an_event_dragged_over_a_scrolling_grid_takes_the_time_under_the_pointer() {
         at("2026-03-11", 6, 0),
         at("2026-03-11", 7, 0),
     )];
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(1100.0, 600.0))
-        .build_ui_state(
-            |ui, book: &mut Book| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    let response = CalendarView::new("Team", &book.events, &mut book.state)
-                        .editable(true)
-                        .show(ui);
-                    book.changes.extend(response.change);
-                });
-            },
-            book,
-        );
+    let mut harness = window_of(egui::vec2(1100.0, 600.0), book, |ui, book: &mut Book| {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            let response = CalendarView::new("Team", &book.events, &mut book.state)
+                .editable(true)
+                .show(ui);
+            book.changes.extend(response.change);
+        });
+    });
     harness.run();
     let event = |harness: &Harness<'_, Book>| {
         harness

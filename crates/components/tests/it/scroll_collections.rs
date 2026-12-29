@@ -16,7 +16,7 @@ use rusty_components::{
 };
 
 use super::drawing::{fills_in, meshes, texts};
-use super::support::{Drive as _, drawn_at_every_width, primary, wheel_event};
+use super::support::{Drive as _, drawn_at_every_width, page_of, primary, wheel_event, window_of};
 
 // RC-SCROLL-REGION-4.5: the last heading whose top reached the offset is current, the first
 // before any has, and the last at the end.
@@ -67,21 +67,18 @@ fn overlay_thumb_scrolls_by_keys() {
         bottom: bool,
         offset: f32,
     }
-    let mut harness = Harness::new_ui_state(
-        |ui, seen: &mut Seen| {
-            let response = ScrollRegion::new("list")
-                .scrollbar(ScrollbarMode::Overlay)
-                .max_height(100.0)
-                .show(ui, |ui| {
-                    for row in 0..30 {
-                        ui.label(format!("Row {row}"));
-                    }
-                });
-            seen.bottom |= response.bottom_reached;
-            seen.offset = response.offset.y;
-        },
-        Seen::default(),
-    );
+    let mut harness = page_of(Seen::default(), |ui, seen| {
+        let response = ScrollRegion::new("list")
+            .scrollbar(ScrollbarMode::Overlay)
+            .max_height(100.0)
+            .show(ui, |ui| {
+                for row in 0..30 {
+                    ui.label(format!("Row {row}"));
+                }
+            });
+        seen.bottom |= response.bottom_reached;
+        seen.offset = response.offset.y;
+    });
     harness.run();
     let thumb = harness.get_by_role_and_label(Role::ScrollBar, "Scroll vertically");
     thumb.focus();
@@ -94,20 +91,17 @@ fn overlay_thumb_scrolls_by_keys() {
 // RC-SCROLL-REGION-1.4: scroll_to moves the region that frame.
 #[test]
 fn scroll_to_moves_the_region() {
-    let mut harness = Harness::new_ui_state(
-        |ui, offset: &mut f32| {
-            let response = ScrollRegion::new("jump")
-                .max_height(100.0)
-                .scroll_to(egui::vec2(0.0, 120.0))
-                .show(ui, |ui| {
-                    for row in 0..30 {
-                        ui.label(format!("Row {row}"));
-                    }
-                });
-            *offset = response.offset.y;
-        },
-        0.0_f32,
-    );
+    let mut harness = page_of(0.0_f32, |ui, offset: &mut f32| {
+        let response = ScrollRegion::new("jump")
+            .max_height(100.0)
+            .scroll_to(egui::vec2(0.0, 120.0))
+            .show(ui, |ui| {
+                for row in 0..30 {
+                    ui.label(format!("Row {row}"));
+                }
+            });
+        *offset = response.offset.y;
+    });
     harness.run();
     assert!((harness.state() - 120.0).abs() < 1.0);
 }
@@ -157,24 +151,21 @@ struct OutlineSeen {
 
 fn outline_harness() -> Harness<'static, OutlineSeen> {
     let headings = headings();
-    Harness::new_ui_state(
-        move |ui, seen: &mut OutlineSeen| {
-            let mut outline = Outline::new("outline", &headings)
-                .label("On this page")
-                .current(&mut seen.current);
-            if let Some(tracked) = seen.tracked {
-                outline = outline.tracked(Some(tracked));
-            }
-            let response = outline.show(ui);
-            if let Some(followed) = response.followed {
-                seen.followed.push(followed);
-            }
-            if let Some((_, reason)) = response.current_change {
-                seen.reasons.push(reason);
-            }
-        },
-        OutlineSeen::default(),
-    )
+    page_of(OutlineSeen::default(), move |ui, seen| {
+        let mut outline = Outline::new("outline", &headings)
+            .label("On this page")
+            .current(&mut seen.current);
+        if let Some(tracked) = seen.tracked {
+            outline = outline.tracked(Some(tracked));
+        }
+        let response = outline.show(ui);
+        if let Some(followed) = response.followed {
+            seen.followed.push(followed);
+        }
+        if let Some((_, reason)) = response.current_change {
+            seen.reasons.push(reason);
+        }
+    })
 }
 
 // RC-OUTLINE-1.1, RC-OUTLINE-2.1, RC-OUTLINE-3.1: a named navigation of links; following one
@@ -268,8 +259,12 @@ struct RailSeen {
 }
 
 fn rail_harness(collapsed: bool) -> Harness<'static, RailSeen> {
-    Harness::new_ui_state(
-        |ui, seen: &mut RailSeen| {
+    page_of(
+        RailSeen {
+            collapsed,
+            pressed: Vec::new(),
+        },
+        |ui, seen| {
             let response =
                 NavigationRail::new("rail", "Main", &mut seen.collapsed).show(ui, |rail| {
                     rail.section(Some("Mail"), |rail| {
@@ -283,10 +278,6 @@ fn rail_harness(collapsed: bool) -> Harness<'static, RailSeen> {
             if let Some(pressed) = response.pressed {
                 seen.pressed.push(pressed);
             }
-        },
-        RailSeen {
-            collapsed,
-            pressed: Vec::new(),
         },
     )
 }
@@ -348,16 +339,13 @@ fn carousel_steps() {
 // disabled on the first; next and the slide pickers move.
 #[test]
 fn carousel_moves_between_slides() {
-    let mut harness = Harness::new_ui_state(
-        |ui, index: &mut usize| {
-            let _ = Carousel::new("pictures", "Pictures", 4)
-                .index(index)
-                .show(ui, |ui, slide| {
-                    ui.label(format!("Picture {}", slide + 1));
-                });
-        },
-        0_usize,
-    );
+    let mut harness = page_of(0_usize, |ui, index: &mut usize| {
+        let _ = Carousel::new("pictures", "Pictures", 4)
+            .index(index)
+            .show(ui, |ui, slide| {
+                ui.label(format!("Picture {}", slide + 1));
+            });
+    });
     harness.run();
     harness.get_by_role_and_label(Role::Region, "Pictures");
     harness.get_by_role_and_label(Role::Group, "1 of 4");
@@ -400,18 +388,15 @@ fn carousel_pages_and_single_slide() {
 // stops it.
 #[test]
 fn carousel_rotates_until_stopped() {
-    let mut harness = Harness::new_ui_state(
-        |ui, index: &mut usize| {
-            let _ = Carousel::new("rotating", "Rotating", 3)
-                .index(index)
-                .autoplay(true)
-                .interval(0.05)
-                .show(ui, |ui, slide| {
-                    ui.label(format!("Picture {}", slide + 1));
-                });
-        },
-        0_usize,
-    );
+    let mut harness = page_of(0_usize, |ui, index: &mut usize| {
+        let _ = Carousel::new("rotating", "Rotating", 3)
+            .index(index)
+            .autoplay(true)
+            .interval(0.05)
+            .show(ui, |ui, slide| {
+                ui.label(format!("Picture {}", slide + 1));
+            });
+    });
     // The harness asks for reduced motion, with which rotation starts stopped (RC-CAROUSEL-3.4).
     harness.run_steps(12);
     assert_eq!(*harness.state(), 0);
@@ -448,18 +433,15 @@ fn carousel_draws_at_any_width() {
 // RC-CAROUSEL-3.1: an interval of any length is one the reader never sees end.
 #[test]
 fn carousel_waits_any_interval() {
-    let mut harness = Harness::new_ui_state(
-        |ui, index: &mut usize| {
-            let _ = Carousel::new("patient", "Patient", 3)
-                .index(index)
-                .autoplay(true)
-                .interval(f64::MAX)
-                .show(ui, |ui, _| {
-                    ui.label("Slide");
-                });
-        },
-        0_usize,
-    );
+    let mut harness = page_of(0_usize, |ui, index: &mut usize| {
+        let _ = Carousel::new("patient", "Patient", 3)
+            .index(index)
+            .autoplay(true)
+            .interval(f64::MAX)
+            .show(ui, |ui, _| {
+                ui.label("Slide");
+            });
+    });
     // The harness asks for reduced motion, with which rotation starts stopped.
     harness
         .ctx
@@ -673,16 +655,13 @@ fn outline_nests_and_numbers_its_entries() {
 // empty text, or nothing.
 #[test]
 fn outline_loading_and_empty() {
-    let mut harness = Harness::new_ui_state(
-        |ui, (loading, empty): &mut (bool, bool)| {
-            let mut outline = Outline::new("empty", &[]).loading(*loading);
-            if *empty {
-                outline = outline.empty_text("No headings yet");
-            }
-            let _ = outline.show(ui);
-        },
-        (true, true),
-    );
+    let mut harness = page_of((true, true), |ui, (loading, empty): &mut (bool, bool)| {
+        let mut outline = Outline::new("empty", &[]).loading(*loading);
+        if *empty {
+            outline = outline.empty_text("No headings yet");
+        }
+        let _ = outline.show(ui);
+    });
     harness.run_steps(2);
     assert!(
         harness
@@ -708,15 +687,12 @@ fn marked_busy(node: &egui_kittest::kittest::AccessKitNode<'_>) -> bool {
 #[test]
 fn outline_collapses_below_a_level_and_reports_toggles() {
     let headings = headings();
-    let mut harness = Harness::new_ui_state(
-        move |ui, expanded: &mut Vec<Vec<String>>| {
-            let response = Outline::new("collapsed", &headings)
-                .collapse_below_level(2)
-                .show(ui);
-            expanded.extend(response.expanded_change);
-        },
-        Vec::new(),
-    );
+    let mut harness = page_of(Vec::new(), move |ui, expanded: &mut Vec<Vec<String>>| {
+        let response = Outline::new("collapsed", &headings)
+            .collapse_below_level(2)
+            .show(ui);
+        expanded.extend(response.expanded_change);
+    });
     harness.run();
     let toggle = harness.get_by_role_and_label(Role::Button, "Sections in Model");
     assert_eq!(toggle.accesskit_node().data().is_expanded(), Some(false));
@@ -735,7 +711,8 @@ fn outline_collapses_below_a_level_and_reports_toggles() {
 
 /// A rail whose expanded width the reader can drag, starting at `width`.
 fn resizable_rail(width: f32) -> Harness<'static, (bool, f32)> {
-    Harness::new_ui_state(
+    page_of(
+        (false, width),
         |ui, (collapsed, width): &mut (bool, f32)| {
             let _ = NavigationRail::new("rail", "Main", collapsed)
                 .resizable(width)
@@ -743,7 +720,6 @@ fn resizable_rail(width: f32) -> Harness<'static, (bool, f32)> {
                     let _ = rail.item(RailItem::new("Inbox"));
                 });
         },
-        (false, width),
     )
 }
 
@@ -846,35 +822,34 @@ struct Drawn {
 }
 
 fn rows_region(mode: ScrollbarMode, overview: bool, fades: bool) -> Harness<'static, Drawn> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(400.0, 300.0))
-        .build_ui_state(
-            move |ui, drawn: &mut Drawn| {
-                let mut region = ScrollRegion::new("rows")
-                    .scrollbar(mode)
-                    .edge_fades(fades)
-                    .max_height(100.0)
-                    .max_width(200.0);
-                if overview {
-                    region = region.overview_layer(
-                        "marks",
-                        [OverviewMarker::new(
-                            0.0,
-                            200.0,
-                            Color32::from_rgb(200, 40, 40),
-                        )],
-                    );
+    let mut harness = window_of(
+        egui::vec2(400.0, 300.0),
+        Drawn::default(),
+        move |ui, drawn| {
+            let mut region = ScrollRegion::new("rows")
+                .scrollbar(mode)
+                .edge_fades(fades)
+                .max_height(100.0)
+                .max_width(200.0);
+            if overview {
+                region = region.overview_layer(
+                    "marks",
+                    [OverviewMarker::new(
+                        0.0,
+                        200.0,
+                        Color32::from_rgb(200, 40, 40),
+                    )],
+                );
+            }
+            let response = region.show(ui, |ui| {
+                drawn.content_width = ui.available_width();
+                for row in 0..30 {
+                    ui.add(egui::Label::new(format!("Row {row}")).selectable(false));
                 }
-                let response = region.show(ui, |ui| {
-                    drawn.content_width = ui.available_width();
-                    for row in 0..30 {
-                        ui.add(egui::Label::new(format!("Row {row}")).selectable(false));
-                    }
-                });
-                drawn.viewport = Some(response.viewport);
-            },
-            Drawn::default(),
-        );
+            });
+            drawn.viewport = Some(response.viewport);
+        },
+    );
     harness.run();
     harness
 }
@@ -973,7 +948,8 @@ fn edge_fades_shade_the_edges_with_more_content() {
 fn mounted(
     mount: rusty_components::MountSlides,
 ) -> Harness<'static, (usize, std::collections::BTreeSet<usize>)> {
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        (0_usize, std::collections::BTreeSet::new()),
         move |ui, (index, drawn): &mut (usize, std::collections::BTreeSet<usize>)| {
             let _ = Carousel::new("pictures", "Pictures", 4)
                 .index(index)
@@ -983,7 +959,6 @@ fn mounted(
                     let _open = ui.button(format!("Open {}", slide + 1));
                 });
         },
-        (0_usize, std::collections::BTreeSet::new()),
     );
     harness.run();
     harness
@@ -1018,17 +993,14 @@ fn arrows_inside_turn_the_page_and_carry_focus() {
     harness.press(Key::ArrowLeft).run();
     assert_eq!(harness.state().0, 0);
     // Outside the carousel the arrows turn nothing.
-    let mut outside = Harness::new_ui_state(
-        |ui, index: &mut usize| {
-            let _elsewhere = ui.button("Elsewhere");
-            let _ = Carousel::new("pictures", "Pictures", 4)
-                .index(index)
-                .show(ui, |ui, slide| {
-                    ui.label(format!("Picture {}", slide + 1));
-                });
-        },
-        0_usize,
-    );
+    let mut outside = page_of(0_usize, |ui, index: &mut usize| {
+        let _elsewhere = ui.button("Elsewhere");
+        let _ = Carousel::new("pictures", "Pictures", 4)
+            .index(index)
+            .show(ui, |ui, slide| {
+                ui.label(format!("Picture {}", slide + 1));
+            });
+    });
     outside.run();
     outside.focus(Role::Button, "Elsewhere").run();
     outside.press(Key::ArrowRight).run();
@@ -1090,24 +1062,19 @@ fn an_outline_draws_the_entries_in_view() {
 /// How high `show` draws after `space` px of a page 700 px high that scrolls, and in a box of
 /// `height` there.
 fn height_on_a_page(space: f32, height: Option<f32>, show: fn(&mut egui::Ui)) -> f32 {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(900.0, 700.0))
-        .build_ui_state(
-            move |ui, drawn: &mut f32| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.add_space(space);
-                    let shown = egui::Frame::new().inner_margin(8.0).show(ui, |ui| {
-                        if let Some(height) = height {
-                            ui.allocate_ui(egui::vec2(400.0, height), show);
-                        } else {
-                            show(ui);
-                        }
-                    });
-                    *drawn = shown.response.rect.height();
-                });
-            },
-            0.0,
-        );
+    let mut harness = window_of(egui::vec2(900.0, 700.0), 0.0, move |ui, drawn: &mut f32| {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            ui.add_space(space);
+            let shown = egui::Frame::new().inner_margin(8.0).show(ui, |ui| {
+                if let Some(height) = height {
+                    ui.allocate_ui(egui::vec2(400.0, height), show);
+                } else {
+                    show(ui);
+                }
+            });
+            *drawn = shown.response.rect.height();
+        });
+    });
     harness.run_steps(4);
     *harness.state()
 }
@@ -1185,23 +1152,22 @@ fn a_table_and_a_matrix_keep_their_height_down_a_page() {
 // away from its end, so it reports no end reached; a reader who scrolls back to it does.
 #[test]
 fn content_added_at_the_end_is_no_end_reached() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(400.0, 300.0))
-        .build_ui_state(
-            |ui, (rows, reached, offset): &mut (usize, u32, f32)| {
-                let response = ScrollRegion::new("log")
-                    .stick_to_bottom(true)
-                    .max_height(100.0)
-                    .show(ui, |ui| {
-                        for row in 0..*rows {
-                            ui.label(format!("Row {row}"));
-                        }
-                    });
-                *reached += u32::from(response.bottom_reached);
-                *offset = response.offset.y;
-            },
-            (5, 0, 0.0),
-        );
+    let mut harness = window_of(
+        egui::vec2(400.0, 300.0),
+        (5, 0, 0.0),
+        |ui, (rows, reached, offset): &mut (usize, u32, f32)| {
+            let response = ScrollRegion::new("log")
+                .stick_to_bottom(true)
+                .max_height(100.0)
+                .show(ui, |ui| {
+                    for row in 0..*rows {
+                        ui.label(format!("Row {row}"));
+                    }
+                });
+            *reached += u32::from(response.bottom_reached);
+            *offset = response.offset.y;
+        },
+    );
     harness.run_steps(3);
     let mut offset = harness.state().2;
     for rows in [20, 30, 31, 60] {
@@ -1224,17 +1190,14 @@ fn content_added_at_the_end_is_no_end_reached() {
 // RC-CAROUSEL-1.1: the tallest slide sets the height, whichever shows.
 #[test]
 fn the_tallest_slide_sets_a_carousels_height() {
-    let mut harness = Harness::new_ui_state(
-        |ui, index: &mut usize| {
-            let _ = Carousel::new("heights", "Pictures", 2)
-                .index(index)
-                .show(ui, |ui, slide| {
-                    ui.allocate_space(egui::vec2(80.0, if slide == 0 { 40.0 } else { 160.0 }));
-                });
-            ui.label("Below");
-        },
-        0_usize,
-    );
+    let mut harness = page_of(0_usize, |ui, index: &mut usize| {
+        let _ = Carousel::new("heights", "Pictures", 2)
+            .index(index)
+            .show(ui, |ui, slide| {
+                ui.allocate_space(egui::vec2(80.0, if slide == 0 { 40.0 } else { 160.0 }));
+            });
+        ui.label("Below");
+    });
     harness.run();
     let low = harness.rect_of_label("Below").top();
     assert!(low >= 160.0, "{low}");
@@ -1302,7 +1265,8 @@ fn outline_entries_stand_a_line_apart() {
 /// A four-slide carousel with a button on each slide, beside a text field. The host keeps its
 /// own `index` when `holds`.
 fn swiped(holds: bool) -> Harness<'static, (usize, Option<usize>, String)> {
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        (0, None, String::new()),
         move |ui, (index, changed, text): &mut (usize, Option<usize>, String)| {
             let mut shown = *index;
             let out = Carousel::new("pictures", "Pictures", 4)
@@ -1319,7 +1283,6 @@ fn swiped(holds: bool) -> Harness<'static, (usize, Option<usize>, String)> {
             let name = ui.label("Note");
             ui.text_edit_singleline(text).labelled_by(name.id);
         },
-        (0, None, String::new()),
     );
     harness.run();
     harness
@@ -1385,16 +1348,13 @@ fn a_slide_stands_in_the_live_viewport() {
 // `collapse_below_level` says.
 #[test]
 fn an_outline_forgets_the_toggle_of_a_heading_that_left() {
-    let mut harness = Harness::new_ui_state(
-        |ui, there: &mut bool| {
-            let mut headings = headings();
-            headings.retain(|heading| *there || heading.id != "model" && heading.id != "views");
-            let _ = Outline::new("forgetful", &headings)
-                .collapse_below_level(2)
-                .show(ui);
-        },
-        true,
-    );
+    let mut harness = page_of(true, |ui, there: &mut bool| {
+        let mut headings = headings();
+        headings.retain(|heading| *there || heading.id != "model" && heading.id != "views");
+        let _ = Outline::new("forgetful", &headings)
+            .collapse_below_level(2)
+            .show(ui);
+    });
     harness.run();
     harness.click(Role::Button, "Sections in Model").run();
     assert!(harness.shows_label("Views"));

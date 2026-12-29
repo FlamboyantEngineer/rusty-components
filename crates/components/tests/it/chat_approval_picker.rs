@@ -8,7 +8,7 @@ use egui_kittest::{
 
 use rusty_components::{ChatApprovalLevel, ChatApprovalPicker, Glyph, MessageComposer};
 
-use super::support::Drive as _;
+use super::support::{Drive as _, window, window_of};
 
 struct Host {
     levels: Vec<ChatApprovalLevel>,
@@ -43,24 +43,18 @@ fn levels() -> Vec<ChatApprovalLevel> {
 }
 
 fn harness(host: Host) -> Harness<'static, Host> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 400.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let mut picker =
-                    ChatApprovalPicker::new("picker", &host.levels, host.level.as_deref())
-                        .enabled(host.enabled);
-                if let Some(label) = host.label {
-                    picker = picker.label(label);
-                }
-                if let Some(level) = picker.show(ui).changed {
-                    host.changes.push(level.clone());
-                    host.level = Some(level);
-                }
-            },
-            host,
-        );
+    let mut harness = window_of(egui::vec2(600.0, 400.0), host, |ui, host: &mut Host| {
+        rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        let mut picker = ChatApprovalPicker::new("picker", &host.levels, host.level.as_deref())
+            .enabled(host.enabled);
+        if let Some(label) = host.label {
+            picker = picker.label(label);
+        }
+        if let Some(level) = picker.show(ui).changed {
+            host.changes.push(level.clone());
+            host.level = Some(level);
+        }
+    });
     harness.run_steps(2);
     harness
 }
@@ -159,20 +153,18 @@ fn disabling_it_closes_the_menu() {
 fn a_compact_row_keeps_the_label_and_drops_the_chevron() {
     let width = |composer: f32, enabled: bool| {
         let levels = levels();
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(700.0, 400.0))
-            .build_ui(move |ui| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let _ = MessageComposer::new("composer")
-                    .width(composer)
-                    .enabled(enabled)
-                    .start_controls(|ui, controls| {
-                        controls.emoji(ui);
-                        let picker = ChatApprovalPicker::new("picker", &levels, None);
-                        controls.approval_picker(ui, picker);
-                    })
-                    .show(ui);
-            });
+        let mut harness = window(egui::vec2(700.0, 400.0), move |ui| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let _ = MessageComposer::new("composer")
+                .width(composer)
+                .enabled(enabled)
+                .start_controls(|ui, controls| {
+                    controls.emoji(ui);
+                    let picker = ChatApprovalPicker::new("picker", &levels, None);
+                    controls.approval_picker(ui, picker);
+                })
+                .show(ui);
+        });
         harness.run_steps(6);
         assert_eq!(
             harness.is_disabled(Role::Button, "Approval: Ask first"),

@@ -9,7 +9,7 @@ use egui_kittest::{
 use rusty_components::{MergeConflictResolution, MergeView, MergeViewResult};
 
 use super::drawing::rects;
-use super::support::{Drive as _, focused_label, names_of, wheel_event};
+use super::support::{Drive as _, focused_label, names_of, wheel_event, window, window_of};
 
 const BASE: &str = "title: plan\nbeds: 2\nwater: weekly\nsoil: loam\nrows: 6\nharvest: june\nend\n";
 const OURS: &str = "title: plan\nbeds: 3\nwater: weekly\nsoil: loam\nrows: 6\nharvest: july\nend\n";
@@ -25,25 +25,24 @@ struct Host {
 }
 
 fn harness() -> Harness<'static, Host> {
-    Harness::builder()
-        .with_size(egui::vec2(900.0, 900.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                let response = MergeView::new("plan", &host.base, OURS, THEIRS)
-                    .show_base(host.show_base)
-                    .label("Plan merge")
-                    .resolutions(&mut host.resolutions)
-                    .show(ui);
-                if let Some(result) = response.changed {
-                    host.result = Some(result);
-                }
-            },
-            Host {
-                base: BASE.to_owned(),
-                show_base: true,
-                ..Host::default()
-            },
-        )
+    window_of(
+        egui::vec2(900.0, 900.0),
+        Host {
+            base: BASE.to_owned(),
+            show_base: true,
+            ..Host::default()
+        },
+        |ui, host| {
+            let response = MergeView::new("plan", &host.base, OURS, THEIRS)
+                .show_base(host.show_base)
+                .label("Plan merge")
+                .resolutions(&mut host.resolutions)
+                .show(ui);
+            if let Some(result) = response.changed {
+                host.result = Some(result);
+            }
+        },
+    )
 }
 
 // RC-MERGE-VIEW-1.1, 1.2, 3.1, 4.1: named panes, rows that read their change, and the count of
@@ -245,14 +244,12 @@ fn panes_scroll_together_and_the_result_follows() {
     let base = long_lines(None);
     let ours = long_lines(Some((30, "ours changed this")));
     let theirs = long_lines(Some((5, "theirs changed this")));
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(900.0, 900.0))
-        .build_ui(move |ui| {
-            let _ = MergeView::new("long", &base, &ours, &theirs)
-                .show_base(true)
-                .label("Long merge")
-                .show(ui);
-        });
+    let mut harness = window(egui::vec2(900.0, 900.0), move |ui| {
+        let _ = MergeView::new("long", &base, &ours, &theirs)
+            .show_base(true)
+            .label("Long merge")
+            .show(ui);
+    });
     harness.run();
     let line = format!("line 08: {}", "a long tail of words ".repeat(6));
     let before = runs_of(&harness, &line);
@@ -375,12 +372,10 @@ fn the_current_conflict_doubles_its_frame_in_its_tone() {
 #[test]
 fn page_keys_page_a_pane() {
     let lines: String = (1..=300).fold(String::new(), |text, n| text + &format!("line {n}\n"));
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(900.0, 500.0))
-        .build_ui(move |ui| {
-            let ours = lines.replacen("line 2\n", "line two\n", 1);
-            let _ = MergeView::new("long", &lines, &ours, &lines).show(ui);
-        });
+    let mut harness = window(egui::vec2(900.0, 500.0), move |ui| {
+        let ours = lines.replacen("line 2\n", "line two\n", 1);
+        let _ = MergeView::new("long", &lines, &ours, &lines).show(ui);
+    });
     harness.run();
     let pane = |harness: &Harness<'_>| harness.rect_of(Role::Group, "Ours");
     let seen = |harness: &Harness<'_>, line: usize| {
@@ -411,16 +406,15 @@ fn many_conflicts(count: usize) -> [String; 3] {
 
 fn many(count: usize) -> Harness<'static, Vec<MergeConflictResolution>> {
     let [base, ours, theirs] = many_conflicts(count);
-    Harness::builder()
-        .with_size(egui::vec2(900.0, 700.0))
-        .build_ui_state(
-            move |ui, held: &mut Vec<MergeConflictResolution>| {
-                let _ = MergeView::new("many", &base, &ours, &theirs)
-                    .resolutions(held)
-                    .show(ui);
-            },
-            Vec::new(),
-        )
+    window_of(
+        egui::vec2(900.0, 700.0),
+        Vec::new(),
+        move |ui, held: &mut Vec<MergeConflictResolution>| {
+            let _ = MergeView::new("many", &base, &ours, &theirs)
+                .resolutions(held)
+                .show(ui);
+        },
+    )
 }
 
 /// The conflicts whose blocks are drawn, by number.

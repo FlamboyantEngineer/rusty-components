@@ -11,7 +11,9 @@ use rusty_components::{
 };
 
 use super::drawing::{painted_rects, paths, rects, texts};
-use super::support::{Drive as _, names_of, primary, type_letters, wheel_event};
+use super::support::{
+    Drive as _, names_of, page_of, primary, type_letters, wheel_event, window, window_of,
+};
 
 #[derive(Default)]
 struct Source {
@@ -26,8 +28,12 @@ fn harness(
     text: &str,
     build: impl Fn(CodeEditor<'_>) -> CodeEditor<'_> + 'static,
 ) -> Harness<'static, Source> {
-    Harness::new_ui_state(
-        move |ui, source: &mut Source| {
+    page_of(
+        Source {
+            text: text.to_owned(),
+            ..Source::default()
+        },
+        move |ui, source| {
             let response = build(CodeEditor::new(&mut source.text).label("Source")).show(ui);
             if response.changed {
                 source.changes += 1;
@@ -35,10 +41,6 @@ fn harness(
             source.submitted.extend(response.submitted);
             source.selection = response.selection;
             ui.add(Input::new(&mut source.other).label("Other"));
-        },
-        Source {
-            text: text.to_owned(),
-            ..Source::default()
         },
     )
 }
@@ -1084,19 +1086,18 @@ fn listed(harness: &Harness<'_, Source>) -> egui::Rect {
 }
 
 fn low_editor(flip: bool) -> Harness<'static, Source> {
-    Harness::builder()
-        .with_size(egui::vec2(640.0, 400.0))
-        .build_ui_state(
-            move |ui, source: &mut Source| {
-                ui.add_space(300.0);
-                let _ = CodeEditor::new(&mut source.text)
-                    .label("Source")
-                    .completions(vocabulary())
-                    .flip_completions(flip)
-                    .show(ui);
-            },
-            Source::default(),
-        )
+    window_of(
+        egui::vec2(640.0, 400.0),
+        Source::default(),
+        move |ui, source| {
+            ui.add_space(300.0);
+            let _ = CodeEditor::new(&mut source.text)
+                .label("Source")
+                .completions(vocabulary())
+                .flip_completions(flip)
+                .show(ui);
+        },
+    )
 }
 
 // RC-CODE-EDITOR-4.5: the list opens below the caret's line and follows the caret as the reader
@@ -1268,14 +1269,12 @@ fn a_wave_under_a_long_line_is_drawn_where_it_shows() {
     let points = |length: usize| {
         let mut text = "x".repeat(length);
         let marks = [rusty_components::CodeDiagnostic::error(1, "bad")];
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(500.0, 300.0))
-            .build_ui(move |ui| {
-                let _ = rusty_components::CodeEditor::new(&mut text)
-                    .label("Source")
-                    .diagnostics(&marks)
-                    .show(ui);
-            });
+        let mut harness = window(egui::vec2(500.0, 300.0), move |ui| {
+            let _ = rusty_components::CodeEditor::new(&mut text)
+                .label("Source")
+                .diagnostics(&marks)
+                .show(ui);
+        });
         harness.run();
         paths(&harness.output().shapes)
             .map(|path| path.points.len())
@@ -1325,18 +1324,17 @@ fn a_line_number_stops_at_the_largest() {
 
 /// An editor resized both ways in a room as wide as the second value.
 fn both_ways(room: f32) -> Harness<'static, (String, f32)> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(900.0, 700.0))
-        .build_ui_state(
-            |ui, (text, room): &mut (String, f32)| {
-                ui.set_max_width(*room);
-                let _ = CodeEditor::new(text)
-                    .label("Source")
-                    .resize(rusty_components::CodeResize::Both)
-                    .show(ui);
-            },
-            ("let a = 1;".to_owned(), room),
-        );
+    let mut harness = window_of(
+        egui::vec2(900.0, 700.0),
+        ("let a = 1;".to_owned(), room),
+        |ui, (text, room): &mut (String, f32)| {
+            ui.set_max_width(*room);
+            let _ = CodeEditor::new(text)
+                .label("Source")
+                .resize(rusty_components::CodeResize::Both)
+                .show(ui);
+        },
+    );
     harness.run();
     harness
 }

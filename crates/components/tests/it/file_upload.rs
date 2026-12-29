@@ -15,7 +15,7 @@ use rusty_components::{
 };
 
 use super::drawing::{flat, rects, segments};
-use super::support::{Drive as _, drop_file, focused_label, primary};
+use super::support::{Drive as _, drop_file, focused_label, page_of, primary, window, window_of};
 
 #[derive(Default)]
 struct UploadState {
@@ -29,49 +29,46 @@ struct UploadState {
 }
 
 fn upload(state: UploadState) -> Harness<'static, UploadState> {
-    Harness::new_ui_state(
-        |ui, state: &mut UploadState| {
-            let mut upload = FileUpload::new("Upload files")
-                .accepted_file_types(&[".pdf", "image/*"])
-                .max_size(1000)
-                .allows_multiple(true)
-                .files(&state.files)
-                .offer(std::mem::take(&mut state.offer))
-                .removable(true)
-                .reorderable(true)
-                .validate_file(|file, _| {
-                    if file.name.starts_with("taken") {
-                        FileVerdict::Refuse("is already listed".to_owned())
-                    } else {
-                        FileVerdict::Accept
-                    }
-                });
-            if let Some(max) = state.max_files {
-                upload = upload.max_files(max);
-            }
-            let response = upload.show(ui);
-            if response.browse_requested {
-                state.offer = std::mem::take(&mut state.chooser);
-            }
-            state
-                .selected
-                .extend(response.selected.iter().map(|file| file.name.clone()));
-            state.refused.extend(
-                response
-                    .rejected
-                    .iter()
-                    .map(|refusal| (refusal.file.name.clone(), refusal.reason)),
-            );
-            if let Some(removed) = response.removed {
-                state.files.retain(|file| file.id != removed);
-            }
-            if let Some(moved) = response.moved {
-                moved.apply(&mut state.files, |file| file.id.as_str());
-                state.moves.push(moved);
-            }
-        },
-        state,
-    )
+    page_of(state, |ui, state: &mut UploadState| {
+        let mut upload = FileUpload::new("Upload files")
+            .accepted_file_types(&[".pdf", "image/*"])
+            .max_size(1000)
+            .allows_multiple(true)
+            .files(&state.files)
+            .offer(std::mem::take(&mut state.offer))
+            .removable(true)
+            .reorderable(true)
+            .validate_file(|file, _| {
+                if file.name.starts_with("taken") {
+                    FileVerdict::Refuse("is already listed".to_owned())
+                } else {
+                    FileVerdict::Accept
+                }
+            });
+        if let Some(max) = state.max_files {
+            upload = upload.max_files(max);
+        }
+        let response = upload.show(ui);
+        if response.browse_requested {
+            state.offer = std::mem::take(&mut state.chooser);
+        }
+        state
+            .selected
+            .extend(response.selected.iter().map(|file| file.name.clone()));
+        state.refused.extend(
+            response
+                .rejected
+                .iter()
+                .map(|refusal| (refusal.file.name.clone(), refusal.reason)),
+        );
+        if let Some(removed) = response.removed {
+            state.files.retain(|file| file.id != removed);
+        }
+        if let Some(moved) = response.moved {
+            moved.apply(&mut state.files, |file| file.id.as_str());
+            state.moves.push(moved);
+        }
+    })
 }
 
 fn listed(names: &[&str]) -> Vec<FileUploadItem> {
@@ -188,16 +185,13 @@ fn moves_a_file_with_alt_and_the_arrow_keys() {
 /// described by the zone's title.
 #[test]
 fn the_drop_zone_offers_browse() {
-    let mut harness = Harness::new_ui_state(
-        |ui, asked: &mut bool| {
-            let response = FileUpload::new("Import contacts")
-                .variant(FileUploadVariant::Dropzone)
-                .accepted_file_types(&[".csv"])
-                .show(ui);
-            *asked |= response.browse_requested;
-        },
-        false,
-    );
+    let mut harness = page_of(false, |ui, asked: &mut bool| {
+        let response = FileUpload::new("Import contacts")
+            .variant(FileUploadVariant::Dropzone)
+            .accepted_file_types(&[".csv"])
+            .show(ui);
+        *asked |= response.browse_requested;
+    });
     let browse = harness.get_by_role_and_label(Role::Button, "Browse");
     assert_eq!(
         browse.accesskit_node().description().as_deref(),
@@ -228,8 +222,12 @@ fn field(
     value: &[&str],
     configure: impl for<'a> Fn(FileField<'a>) -> FileField<'a> + 'static,
 ) -> Harness<'static, FieldState> {
-    let mut harness = Harness::new_ui_state(
-        move |ui, state: &mut FieldState| {
+    let mut harness = page_of(
+        FieldState {
+            value: value.iter().map(|id| stored(id)).collect(),
+            ..FieldState::default()
+        },
+        move |ui, state| {
             let offer = std::mem::take(&mut state.offer);
             let response = configure(FileField::new("Attachments", &mut state.value))
                 .offer(offer)
@@ -243,10 +241,6 @@ fn field(
                     .iter()
                     .map(|refusal| (refusal.file.name.clone(), refusal.reason)),
             );
-        },
-        FieldState {
-            value: value.iter().map(|id| stored(id)).collect(),
-            ..FieldState::default()
         },
     );
     harness.run();
@@ -334,15 +328,12 @@ impl Drops {
 fn drop_zone(
     configure: impl Fn(FileUpload<'_>) -> FileUpload<'_> + 'static,
 ) -> Harness<'static, Drops> {
-    let mut harness = Harness::new_ui_state(
-        move |ui, drops: &mut Drops| {
-            let zone = FileUpload::new("Upload").variant(FileUploadVariant::Dropzone);
-            let response = configure(zone).show(ui);
-            assert_eq!(response.read_failure, None, "every drop is read");
-            drops.take(response);
-        },
-        Drops::default(),
-    );
+    let mut harness = page_of(Drops::default(), move |ui, drops| {
+        let zone = FileUpload::new("Upload").variant(FileUploadVariant::Dropzone);
+        let response = configure(zone).show(ui);
+        assert_eq!(response.read_failure, None, "every drop is read");
+        drops.take(response);
+    });
     harness.get_by_label("Browse").hover();
     harness.run();
     harness
@@ -383,8 +374,12 @@ fn a_form_waits_for_a_running_upload() {
         submitted: usize,
         blocked: usize,
     }
-    let mut harness = Harness::new_ui_state(
-        |ui, state: &mut State| {
+    let mut harness = page_of(
+        State {
+            uploads: vec![FileUploadItem::new("u1", "big.pdf").progress(40.0)],
+            ..State::default()
+        },
+        |ui, state| {
             let form = Form::new("record").show(ui, |ui, form| {
                 let field = FileField::new("Files", &mut state.value)
                     .uploads(&state.uploads)
@@ -396,10 +391,6 @@ fn a_form_waits_for_a_running_upload() {
             });
             state.submitted += usize::from(form.submitted);
             state.blocked += usize::from(form.blocked);
-        },
-        State {
-            uploads: vec![FileUploadItem::new("u1", "big.pdf").progress(40.0)],
-            ..State::default()
         },
     );
     harness.click(Role::Button, "Save").run();
@@ -523,14 +514,11 @@ fn a_file_removed_during_its_drag_is_not_dragged_when_it_returns() {
 /// RC-FILE-UPLOAD-1.7: a file field names its drop zone's command by its label too.
 #[test]
 fn a_field_names_its_drop_zone_command() {
-    let harness = Harness::new_ui_state(
-        |ui, value: &mut Vec<FileFieldItem>| {
-            let _ = FileField::new("Attachments", value)
-                .variant(FileUploadVariant::Dropzone)
-                .show(ui);
-        },
-        Vec::new(),
-    );
+    let harness = page_of(Vec::new(), |ui, value: &mut Vec<FileFieldItem>| {
+        let _ = FileField::new("Attachments", value)
+            .variant(FileUploadVariant::Dropzone)
+            .show(ui);
+    });
     harness.get_by_role_and_label(Role::Button, "Attachments Browse");
     let plain = committed_field(&[], &[]);
     plain.get_by_role_and_label(Role::Button, "Attachments Add files");
@@ -541,18 +529,15 @@ fn a_field_names_its_drop_zone_command() {
 #[test]
 fn a_disabled_upload_takes_nothing() {
     let files = listed(&["report.pdf"]);
-    let mut harness = Harness::new_ui_state(
-        move |ui, drops: &mut Drops| {
-            let response = FileUpload::new("Import contacts")
-                .variant(FileUploadVariant::Dropzone)
-                .files(&files)
-                .removable(true)
-                .enabled(false)
-                .show(ui);
-            drops.take(response);
-        },
-        Drops::default(),
-    );
+    let mut harness = page_of(Drops::default(), move |ui, drops| {
+        let response = FileUpload::new("Import contacts")
+            .variant(FileUploadVariant::Dropzone)
+            .files(&files)
+            .removable(true)
+            .enabled(false)
+            .show(ui);
+        drops.take(response);
+    });
     assert!(harness.is_disabled(Role::Button, "Browse"));
     assert!(harness.is_disabled(Role::Button, "Remove report.pdf"));
     drop_file(&mut harness, "/tmp/contacts.csv");
@@ -660,8 +645,12 @@ struct Reorder {
 
 /// A field of `ids` with the caller's actions and preview, reordering, and `uploads` running.
 fn field_with_extras(ids: &[&str], uploads: Vec<FileUploadItem>) -> Harness<'static, Reorder> {
-    let mut harness = Harness::new_ui_state(
-        move |ui, state: &mut Reorder| {
+    let mut harness = page_of(
+        Reorder {
+            value: ids.iter().map(|id| stored(id)).collect(),
+            ..Reorder::default()
+        },
+        move |ui, state| {
             let response = FileField::new("Attachments", &mut state.value)
                 .allows_multiple(true)
                 .allows_reordering(true)
@@ -683,10 +672,6 @@ fn field_with_extras(ids: &[&str], uploads: Vec<FileUploadItem>) -> Harness<'sta
                     .commits
                     .push(committed.iter().map(|file| file.id.clone()).collect());
             }
-        },
-        Reorder {
-            value: ids.iter().map(|id| stored(id)).collect(),
-            ..Reorder::default()
         },
     );
     harness.run();
@@ -750,7 +735,8 @@ fn files_not_committed_are_marked_added() {
 
 /// A file upload listing `files`, with the test pictures' loader.
 fn listing(files: Vec<FileUploadItem>) -> Harness<'static, (Vec<FileUploadItem>, bool)> {
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        (files, false),
         |ui, (files, installed): &mut (Vec<FileUploadItem>, bool)| {
             if !*installed {
                 ui.ctx()
@@ -759,7 +745,6 @@ fn listing(files: Vec<FileUploadItem>) -> Harness<'static, (Vec<FileUploadItem>,
             }
             let _shown = FileUpload::new("Upload files").files(files).show(ui);
         },
-        (files, false),
     );
     harness.run_steps(3);
     harness
@@ -1082,32 +1067,31 @@ fn long_list(count: usize) -> Harness<'static, (Vec<FileUploadItem>, usize)> {
             }
         })
         .collect();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(500.0, 400.0))
-        .build_ui_state(
-            |ui, (files, drawn): &mut (Vec<FileUploadItem>, usize)| {
-                let count = std::cell::Cell::new(0);
-                let removed = egui::ScrollArea::vertical()
-                    .show(ui, |ui| {
-                        FileUpload::new("Upload files")
-                            .files(files)
-                            .removable(true)
-                            .reorderable(true)
-                            .file_preview(|_, _| {
-                                count.set(count.get() + 1);
-                                false
-                            })
-                            .show(ui)
-                            .removed
-                    })
-                    .inner;
-                *drawn = count.get();
-                if let Some(removed) = removed {
-                    files.retain(|file| file.id != removed);
-                }
-            },
-            (files, 0),
-        );
+    let mut harness = window_of(
+        egui::vec2(500.0, 400.0),
+        (files, 0),
+        |ui, (files, drawn): &mut (Vec<FileUploadItem>, usize)| {
+            let count = std::cell::Cell::new(0);
+            let removed = egui::ScrollArea::vertical()
+                .show(ui, |ui| {
+                    FileUpload::new("Upload files")
+                        .files(files)
+                        .removable(true)
+                        .reorderable(true)
+                        .file_preview(|_, _| {
+                            count.set(count.get() + 1);
+                            false
+                        })
+                        .show(ui)
+                        .removed
+                })
+                .inner;
+            *drawn = count.get();
+            if let Some(removed) = removed {
+                files.retain(|file| file.id != removed);
+            }
+        },
+    );
     harness.run_steps(4);
     harness
 }
@@ -1242,16 +1226,14 @@ fn a_removed_row_keeps_its_commands_at_its_end() {
     for id in [long, "b"] {
         let mut value = Vec::new();
         let committed = vec![stored(id)];
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(440.0, 400.0))
-            .build_ui(move |ui| {
-                ui.set_width(360.0);
-                let _ = FileField::new("Attachments", &mut value)
-                    .committed(committed.clone())
-                    .allows_multiple(true)
-                    .show_restore_button(true)
-                    .show(ui);
-            });
+        let mut harness = window(egui::vec2(440.0, 400.0), move |ui| {
+            ui.set_width(360.0);
+            let _ = FileField::new("Attachments", &mut value)
+                .committed(committed.clone())
+                .allows_multiple(true)
+                .show_restore_button(true)
+                .show(ui);
+        });
         harness.run();
         let row = harness.rect_of(Role::Group, "Removed files");
         let size = harness.rect_of_label("2.0 KB");

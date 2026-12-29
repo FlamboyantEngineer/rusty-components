@@ -10,7 +10,7 @@ use egui_kittest::{
 };
 use rusty_components::{CodeField, Input, JsonSchema};
 
-use super::support::{Drive as _, names_of, type_letters};
+use super::support::{Drive as _, names_of, page_of, type_letters};
 
 #[derive(Default)]
 struct Settings {
@@ -24,16 +24,16 @@ fn harness(
     text: &str,
     build: impl Fn(CodeField<'_>) -> CodeField<'_> + 'static,
 ) -> Harness<'static, Settings> {
-    Harness::new_ui_state(
-        move |ui, settings: &mut Settings| {
+    page_of(
+        Settings {
+            text: text.to_owned(),
+            ..Settings::default()
+        },
+        move |ui, settings| {
             let response = build(CodeField::new("Settings", &mut settings.text)).show(ui);
             settings.committed.extend(response.committed);
             settings.dirty = response.dirty;
             ui.add(Input::new(&mut settings.other).label("Other"));
-        },
-        Settings {
-            text: text.to_owned(),
-            ..Settings::default()
         },
     )
 }

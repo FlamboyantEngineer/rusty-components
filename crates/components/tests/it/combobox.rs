@@ -13,7 +13,7 @@ use rusty_components::{
 };
 
 use super::drawing::{circles, painted_rects, segments};
-use super::support::{Drive as _, fruits, names_of, preedit, primary};
+use super::support::{Drive as _, fruits, names_of, page_of, preedit, primary, window_of};
 
 #[derive(Default)]
 struct Picks {
@@ -38,14 +38,11 @@ fn record(picks: &mut Picks, response: &rusty_components::ComboboxResponse) {
 }
 
 fn single(build: impl Fn(Combobox<'_>) -> Combobox<'_> + 'static) -> Harness<'static, Picks> {
-    Harness::new_ui_state(
-        move |ui, picks: &mut Picks| {
-            let combobox = Combobox::single("fruit", &mut picks.value);
-            let response = build(combobox.label("Fruit").default_items(fruits())).show(ui);
-            record(picks, &response);
-        },
-        Picks::default(),
-    )
+    page_of(Picks::default(), move |ui, picks| {
+        let combobox = Combobox::single("fruit", &mut picks.value);
+        let response = build(combobox.label("Fruit").default_items(fruits())).show(ui);
+        record(picks, &response);
+    })
 }
 
 /// A combobox that takes several of the fruits, holding `values`.
@@ -53,15 +50,15 @@ fn multiple(
     values: &[&str],
     build: impl Fn(Combobox<'_>) -> Combobox<'_> + 'static,
 ) -> Harness<'static, Picks> {
-    let mut harness = Harness::new_ui_state(
-        move |ui, picks: &mut Picks| {
-            let combobox = Combobox::multiple("fruits", &mut picks.values);
-            let response = build(combobox.label("Fruit").default_items(fruits())).show(ui);
-            record(picks, &response);
-        },
+    let mut harness = page_of(
         Picks {
             values: values.iter().map(|id| (*id).to_owned()).collect(),
             ..Picks::default()
+        },
+        move |ui, picks| {
+            let combobox = Combobox::multiple("fruits", &mut picks.values);
+            let response = build(combobox.label("Fruit").default_items(fruits())).show(ui);
+            record(picks, &response);
         },
     );
     harness.run();
@@ -289,20 +286,17 @@ fn known_options_name_a_saved_value() {
 // invalid once left.
 #[test]
 fn field_validates_a_required_value() {
-    let mut harness = Harness::new_ui_state(
-        |ui, picks: &mut Picks| {
-            let response = ComboboxField::new(
-                "Fruit",
-                Combobox::single("field", &mut picks.value).default_items(fruits()),
-            )
-            .required(true)
-            .validation_mode(rusty_components::ValidationMode::Blur)
-            .show(ui);
-            picks.status = response.validation.status;
-            record(picks, &response.combobox);
-        },
-        Picks::default(),
-    );
+    let mut harness = page_of(Picks::default(), |ui, picks| {
+        let response = ComboboxField::new(
+            "Fruit",
+            Combobox::single("field", &mut picks.value).default_items(fruits()),
+        )
+        .required(true)
+        .validation_mode(rusty_components::ValidationMode::Blur)
+        .show(ui);
+        picks.status = response.validation.status;
+        record(picks, &response.combobox);
+    });
     harness.run();
     assert_eq!(harness.state().status, ValidationStatus::Valid);
     type_into(&mut harness, "x");
@@ -505,24 +499,19 @@ fn a_repeated_id_is_switched_off_at_once() {
 // with the border and shadow, and scrolls within 320 px.
 #[test]
 fn the_list_floats_under_the_field_in_a_raised_panel() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(500.0, 800.0))
-        .build_ui_state(
-            |ui, picks: &mut Picks| {
-                let many: Vec<PickerOption> = (0..40)
-                    .map(|index| PickerOption::new(format!("o{index}"), format!("Option {index}")))
-                    .collect();
-                // Away from the window's edge, which the list keeps its distance from.
-                egui::Frame::new().inner_margin(40).show(ui, |ui| {
-                    let response = Combobox::single("many", &mut picks.value)
-                        .label("Fruit")
-                        .default_items(many)
-                        .show(ui);
-                    record(picks, &response);
-                });
-            },
-            Picks::default(),
-        );
+    let mut harness = window_of(egui::vec2(500.0, 800.0), Picks::default(), |ui, picks| {
+        let many: Vec<PickerOption> = (0..40)
+            .map(|index| PickerOption::new(format!("o{index}"), format!("Option {index}")))
+            .collect();
+        // Away from the window's edge, which the list keeps its distance from.
+        egui::Frame::new().inner_margin(40).show(ui, |ui| {
+            let response = Combobox::single("many", &mut picks.value)
+                .label("Fruit")
+                .default_items(many)
+                .show(ui);
+            record(picks, &response);
+        });
+    });
     harness.run();
     harness.click(Role::Button, "Show suggestions").run();
     harness.run();
@@ -663,19 +652,16 @@ struct Locked {
 }
 
 fn lockable(trigger: rusty_components::MenuTrigger) -> Harness<'static, Locked> {
-    let mut harness = Harness::new_ui_state(
-        move |ui, locked: &mut Locked| {
-            let response = Combobox::single("fruit", &mut locked.picks.value)
-                .label("Fruit")
-                .default_items(fruits())
-                .menu_trigger(trigger)
-                .enabled(!locked.disabled)
-                .read_only(locked.read_only)
-                .show(ui);
-            record(&mut locked.picks, &response);
-        },
-        Locked::default(),
-    );
+    let mut harness = page_of(Locked::default(), move |ui, locked| {
+        let response = Combobox::single("fruit", &mut locked.picks.value)
+            .label("Fruit")
+            .default_items(fruits())
+            .menu_trigger(trigger)
+            .enabled(!locked.disabled)
+            .read_only(locked.read_only)
+            .show(ui);
+        record(&mut locked.picks, &response);
+    });
     harness.run();
     harness
 }
@@ -849,8 +835,12 @@ fn assistive_technology_reads_the_typed_text() {
 fn custom_text_of_the_host_stays_when_the_reader_passes_through() {
     for read_only in [false, true] {
         for key in [Key::Tab, Key::Escape] {
-            let mut harness = Harness::new_ui_state(
-                move |ui, picks: &mut Picks| {
+            let mut harness = page_of(
+                Picks {
+                    text: "Custom words".to_owned(),
+                    ..Picks::default()
+                },
+                move |ui, picks| {
                     let mut text = std::mem::take(&mut picks.text);
                     let response = Combobox::single("fruit", &mut picks.value)
                         .label("Fruit")
@@ -860,10 +850,6 @@ fn custom_text_of_the_host_stays_when_the_reader_passes_through() {
                         .input_value(&mut text)
                         .show(ui);
                     record(picks, &response);
-                },
-                Picks {
-                    text: "Custom words".to_owned(),
-                    ..Picks::default()
                 },
             );
             harness.focus(Role::EditableComboBox, "Fruit").run();
@@ -885,17 +871,17 @@ fn a_value_of_the_host_keeps_its_name_through_a_search() {
         listed.retain(|option| option.label.to_lowercase().contains(&text));
         listed
     };
-    let mut harness = Harness::new_ui_state(
-        move |ui, picks: &mut Picks| {
+    let mut harness = page_of(
+        Picks {
+            value: Some("pear".to_owned()),
+            ..Picks::default()
+        },
+        move |ui, picks| {
             let response = Combobox::single("fruit", &mut picks.value)
                 .label("Fruit")
                 .items(list(&picks.text))
                 .show(ui);
             record(picks, &response);
-        },
-        Picks {
-            value: Some("pear".to_owned()),
-            ..Picks::default()
         },
     );
     harness.run();
@@ -906,17 +892,17 @@ fn a_value_of_the_host_keeps_its_name_through_a_search() {
     assert_eq!(harness.state().text, "Pear");
     assert_eq!(harness.state().value.as_deref(), Some("pear"));
 
-    let mut harness = Harness::new_ui_state(
-        move |ui, picks: &mut Picks| {
+    let mut harness = page_of(
+        Picks {
+            values: vec!["pear".to_owned()],
+            ..Picks::default()
+        },
+        move |ui, picks| {
             let response = Combobox::multiple("fruit", &mut picks.values)
                 .label("Fruit")
                 .items(list(&picks.text))
                 .show(ui);
             record(picks, &response);
-        },
-        Picks {
-            values: vec!["pear".to_owned()],
-            ..Picks::default()
         },
     );
     harness.run();

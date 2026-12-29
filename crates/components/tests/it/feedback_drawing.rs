@@ -7,7 +7,7 @@ use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{Banner, Button, EmptyState, Glyph, InlineError, Size, Tone};
 use rusty_theme::Theme;
 
-use super::support::Drive as _;
+use super::support::{Drive as _, page_of};
 
 /// The rectangles painted with `fill`, and their stroke colors.
 fn filled_frames(shapes: &[ClippedShape], fill: Color32) -> Vec<Color32> {
@@ -129,18 +129,15 @@ const TITLE: &str = "Offline";
 const DESCRIPTION: &str = "Changes are kept until you reconnect.";
 
 fn banner_harness(inline: bool) -> Harness<'static, Rect> {
-    let mut harness = Harness::new_ui_state(
-        move |ui, at: &mut Rect| {
-            *at = ui.available_rect_before_wrap();
-            let _shown = Banner::new("offline")
-                .tone(Tone::Warning)
-                .title(TITLE)
-                .description(DESCRIPTION)
-                .inline(inline)
-                .show(ui);
-        },
-        Rect::NOTHING,
-    );
+    let mut harness = page_of(Rect::NOTHING, move |ui, at: &mut Rect| {
+        *at = ui.available_rect_before_wrap();
+        let _shown = Banner::new("offline")
+            .tone(Tone::Warning)
+            .title(TITLE)
+            .description(DESCRIPTION)
+            .inline(inline)
+            .show(ui);
+    });
     harness.run();
     harness
 }
@@ -208,22 +205,19 @@ const EMPTY_TITLE: &str = "No files yet";
 const EMPTY_DESCRIPTION: &str = "Upload a file to start.";
 
 fn empty_harness(size: Size, glyph: bool) -> Harness<'static, Rect> {
-    let mut harness = Harness::new_ui_state(
-        move |ui, at: &mut Rect| {
-            *at = ui.available_rect_before_wrap();
-            let mut state = EmptyState::new(EMPTY_TITLE)
-                .description(EMPTY_DESCRIPTION)
-                .size(size);
-            if glyph {
-                state = state.glyph(Glyph::Folder);
-            }
-            state.show(ui, |ui| {
-                let _upload = ui.add(Button::new("Upload"));
-                let _browse = ui.add(Button::new("Browse"));
-            });
-        },
-        Rect::NOTHING,
-    );
+    let mut harness = page_of(Rect::NOTHING, move |ui, at: &mut Rect| {
+        *at = ui.available_rect_before_wrap();
+        let mut state = EmptyState::new(EMPTY_TITLE)
+            .description(EMPTY_DESCRIPTION)
+            .size(size);
+        if glyph {
+            state = state.glyph(Glyph::Folder);
+        }
+        state.show(ui, |ui| {
+            let _upload = ui.add(Button::new("Upload"));
+            let _browse = ui.add(Button::new("Browse"));
+        });
+    });
     harness.run();
     harness
 }

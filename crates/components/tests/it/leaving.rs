@@ -12,7 +12,7 @@ use rusty_components::{
     SelectField,
 };
 
-use super::support::{Drive as _, calendar_button};
+use super::support::{Drive as _, calendar_button, window_of};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Opener {
@@ -155,23 +155,22 @@ fn show(opener: Opener, ui: &mut egui::Ui, state: &mut State) {
 }
 
 fn harness(opener: Opener) -> Harness<'static, State> {
-    Harness::builder()
-        .with_size(egui::vec2(700.0, 700.0))
-        .build_ui_state(
-            move |ui, state: &mut State| {
-                let _before = ui.button("Before");
-                egui::ScrollArea::vertical()
-                    .max_height(500.0)
-                    .vertical_scroll_offset(state.scroll)
-                    .show(ui, |ui| {
-                        ui.set_min_width(600.0);
-                        show(opener, ui, state);
-                        ui.add_space(1500.0);
-                    });
-                let _after = ui.button("After");
-            },
-            State::default(),
-        )
+    window_of(
+        egui::vec2(700.0, 700.0),
+        State::default(),
+        move |ui, state| {
+            let _before = ui.button("Before");
+            egui::ScrollArea::vertical()
+                .max_height(500.0)
+                .vertical_scroll_offset(state.scroll)
+                .show(ui, |ui| {
+                    ui.set_min_width(600.0);
+                    show(opener, ui, state);
+                    ui.add_space(1500.0);
+                });
+            let _after = ui.button("After");
+        },
+    )
 }
 
 /// The button or combo box labelled after the opener.

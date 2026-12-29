@@ -13,7 +13,7 @@ use rusty_components::{
     matches_filter_condition,
 };
 
-use super::support::{Drive as _, calendar_button, names_of};
+use super::support::{Drive as _, calendar_button, names_of, page_of, window_of};
 
 fn fields() -> Vec<FilterField> {
     vec![
@@ -202,15 +202,15 @@ struct Host {
 }
 
 fn bar(conditions: Vec<FilterCondition>) -> Harness<'static, Host> {
-    Harness::new_ui_state(
-        |ui, host: &mut Host| {
-            let response = FilterBar::new("filters", &host.fields, &mut host.conditions).show(ui);
-            host.changes += u32::from(response.changed);
-        },
+    page_of(
         Host {
             fields: fields(),
             conditions,
             changes: 0,
+        },
+        |ui, host| {
+            let response = FilterBar::new("filters", &host.fields, &mut host.conditions).show(ui);
+            host.changes += u32::from(response.changed);
         },
     )
 }
@@ -318,14 +318,13 @@ fn the_date_editors_calendar_opens_on_today() {
     let fields = fields();
     for operator in [FilterOperator::Equals, FilterOperator::Between] {
         let conditions = vec![condition("due", operator, FilterValue::Null)];
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(600.0, 700.0))
-            .build_ui_state(
-                |ui, conditions: &mut Vec<FilterCondition>| {
-                    FilterBar::new("bar", &fields, conditions).now(NOW).show(ui);
-                },
-                conditions,
-            );
+        let mut harness = window_of(
+            egui::vec2(600.0, 700.0),
+            conditions,
+            |ui, conditions: &mut Vec<FilterCondition>| {
+                FilterBar::new("bar", &fields, conditions).now(NOW).show(ui);
+            },
+        );
         harness.run();
         harness
             .query_all_by_role(Role::Button)
@@ -416,23 +415,22 @@ fn edits_in_place_and_keeps_unknown_fields() {
 #[test]
 fn an_editor_left_with_its_page_comes_back_closed() {
     let fields = fields();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(700.0, 500.0))
-        .build_ui_state(
-            move |ui, (drawn, conditions): &mut (bool, Vec<FilterCondition>)| {
-                if *drawn {
-                    let _ = FilterBar::new("filters", &fields, conditions).show(ui);
-                }
-            },
-            (
-                true,
-                vec![condition(
-                    "name",
-                    FilterOperator::Contains,
-                    FilterValue::Text("tea".to_owned()),
-                )],
-            ),
-        );
+    let mut harness = window_of(
+        egui::vec2(700.0, 500.0),
+        (
+            true,
+            vec![condition(
+                "name",
+                FilterOperator::Contains,
+                FilterValue::Text("tea".to_owned()),
+            )],
+        ),
+        move |ui, (drawn, conditions): &mut (bool, Vec<FilterCondition>)| {
+            if *drawn {
+                let _ = FilterBar::new("filters", &fields, conditions).show(ui);
+            }
+        },
+    );
     harness.run();
     let shown =
         |harness: &Harness<'_, (bool, Vec<FilterCondition>)>| harness.shows(Role::Dialog, "Name");
@@ -688,13 +686,13 @@ fn a_read_only_bar_is_read_and_not_changed() {
         condition("gone", FilterOperator::Equals, FilterValue::Null),
     ];
     let fields = fields();
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        (false, conditions.clone()),
         move |ui, (read_only, conditions): &mut (bool, Vec<FilterCondition>)| {
             let _ = FilterBar::new("filters", &fields, conditions)
                 .read_only(*read_only)
                 .show(ui);
         },
-        (false, conditions.clone()),
     );
     harness.run();
     harness.click(Role::Button, "Name contains plan").run();

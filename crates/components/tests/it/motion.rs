@@ -10,7 +10,7 @@ use rusty_theme::Theme;
 
 use super::drawing::{painted_rects, paths, rects, texts};
 use super::overlay_drawing::alpha_of;
-use super::support::Drive as _;
+use super::support::{Drive as _, page_of, window};
 
 /// Every filled rectangle drawn this frame, in `color`.
 fn filled_rects(shapes: &[ClippedShape], color: Color32) -> Vec<Rect> {
@@ -326,16 +326,14 @@ fn loops_out_of_view_let_the_application_rest() {
     ];
     for &(name, draw) in loops {
         for (space, rests) in [(4000.0, true), (0.0, false)] {
-            let mut harness = Harness::builder()
-                .with_size(egui::vec2(400.0, 300.0))
-                .build_ui(move |ui| {
-                    egui::ScrollArea::vertical()
-                        .auto_shrink(false)
-                        .show(ui, |ui| {
-                            ui.add_space(space);
-                            draw(ui);
-                        });
-                });
+            let mut harness = window(egui::vec2(400.0, 300.0), move |ui| {
+                egui::ScrollArea::vertical()
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
+                        ui.add_space(space);
+                        draw(ui);
+                    });
+            });
             set_motion(&harness, true);
             harness.run_steps(30);
             let delay = harness.output().viewport_output[&egui::ViewportId::ROOT].repaint_delay;
@@ -352,18 +350,15 @@ fn loops_out_of_view_let_the_application_rest() {
 // leave nothing behind.
 #[test]
 fn transitions_of_parts_gone_leave_nothing_behind() {
-    let mut harness = Harness::new_ui_state(
-        |ui, page: &mut usize| {
-            for row in 0..4 {
-                ui.push_id((*page, row), |ui| {
-                    let _open = ui.add(Button::new("Open"));
-                    let _ = ui.add(Checkbox::new(&mut true, "Keep"));
-                    let _ = ui.add(Switch::new(&mut true, "Wrap"));
-                });
-            }
-        },
-        0_usize,
-    );
+    let mut harness = page_of(0_usize, |ui, page: &mut usize| {
+        for row in 0..4 {
+            ui.push_id((*page, row), |ui| {
+                let _open = ui.add(Button::new("Open"));
+                let _ = ui.add(Checkbox::new(&mut true, "Keep"));
+                let _ = ui.add(Switch::new(&mut true, "Wrap"));
+            });
+        }
+    });
     let kept = |harness: &mut Harness<'_, usize>, pages: usize| {
         for _ in 0..pages {
             *harness.state_mut() += 1;

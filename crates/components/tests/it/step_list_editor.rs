@@ -10,7 +10,7 @@ use rusty_components::{
     move_step, resolve_step_drop, resolve_step_move,
 };
 
-use super::support::{Drive as _, primary};
+use super::support::{Drive as _, primary, window_of};
 
 const ANNOUNCER: &str = "step test announcer";
 
@@ -42,22 +42,17 @@ struct Lab {
 
 fn harness(lab: Lab) -> Harness<'static, Lab> {
     let columns = columns();
-    Harness::builder()
-        .with_size(egui::vec2(900.0, 700.0))
-        .build_ui_state(
-            move |ui, lab: &mut Lab| {
-                let announcer = Announcer::new(ANNOUNCER);
-                let mut editor = StepListEditor::new("steps", &columns)
-                    .read_only(lab.read_only)
-                    .announcer(announcer);
-                if let Some(committed) = &lab.committed {
-                    editor = editor.committed(committed);
-                }
-                lab.dirty = editor.show(ui, &mut lab.steps).dirty;
-                announcer.show(ui);
-            },
-            lab,
-        )
+    window_of(egui::vec2(900.0, 700.0), lab, move |ui, lab: &mut Lab| {
+        let announcer = Announcer::new(ANNOUNCER);
+        let mut editor = StepListEditor::new("steps", &columns)
+            .read_only(lab.read_only)
+            .announcer(announcer);
+        if let Some(committed) = &lab.committed {
+            editor = editor.committed(committed);
+        }
+        lab.dirty = editor.show(ui, &mut lab.steps).dirty;
+        announcer.show(ui);
+    })
 }
 
 /// The editor over [`steps`].
@@ -294,14 +289,13 @@ fn column_ids_are_any_unique_strings() {
         StepColumn::new("do", "Short"),
         StepColumn::new("résultat attendu ✓", "Expected result"),
     ];
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(900.0, 700.0))
-        .build_ui_state(
-            move |ui, steps: &mut Vec<EditorStep>| {
-                let _ = StepListEditor::new("odd ids", &columns).show(ui, steps);
-            },
-            vec![EditorStep::new("one").value("do", "kept")],
-        );
+    let mut harness = window_of(
+        egui::vec2(900.0, 700.0),
+        vec![EditorStep::new("one").value("do", "kept")],
+        move |ui, steps: &mut Vec<EditorStep>| {
+            let _ = StepListEditor::new("odd ids", &columns).show(ui, steps);
+        },
+    );
     harness.run();
     for (label, text) in [("Action", "Press"), ("Expected result", "Done")] {
         harness.focus(Role::MultilineTextInput, label).run();
@@ -335,15 +329,14 @@ fn column_ids_are_any_unique_strings() {
 fn a_refused_step_leaves_the_editor_at_rest() {
     for count in [0, 2] {
         let columns: Vec<StepColumn> = columns().into_iter().take(count).collect();
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(700.0, 400.0))
-            .build_ui_state(
-                move |ui, (limit, steps): &mut (usize, Vec<EditorStep>)| {
-                    let _ = StepListEditor::new("steps", &columns).show(ui, steps);
-                    steps.truncate(*limit);
-                },
-                (3, steps()),
-            );
+        let mut harness = window_of(
+            egui::vec2(700.0, 400.0),
+            (3, steps()),
+            move |ui, (limit, steps): &mut (usize, Vec<EditorStep>)| {
+                let _ = StepListEditor::new("steps", &columns).show(ui, steps);
+                steps.truncate(*limit);
+            },
+        );
         harness.run();
         harness.click(Role::Button, "Add step").run_steps(30);
         assert!(!harness.ctx.has_requested_repaint(), "{count} columns");

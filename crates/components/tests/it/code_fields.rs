@@ -13,7 +13,7 @@ use rusty_components::{
 };
 
 use super::drawing::{painted_rects, rects};
-use super::support::{Drive as _, key_event};
+use super::support::{Drive as _, key_event, page_of};
 
 #[derive(Default)]
 struct Pin {
@@ -29,8 +29,12 @@ fn pin_harness(
     length: usize,
     build: impl for<'a> Fn(PinInput<'a>) -> PinInput<'a> + 'static,
 ) -> Harness<'static, Pin> {
-    Harness::new_ui_state(
-        move |ui, state: &mut Pin| {
+    page_of(
+        Pin {
+            value: value.to_owned(),
+            ..Pin::default()
+        },
+        move |ui, state| {
             let edit = build(PinInput::new("Code", &mut state.value, length)).show(ui);
             if let Some(code) = edit.committed {
                 state.commits.push(code);
@@ -41,10 +45,6 @@ fn pin_harness(
             state.status = edit.validation.status;
             state.message = edit.validation.message;
             ui.add(Textarea::new(&mut String::new()).label("Other"));
-        },
-        Pin {
-            value: value.to_owned(),
-            ..Pin::default()
         },
     )
 }
@@ -263,8 +263,12 @@ struct Masked {
 }
 
 fn masked_harness(value: &str, mask: &'static str) -> Harness<'static, Masked> {
-    Harness::new_ui_state(
-        move |ui, state: &mut Masked| {
+    page_of(
+        Masked {
+            value: value.to_owned(),
+            ..Masked::default()
+        },
+        move |ui, state| {
             let edit = MaskedTextField::new("Phone", &mut state.value, mask).show(ui);
             if let Some(raw) = edit.committed {
                 state.commits.push(raw);
@@ -273,10 +277,6 @@ fn masked_harness(value: &str, mask: &'static str) -> Harness<'static, Masked> {
             state.complete = edit.complete;
             state.message = edit.text.validation.message;
             ui.add(Textarea::new(&mut String::new()).label("Other"));
-        },
-        Masked {
-            value: value.to_owned(),
-            ..Masked::default()
         },
     )
 }
@@ -367,7 +367,8 @@ fn swatches_are_named_by_their_color() {
 }
 
 fn swatch_harness(value: Option<&str>) -> Harness<'static, (Option<String>, Vec<String>)> {
-    Harness::new_ui_state(
+    page_of(
+        (value.map(str::to_owned), Vec::new()),
         |ui, (value, picks): &mut (Option<String>, Vec<String>)| {
             let response = ColorSwatchPicker::new(value)
                 .item(SwatchItem::new("#dc2626").color_name("Red"))
@@ -381,7 +382,6 @@ fn swatch_harness(value: Option<&str>) -> Harness<'static, (Option<String>, Vec<
                 .show(ui);
             picks.extend(response.picked);
         },
-        (value.map(str::to_owned), Vec::new()),
     )
 }
 
@@ -438,13 +438,13 @@ fn swatch_button_describes_its_color() {
 }
 
 fn grid_harness() -> Harness<'static, (Vec<GridSize>, GridSize)> {
-    Harness::new_ui_state(
+    page_of(
+        (Vec::new(), GridSize::new(1, 1)),
         |ui, (chosen, preview): &mut (Vec<GridSize>, GridSize)| {
             let response = GridSizePicker::new().max(6, 6).min(3, 3).show(ui);
             chosen.extend(response.selected);
             *preview = response.preview;
         },
-        (Vec::new(), GridSize::new(1, 1)),
     )
 }
 
@@ -577,13 +577,13 @@ fn translucent_swatches_are_told_apart() {
 // `auto_focus` on its first cell.
 #[test]
 fn a_grid_size_picker_starts_afresh_when_shown_again() {
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        (true, GridSize::new(1, 1)),
         |ui, (shown, preview): &mut (bool, GridSize)| {
             if *shown {
                 *preview = GridSizePicker::new().auto_focus(true).show(ui).preview;
             }
         },
-        (true, GridSize::new(1, 1)),
     );
     harness.run();
     harness.press(Key::ArrowDown).run();
@@ -605,13 +605,13 @@ fn a_grid_size_picker_starts_afresh_when_shown_again() {
 // field keeps, not the text as composed.
 #[test]
 fn leaving_a_refused_composition_commits_the_value() {
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        ("kant".to_owned(), Vec::new()),
         |ui, (value, commits): &mut (String, Vec<String>)| {
             let edit = MaskedTextField::new("Phone", value, "aaaa-99").show(ui);
             commits.extend(edit.committed);
             let _elsewhere = ui.button("Elsewhere");
         },
-        ("kant".to_owned(), Vec::new()),
     );
     harness.focus(Role::TextInput, "Phone").run();
     harness.press(Key::End).run();
@@ -738,7 +738,8 @@ fn swatch_sizes_draw_rounded_bordered_squares() {
 // the keyboard; a disabled item is dimmed.
 #[test]
 fn swatch_items_ring_on_hover_pick_and_focus() {
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        Some("#2563eb".to_owned()),
         |ui, value: &mut Option<String>| {
             let _shown = ColorSwatchPicker::new(value)
                 .size(SwatchSize::Lg)
@@ -751,7 +752,6 @@ fn swatch_items_ring_on_hover_pick_and_focus() {
                 .item(SwatchItem::new("#2563eb").color_name("Blue"))
                 .show(ui);
         },
-        Some("#2563eb".to_owned()),
     );
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
@@ -825,34 +825,31 @@ struct Checked {
 // raw value and `complete` says every slot is filled.
 #[test]
 fn masked_incomplete_value_is_a_pattern_mismatch() {
-    let mut harness = Harness::new_ui_state(
-        |ui, state: &mut Checked| {
-            let seen = std::cell::RefCell::new(Vec::new());
-            let edit = MaskedTextField::new("Code", &mut state.value, "999-999")
-                .validate(|raw| {
-                    seen.borrow_mut().push(raw.to_owned());
-                    if raw.starts_with('0') {
-                        vec![rusty_components::Issue::error("No leading zero.")]
-                    } else {
-                        Vec::new()
-                    }
-                })
-                .show(ui);
-            state.seen.extend(seen.take());
-            state.validity = edit
-                .text
-                .validation
-                .issues
-                .iter()
-                .filter_map(|issue| issue.validity)
-                .collect();
-            state.message.clone_from(&edit.text.validation.message);
-            state.complete = edit.complete;
-            state.commits.extend(edit.committed);
-            ui.add(Textarea::new(&mut String::new()).label("Other"));
-        },
-        Checked::default(),
-    );
+    let mut harness = page_of(Checked::default(), |ui, state| {
+        let seen = std::cell::RefCell::new(Vec::new());
+        let edit = MaskedTextField::new("Code", &mut state.value, "999-999")
+            .validate(|raw| {
+                seen.borrow_mut().push(raw.to_owned());
+                if raw.starts_with('0') {
+                    vec![rusty_components::Issue::error("No leading zero.")]
+                } else {
+                    Vec::new()
+                }
+            })
+            .show(ui);
+        state.seen.extend(seen.take());
+        state.validity = edit
+            .text
+            .validation
+            .issues
+            .iter()
+            .filter_map(|issue| issue.validity)
+            .collect();
+        state.message.clone_from(&edit.text.validation.message);
+        state.complete = edit.complete;
+        state.commits.extend(edit.committed);
+        ui.add(Textarea::new(&mut String::new()).label("Other"));
+    });
     harness.run();
     harness.focus(Role::TextInput, "Code").run();
     for character in "123".chars() {
@@ -1017,13 +1014,13 @@ fn showing_a_masked_value_keeps_it() {
 
 /// A picker of up to `max` rows and columns, with its last answer.
 fn sized_picker(max: usize) -> Harness<'static, (usize, GridSize, Option<GridSize>)> {
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        (max, GridSize::new(1, 1), None),
         |ui, (max, preview, selected): &mut (usize, GridSize, Option<GridSize>)| {
             let response = GridSizePicker::new().max(*max, *max).show(ui);
             *preview = response.preview;
             *selected = selected.or(response.selected);
         },
-        (max, GridSize::new(1, 1), None),
     );
     harness.run();
     harness

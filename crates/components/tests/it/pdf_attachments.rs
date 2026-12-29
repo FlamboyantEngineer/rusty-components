@@ -8,8 +8,8 @@ use egui::{Role, vec2};
 use egui_kittest::Harness;
 use rusty_components::{PdfAttachment, PdfAttachmentFile, PdfAttachmentKind, PdfStatus, PdfViewer};
 
-use super::super::support::Drive as _;
 use super::wakes::Wakes;
+use crate::support::{Drive as _, window_of};
 
 /// A parts sheet of one page that carries a STEP model, an STL mesh, a PNG drawing, a two-page
 /// PDF datasheet and a text file, and pins a second mesh, `fixture.stl`, to its page.
@@ -51,46 +51,41 @@ impl Host {
 }
 
 fn harness(host: Host) -> Harness<'static, Host> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(1200.0, 760.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                if host.hidden {
-                    return;
+    let mut harness = window_of(vec2(1200.0, 760.0), host, |ui, host: &mut Host| {
+        if host.hidden {
+            return;
+        }
+        let source = Arc::clone(&host.source);
+        let reads = host.reads;
+        let mut drawn = Vec::new();
+        let mut viewer = PdfViewer::new("parts", Some(&source))
+            .label("Parts sheet")
+            .search_query(&mut host.query)
+            .default_sidebar_open(host.sidebar);
+        if reads {
+            // The host's reader draws meshes and leaves every other file to the viewer.
+            viewer = viewer.attachment_reader(|ui, file| {
+                if file.attachment.media_type != "model/stl" {
+                    return false;
                 }
-                let source = Arc::clone(&host.source);
-                let reads = host.reads;
-                let mut drawn = Vec::new();
-                let mut viewer = PdfViewer::new("parts", Some(&source))
-                    .label("Parts sheet")
-                    .search_query(&mut host.query)
-                    .default_sidebar_open(host.sidebar);
-                if reads {
-                    // The host's reader draws meshes and leaves every other file to the viewer.
-                    viewer = viewer.attachment_reader(|ui, file| {
-                        if file.attachment.media_type != "model/stl" {
-                            return false;
-                        }
-                        ui.label(format!(
-                            "Mesh {} of {} bytes",
-                            file.attachment.name,
-                            file.bytes.len()
-                        ));
-                        drawn.push((file.attachment.name.clone(), file.bytes.len()));
-                        true
-                    });
-                }
-                let response = viewer.show(ui);
-                host.status = response.status;
-                host.attachments = response.attachments;
-                host.matches = response.search.total;
-                host.shown = response.attachment_shown;
-                host.drawn.extend(drawn);
-                host.saved.extend(response.save_attachment);
-                host.errors.extend(response.attachment_error);
-            },
-            host,
-        );
+                ui.label(format!(
+                    "Mesh {} of {} bytes",
+                    file.attachment.name,
+                    file.bytes.len()
+                ));
+                drawn.push((file.attachment.name.clone(), file.bytes.len()));
+                true
+            });
+        }
+        let response = viewer.show(ui);
+        host.status = response.status;
+        host.attachments = response.attachments;
+        host.matches = response.search.total;
+        host.shown = response.attachment_shown;
+        host.drawn.extend(drawn);
+        host.saved.extend(response.save_attachment);
+        host.errors.extend(response.attachment_error);
+    });
     wait(&mut harness, |host| host.status == PdfStatus::Open);
     harness
 }

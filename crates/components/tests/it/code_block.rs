@@ -9,7 +9,7 @@ use egui_kittest::{
 use rusty_components::{CodeBlock, CodeBlockVariant};
 
 use super::drawing::{rects, segments, texts};
-use super::support::{Drive as _, copied_texts};
+use super::support::{Drive as _, copied_texts, window_of};
 
 #[derive(Default)]
 struct Host {
@@ -17,15 +17,14 @@ struct Host {
 }
 
 fn harness(build: fn(&str) -> CodeBlock<'_>, code: &'static str) -> Harness<'static, Host> {
-    Harness::builder()
-        .with_size(egui::vec2(420.0, 400.0))
-        .build_ui_state(
-            move |ui, host: &mut Host| {
-                let response = build(code).show(ui);
-                host.applied.extend(response.applied);
-            },
-            Host::default(),
-        )
+    window_of(
+        egui::vec2(420.0, 400.0),
+        Host::default(),
+        move |ui, host| {
+            let response = build(code).show(ui);
+            host.applied.extend(response.applied);
+        },
+    )
 }
 
 fn copied(harness: &mut Harness<'_, Host>, label: &str) -> Option<String> {
@@ -169,21 +168,20 @@ fn tokens_of_earlier_code_show_the_code_whole() {
 fn a_sideways_wheel_moves_the_code_before_the_page() {
     for shift in [false, true] {
         let code = "x".repeat(60);
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(420.0, 200.0))
-            .build_ui_state(
-                move |ui, scrolled: &mut egui::Vec2| {
-                    let page = egui::ScrollArea::both().show(ui, |ui| {
-                        ui.scope(|ui| {
-                            ui.set_max_width(300.0);
-                            CodeBlock::new(&code).show(ui);
-                        });
-                        ui.allocate_space(egui::vec2(1200.0, 900.0));
+        let mut harness = window_of(
+            egui::vec2(420.0, 200.0),
+            egui::Vec2::ZERO,
+            move |ui, scrolled: &mut egui::Vec2| {
+                let page = egui::ScrollArea::both().show(ui, |ui| {
+                    ui.scope(|ui| {
+                        ui.set_max_width(300.0);
+                        CodeBlock::new(&code).show(ui);
                     });
-                    *scrolled = page.state.clamped_offset();
-                },
-                egui::Vec2::ZERO,
-            );
+                    ui.allocate_space(egui::vec2(1200.0, 900.0));
+                });
+                *scrolled = page.state.clamped_offset();
+            },
+        );
         harness.run();
         let at = harness.rect_of(Role::Label, &"x".repeat(60)).center();
         harness.event(egui::Event::PointerMoved(at));
@@ -220,14 +218,9 @@ fn only_the_primary_button_drags_the_code_sideways() {
         "code",
         || {
             let code = "x".repeat(90);
-            Harness::builder()
-                .with_size(egui::vec2(320.0, 200.0))
-                .build_ui_state(
-                    move |ui, (): &mut ()| {
-                        CodeBlock::new(&code).show(ui);
-                    },
-                    (),
-                )
+            window_of(egui::vec2(320.0, 200.0), (), move |ui, (): &mut ()| {
+                CodeBlock::new(&code).show(ui);
+            })
         },
         |harness| {
             let from = harness.rect_of(Role::Label, &"x".repeat(90)).left_center()
@@ -449,16 +442,11 @@ fn lines_on_screen(count: usize, scrolled: f32) -> Vec<Drawn> {
         .map(|index| format!("line_{index};"))
         .collect::<Vec<_>>()
         .join("\n");
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(420.0, 400.0))
-        .build_ui_state(
-            move |ui, _: &mut Host| {
-                egui::ScrollArea::vertical()
-                    .vertical_scroll_offset(scrolled)
-                    .show(ui, |ui| CodeBlock::new(&code).line_numbers(true).show(ui));
-            },
-            Host::default(),
-        );
+    let mut harness = window_of(egui::vec2(420.0, 400.0), Host::default(), move |ui, _| {
+        egui::ScrollArea::vertical()
+            .vertical_scroll_offset(scrolled)
+            .show(ui, |ui| CodeBlock::new(&code).line_numbers(true).show(ui));
+    });
     harness.run();
     drawn(&harness)
         .into_iter()
@@ -490,14 +478,13 @@ fn only_the_lines_on_screen_are_drawn() {
 // that grew since the block was first shown.
 #[test]
 fn a_long_line_out_of_sight_counts_for_the_width() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(420.0, 200.0))
-        .build_ui_state(
-            |ui, code: &mut String| {
-                egui::ScrollArea::vertical().show(ui, |ui| CodeBlock::new(code).show(ui));
-            },
-            "short;\n".repeat(100) + "wide",
-        );
+    let mut harness = window_of(
+        egui::vec2(420.0, 200.0),
+        "short;\n".repeat(100) + "wide",
+        |ui, code: &mut String| {
+            egui::ScrollArea::vertical().show(ui, |ui| CodeBlock::new(code).show(ui));
+        },
+    );
     harness.run();
     let takes_focus = |harness: &mut Harness<'_, String>| {
         (0..3).any(|_| {

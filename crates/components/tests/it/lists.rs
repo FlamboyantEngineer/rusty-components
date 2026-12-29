@@ -15,7 +15,8 @@ use rusty_components::{
 
 use super::drawing::{rects, segments, texts};
 use super::support::{
-    Drive as _, assert_edge_scrolls_the_page, focused_label, primary, wheel_event,
+    Drive as _, assert_edge_scrolls_the_page, focused_label, page_of, primary, wheel_event, window,
+    window_of,
 };
 
 /// What the list samples report.
@@ -48,7 +49,7 @@ fn reports() -> Reports {
 // ones, without wrapping; Home and End reach the ends; the focused row is the tab stop.
 #[test]
 fn arrows_move_between_enabled_rows() {
-    let mut harness = Harness::new_ui_state(fruit_list, reports());
+    let mut harness = page_of(reports(), fruit_list);
     harness.focus_label("Apples").run();
     harness.press(Key::ArrowDown).run();
     assert_eq!(focused_label(&harness).as_deref(), Some("Pears"));
@@ -66,7 +67,7 @@ fn arrows_move_between_enabled_rows() {
 // RC-LIST-ROW-1.4: Arrow Up on the first row reports the boundary.
 #[test]
 fn arrow_up_on_the_first_row_reports_the_start() {
-    let mut harness = Harness::new_ui_state(fruit_list, reports());
+    let mut harness = page_of(reports(), fruit_list);
     harness.focus_label("Apples").run();
     harness.press(Key::ArrowUp).run();
     assert!(harness.state().past_start);
@@ -77,7 +78,7 @@ fn arrow_up_on_the_first_row_reports_the_start() {
 // one at equal distance; a disabled row cannot take it.
 #[test]
 fn removing_the_focused_row_focuses_its_neighbour() {
-    let mut harness = Harness::new_ui_state(fruit_list, reports());
+    let mut harness = page_of(reports(), fruit_list);
     harness.focus_label("Apples").run();
     harness.state_mut().rows.retain(|row| *row != "Apples");
     harness.run();
@@ -90,7 +91,7 @@ fn removing_the_focused_row_focuses_its_neighbour() {
 // RC-LIST-ROW-2.1, RC-LIST-ROW-2.6: an action row reports presses; a disabled one does not.
 #[test]
 fn action_rows_report_presses() {
-    let mut harness = Harness::new_ui_state(fruit_list, reports());
+    let mut harness = page_of(reports(), fruit_list);
     harness.click(Role::Button, "Pears").run();
     harness.click_label("Cherries").run();
     assert_eq!(harness.state().pressed, vec!["Pears".to_owned()]);
@@ -106,21 +107,18 @@ fn action_rows_report_presses() {
 // meta; a read-only row offers no command; the current row reports itself.
 #[test]
 fn link_and_read_only_rows() {
-    let mut harness = Harness::new_ui_state(
-        |ui, pressed: &mut Vec<String>| {
-            let response = List::new("pages").show(ui, |list| {
-                list.row(
-                    ListRow::new("plan", "Plan")
-                        .meta("Today")
-                        .url("https://example.com/plan")
-                        .current(true),
-                );
-                list.row(ListRow::new("notes", "Notes"));
-            });
-            pressed.extend(response.pressed);
-        },
-        Vec::new(),
-    );
+    let mut harness = page_of(Vec::new(), |ui, pressed: &mut Vec<String>| {
+        let response = List::new("pages").show(ui, |list| {
+            list.row(
+                ListRow::new("plan", "Plan")
+                    .meta("Today")
+                    .url("https://example.com/plan")
+                    .current(true),
+            );
+            list.row(ListRow::new("notes", "Notes"));
+        });
+        pressed.extend(response.pressed);
+    });
     let link = harness.get_by_role_and_label(Role::Link, "Plan, Today");
     assert_eq!(link.accesskit_node().toggled(), None);
     assert_eq!(
@@ -159,16 +157,13 @@ fn view(
     entries: Vec<ListViewEntry<'static>>,
     configure: impl Fn(ListView) -> ListView + 'static,
 ) -> Harness<'static, View> {
-    Harness::new_ui_state(
-        move |ui, view: &mut View| {
-            let list = configure(ListView::new("list"));
-            let response = list.show(ui, &entries, &mut view.selection, |_, _| ());
-            view.actions.extend(response.action);
-            view.moves.extend(response.moved);
-            view.load_more |= response.load_more;
-        },
-        View::default(),
-    )
+    page_of(View::default(), move |ui, view| {
+        let list = configure(ListView::new("list"));
+        let response = list.show(ui, &entries, &mut view.selection, |_, _| ());
+        view.actions.extend(response.action);
+        view.moves.extend(response.moved);
+        view.load_more |= response.load_more;
+    })
 }
 
 fn selected(harness: &Harness<'_, View>) -> Vec<String> {
@@ -304,14 +299,11 @@ fn a_list_with_no_enabled_row_is_at_rest() {
         List::new("empty").show(ui, |_| {});
     });
     assert!(empty.try_run().is_ok(), "an empty list rests");
-    let mut harness = Harness::new_ui_state(
-        |ui, enabled: &mut bool| {
-            List::new("disabled").show(ui, |list| {
-                list.row(ListRow::new("a", "Apples").action().enabled(*enabled));
-            });
-        },
-        true,
-    );
+    let mut harness = page_of(true, |ui, enabled: &mut bool| {
+        List::new("disabled").show(ui, |list| {
+            list.row(ListRow::new("a", "Apples").action().enabled(*enabled));
+        });
+    });
     harness.run();
     *harness.state_mut() = false;
     assert!(harness.try_run().is_ok(), "a list of disabled rows rests");
@@ -477,30 +469,29 @@ impl Movable {
 }
 
 fn movable_list(state: Movable) -> Harness<'static, Movable> {
-    Harness::builder()
-        .with_size(egui::vec2(400.0, 420.0))
-        .build_ui_state(
-            |ui, state: &mut Movable| {
-                let items = |rows: &[usize]| -> Vec<ListViewItem<'static>> {
-                    rows.iter()
-                        .map(|row| ListViewItem::new(format!("k{row}"), format!("Row {row}")))
-                        .collect()
-                };
-                let entries: Vec<ListViewEntry> = match state.split {
-                    Some(at) => vec![
-                        ListViewSection::new("a", "Early", items(&state.rows[..at])).into(),
-                        ListViewSection::new("b", "Late", items(&state.rows[at..])).into(),
-                    ],
-                    None => items(&state.rows).into_iter().map(Into::into).collect(),
-                };
-                let response = ListView::new("movable")
-                    .reorder(Some(state.trigger))
-                    .max_height(400.0)
-                    .show(ui, &entries, &mut BTreeSet::new(), |_, _| ());
-                state.moves.extend(response.moved);
-            },
-            state,
-        )
+    window_of(
+        egui::vec2(400.0, 420.0),
+        state,
+        |ui, state: &mut Movable| {
+            let items = |rows: &[usize]| -> Vec<ListViewItem<'static>> {
+                rows.iter()
+                    .map(|row| ListViewItem::new(format!("k{row}"), format!("Row {row}")))
+                    .collect()
+            };
+            let entries: Vec<ListViewEntry> = match state.split {
+                Some(at) => vec![
+                    ListViewSection::new("a", "Early", items(&state.rows[..at])).into(),
+                    ListViewSection::new("b", "Late", items(&state.rows[at..])).into(),
+                ],
+                None => items(&state.rows).into_iter().map(Into::into).collect(),
+            };
+            let response = ListView::new("movable")
+                .reorder(Some(state.trigger))
+                .max_height(400.0)
+                .show(ui, &entries, &mut BTreeSet::new(), |_, _| ());
+            state.moves.extend(response.moved);
+        },
+    )
 }
 
 fn row_rect(harness: &Harness<'_, Movable>, row: usize) -> egui::Rect {
@@ -655,8 +646,13 @@ struct Pages {
 }
 
 fn paged_list(rows: usize) -> Harness<'static, Pages> {
-    Harness::new_ui_state(
-        |ui, pages: &mut Pages| {
+    page_of(
+        Pages {
+            rows,
+            loading: false,
+            asks: 0,
+        },
+        |ui, pages| {
             let entries = numbered_rows("Packet", pages.rows);
             let response = ListView::new("pages")
                 .max_height(400.0)
@@ -664,11 +660,6 @@ fn paged_list(rows: usize) -> Harness<'static, Pages> {
                 .loading(pages.loading.then_some(ListLoading::LoadingMore))
                 .show(ui, &entries, &mut BTreeSet::new(), |_, _| ());
             pages.asks += usize::from(response.load_more);
-        },
-        Pages {
-            rows,
-            loading: false,
-            asks: 0,
         },
     )
 }
@@ -814,7 +805,7 @@ fn divided_list(ui: &mut egui::Ui, loading: &mut Option<ListLoading>) {
 // a separator, which stands 4 px clear of the rows on each side; a loading list is busy.
 #[test]
 fn dividers_separators_and_loading() {
-    let mut harness = Harness::new_ui_state(divided_list, None);
+    let mut harness = page_of(None, divided_list);
     harness.run();
     let row = |label: &str| harness.rect_of_label(label);
     let (beta, gamma) = (row("Beta"), row("Gamma"));
@@ -853,18 +844,15 @@ fn dividers_separators_and_loading() {
 // RC-LIST-ROW-2.2: trailing controls follow the primary control in the row, not inside it.
 #[test]
 fn trailing_controls_follow_the_primary_control() {
-    let mut harness = Harness::new_ui_state(
-        |ui, end: &mut f32| {
-            ui.set_width(400.0);
-            let _ = List::new("files").show(ui, |list| {
-                let _ = list.row_with(ListRow::new("a", "Report").action(), |ui| {
-                    let _remove = ui.button("Remove");
-                });
+    let mut harness = page_of(0.0, |ui, end: &mut f32| {
+        ui.set_width(400.0);
+        let _ = List::new("files").show(ui, |list| {
+            let _ = list.row_with(ListRow::new("a", "Report").action(), |ui| {
+                let _remove = ui.button("Remove");
             });
-            *end = ui.min_rect().right();
-        },
-        0.0,
-    );
+        });
+        *end = ui.min_rect().right();
+    });
     harness.run();
     let primary = harness.rect_of(Role::Button, "Report");
     let remove = harness.rect_of(Role::Button, "Remove");
@@ -877,28 +865,25 @@ fn trailing_controls_follow_the_primary_control() {
 // and from it, and Tab goes from them to it. RC-LIST-ROW-1.2: focus on one makes its row the stop.
 #[test]
 fn leading_controls_come_before_the_primary_control() {
-    let mut harness = Harness::new_ui_state(
-        |ui, start: &mut f32| {
-            ui.set_width(400.0);
-            *start = ui.cursor().left();
-            let _ = List::new("files").show(ui, |list| {
-                for (key, name) in [("a", "Report"), ("b", "Notes")] {
-                    let row = ListRow::new(key, name).action();
-                    let _ = list.row_between(
-                        row,
-                        |ui| {
-                            let _pin = ui.button(format!("Pin {name}"));
-                            let _mark = ui.button(format!("Mark {name}"));
-                        },
-                        |ui| {
-                            let _remove = ui.button(format!("Remove {name}"));
-                        },
-                    );
-                }
-            });
-        },
-        0.0,
-    );
+    let mut harness = page_of(0.0, |ui, start: &mut f32| {
+        ui.set_width(400.0);
+        *start = ui.cursor().left();
+        let _ = List::new("files").show(ui, |list| {
+            for (key, name) in [("a", "Report"), ("b", "Notes")] {
+                let row = ListRow::new(key, name).action();
+                let _ = list.row_between(
+                    row,
+                    |ui| {
+                        let _pin = ui.button(format!("Pin {name}"));
+                        let _mark = ui.button(format!("Mark {name}"));
+                    },
+                    |ui| {
+                        let _remove = ui.button(format!("Remove {name}"));
+                    },
+                );
+            }
+        });
+    });
     harness.run();
     let button = |harness: &Harness<'_, f32>, name: &str| harness.rect_of(Role::Button, name);
     let pin = button(&harness, "Pin Report");
@@ -967,18 +952,15 @@ fn a_muted_row_draws_its_fill_under_its_controls() {
 // RC-LIST-ROW-2.14: a dimmed row has a grey title and is pressed as any other.
 #[test]
 fn a_dimmed_row_is_greyed_and_still_works() {
-    let mut harness = Harness::new_ui_state(
-        |ui, pressed: &mut Option<String>| {
-            let listed = List::new("parts").show(ui, |list| {
-                list.row(ListRow::new("lid", "Lid").action().dimmed(true));
-                list.row(ListRow::new("base", "Base").action());
-            });
-            if listed.pressed.is_some() {
-                *pressed = listed.pressed;
-            }
-        },
-        None,
-    );
+    let mut harness = page_of(None, |ui, pressed: &mut Option<String>| {
+        let listed = List::new("parts").show(ui, |list| {
+            list.row(ListRow::new("lid", "Lid").action().dimmed(true));
+            list.row(ListRow::new("base", "Base").action());
+        });
+        if listed.pressed.is_some() {
+            *pressed = listed.pressed;
+        }
+    });
     harness.run();
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let color = |harness: &Harness<'_, Option<String>>, text: &str| {
@@ -1185,15 +1167,14 @@ fn numbered(
     count: usize,
     configure: fn(ListView) -> ListView,
 ) -> Harness<'static, BTreeSet<String>> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(400.0, 300.0))
-        .build_ui_state(
-            move |ui, selection: &mut BTreeSet<String>| {
-                let entries = numbered_rows("Row", count);
-                configure(ListView::new("numbered")).show(ui, &entries, selection, |_, _| ());
-            },
-            BTreeSet::new(),
-        );
+    let mut harness = window_of(
+        egui::vec2(400.0, 300.0),
+        BTreeSet::new(),
+        move |ui, selection: &mut BTreeSet<String>| {
+            let entries = numbered_rows("Row", count);
+            configure(ListView::new("numbered")).show(ui, &entries, selection, |_, _| ());
+        },
+    );
     harness.run();
     harness.focus(Role::Row, "Row 1").run();
     harness
@@ -1340,45 +1321,44 @@ fn a_row_title_takes_the_page_text_size() {
 fn a_single_selection_shows_one_row_of_a_larger_set() {
     let names = ["Apples", "Beans", "Corn"];
     let all: BTreeSet<String> = names.iter().map(|name| (*name).to_owned()).collect();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(400.0, 700.0))
-        .build_ui_state(
-            move |ui, sets: &mut [BTreeSet<String>; 4]| {
-                let [list, tree, cards, tags] = sets;
-                let entries: Vec<ListViewEntry<'_>> = names
-                    .iter()
-                    .map(|name| ListViewItem::new(*name, *name).into())
-                    .collect();
-                let _ = ListView::new("list")
-                    .label("List")
-                    .selection_mode(SelectionMode::Single)
-                    .show(ui, &entries, list, |_, _| {});
-                let nodes: Vec<rusty_components::TreeNode> = names
-                    .iter()
-                    .map(|name| rusty_components::TreeNode::new(*name, *name))
-                    .collect();
-                let mut state = rusty_components::TreeState {
-                    selected: tree.clone(),
-                    ..rusty_components::TreeState::default()
-                };
-                let _ = rusty_components::Tree::new("tree", "Tree")
-                    .selection_mode(SelectionMode::Single)
-                    .show(ui, &nodes, &mut state, |_, _| {});
-                *tree = state.selected;
-                let items = names.map(|name| rusty_components::CardGridItem::new(name, name));
-                let _ = rusty_components::CardGrid::new("cards")
-                    .label("Cards")
-                    .selection_mode(SelectionMode::Single)
-                    .show(ui, &items, cards, |ui, _, _| {
-                        ui.label("bed");
-                    });
-                let shown = names.map(|name| rusty_components::Tag::new(name, name));
-                let _ = rusty_components::TagGroup::new("Tags")
-                    .selection_mode(SelectionMode::Single)
-                    .show(ui, &shown, tags);
-            },
-            [all.clone(), all.clone(), all.clone(), all.clone()],
-        );
+    let mut harness = window_of(
+        egui::vec2(400.0, 700.0),
+        [all.clone(), all.clone(), all.clone(), all.clone()],
+        move |ui, sets: &mut [BTreeSet<String>; 4]| {
+            let [list, tree, cards, tags] = sets;
+            let entries: Vec<ListViewEntry<'_>> = names
+                .iter()
+                .map(|name| ListViewItem::new(*name, *name).into())
+                .collect();
+            let _ = ListView::new("list")
+                .label("List")
+                .selection_mode(SelectionMode::Single)
+                .show(ui, &entries, list, |_, _| {});
+            let nodes: Vec<rusty_components::TreeNode> = names
+                .iter()
+                .map(|name| rusty_components::TreeNode::new(*name, *name))
+                .collect();
+            let mut state = rusty_components::TreeState {
+                selected: tree.clone(),
+                ..rusty_components::TreeState::default()
+            };
+            let _ = rusty_components::Tree::new("tree", "Tree")
+                .selection_mode(SelectionMode::Single)
+                .show(ui, &nodes, &mut state, |_, _| {});
+            *tree = state.selected;
+            let items = names.map(|name| rusty_components::CardGridItem::new(name, name));
+            let _ = rusty_components::CardGrid::new("cards")
+                .label("Cards")
+                .selection_mode(SelectionMode::Single)
+                .show(ui, &items, cards, |ui, _, _| {
+                    ui.label("bed");
+                });
+            let shown = names.map(|name| rusty_components::Tag::new(name, name));
+            let _ = rusty_components::TagGroup::new("Tags")
+                .selection_mode(SelectionMode::Single)
+                .show(ui, &shown, tags);
+        },
+    );
     harness.run();
     let selected = |harness: &Harness<'_, _>, role| {
         harness
@@ -1400,19 +1380,18 @@ fn a_single_selection_shows_one_row_of_a_larger_set() {
 #[test]
 fn a_list_in_a_row_takes_its_full_height() {
     let entries = numbered_rows("Row", 20);
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 1200.0))
-        .build_ui_state(
-            move |ui, selection: &mut BTreeSet<String>| {
-                ui.horizontal_top(|ui| {
-                    ui.allocate_ui(egui::vec2(200.0, 0.0), |ui| {
-                        ListView::new("side").show(ui, &entries, selection, |_, _| ());
-                    });
-                    ui.label("Page");
+    let mut harness = window_of(
+        egui::vec2(600.0, 1200.0),
+        BTreeSet::new(),
+        move |ui, selection: &mut BTreeSet<String>| {
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui(egui::vec2(200.0, 0.0), |ui| {
+                    ListView::new("side").show(ui, &entries, selection, |_, _| ());
                 });
-            },
-            BTreeSet::new(),
-        );
+                ui.label("Page");
+            });
+        },
+    );
     harness.run();
     let first = harness.rect_of(Role::Row, "Row 1");
     let last = harness.rect_of(Role::Row, "Row 20");
@@ -1430,18 +1409,16 @@ fn a_list_in_a_row_takes_its_full_height() {
 // too, and leaves the pointer alone elsewhere in the window.
 #[test]
 fn a_loading_list_changes_the_cursor_over_itself_only() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 300.0))
-        .build_ui(|ui| {
-            ui.set_max_width(300.0);
-            let _ = List::new("rows")
-                .label("Rows")
-                .loading(Some(ListLoading::Loading))
-                .show(ui, |list| {
-                    list.row(ListRow::new("open", "Open").action());
-                    list.row(ListRow::new("plain", "Plain"));
-                });
-        });
+    let mut harness = window(egui::vec2(600.0, 300.0), |ui| {
+        ui.set_max_width(300.0);
+        let _ = List::new("rows")
+            .label("Rows")
+            .loading(Some(ListLoading::Loading))
+            .show(ui, |list| {
+                list.row(ListRow::new("open", "Open").action());
+                list.row(ListRow::new("plain", "Plain"));
+            });
+    });
     harness.step();
     let mut cursor = |at: egui::Pos2| {
         harness.event(Event::PointerMoved(at));

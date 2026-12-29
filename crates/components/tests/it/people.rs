@@ -1,7 +1,9 @@
 //! Behaviour of avatars, avatar groups, user identities, steps, description lists and relative
 //! times, driven through their accessibility tree.
 
-use crate::drawing::{assert_draws_glyph, circles, outline, painted_text, segments, texts};
+use crate::drawing::{
+    assert_draws_glyph, assert_painted, circles, outline, painted_text, segments, texts,
+};
 use egui::Role;
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::Size;
@@ -11,8 +13,7 @@ use rusty_components::{
     Steps, UserIdentity, color_index, describe_relative_time, initials,
 };
 
-use super::drawing::assert_painted;
-use super::support::Drive as _;
+use super::support::{Drive as _, page_of, window, window_of};
 
 // RC-AVATAR-1.2: initials come from the first and last words, else the first two characters.
 #[test]
@@ -148,18 +149,15 @@ struct Pressed {
 // their status words; pressing one reports it.
 #[test]
 fn settled_steps_can_be_returned_to() {
-    let mut harness = Harness::new_ui_state(
-        |ui, pressed: &mut Pressed| {
-            let response = Steps::new(import_steps())
-                .current("review")
-                .pressable(true)
-                .show(ui);
-            if let Some(step) = response.action {
-                pressed.step = Some(step);
-            }
-        },
-        Pressed::default(),
-    );
+    let mut harness = page_of(Pressed::default(), |ui, pressed| {
+        let response = Steps::new(import_steps())
+            .current("review")
+            .pressable(true)
+            .show(ui);
+        if let Some(step) = response.action {
+            pressed.step = Some(step);
+        }
+    });
     harness.run();
     harness.get_by_role_and_label(Role::List, "Steps");
     harness
@@ -246,17 +244,15 @@ fn relative_time_mid_sentence_form() {
 fn a_long_description_label_wraps_beside_its_value() {
     let label = "Approved by the finance department on";
     for (width, columns) in [(240.0, 1), (320.0, 1), (720.0, 4), (1000.0, 4)] {
-        let harness = Harness::builder()
-            .with_size(egui::vec2(width, 300.0))
-            .build_ui(|ui| {
-                ui.add(
-                    DescriptionList::new([
-                        DescriptionRow::new(label, "4 May"),
-                        DescriptionRow::new("Owner", "Ana Lima"),
-                    ])
-                    .columns(columns),
-                );
-            });
+        let harness = window(egui::vec2(width, 300.0), |ui| {
+            ui.add(
+                DescriptionList::new([
+                    DescriptionRow::new(label, "4 May"),
+                    DescriptionRow::new("Owner", "Ana Lima"),
+                ])
+                .columns(columns),
+            );
+        });
         let (label, value) = (
             assert_painted(&harness, label),
             assert_painted(&harness, "4 May"),
@@ -694,20 +690,18 @@ fn painted_hlines(shapes: &[egui::epaint::ClippedShape]) -> Vec<([egui::Pos2; 2]
 // ring for skipped; connectors after complete steps take the accent.
 #[test]
 fn step_markers_draw_each_status() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(1016.0, 200.0))
-        .build_ui(|ui| {
-            let _shown = Steps::new([
-                Step::new("a", "Upload").status(StepStatus::Complete),
-                Step::new("b", "Prepare"),
-                Step::new("c", "Review"),
-                Step::new("d", "Import").status(StepStatus::Error),
-                Step::new("e", "Notify").status(StepStatus::Skipped),
-            ])
-            .current("b")
-            .name("Import steps")
-            .show(ui);
-        });
+    let mut harness = window(egui::vec2(1016.0, 200.0), |ui| {
+        let _shown = Steps::new([
+            Step::new("a", "Upload").status(StepStatus::Complete),
+            Step::new("b", "Prepare"),
+            Step::new("c", "Review"),
+            Step::new("d", "Import").status(StepStatus::Error),
+            Step::new("e", "Notify").status(StepStatus::Skipped),
+        ])
+        .current("b")
+        .name("Import steps")
+        .show(ui);
+    });
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let danger = theme.tokens.danger.color();
@@ -806,11 +800,9 @@ fn rings_y(circles: &[egui::epaint::CircleShape]) -> f32 {
 
 /// The tops and lefts of the values `texts` in a description list `width` wide.
 fn description_places(width: f32, rows: Vec<DescriptionRow>, texts: &[&str]) -> Vec<(i32, i32)> {
-    let harness = Harness::builder()
-        .with_size(egui::vec2(width, 400.0))
-        .build_ui(move |ui| {
-            ui.add(DescriptionList::new(rows.clone()).columns(4));
-        });
+    let harness = window(egui::vec2(width, 400.0), move |ui| {
+        ui.add(DescriptionList::new(rows.clone()).columns(4));
+    });
     texts
         .iter()
         .map(|text| {
@@ -886,14 +878,12 @@ fn description_columns_split_rows_and_spans_take_room() {
 #[test]
 fn a_truncated_value_shows_whole_in_a_tooltip() {
     const ADDRESS: &str = "Flat 4, 221 Long Meadow Road, Riverside Business Park, Northfield";
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(320.0, 200.0))
-        .build_ui(|ui| {
-            ui.add(DescriptionList::new([
-                DescriptionRow::new("Address", ADDRESS).truncate(true),
-                DescriptionRow::new("City", "Northfield").truncate(true),
-            ]));
-        });
+    let mut harness = window(egui::vec2(320.0, 200.0), |ui| {
+        ui.add(DescriptionList::new([
+            DescriptionRow::new("Address", ADDRESS).truncate(true),
+            DescriptionRow::new("City", "Northfield").truncate(true),
+        ]));
+    });
     harness.run();
     let name = format!("Address {ADDRESS}");
     let row = harness.get_by_role_and_label(Role::ListItem, &name);
@@ -1001,14 +991,12 @@ fn an_avatar_stands_at_the_middle_of_its_text() {
 #[test]
 fn a_truncated_value_joins_its_lines() {
     const ADDRESS: &str = "Flat 4\n221 Long Meadow Road\nNorthfield, a long way out";
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(320.0, 200.0))
-        .build_ui(|ui| {
-            ui.add(DescriptionList::new([DescriptionRow::new(
-                "Address", ADDRESS,
-            )
-            .truncate(true)]));
-        });
+    let mut harness = window(egui::vec2(320.0, 200.0), |ui| {
+        ui.add(DescriptionList::new([DescriptionRow::new(
+            "Address", ADDRESS,
+        )
+        .truncate(true)]));
+    });
     harness.run();
     let painted = painted_text(&harness, &ADDRESS.replace('\n', " "));
     assert!(painted.shown.ends_with('…'), "{}", painted.shown);
@@ -1026,13 +1014,11 @@ fn a_truncated_value_joins_its_lines() {
 fn rows_with_one_label_stay_apart() {
     const FIRST: &str = "Flat 4, 221 Long Meadow Road, Riverside Business Park";
     const SECOND: &str = "Unit 9, 14 Short Orchard Lane, Hillside Industrial Estate";
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(320.0, 400.0))
-        .build_ui(|ui| {
-            ui.add(DescriptionList::new([FIRST, SECOND].map(|address| {
-                DescriptionRow::new("Address", address).truncate(true)
-            })));
-        });
+    let mut harness = window(egui::vec2(320.0, 400.0), |ui| {
+        ui.add(DescriptionList::new([FIRST, SECOND].map(|address| {
+            DescriptionRow::new("Address", address).truncate(true)
+        })));
+    });
     harness.run();
     for (value, other) in [(FIRST, SECOND), (SECOND, FIRST)] {
         harness
@@ -1137,9 +1123,9 @@ fn compact_steps_say_where_they_are() {
 
 /// The width a widget has on a page `page` wide.
 fn list_width(page: f32) -> f32 {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(page, 400.0))
-        .build_ui_state(|ui, width: &mut f32| *width = ui.available_width(), 0.0);
+    let mut harness = window_of(egui::vec2(page, 400.0), 0.0, |ui, width: &mut f32| {
+        *width = ui.available_width();
+    });
     harness.run();
     *harness.state()
 }

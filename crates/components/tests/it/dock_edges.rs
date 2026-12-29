@@ -1,6 +1,7 @@
 //! The dock panel's separator and flush panes (specs/DOCK-PANEL.md).
 
 use super::drawing::rects;
+use super::support::window_of;
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, Role, Sense, Ui, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{Button, DockPane, DockPanel, DockPosition, Theme, Tone};
@@ -9,21 +10,16 @@ use rusty_components::{Button, DockPane, DockPanel, DockPosition, Theme, Tone};
 // count has the chosen fill, even when another pane is active or the dock collapses.
 #[test]
 fn a_highlighted_count_follows_its_pane_to_the_rail() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 500.0))
-        .build_ui_state(
-            |ui, count: &mut u32| {
-                DockPanel::new("counts", "Details")
-                    .pane(DockPane::new("notes", "Notes").count(2))
-                    .pane(
-                        DockPane::new("tasks", "Tasks")
-                            .count(*count)
-                            .count_tone(Tone::Warning),
-                    )
-                    .show(ui, |_| {});
-            },
-            1,
-        );
+    let mut harness = window_of(vec2(900.0, 500.0), 1, |ui, count: &mut u32| {
+        DockPanel::new("counts", "Details")
+            .pane(DockPane::new("notes", "Notes").count(2))
+            .pane(
+                DockPane::new("tasks", "Tasks")
+                    .count(*count)
+                    .count_tone(Tone::Warning),
+            )
+            .show(ui, |_| {});
+    });
     harness.run();
     let fill = Tone::Warning.fill(&Theme::of_ctx(&harness.ctx));
     let highlights = |h: &Harness<'_, u32>| {
@@ -85,9 +81,7 @@ fn show(ui: &mut Ui, frame: &mut Frame) {
 }
 
 fn harness(frame: Frame) -> Harness<'static, Frame> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 500.0))
-        .build_ui_state(show, frame);
+    let mut harness = window_of(vec2(900.0, 500.0), frame, show);
     harness.run();
     harness
 }
@@ -212,22 +206,21 @@ fn the_header_is_a_strip_of_small_tabs() {
 fn a_panel_as_large_as_its_frame_leaves_no_main() {
     for position in [DockPosition::Start, DockPosition::End, DockPosition::Bottom] {
         for side in [45.0, 200.0, 241.0] {
-            let harness = Harness::builder()
-                .with_size(vec2(900.0, 500.0))
-                .build_ui_state(
-                    move |ui, main: &mut Rect| {
-                        let frame = Rect::from_min_size(ui.max_rect().min, vec2(side, side));
-                        let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(frame));
-                        *main = DockPanel::new("filled", "Details")
-                            .position(position)
-                            .collapse_below(0.0)
-                            .overlay_below(0.0)
-                            .pane(DockPane::new("properties", "Properties"))
-                            .show(&mut inner, |_| {})
-                            .main_rect;
-                    },
-                    Rect::NOTHING,
-                );
+            let harness = window_of(
+                vec2(900.0, 500.0),
+                Rect::NOTHING,
+                move |ui, main: &mut Rect| {
+                    let frame = Rect::from_min_size(ui.max_rect().min, vec2(side, side));
+                    let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(frame));
+                    *main = DockPanel::new("filled", "Details")
+                        .position(position)
+                        .collapse_below(0.0)
+                        .overlay_below(0.0)
+                        .pane(DockPane::new("properties", "Properties"))
+                        .show(&mut inner, |_| {})
+                        .main_rect;
+                },
+            );
             let main = harness.state();
             assert!(
                 main.width() >= 0.0 && main.height() >= 0.0,

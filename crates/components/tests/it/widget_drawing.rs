@@ -13,7 +13,7 @@ use rusty_components::{
 };
 use rusty_theme::{Flavor, Theme, Weight};
 
-use super::support::{Drive as _, opened_links};
+use super::support::{Drive as _, opened_links, page_of};
 
 /// A button's frame fill, border and label color.
 type Look = (Color32, Color32, Color32);
@@ -355,18 +355,15 @@ fn lines_in(harness: &Harness<'_>, color: Color32) -> usize {
 // its URL in the same tab.
 #[test]
 fn links_report_clicks_and_open_their_url() {
-    let mut harness = Harness::new_ui_state(
-        |ui, clicks: &mut u32| {
-            if ui
-                .add(Link::new("Read the guide").url("https://example.com/guide"))
-                .clicked()
-            {
-                *clicks += 1;
-            }
-            let _quiet = ui.add(Link::new("Quiet").secondary(true));
-        },
-        0,
-    );
+    let mut harness = page_of(0, |ui, clicks: &mut u32| {
+        if ui
+            .add(Link::new("Read the guide").url("https://example.com/guide"))
+            .clicked()
+        {
+            *clicks += 1;
+        }
+        let _quiet = ui.add(Link::new("Quiet").secondary(true));
+    });
     harness.run();
     let theme = Theme::of_ctx(&harness.ctx);
     assert_eq!(
@@ -470,17 +467,14 @@ fn links_underline_weigh_and_mark_as_asked() {
 // muted label centred in a horizontal rule.
 #[test]
 fn separators_rule_the_width_with_a_centred_label() {
-    let mut harness = Harness::new_ui_state(
-        |ui, width: &mut Rect| {
-            *width = ui.available_rect_before_wrap();
-            let _plain = ui.add(Separator::horizontal());
-            let _labelled = ui.add(Separator::horizontal().label("or"));
-            ui.horizontal(|ui| {
-                let _vertical = ui.add(Separator::vertical());
-            });
-        },
-        Rect::NOTHING,
-    );
+    let mut harness = page_of(Rect::NOTHING, |ui, width: &mut Rect| {
+        *width = ui.available_rect_before_wrap();
+        let _plain = ui.add(Separator::horizontal());
+        let _labelled = ui.add(Separator::horizontal().label("or"));
+        ui.horizontal(|ui| {
+            let _vertical = ui.add(Separator::vertical());
+        });
+    });
     harness.run();
     let theme = Theme::of_ctx(&harness.ctx);
     let border = theme.border();
@@ -701,21 +695,18 @@ fn icon_buttons_of_an_attached_strip_are_edged() {
 // `spacing` says.
 #[test]
 fn separators_keep_their_space() {
-    let mut harness = Harness::new_ui_state(
-        |ui, sizes: &mut Vec<egui::Vec2>| {
-            *sizes = [
-                Separator::horizontal(),
-                Separator::horizontal().spacing(3.0),
-            ]
-            .map(|rule| ui.add(rule).rect.size())
-            .to_vec();
-            ui.horizontal(|ui| {
-                sizes.push(ui.add(Separator::vertical()).rect.size());
-                sizes.push(ui.add(Separator::vertical().spacing(3.0)).rect.size());
-            });
-        },
-        Vec::new(),
-    );
+    let mut harness = page_of(Vec::new(), |ui, sizes: &mut Vec<egui::Vec2>| {
+        *sizes = [
+            Separator::horizontal(),
+            Separator::horizontal().spacing(3.0),
+        ]
+        .map(|rule| ui.add(rule).rect.size())
+        .to_vec();
+        ui.horizontal(|ui| {
+            sizes.push(ui.add(Separator::vertical()).rect.size());
+            sizes.push(ui.add(Separator::vertical().spacing(3.0)).rect.size());
+        });
+    });
     harness.run();
     let sizes = harness.state();
     assert_eq!([sizes[0].y, sizes[1].y], [25.0, 7.0]);

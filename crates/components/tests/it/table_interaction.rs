@@ -12,7 +12,9 @@ use rusty_components::{
 };
 
 use super::fingers::{swipe, tap};
-use super::support::{Drive as _, assert_edge_scrolls_the_page, calendar_button, primary};
+use super::support::{
+    Drive as _, assert_edge_scrolls_the_page, calendar_button, primary, window_of,
+};
 
 #[derive(Clone)]
 struct Item {
@@ -834,19 +836,18 @@ fn a_disabled_table_closes_its_column_filter() {
         TableColumn::new("color", "Color", |row: &Item| row.color.into())
             .filter(ColumnFilter::Text),
     ];
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 500.0))
-        .build_ui_state(
-            move |ui, (enabled, drawn, state): &mut (bool, bool, TableState)| {
-                if *drawn {
-                    ui.add_enabled_ui(*enabled, |ui| {
-                        let _ = Table::new("Items", &rows, &columns, |row| row.id.to_owned())
-                            .show(ui, state);
-                    });
-                }
-            },
-            (true, true, TableState::default()),
-        );
+    let mut harness = window_of(
+        vec2(600.0, 500.0),
+        (true, true, TableState::default()),
+        move |ui, (enabled, drawn, state): &mut (bool, bool, TableState)| {
+            if *drawn {
+                ui.add_enabled_ui(*enabled, |ui| {
+                    let _ = Table::new("Items", &rows, &columns, |row| row.id.to_owned())
+                        .show(ui, state);
+                });
+            }
+        },
+    );
     harness.run();
     let open = |harness: &mut Harness<'_, (bool, bool, TableState)>| {
         harness.click(Role::Button, "Filter Color").run_steps(20);

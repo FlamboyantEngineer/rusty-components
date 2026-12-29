@@ -12,7 +12,7 @@ use rusty_components::{
 };
 
 use super::drawing::meshes;
-use super::support::Drive as _;
+use super::support::{Drive as _, window};
 
 /// The symbol drawn as rows of `#` (dark) and `.` (light).
 fn draw_rows(symbol: &QrSymbol) -> Vec<String> {
@@ -581,12 +581,10 @@ fn qr_error_correction_chooses_the_level() {
 #[test]
 fn a_symbol_paints_in_a_few_shapes() {
     let text = "grow ".repeat(200);
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(900.0, 900.0))
-        .build_ui(move |ui| {
-            ui.add(QrCode::new(&text).module_size(3.3));
-            ui.add(Barcode::new("CRATE-0042"));
-        });
+    let mut harness = window(egui::vec2(900.0, 900.0), move |ui| {
+        ui.add(QrCode::new(&text).module_size(3.3));
+        ui.add(Barcode::new("CRATE-0042"));
+    });
     harness.run();
     let painted = &harness.output().shapes;
     assert!(painted.len() < 12, "{} shapes", painted.len());

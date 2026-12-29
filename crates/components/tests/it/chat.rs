@@ -15,7 +15,7 @@ use rusty_components::{
 };
 
 use super::drawing::{rects, segments, texts};
-use super::support::{Drive as _, names_of, primary};
+use super::support::{Drive as _, names_of, page_of, primary, window, window_of};
 
 /// 2026-03-02 10:05 UTC.
 const NOW: f64 = 1_772_445_900.0;
@@ -781,47 +781,45 @@ fn marked_in(harness: &Harness<'_>, part: &str) -> Vec<Vec<String>> {
 // parts.
 #[test]
 fn rc_chat_5_3_search_marks_the_words_where_they_show() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(720.0, 640.0))
-        .build_ui(|ui| {
-            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-            let markdown = message(
-                "m1",
-                Some("ana"),
-                "2026-03-02T09:40:00Z",
-                "See [the harbour map](https://example.com/map) at the `harbour-pass` gate.\n\n\
+    let mut harness = window(egui::vec2(720.0, 640.0), |ui| {
+        rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        let markdown = message(
+            "m1",
+            Some("ana"),
+            "2026-03-02T09:40:00Z",
+            "See [the harbour map](https://example.com/map) at the `harbour-pass` gate.\n\n\
                  | Stop | Note |\n| --- | --- |\n| Harbour | Ferry |\n\n\
                  ```\nberth = harbour\n```",
-            );
-            let question = "Is TRIP-4 near the harbour?";
-            let mut token = MessageToken::new(TokenKind::Reference, "trip-4", "TRIP-4");
-            token.range = 3..9;
-            let mut plain = message("m2", Some("me"), "2026-03-02T09:41:00Z", "");
-            plain.parts = vec![ChatPart::Text(ChatTextPart {
-                text: question.to_owned(),
-                tokens: vec![token],
-                format: Some(rusty_components::ChatTextFormat::Plain),
-                ..ChatTextPart::default()
-            })];
-            let mut code = message("m3", Some("ana"), "2026-03-02T09:42:00Z", "");
-            code.parts = vec![ChatPart::Code(rusty_components::ChatCodePart {
-                code: "stop = \"harbour\"".to_owned(),
-                ..rusty_components::ChatCodePart::default()
-            })];
-            let messages = [markdown, plain, code];
-            let participants = people();
-            let lookup = |_: &rusty_components::MessageReferenceData| {
-                Some(rusty_components::MessageReferencePresentation {
-                    name: Some("Harbour walk".to_owned()),
-                    ..rusty_components::MessageReferencePresentation::default()
-                })
-            };
-            let _ = Chat::new("chat", &messages, &participants, "me")
-                .now(NOW)
-                .searchable(true)
-                .references(&lookup)
-                .show(ui);
-        });
+        );
+        let question = "Is TRIP-4 near the harbour?";
+        let mut token = MessageToken::new(TokenKind::Reference, "trip-4", "TRIP-4");
+        token.range = 3..9;
+        let mut plain = message("m2", Some("me"), "2026-03-02T09:41:00Z", "");
+        plain.parts = vec![ChatPart::Text(ChatTextPart {
+            text: question.to_owned(),
+            tokens: vec![token],
+            format: Some(rusty_components::ChatTextFormat::Plain),
+            ..ChatTextPart::default()
+        })];
+        let mut code = message("m3", Some("ana"), "2026-03-02T09:42:00Z", "");
+        code.parts = vec![ChatPart::Code(rusty_components::ChatCodePart {
+            code: "stop = \"harbour\"".to_owned(),
+            ..rusty_components::ChatCodePart::default()
+        })];
+        let messages = [markdown, plain, code];
+        let participants = people();
+        let lookup = |_: &rusty_components::MessageReferenceData| {
+            Some(rusty_components::MessageReferencePresentation {
+                name: Some("Harbour walk".to_owned()),
+                ..rusty_components::MessageReferencePresentation::default()
+            })
+        };
+        let _ = Chat::new("chat", &messages, &participants, "me")
+            .now(NOW)
+            .searchable(true)
+            .references(&lookup)
+            .show(ui);
+    });
     harness.run_steps(4);
     assert_eq!(marked_in(&harness, "harbour map"), [Vec::<String>::new()]);
     harness
@@ -956,31 +954,30 @@ fn rc_chat_4_5_queue_buttons_take_pointer_presses() {
 // their own rows, and a press on the second one's button reaches it.
 #[test]
 fn rc_chat_4_13_two_queues_with_the_same_ids() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(720.0, 800.0))
-        .build_ui_state(
-            |ui, removed: &mut Vec<String>| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let participants = people();
-                let messages = conversation();
-                let queue = queued();
-                for name in ["first", "second"] {
-                    let out = Chat::new(name, &messages, &participants, "me")
-                        .preset(ChatPreset::Assistant)
-                        .now(NOW)
-                        .height(360.0)
-                        .composer(true)
-                        .pending(true)
-                        .queue(&queue)
-                        .queue_changes(true)
-                        .show(ui);
-                    if let Some((_, operation)) = out.queue_change {
-                        removed.push(format!("{name} {operation:?}"));
-                    }
+    let mut harness = window_of(
+        egui::vec2(720.0, 800.0),
+        Vec::new(),
+        |ui, removed: &mut Vec<String>| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let participants = people();
+            let messages = conversation();
+            let queue = queued();
+            for name in ["first", "second"] {
+                let out = Chat::new(name, &messages, &participants, "me")
+                    .preset(ChatPreset::Assistant)
+                    .now(NOW)
+                    .height(360.0)
+                    .composer(true)
+                    .pending(true)
+                    .queue(&queue)
+                    .queue_changes(true)
+                    .show(ui);
+                if let Some((_, operation)) = out.queue_change {
+                    removed.push(format!("{name} {operation:?}"));
                 }
-            },
-            Vec::new(),
-        );
+            }
+        },
+    );
     harness.run_steps(4);
     let buttons: Vec<_> = harness
         .query_all_by_role_and_label(Role::Button, "Remove queued message 1")
@@ -1525,37 +1522,35 @@ fn rc_chat_4_11_composer_hooks_and_draft_changes() {
 
 #[test]
 fn rc_chat_1_10_reference_chips_from_the_hosts_lookup() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(720.0, 640.0))
-        .build_ui(|ui| {
-            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-            let text = "Please review NOTE-9 first";
-            let mut token = MessageToken::new(TokenKind::Reference, "note-9", "NOTE-9");
-            token.range = 14..20;
-            let mut first = message("m1", Some("me"), "2026-03-02T09:40:00Z", "");
-            first.parts = vec![ChatPart::Text(ChatTextPart {
-                text: text.to_owned(),
-                tokens: vec![token],
-                ..ChatTextPart::default()
-            })];
-            let messages = [first];
-            let participants = people();
-            let lookup = |reference: &rusty_components::MessageReferenceData| {
-                (reference.id == "note-9").then(|| rusty_components::MessageReferencePresentation {
-                    name: Some("Packing list".to_owned()),
-                    links: vec![rusty_components::MessageReferenceLink::new(
-                        "Open in notes",
-                        rusty_components::Glyph::Star,
-                        "#note-9",
-                    )],
-                    ..rusty_components::MessageReferencePresentation::default()
-                })
-            };
-            let _ = Chat::new("chat", &messages, &participants, "me")
-                .now(NOW)
-                .references(&lookup)
-                .show(ui);
-        });
+    let mut harness = window(egui::vec2(720.0, 640.0), |ui| {
+        rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        let text = "Please review NOTE-9 first";
+        let mut token = MessageToken::new(TokenKind::Reference, "note-9", "NOTE-9");
+        token.range = 14..20;
+        let mut first = message("m1", Some("me"), "2026-03-02T09:40:00Z", "");
+        first.parts = vec![ChatPart::Text(ChatTextPart {
+            text: text.to_owned(),
+            tokens: vec![token],
+            ..ChatTextPart::default()
+        })];
+        let messages = [first];
+        let participants = people();
+        let lookup = |reference: &rusty_components::MessageReferenceData| {
+            (reference.id == "note-9").then(|| rusty_components::MessageReferencePresentation {
+                name: Some("Packing list".to_owned()),
+                links: vec![rusty_components::MessageReferenceLink::new(
+                    "Open in notes",
+                    rusty_components::Glyph::Star,
+                    "#note-9",
+                )],
+                ..rusty_components::MessageReferencePresentation::default()
+            })
+        };
+        let _ = Chat::new("chat", &messages, &participants, "me")
+            .now(NOW)
+            .references(&lookup)
+            .show(ui);
+    });
     harness.run_steps(4);
     harness.get_by_role_and_label(Role::Link, "Open in notes");
 }
@@ -1563,25 +1558,23 @@ fn rc_chat_1_10_reference_chips_from_the_hosts_lookup() {
 #[test]
 fn rc_chat_1_11_faded_delivery_and_embedded_transcript() {
     let shown = |fade: bool| {
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(720.0, 640.0))
-            .build_ui(move |ui| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let mut sending = message("m1", Some("me"), "2026-03-02T09:40:00Z", "On my way");
-                sending.delivery = Some(rusty_components::ChatDelivery::Sending);
-                let messages = [sending];
-                let participants = people();
-                let delivery = if fade {
-                    rusty_components::DeliveryPresentation::Fade
-                } else {
-                    rusty_components::DeliveryPresentation::Label
-                };
-                let _ = Chat::new("chat", &messages, &participants, "me")
-                    .now(NOW)
-                    .presentation(rusty_components::TranscriptPresentation::Framed)
-                    .delivery_presentation(delivery)
-                    .show(ui);
-            });
+        let mut harness = window(egui::vec2(720.0, 640.0), move |ui| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let mut sending = message("m1", Some("me"), "2026-03-02T09:40:00Z", "On my way");
+            sending.delivery = Some(rusty_components::ChatDelivery::Sending);
+            let messages = [sending];
+            let participants = people();
+            let delivery = if fade {
+                rusty_components::DeliveryPresentation::Fade
+            } else {
+                rusty_components::DeliveryPresentation::Label
+            };
+            let _ = Chat::new("chat", &messages, &participants, "me")
+                .now(NOW)
+                .presentation(rusty_components::TranscriptPresentation::Framed)
+                .delivery_presentation(delivery)
+                .show(ui);
+        });
         harness.run_steps(4);
         harness.query_all_by_label("Sending").count()
     };
@@ -1861,20 +1854,19 @@ fn rc_chat_2_4_edit_needs_written_text() {
 
 /// A chat of `messages` in New York's time, without a composer.
 fn zoned(messages: Vec<ChatMessageData>) -> Harness<'static, Vec<ChatMessageData>> {
-    Harness::builder()
-        .with_size(egui::vec2(600.0, 500.0))
-        .build_ui_state(
-            |ui, messages: &mut Vec<ChatMessageData>| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let participants = people();
-                let zone = jiff::tz::TimeZone::get("America/New_York").expect("a known zone");
-                let _ = Chat::new("chat", messages, &participants, "me")
-                    .now(NOW + 30.0 * 86_400.0)
-                    .time_zone(zone)
-                    .show(ui);
-            },
-            messages,
-        )
+    window_of(
+        egui::vec2(600.0, 500.0),
+        messages,
+        |ui, messages: &mut Vec<ChatMessageData>| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let participants = people();
+            let zone = jiff::tz::TimeZone::get("America/New_York").expect("a known zone");
+            let _ = Chat::new("chat", messages, &participants, "me")
+                .now(NOW + 30.0 * 86_400.0)
+                .time_zone(zone)
+                .show(ui);
+        },
+    )
 }
 
 // RC-CHAT-1.4: a message's time is read in the chat's zone at the message's own instant, as its
@@ -1896,27 +1888,26 @@ fn rc_chat_1_4_message_times_follow_the_time_zone() {
 // message alone.
 #[test]
 fn rc_chat_2_2_ratings_stay_in_their_conversation() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(900.0, 500.0))
-        .build_ui_state(
-            |ui, conversation: &mut &'static str| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let participants = people();
-                ui.columns(2, |columns| {
-                    for (index, ui) in columns.iter_mut().enumerate() {
-                        let words = format!("Answer {index} {conversation}");
-                        let messages = [message("1", Some("bot"), "2026-03-02T10:00:00Z", &words)];
-                        let _ = Chat::new(("chat", index), &messages, &participants, "me")
-                            .conversation(conversation)
-                            .preset(ChatPreset::Assistant)
-                            .feedback(Vec::<String>::new())
-                            .now(NOW)
-                            .show(ui);
-                    }
-                });
-            },
-            "a",
-        );
+    let mut harness = window_of(
+        egui::vec2(900.0, 500.0),
+        "a",
+        |ui, conversation: &mut &'static str| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let participants = people();
+            ui.columns(2, |columns| {
+                for (index, ui) in columns.iter_mut().enumerate() {
+                    let words = format!("Answer {index} {conversation}");
+                    let messages = [message("1", Some("bot"), "2026-03-02T10:00:00Z", &words)];
+                    let _ = Chat::new(("chat", index), &messages, &participants, "me")
+                        .conversation(conversation)
+                        .preset(ChatPreset::Assistant)
+                        .feedback(Vec::<String>::new())
+                        .now(NOW)
+                        .show(ui);
+                }
+            });
+        },
+    );
     // The rating button in the hovered message's half of the window.
     let rating = |harness: &Harness<'_, &'static str>, right: bool| {
         harness
@@ -2013,19 +2004,17 @@ fn rc_chat_2_5_delete_reports_once_confirmed() {
 // before the end ones, beside Send.
 #[test]
 fn rc_chat_4_3_composer_controls_fill_its_row() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(720.0, 640.0))
-        .build_ui(|ui| {
-            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-            let participants = people();
-            let _ = Chat::new("chat", &[], &participants, "me")
-                .composer(true)
-                .composer_start_controls(|ui, _| {
-                    drop(ui.add(rusty_components::Button::new("Note")));
-                })
-                .composer_end_controls(|ui, _| drop(ui.add(rusty_components::Button::new("Tone"))))
-                .show(ui);
-        });
+    let mut harness = window(egui::vec2(720.0, 640.0), |ui| {
+        rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        let participants = people();
+        let _ = Chat::new("chat", &[], &participants, "me")
+            .composer(true)
+            .composer_start_controls(|ui, _| {
+                drop(ui.add(rusty_components::Button::new("Note")));
+            })
+            .composer_end_controls(|ui, _| drop(ui.add(rusty_components::Button::new("Tone"))))
+            .show(ui);
+    });
     harness.run_steps(3);
     let note = harness.rect_of(Role::Button, "Note");
     let tone = harness.rect_of(Role::Button, "Tone");
@@ -2050,12 +2039,10 @@ fn chat_header(
     width: f32,
     build: impl Fn() -> rusty_components::ChatHeader<'static> + 'static,
 ) -> Harness<'static, ()> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(width, 120.0))
-        .build_ui(move |ui| {
-            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-            rusty_components::heading::with_section_level(ui, 2, |ui| drop(build().show(ui)));
-        });
+    let mut harness = window(egui::vec2(width, 120.0), move |ui| {
+        rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        rusty_components::heading::with_section_level(ui, 2, |ui| drop(build().show(ui)));
+    });
     harness.run_steps(3);
     harness
 }
@@ -2344,23 +2331,22 @@ fn plain(
     messages: Vec<ChatMessageData>,
     setup: impl for<'a> Fn(Chat<'a>) -> Chat<'a> + 'static,
 ) -> Harness<'static, Vec<&'static str>> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(720.0, 640.0))
-        .build_ui_state(
-            move |ui, events: &mut Vec<&'static str>| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let participants = people();
-                let chat = Chat::new("chat", &messages, &participants, "me").now(NOW);
-                let out = setup(chat).show(ui);
-                if out.stopped {
-                    events.push("stopped");
-                }
-                if out.attach {
-                    events.push("attach");
-                }
-            },
-            Vec::new(),
-        );
+    let mut harness = window_of(
+        egui::vec2(720.0, 640.0),
+        Vec::new(),
+        move |ui, events: &mut Vec<&'static str>| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let participants = people();
+            let chat = Chat::new("chat", &messages, &participants, "me").now(NOW);
+            let out = setup(chat).show(ui);
+            if out.stopped {
+                events.push("stopped");
+            }
+            if out.attach {
+                events.push("attach");
+            }
+        },
+    );
     harness.run_steps(4);
     harness
 }
@@ -2614,16 +2600,14 @@ fn a_quote_gives_the_words_of_the_message() {
 // RC-CHAT-5.4: the header's own buttons are small and 4 px apart, whatever the page's spacing.
 #[test]
 fn the_headers_buttons_are_small_and_close() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(700.0, 600.0))
-        .build_ui(|ui| {
-            ui.spacing_mut().item_spacing.x = 20.0;
-            let _ = Chat::new("small", &[], &people(), "me")
-                .settings_button(true)
-                .history_button(true)
-                .new_chat_button(true)
-                .show(ui);
-        });
+    let mut harness = window(egui::vec2(700.0, 600.0), |ui| {
+        ui.spacing_mut().item_spacing.x = 20.0;
+        let _ = Chat::new("small", &[], &people(), "me")
+            .settings_button(true)
+            .history_button(true)
+            .new_chat_button(true)
+            .show(ui);
+    });
     harness.run_steps(4);
     let [settings, history, new_chat] =
         ["AI settings", "Chat history", "New chat"].map(|name| harness.rect_of(Role::Button, name));
@@ -2638,36 +2622,35 @@ fn asking(part: ChatPart) -> Harness<'static, Vec<String>> {
         message("q1", Some("me"), "2026-03-02T10:00:00Z", "Find a route."),
         ChatMessageData::new("r1", Some("bot"), "2026-03-02T10:00:05Z", vec![part]),
     ];
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(720.0, 640.0))
-        .build_ui_state(
-            move |ui, log: &mut Vec<String>| {
-                let participants = people();
-                let out = Chat::new("chat", &messages, &participants, "me")
-                    .preset(ChatPreset::Assistant)
-                    .approvals(true, true, true)
-                    .questions(true, true)
-                    .now(NOW)
-                    .show(ui);
-                let name = |target: &rusty_components::ChatRequestTarget| {
-                    format!("{} {}", target.message_id, target.part_id)
-                };
-                if let Some((target, denial)) = &out.denied {
-                    let reason = denial.reason.as_deref().unwrap_or("-");
-                    log.push(format!("denied {} {reason}", name(target)));
-                }
-                if let Some(target) = &out.always_allowed {
-                    log.push(format!("always {}", name(target)));
-                }
-                if let Some((target, answers)) = &out.answered {
-                    log.push(format!("answered {} {}", name(target), answers.len()));
-                }
-                if let Some(target) = &out.dismissed_question {
-                    log.push(format!("dismissed {}", name(target)));
-                }
-            },
-            Vec::new(),
-        );
+    let mut harness = window_of(
+        egui::vec2(720.0, 640.0),
+        Vec::new(),
+        move |ui, log: &mut Vec<String>| {
+            let participants = people();
+            let out = Chat::new("chat", &messages, &participants, "me")
+                .preset(ChatPreset::Assistant)
+                .approvals(true, true, true)
+                .questions(true, true)
+                .now(NOW)
+                .show(ui);
+            let name = |target: &rusty_components::ChatRequestTarget| {
+                format!("{} {}", target.message_id, target.part_id)
+            };
+            if let Some((target, denial)) = &out.denied {
+                let reason = denial.reason.as_deref().unwrap_or("-");
+                log.push(format!("denied {} {reason}", name(target)));
+            }
+            if let Some(target) = &out.always_allowed {
+                log.push(format!("always {}", name(target)));
+            }
+            if let Some((target, answers)) = &out.answered {
+                log.push(format!("answered {} {}", name(target), answers.len()));
+            }
+            if let Some(target) = &out.dismissed_question {
+                log.push(format!("dismissed {}", name(target)));
+            }
+        },
+    );
     harness.run_steps(4);
     harness
 }
@@ -2741,20 +2724,19 @@ fn a_chat_between_people_has_an_emoji_button() {
 // RC-CHAT-4.1: each conversation keeps its own draft.
 #[test]
 fn conversations_keep_their_own_drafts() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(720.0, 640.0))
-        .build_ui_state(
-            |ui, open: &mut &'static str| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let (messages, participants) = (conversation(), people());
-                let _ = Chat::new("chat", &messages, &participants, "me")
-                    .now(NOW)
-                    .composer(true)
-                    .conversation(open)
-                    .show(ui);
-            },
-            "walk",
-        );
+    let mut harness = window_of(
+        egui::vec2(720.0, 640.0),
+        "walk",
+        |ui, open: &mut &'static str| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let (messages, participants) = (conversation(), people());
+            let _ = Chat::new("chat", &messages, &participants, "me")
+                .now(NOW)
+                .composer(true)
+                .conversation(open)
+                .show(ui);
+        },
+    );
     harness.run_steps(4);
     let (role, name) = (Role::MultilineTextInput, "Message");
     let draft =
@@ -2793,12 +2775,12 @@ fn avatars_look_as_everywhere_else() {
             .collect()
     };
     let alone = |avatar: fn() -> Avatar| {
-        let mut harness = Harness::new_ui_state(
+        let mut harness = page_of(
+            host(Vec::new(), ChatPreset::Standard),
             move |ui, _: &mut Host| {
                 rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
                 ui.add(avatar().size(Size::Sm));
             },
-            host(Vec::new(), ChatPreset::Standard),
         );
         harness.run();
         harness

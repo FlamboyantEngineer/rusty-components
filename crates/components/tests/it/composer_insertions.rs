@@ -9,7 +9,7 @@ use rusty_components::{
     Submission, TokenKind,
 };
 
-use super::support::Drive as _;
+use super::support::{Drive as _, window_of};
 
 struct Host {
     conversation: String,
@@ -45,31 +45,26 @@ fn people() -> [MessageToken; 2] {
 /// A directory's "Mention" button above the composer, outside it, and the composer showing the
 /// host's conversation with its own draft per conversation.
 fn harness(host: Host) -> Harness<'static, Host> {
-    Harness::builder()
-        .with_size(vec2(600.0, 400.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                if ui.add(Button::new("Mention selected")).clicked() {
-                    let conversation = host.conversation.clone();
-                    host.inserts.push(Some(&conversation), people());
-                }
-                ui.add_space(120.0);
-                let mut composer = MessageComposer::new("composer")
-                    .persist_key(host.conversation.clone())
-                    .enabled(host.enabled)
-                    .submission(host.submission)
-                    .insertions(&mut host.inserts);
-                if let Some(text) = host.editing.clone() {
-                    composer = composer.edit(1, text);
-                }
-                let out = composer.show(ui);
-                host.outcomes.extend(out.insertions);
-                host.sent.extend(out.submitted);
-                host.draft = out.draft;
-            },
-            host,
-        )
+    window_of(vec2(600.0, 400.0), host, |ui, host: &mut Host| {
+        rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        if ui.add(Button::new("Mention selected")).clicked() {
+            let conversation = host.conversation.clone();
+            host.inserts.push(Some(&conversation), people());
+        }
+        ui.add_space(120.0);
+        let mut composer = MessageComposer::new("composer")
+            .persist_key(host.conversation.clone())
+            .enabled(host.enabled)
+            .submission(host.submission)
+            .insertions(&mut host.inserts);
+        if let Some(text) = host.editing.clone() {
+            composer = composer.edit(1, text);
+        }
+        let out = composer.show(ui);
+        host.outcomes.extend(out.insertions);
+        host.sent.extend(out.submitted);
+        host.draft = out.draft;
+    })
 }
 
 fn text_box<'h>(harness: &'h Harness<'_, Host>) -> egui_kittest::Node<'h> {

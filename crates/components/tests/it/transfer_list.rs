@@ -13,7 +13,7 @@ use rusty_components::{
     transfer_count_text,
 };
 
-use super::support::{Drive as _, focused_label};
+use super::support::{Drive as _, focused_label, window_of};
 
 fn items() -> Vec<TransferItem> {
     ["Apple", "Banana", "Cherry", "Crème", "Date"]
@@ -44,25 +44,24 @@ fn harness(
     configure: fn(TransferList<'_>) -> TransferList<'_>,
 ) -> Harness<'static, Lab> {
     let items = items();
-    Harness::builder()
-        .with_size(egui::vec2(800.0, 600.0))
-        .build_ui_state(
-            move |ui, lab: &mut Lab| {
-                let announcer = Announcer::new(ANNOUNCER);
-                let response = configure(TransferList::new("fruit", "Fruit", &items))
-                    .announcer(announcer)
-                    .show(ui, &mut lab.value);
-                if response.changed {
-                    lab.changes += 1;
-                }
-                lab.moves.extend(response.transferred);
-                announcer.show(ui);
-            },
-            Lab {
-                value: keys(value),
-                ..Lab::default()
-            },
-        )
+    window_of(
+        egui::vec2(800.0, 600.0),
+        Lab {
+            value: keys(value),
+            ..Lab::default()
+        },
+        move |ui, lab| {
+            let announcer = Announcer::new(ANNOUNCER);
+            let response = configure(TransferList::new("fruit", "Fruit", &items))
+                .announcer(announcer)
+                .show(ui, &mut lab.value);
+            if response.changed {
+                lab.changes += 1;
+            }
+            lab.moves.extend(response.transferred);
+            announcer.show(ui);
+        },
+    )
 }
 
 /// The row labels of one side, top to bottom: the available side is the left half.
@@ -293,16 +292,11 @@ fn many(
     let items: Vec<TransferItem> = (0..count)
         .map(|n| TransferItem::new(format!("k{n}"), format!("Item {n:03}")))
         .collect();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(800.0, 600.0))
-        .build_ui_state(
-            move |ui, lab: &mut Lab| {
-                let response =
-                    configure(TransferList::new("many", "Fruit", &items)).show(ui, &mut lab.value);
-                lab.moves.extend(response.transferred);
-            },
-            Lab::default(),
-        );
+    let mut harness = window_of(egui::vec2(800.0, 600.0), Lab::default(), move |ui, lab| {
+        let response =
+            configure(TransferList::new("many", "Fruit", &items)).show(ui, &mut lab.value);
+        lab.moves.extend(response.transferred);
+    });
     harness.run();
     harness
 }

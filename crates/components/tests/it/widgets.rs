@@ -14,14 +14,13 @@ use rusty_components::{
 };
 
 use super::drawing::{assert_painted, circles, circles_in, dash_ends_in, paths, rects, texts};
-use super::support::Drive as _;
+use super::support::{Drive as _, page_of, window, window_of};
 
 /// A harness whose state counts the clicks on `button`.
 fn clicks(button: fn() -> Button) -> Harness<'static, u32> {
-    Harness::new_ui_state(
-        move |ui, clicks: &mut u32| *clicks += u32::from(ui.add(button()).clicked()),
-        0,
-    )
+    page_of(0, move |ui, clicks: &mut u32| {
+        *clicks += u32::from(ui.add(button()).clicked());
+    })
 }
 
 // RC-BUTTON-1.1: a button reports a click, and is named by its label.
@@ -62,12 +61,9 @@ fn icon_button_is_named_by_its_label() {
 // RC-BUTTON-2.1: a toggle button flips its value on click.
 #[test]
 fn toggle_button_flips() {
-    let mut harness = Harness::new_ui_state(
-        |ui, on: &mut bool| {
-            let _ = ui.add(ToggleButton::new(on, "Bold"));
-        },
-        false,
-    );
+    let mut harness = page_of(false, |ui, on: &mut bool| {
+        let _ = ui.add(ToggleButton::new(on, "Bold"));
+    });
     harness.click_label("Bold").run();
     assert!(*harness.state());
     harness.click_label("Bold").run();
@@ -77,12 +73,9 @@ fn toggle_button_flips() {
 // RC-CHECKBOX-1.1: a checkbox flips on click and on Space once focused.
 #[test]
 fn checkbox_flips_on_click_and_space() {
-    let mut harness = Harness::new_ui_state(
-        |ui, checked: &mut bool| {
-            let _ = ui.add(Checkbox::new(checked, "Remember me"));
-        },
-        false,
-    );
+    let mut harness = page_of(false, |ui, checked: &mut bool| {
+        let _ = ui.add(Checkbox::new(checked, "Remember me"));
+    });
     harness.click(Role::CheckBox, "Remember me").run();
     assert!(*harness.state());
     harness.focus_label("Remember me").run();
@@ -93,12 +86,9 @@ fn checkbox_flips_on_click_and_space() {
 // RC-SWITCH-1.1: a switch flips on click.
 #[test]
 fn switch_flips() {
-    let mut harness = Harness::new_ui_state(
-        |ui, on: &mut bool| {
-            let _ = ui.add(Switch::new(on, "Wi-Fi"));
-        },
-        false,
-    );
+    let mut harness = page_of(false, |ui, on: &mut bool| {
+        let _ = ui.add(Switch::new(on, "Wi-Fi"));
+    });
     harness.click(Role::Switch, "Wi-Fi").run();
     assert!(*harness.state());
 }
@@ -106,14 +96,11 @@ fn switch_flips() {
 // RC-CHOICE-1.1: a radio picks its value.
 #[test]
 fn radio_picks_its_value() {
-    let mut harness = Harness::new_ui_state(
-        |ui, current: &mut u8| {
-            for (value, label) in [(0, "Never"), (1, "Daily"), (2, "Weekly")] {
-                let _ = ui.add(Radio::new(current, value, label));
-            }
-        },
-        0,
-    );
+    let mut harness = page_of(0, |ui, current: &mut u8| {
+        for (value, label) in [(0, "Never"), (1, "Daily"), (2, "Weekly")] {
+            let _ = ui.add(Radio::new(current, value, label));
+        }
+    });
     harness.click(Role::RadioButton, "Weekly").run();
     assert_eq!(*harness.state(), 2);
 }
@@ -121,15 +108,12 @@ fn radio_picks_its_value() {
 // RC-SEGMENTED-1.1, 1.2: a click picks a segment; arrow keys move the choice and wrap.
 #[test]
 fn segmented_choice_picks_by_click_and_arrows() {
-    let mut harness = Harness::new_ui_state(
-        |ui, current: &mut u8| {
-            let _ = ui.add(SegmentedChoice::new(
-                current,
-                [(0, "List"), (1, "Board"), (2, "Calendar")],
-            ));
-        },
-        0,
-    );
+    let mut harness = page_of(0, |ui, current: &mut u8| {
+        let _ = ui.add(SegmentedChoice::new(
+            current,
+            [(0, "List"), (1, "Board"), (2, "Calendar")],
+        ));
+    });
     harness.click_label("Board").run();
     assert_eq!(*harness.state(), 1);
     harness.focus_label("Board").run();
@@ -142,15 +126,12 @@ fn segmented_choice_picks_by_click_and_arrows() {
 // RC-TABS-1.1: a click selects a tab; arrow keys move between tabs.
 #[test]
 fn tabs_select_by_click_and_arrows() {
-    let mut harness = Harness::new_ui_state(
-        |ui, current: &mut u8| {
-            let _ = ui.add(Tabs::new(
-                current,
-                [(0, "Code"), (1, "Issues"), (2, "Pulls")],
-            ));
-        },
-        0,
-    );
+    let mut harness = page_of(0, |ui, current: &mut u8| {
+        let _ = ui.add(Tabs::new(
+            current,
+            [(0, "Code"), (1, "Issues"), (2, "Pulls")],
+        ));
+    });
     harness.click(Role::Tab, "Issues").run();
     assert_eq!(*harness.state(), 1);
     harness.focus_label("Issues").run();
@@ -166,17 +147,14 @@ struct MenuState {
 // RC-MENU-3.1, 3.2: the trigger opens the menu; choosing a row reports it and closes the menu.
 #[test]
 fn dropdown_menu_opens_reports_and_closes() {
-    let mut harness = Harness::new_ui_state(
-        |ui, state: &mut MenuState| {
-            let _ = DropdownMenu::new("Edit").show(ui, |menu| {
-                if menu.item("Undo").clicked() {
-                    state.chosen = Some("Undo");
-                }
-                let _ = menu.item("Redo");
-            });
-        },
-        MenuState::default(),
-    );
+    let mut harness = page_of(MenuState::default(), |ui, state| {
+        let _ = DropdownMenu::new("Edit").show(ui, |menu| {
+            if menu.item("Undo").clicked() {
+                state.chosen = Some("Undo");
+            }
+            let _ = menu.item("Redo");
+        });
+    });
     assert!(!harness.shows_label("Undo"));
     harness.click_label("Edit").run();
     harness.click(Role::MenuItem, "Undo").run();
@@ -188,25 +166,20 @@ fn dropdown_menu_opens_reports_and_closes() {
 // window edge and scrolls.
 #[test]
 fn long_submenu_stays_beside_its_parent_and_scrolls_to_the_last_item() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(1000.0, 800.0))
-        .build_ui_state(
-            |ui, picked: &mut usize| {
-                ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
-                    ui.add_space(640.0);
-                    let _ = DropdownMenu::new("View").show(ui, |menu| {
-                        let _ = menu.submenu(MenuItem::new("Go to page"), |menu| {
-                            for page in 1..=60 {
-                                if menu.item(format!("Page {page}")).clicked() {
-                                    *picked = page;
-                                }
-                            }
-                        });
-                    });
+    let mut harness = window_of(egui::vec2(1000.0, 800.0), 0, |ui, picked: &mut usize| {
+        ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
+            ui.add_space(640.0);
+            let _ = DropdownMenu::new("View").show(ui, |menu| {
+                let _ = menu.submenu(MenuItem::new("Go to page"), |menu| {
+                    for page in 1..=60 {
+                        if menu.item(format!("Page {page}")).clicked() {
+                            *picked = page;
+                        }
+                    }
                 });
-            },
-            0,
-        );
+            });
+        });
+    });
     harness.click_label("View").run();
     harness
         .get_by_role_and_label(Role::MenuItem, "Go to page")
@@ -234,15 +207,13 @@ fn long_submenu_stays_beside_its_parent_and_scrolls_to_the_last_item() {
 // its trigger, down to 8 px above the window's edge, before it scrolls.
 #[test]
 fn long_menu_uses_the_whole_room_below_its_trigger() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(400.0, 900.0))
-        .build_ui(|ui| {
-            let _ = DropdownMenu::new("Pages").show(ui, |menu| {
-                for page in 1..=60 {
-                    let _ = menu.item(format!("Page {page}"));
-                }
-            });
+    let mut harness = window(egui::vec2(400.0, 900.0), |ui| {
+        let _ = DropdownMenu::new("Pages").show(ui, |menu| {
+            for page in 1..=60 {
+                let _ = menu.item(format!("Page {page}"));
+            }
         });
+    });
     harness.click_label("Pages").run();
     let last = harness.get_by_role_and_label(Role::MenuItem, "Page 60");
     last.scroll_to_me();
@@ -291,12 +262,9 @@ fn menu_chips_end_checks_and_info_text() {
 // RC-SELECT-1.1, 1.2: the select shows the current option and picks another from its list.
 #[test]
 fn select_picks_an_option() {
-    let mut harness = Harness::new_ui_state(
-        |ui, fruit: &mut &'static str| {
-            let _ = ui.add(Select::new(fruit, [("apple", "Apple"), ("pear", "Pear")]));
-        },
-        "apple",
-    );
+    let mut harness = page_of("apple", |ui, fruit: &mut &'static str| {
+        let _ = ui.add(Select::new(fruit, [("apple", "Apple"), ("pear", "Pear")]));
+    });
     let _ = harness.get_by_role_and_label(Role::ComboBox, "Apple");
     harness.get_by_role(Role::ComboBox).click();
     harness.run();
@@ -309,14 +277,13 @@ fn select_picks_an_option() {
 #[test]
 fn long_select_scrolls_to_its_last_option() {
     let options: Vec<(usize, String)> = (0..40).map(|n| (n, format!("Option {n}"))).collect();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(400.0, 300.0))
-        .build_ui_state(
-            move |ui, picked: &mut usize| {
-                let _ = ui.add(Select::new(picked, options.clone()));
-            },
-            0,
-        );
+    let mut harness = window_of(
+        egui::vec2(400.0, 300.0),
+        0,
+        move |ui, picked: &mut usize| {
+            let _ = ui.add(Select::new(picked, options.clone()));
+        },
+    );
     harness.get_by_role(Role::ComboBox).click();
     harness.run();
     let last = harness.get_by_role_and_label(Role::ListBoxOption, "Option 39");
@@ -360,19 +327,16 @@ fn tooltip_hides_on_press_and_escape() {
 // (`showValueLabel`); one that turns it off, and an indeterminate bar, draw the track alone.
 #[test]
 fn progress_bar_shows_its_percentage_by_default() {
-    let mut harness = Harness::new_ui_state(
-        |ui, heights: &mut Vec<f32>| {
-            heights.clear();
-            for bar in [
-                rusty_components::ProgressBar::new(0.4),
-                rusty_components::ProgressBar::new(0.4).show_value(false),
-                rusty_components::ProgressBar::indeterminate(),
-            ] {
-                heights.push(ui.add(bar).rect.height());
-            }
-        },
-        Vec::new(),
-    );
+    let mut harness = page_of(Vec::new(), |ui, heights: &mut Vec<f32>| {
+        heights.clear();
+        for bar in [
+            rusty_components::ProgressBar::new(0.4),
+            rusty_components::ProgressBar::new(0.4).show_value(false),
+            rusty_components::ProgressBar::indeterminate(),
+        ] {
+            heights.push(ui.add(bar).rect.height());
+        }
+    });
     // The indeterminate bar keeps repainting, so step instead of waiting to settle.
     harness.step();
     let heights = harness.state();
@@ -385,18 +349,15 @@ fn progress_bar_shows_its_percentage_by_default() {
 // more"; a zero count shows by default and draws nothing with show_zero(false).
 #[test]
 fn count_badges_cap_read_and_show_zero() {
-    let mut harness = Harness::new_ui_state(
-        |ui, hidden_width: &mut f32| {
-            let _ = ui.add(rusty_components::Badge::count(240).max(99));
-            let _ = ui.add(rusty_components::Badge::count(40).more(true));
-            let _ = ui.add(rusty_components::Badge::count(0));
-            *hidden_width = ui
-                .add(rusty_components::Badge::count(0).show_zero(false))
-                .rect
-                .width();
-        },
-        1.0,
-    );
+    let mut harness = page_of(1.0, |ui, hidden_width: &mut f32| {
+        let _ = ui.add(rusty_components::Badge::count(240).max(99));
+        let _ = ui.add(rusty_components::Badge::count(40).more(true));
+        let _ = ui.add(rusty_components::Badge::count(0));
+        *hidden_width = ui
+            .add(rusty_components::Badge::count(0).show_zero(false))
+            .rect
+            .width();
+    });
     harness.run();
     harness.get_by_role_and_label(Role::Label, "240");
     harness.get_by_role_and_label(Role::Label, "40 or more");
@@ -408,19 +369,16 @@ fn count_badges_cap_read_and_show_zero() {
 // switch after a switch; a switch after a checkbox does not.
 #[test]
 fn checkboxes_in_a_row_keep_apart() {
-    let harness = Harness::new_ui_state(
-        |ui, gap: &mut f32| {
-            *gap = ui.spacing().item_spacing.x;
-            ui.horizontal(|ui| {
-                let (mut a, mut b, mut c, mut d) = (false, false, false, false);
-                let _ = ui.add(Checkbox::new(&mut a, "First"));
-                let _ = ui.add(Checkbox::new(&mut b, "Second"));
-                let _ = ui.add(Switch::new(&mut c, "Third"));
-                let _ = ui.add(Switch::new(&mut d, "Fourth"));
-            });
-        },
-        0.0,
-    );
+    let harness = page_of(0.0, |ui, gap: &mut f32| {
+        *gap = ui.spacing().item_spacing.x;
+        ui.horizontal(|ui| {
+            let (mut a, mut b, mut c, mut d) = (false, false, false, false);
+            let _ = ui.add(Checkbox::new(&mut a, "First"));
+            let _ = ui.add(Checkbox::new(&mut b, "Second"));
+            let _ = ui.add(Switch::new(&mut c, "Third"));
+            let _ = ui.add(Switch::new(&mut d, "Fourth"));
+        });
+    });
     let gap = *harness.state();
     let left = |label: &str| harness.rect_of_label(label).left();
     let right = |label: &str| harness.rect_of_label(label).right();
@@ -433,17 +391,14 @@ fn checkboxes_in_a_row_keep_apart() {
 // RC-SEGMENTED-1.3: equal segments in a column fill its width.
 #[test]
 fn equal_segments_fill_a_column() {
-    let harness = Harness::new_ui_state(
-        |ui, width: &mut f32| {
-            *width = ui.available_width();
-            let mut current = 0u8;
-            let _ = ui.add(SegmentedChoice::new(
-                &mut current,
-                [(0, "List"), (1, "Board")],
-            ));
-        },
-        0.0,
-    );
+    let harness = page_of(0.0, |ui, width: &mut f32| {
+        *width = ui.available_width();
+        let mut current = 0u8;
+        let _ = ui.add(SegmentedChoice::new(
+            &mut current,
+            [(0, "List"), (1, "Board")],
+        ));
+    });
     let width = *harness.state();
     let list = harness.rect_of_label("List");
     let board = harness.rect_of_label("Board");
@@ -507,13 +462,10 @@ fn a_separator_is_no_splitter() {
 // RC-CHECKBOX-1.2, RC-CHECKBOX-1.3: assistive technology hears that a box is mixed or invalid.
 #[test]
 fn a_checkbox_tells_mixed_and_invalid() {
-    let harness = Harness::new_ui_state(
-        |ui, on: &mut bool| {
-            ui.add(Checkbox::new(on, "All").indeterminate(true).invalid(true));
-            ui.add(Checkbox::new(on, "One"));
-        },
-        false,
-    );
+    let harness = page_of(false, |ui, on: &mut bool| {
+        ui.add(Checkbox::new(on, "All").indeterminate(true).invalid(true));
+        ui.add(Checkbox::new(on, "One"));
+    });
     let all = harness.get_by_role_and_label(Role::CheckBox, "All");
     assert_eq!(all.accesskit_node().toggled(), Some(Toggled::Mixed));
     assert!(all.accesskit_node().data().invalid().is_some());
@@ -558,14 +510,11 @@ fn a_long_progress_label_wraps_before_the_percentage() {
 // RC-SEGMENTED-1.7: Tab enters a group once, on its selected segment, and then leaves it.
 #[test]
 fn a_segmented_choice_is_one_tab_stop() {
-    let mut harness = Harness::new_ui_state(
-        |ui, value: &mut Option<u8>| {
-            let options = [1, 2, 3].map(|n| (Some(n), format!("Part {n}")));
-            ui.add(SegmentedChoice::new(value, options));
-            ui.add(Button::new("After"));
-        },
-        Some(2),
-    );
+    let mut harness = page_of(Some(2), |ui, value: &mut Option<u8>| {
+        let options = [1, 2, 3].map(|n| (Some(n), format!("Part {n}")));
+        ui.add(SegmentedChoice::new(value, options));
+        ui.add(Button::new("After"));
+    });
     let focused = |harness: &mut Harness<'_, Option<u8>>, role, label: &str| {
         harness.run();
         harness.has_focus(role, label)
@@ -599,35 +548,32 @@ const CONSENT: &str = "I agree that the notes of this meeting may be shared with
 // keeps the column's width; in a row it stays on one line.
 #[test]
 fn long_choice_labels_wrap_in_a_column() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(220.0, 900.0))
-        .build_ui_state(
-            |ui, (after, row): &mut (f32, f32)| {
-                let start = ui.available_width();
-                ui.add(Checkbox::new(&mut false, CONSENT));
-                ui.add(Switch::new(&mut false, CONSENT));
-                ui.add(Radio::new(&mut 0, 1, CONSENT));
-                let _ = ChoiceGroup::new("Pick", &mut None)
-                    .width(150.0)
-                    .choice(Choice::new(1, CONSENT))
-                    .show(ui);
-                let _ = MultiChoiceGroup::new("Mark", &mut Vec::new())
-                    .width(150.0)
-                    .choice(Choice::new(1, CONSENT))
-                    .show(ui);
-                *after = ui.available_width() - start;
-                egui::ScrollArea::horizontal().show(ui, |ui| {
-                    *row = ui
-                        .horizontal(|ui| {
-                            ui.add(Checkbox::new(&mut false, "A longer label in a row"))
-                        })
-                        .inner
-                        .rect
-                        .height();
-                });
-            },
-            (0.0, 0.0),
-        );
+    let mut harness = window_of(
+        egui::vec2(220.0, 900.0),
+        (0.0, 0.0),
+        |ui, (after, row): &mut (f32, f32)| {
+            let start = ui.available_width();
+            ui.add(Checkbox::new(&mut false, CONSENT));
+            ui.add(Switch::new(&mut false, CONSENT));
+            ui.add(Radio::new(&mut 0, 1, CONSENT));
+            let _ = ChoiceGroup::new("Pick", &mut None)
+                .width(150.0)
+                .choice(Choice::new(1, CONSENT))
+                .show(ui);
+            let _ = MultiChoiceGroup::new("Mark", &mut Vec::new())
+                .width(150.0)
+                .choice(Choice::new(1, CONSENT))
+                .show(ui);
+            *after = ui.available_width() - start;
+            egui::ScrollArea::horizontal().show(ui, |ui| {
+                *row = ui
+                    .horizontal(|ui| ui.add(Checkbox::new(&mut false, "A longer label in a row")))
+                    .inner
+                    .rect
+                    .height();
+            });
+        },
+    );
     harness.run();
     for role in [Role::CheckBox, Role::Switch, Role::RadioButton] {
         for node in harness.get_all_by_role_and_label(role, CONSENT) {
@@ -643,21 +589,20 @@ fn long_choice_labels_wrap_in_a_column() {
 #[test]
 fn a_segmented_choice_fits_a_narrow_column() {
     for equal in [true, false] {
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(300.0, 200.0))
-            .build_ui_state(
-                move |ui, (value, room): &mut (u8, f32)| {
-                    ui.add(
-                        SegmentedChoice::new(
-                            value,
-                            [(1, "Quarterly overview"), (2, "Activity"), (3, "Settings")],
-                        )
-                        .equal(equal),
-                    );
-                    *room = ui.available_width();
-                },
-                (1, 0.0),
-            );
+        let mut harness = window_of(
+            egui::vec2(300.0, 200.0),
+            (1, 0.0),
+            move |ui, (value, room): &mut (u8, f32)| {
+                ui.add(
+                    SegmentedChoice::new(
+                        value,
+                        [(1, "Quarterly overview"), (2, "Activity"), (3, "Settings")],
+                    )
+                    .equal(equal),
+                );
+                *room = ui.available_width();
+            },
+        );
         harness.run();
         assert!(
             harness.state().1 < 300.0,
@@ -702,22 +647,21 @@ fn block_widgets_keep_their_width_in_a_grid() {
         }),
     ];
     for (name, draw) in widgets {
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(600.0, 500.0))
-            .build_ui_state(
-                move |ui, size: &mut egui::Vec2| {
-                    *size = egui::Grid::new("grid")
-                        .show(ui, |ui| {
-                            ui.label("a");
-                            draw(ui);
-                            ui.end_row();
-                        })
-                        .response
-                        .rect
-                        .size();
-                },
-                egui::Vec2::ZERO,
-            );
+        let mut harness = window_of(
+            egui::vec2(600.0, 500.0),
+            egui::Vec2::ZERO,
+            move |ui, size: &mut egui::Vec2| {
+                *size = egui::Grid::new("grid")
+                    .show(ui, |ui| {
+                        ui.label("a");
+                        draw(ui);
+                        ui.end_row();
+                    })
+                    .response
+                    .rect
+                    .size();
+            },
+        );
         harness.run_steps(10);
         let early = *harness.state();
         harness.run_steps(40);
@@ -726,18 +670,15 @@ fn block_widgets_keep_their_width_in_a_grid() {
         assert!(late.x <= 600.0, "{name}: {late:?}");
     }
     let lines = |in_row: bool| {
-        let mut harness = Harness::new_ui_state(
-            move |ui, height: &mut f32| {
-                *height = if in_row {
-                    ui.horizontal(|ui| ui.add(SkeletonText::new(3))).inner
-                } else {
-                    ui.add(SkeletonText::new(3))
-                }
-                .rect
-                .height();
-            },
-            0.0,
-        );
+        let mut harness = page_of(0.0, move |ui, height: &mut f32| {
+            *height = if in_row {
+                ui.horizontal(|ui| ui.add(SkeletonText::new(3))).inner
+            } else {
+                ui.add(SkeletonText::new(3))
+            }
+            .rect
+            .height();
+        });
         harness.run_steps(3);
         *harness.state()
     };
@@ -767,22 +708,19 @@ fn painted_lines<S>(harness: &Harness<'_, S>) -> Vec<(Vec<egui::Pos2>, egui::Str
 // and reads as a progress indicator named "Loading".
 #[test]
 fn spinner_size_color_and_name() {
-    let mut harness = Harness::new_ui_state(
-        |ui, rects: &mut Vec<egui::Rect>| {
-            rects.clear();
-            rects.push(ui.add(rusty_components::Spinner::new().still(true)).rect);
-            rects.push(
-                ui.add(
-                    rusty_components::Spinner::new()
-                        .size(20.0)
-                        .color(egui::Color32::RED)
-                        .still(true),
-                )
-                .rect,
-            );
-        },
-        Vec::new(),
-    );
+    let mut harness = page_of(Vec::new(), |ui, rects: &mut Vec<egui::Rect>| {
+        rects.clear();
+        rects.push(ui.add(rusty_components::Spinner::new().still(true)).rect);
+        rects.push(
+            ui.add(
+                rusty_components::Spinner::new()
+                    .size(20.0)
+                    .color(egui::Color32::RED)
+                    .still(true),
+            )
+            .rect,
+        );
+    });
     harness.run();
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let rects = harness.state().clone();
@@ -826,15 +764,12 @@ fn progress_bar_reports_its_percentage() {
 // RC-TABS-1.2: Home and End select the first and last tab, and the arrows wrap at the ends.
 #[test]
 fn tabs_home_end_and_wrapping() {
-    let mut harness = Harness::new_ui_state(
-        |ui, current: &mut u8| {
-            let _ = ui.add(Tabs::new(
-                current,
-                [(0, "Code"), (1, "Issues"), (2, "Pulls")],
-            ));
-        },
-        1,
-    );
+    let mut harness = page_of(1, |ui, current: &mut u8| {
+        let _ = ui.add(Tabs::new(
+            current,
+            [(0, "Code"), (1, "Issues"), (2, "Pulls")],
+        ));
+    });
     harness.run();
     harness.focus_label("Issues").run();
     harness.press(Key::End).run();
@@ -851,15 +786,12 @@ fn tabs_home_end_and_wrapping() {
 // and counts past the maximum read "<max>+".
 #[test]
 fn tabs_descriptions_and_counts() {
-    let mut harness = Harness::new_ui_state(
-        |ui, current: &mut u8| {
-            let _ = Tabs::new(current, [(0, "Code"), (1, "Issues"), (2, "Pulls")])
-                .descriptions(vec![None, Some("Open issues".to_owned()), None])
-                .counts(vec![0, 7, 250])
-                .show(ui);
-        },
-        0,
-    );
+    let mut harness = page_of(0, |ui, current: &mut u8| {
+        let _ = Tabs::new(current, [(0, "Code"), (1, "Issues"), (2, "Pulls")])
+            .descriptions(vec![None, Some("Open issues".to_owned()), None])
+            .counts(vec![0, 7, 250])
+            .show(ui);
+    });
     harness.run();
     let words: Vec<String> = texts(&harness.output().shapes)
         .map(|text| text.galley.text().to_owned())
@@ -878,17 +810,14 @@ fn tabs_descriptions_and_counts() {
 // a tooltip.
 #[test]
 fn icon_only_segments() {
-    let mut harness = Harness::new_ui_state(
-        |ui, current: &mut u8| {
-            let _ = ui.add(
-                SegmentedChoice::new(current, [(0, "List"), (1, "Board")]).icon_only(vec![
-                    rusty_components::Glyph::Bars3,
-                    rusty_components::Glyph::ViewColumns,
-                ]),
-            );
-        },
-        0,
-    );
+    let mut harness = page_of(0, |ui, current: &mut u8| {
+        let _ = ui.add(
+            SegmentedChoice::new(current, [(0, "List"), (1, "Board")]).icon_only(vec![
+                rusty_components::Glyph::Bars3,
+                rusty_components::Glyph::ViewColumns,
+            ]),
+        );
+    });
     harness.run();
     let board = harness.rect_of(Role::RadioButton, "Board");
     assert!((board.width() - 36.0).abs() < 0.5, "{board:?}");
@@ -912,10 +841,9 @@ struct DrawnButton {
 }
 
 fn drawn_button(button: impl Fn() -> Button + 'static) -> DrawnButton {
-    let mut harness = Harness::new_ui_state(
-        move |ui, rect: &mut egui::Rect| *rect = ui.add(button()).rect,
-        egui::Rect::NOTHING,
-    );
+    let mut harness = page_of(egui::Rect::NOTHING, move |ui, rect: &mut egui::Rect| {
+        *rect = ui.add(button()).rect;
+    });
     harness.run();
     let rect = *harness.state();
     let shapes = &harness.output().shapes;
@@ -1019,20 +947,17 @@ fn selected_buttons_fill_by_variant_and_keep_their_border() {
 #[test]
 fn button_groups_space_or_attach() {
     let group = |attached: bool| {
-        let mut harness = Harness::new_ui_state(
-            move |ui, rects: &mut Vec<egui::Rect>| {
-                *rects = rusty_components::ButtonGroup::new()
-                    .attached(attached)
-                    .button(Button::new("Left"))
-                    .button(Button::new("Middle"))
-                    .button(Button::new("Right"))
-                    .show(ui)
-                    .iter()
-                    .map(|response| response.rect)
-                    .collect();
-            },
-            Vec::new(),
-        );
+        let mut harness = page_of(Vec::new(), move |ui, rects: &mut Vec<egui::Rect>| {
+            *rects = rusty_components::ButtonGroup::new()
+                .attached(attached)
+                .button(Button::new("Left"))
+                .button(Button::new("Middle"))
+                .button(Button::new("Right"))
+                .show(ui)
+                .iter()
+                .map(|response| response.rect)
+                .collect();
+        });
         harness.run();
         let places = harness.state().clone();
         let corners: Vec<egui::CornerRadius> = places
@@ -1140,12 +1065,9 @@ fn choice_groups_lay_out_and_size_their_choices() {
 // RC-CHOICE-1.2: a radio on its own draws the group's ring, thickening to its dot as it is picked.
 #[test]
 fn a_radio_alone_thickens_its_ring() {
-    let mut harness = Harness::new_ui_state(
-        |ui, fruit: &mut u32| {
-            ui.add(rusty_components::Radio::new(fruit, 1, "Apple"));
-        },
-        0,
-    );
+    let mut harness = page_of(0, |ui, fruit: &mut u32| {
+        ui.add(rusty_components::Radio::new(fruit, 1, "Apple"));
+    });
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let side = rusty_components::Size::Md.mark_size(theme.tokens);
     harness
@@ -1445,17 +1367,14 @@ fn has_dot<S>(harness: &Harness<'_, S>, center: egui::Pos2, radius: f32) -> bool
 // which moves with the choice.
 #[test]
 fn an_accent_bar_marks_the_current_thumbnail() {
-    let mut harness = Harness::new_ui_state(
-        |ui, index: &mut usize| {
-            let _ = Carousel::new("views", "Views", 3)
-                .index(index)
-                .thumbnails(|_, _| {})
-                .show(ui, |ui, _| {
-                    ui.label("View");
-                });
-        },
-        0,
-    );
+    let mut harness = page_of(0, |ui, index: &mut usize| {
+        let _ = Carousel::new("views", "Views", 3)
+            .index(index)
+            .thumbnails(|_, _| {})
+            .show(ui, |ui, _| {
+                ui.label("View");
+            });
+    });
     harness.run();
     let accent = rusty_components::Theme::of_ctx(&harness.ctx).accent();
     for slide in ["Slide 1", "Slide 3"] {
@@ -1603,14 +1522,11 @@ fn a_shadcn_checkbox_is_no_circle() {
 // RC-TABS-1.3: a tab's icon is drawn before its label, in the label's color.
 #[test]
 fn tabs_draw_their_icons() {
-    let mut harness = Harness::new_ui_state(
-        |ui, current: &mut u8| {
-            let _ = Tabs::new(current, [(0, "Code"), (1, "Issues")])
-                .icons(vec![Some(rusty_components::Glyph::Users), None])
-                .show(ui);
-        },
-        0,
-    );
+    let mut harness = page_of(0, |ui, current: &mut u8| {
+        let _ = Tabs::new(current, [(0, "Code"), (1, "Issues")])
+            .icons(vec![Some(rusty_components::Glyph::Users), None])
+            .show(ui);
+    });
     harness.run();
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let side = theme.tokens.icon_size_lg;

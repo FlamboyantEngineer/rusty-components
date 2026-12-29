@@ -14,7 +14,7 @@ use rusty_components::{
 };
 
 use super::drawing::texts;
-use super::support::{Drive as _, wheel_event};
+use super::support::{Drive as _, wheel_event, window_of};
 
 struct Sale {
     region: &'static str,
@@ -90,30 +90,25 @@ fn desk(layout: PivotLayout) -> Desk {
 }
 
 fn pivot_table(desk: Desk) -> Harness<'static, Desk> {
-    Harness::builder()
-        .with_size(egui::vec2(900.0, 900.0))
-        .build_ui_state(
-            |ui, desk: &mut Desk| {
-                let fields = [
-                    PivotField::new("region", "Region"),
-                    PivotField::new("fruit", "Fruit"),
-                    PivotField::new("year", "Year").format_key(|key| match key {
-                        PivotKey::Number(year) => format!("Year {year}"),
-                        PivotKey::Text(_) | PivotKey::Bool(_) | PivotKey::Empty => String::new(),
-                    }),
-                    PivotField::new("boxes", "Boxes"),
-                    PivotField::new("price", "Price").format(|price| format!("€{price:.2}")),
-                ];
-                let response = PivotTable::new("Sales", &desk.records, &fields, read)
-                    .loading(desk.loading)
-                    .field_chooser(desk.chooser)
-                    .show(ui, &mut desk.state);
-                desk.sort_changes += usize::from(response.sort_changed);
-                desk.layout_changes += usize::from(response.layout_changed);
-                desk.expanded_changes += usize::from(response.expanded_changed);
-            },
-            desk,
-        )
+    window_of(egui::vec2(900.0, 900.0), desk, |ui, desk: &mut Desk| {
+        let fields = [
+            PivotField::new("region", "Region"),
+            PivotField::new("fruit", "Fruit"),
+            PivotField::new("year", "Year").format_key(|key| match key {
+                PivotKey::Number(year) => format!("Year {year}"),
+                PivotKey::Text(_) | PivotKey::Bool(_) | PivotKey::Empty => String::new(),
+            }),
+            PivotField::new("boxes", "Boxes"),
+            PivotField::new("price", "Price").format(|price| format!("€{price:.2}")),
+        ];
+        let response = PivotTable::new("Sales", &desk.records, &fields, read)
+            .loading(desk.loading)
+            .field_chooser(desk.chooser)
+            .show(ui, &mut desk.state);
+        desk.sort_changes += usize::from(response.sort_changed);
+        desk.layout_changes += usize::from(response.layout_changed);
+        desk.expanded_changes += usize::from(response.expanded_changed);
+    })
 }
 
 fn row_order(harness: &Harness<'_, Desk>, names: &[&str]) -> Vec<String> {
@@ -349,27 +344,26 @@ fn a_revision_keeps_the_pivot_until_the_records_or_layout_change() {
     let reads = Rc::new(std::cell::Cell::new(0_usize));
     let counted = Rc::clone(&reads);
     let state = PivotTableState::new(layout(&["region"], &[], vec![boxes()]));
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(900.0, 600.0))
-        .build_ui_state(
-            move |ui, (state, revision): &mut (PivotTableState, u64)| {
-                let records = sales();
-                let fields = [
-                    PivotField::new("region", "Region"),
-                    PivotField::new("year", "Year"),
-                    PivotField::new("boxes", "Boxes"),
-                ];
-                let counted = Rc::clone(&counted);
-                let read = move |sale: &Sale, field: &str| {
-                    counted.set(counted.get() + 1);
-                    read(sale, field)
-                };
-                let _ = PivotTable::new("Sales", &records, &fields, read)
-                    .revision(*revision)
-                    .show(ui, state);
-            },
-            (state, 1),
-        );
+    let mut harness = window_of(
+        egui::vec2(900.0, 600.0),
+        (state, 1),
+        move |ui, (state, revision): &mut (PivotTableState, u64)| {
+            let records = sales();
+            let fields = [
+                PivotField::new("region", "Region"),
+                PivotField::new("year", "Year"),
+                PivotField::new("boxes", "Boxes"),
+            ];
+            let counted = Rc::clone(&counted);
+            let read = move |sale: &Sale, field: &str| {
+                counted.set(counted.get() + 1);
+                read(sale, field)
+            };
+            let _ = PivotTable::new("Sales", &records, &fields, read)
+                .revision(*revision)
+                .show(ui, state);
+        },
+    );
     harness.run();
     assert!(harness.shows(Role::Row, "North"));
     // An idle pass reads no record.
@@ -450,22 +444,21 @@ fn passing(
     records: Vec<Sale>,
     build: fn(PivotTable<'_, Sale>) -> PivotTable<'_, Sale>,
 ) -> Harness<'static, Desk> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(700.0, 2400.0))
-        .build_ui_state(
-            move |ui, desk: &mut Desk| {
-                let fields = [
-                    PivotField::new("region", "Region"),
-                    PivotField::new("boxes", "Boxes"),
-                ];
-                let _ = build(PivotTable::new("Sales", &desk.records, &fields, read))
-                    .show(ui, &mut desk.state);
-            },
-            Desk {
-                records,
-                ..desk(layout(&["region"], &[], vec![boxes()]))
-            },
-        );
+    let mut harness = window_of(
+        egui::vec2(700.0, 2400.0),
+        Desk {
+            records,
+            ..desk(layout(&["region"], &[], vec![boxes()]))
+        },
+        move |ui, desk| {
+            let fields = [
+                PivotField::new("region", "Region"),
+                PivotField::new("boxes", "Boxes"),
+            ];
+            let _ = build(PivotTable::new("Sales", &desk.records, &fields, read))
+                .show(ui, &mut desk.state);
+        },
+    );
     harness.run_steps(3);
     harness
 }
@@ -545,25 +538,23 @@ fn the_pivot_reads_as_a_tree_grid() {
 #[test]
 fn a_new_format_reaches_the_total_under_the_same_revision() {
     let records = sales();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(900.0, 900.0))
-        .build_ui_state(
-            move |ui, (unit, state): &mut (&'static str, PivotTableState)| {
-                let unit = *unit;
-                let fields = [
-                    PivotField::new("region", "Region"),
-                    PivotField::new("boxes", "Boxes")
-                        .format(move |boxes| format!("{unit} {boxes}")),
-                ];
-                let _ = PivotTable::new("Sales", &records, &fields, read)
-                    .revision(1)
-                    .show(ui, state);
-            },
-            (
-                "crates",
-                PivotTableState::new(layout(&["region"], &[], vec![boxes()])),
-            ),
-        );
+    let mut harness = window_of(
+        egui::vec2(900.0, 900.0),
+        (
+            "crates",
+            PivotTableState::new(layout(&["region"], &[], vec![boxes()])),
+        ),
+        move |ui, (unit, state): &mut (&'static str, PivotTableState)| {
+            let unit = *unit;
+            let fields = [
+                PivotField::new("region", "Region"),
+                PivotField::new("boxes", "Boxes").format(move |boxes| format!("{unit} {boxes}")),
+            ];
+            let _ = PivotTable::new("Sales", &records, &fields, read)
+                .revision(1)
+                .show(ui, state);
+        },
+    );
     harness.run();
     let drawn = |harness: &Harness<'_, _>, text: &str| {
         texts(&harness.output().shapes).any(|drawn| drawn.galley.text() == text)

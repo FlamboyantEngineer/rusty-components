@@ -11,7 +11,7 @@ use rusty_components::{
     MessageReferenceVariant, MessageToken, TokenKind,
 };
 
-use super::support::{Drive as _, button_event, names_of, opened_so_far, primary};
+use super::support::{Drive as _, button_event, names_of, opened_so_far, primary, window_of};
 
 const EDITOR: Glyph = Glyph::outline("editor", "M4 4h16v16H4z");
 
@@ -54,41 +54,40 @@ const TEXT: &str = "Compare NOTE-4 with the rest before the review.";
 
 /// A reference alone, then in Markdown (or in Chat with `format`), `width` wide.
 fn harness(width: f32, name: &str, format: Option<ChatTextFormat>) -> Harness<'static, State> {
-    Harness::builder()
-        .with_size(egui::vec2(width, 400.0))
-        .build_ui_state(
-            |ui, state: &mut State| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let name = state.name.clone();
-                let response = MessageReference::new("NOTE-4")
-                    .presentation(presentation(&name))
-                    .removable(true)
+    window_of(
+        egui::vec2(width, 400.0),
+        State {
+            name: name.to_owned(),
+            format,
+            ..State::default()
+        },
+        |ui, state| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let name = state.name.clone();
+            let response = MessageReference::new("NOTE-4")
+                .presentation(presentation(&name))
+                .removable(true)
+                .show(ui);
+            state.opened.extend(response.opened);
+            let resolve = move |_: &MessageReferenceData| Some(presentation(&name));
+            if let Some(format) = state.format {
+                let parts = [ChatPart::Text(ChatTextPart {
+                    text: TEXT.to_owned(),
+                    format: Some(format),
+                    tokens: tokens(TEXT),
+                    ..ChatTextPart::default()
+                })];
+                let _ = ChatParts::new("m1", &parts).references(&resolve).show(ui);
+            } else {
+                let shown = Markdown::new("text", TEXT)
+                    .tokens(&tokens(TEXT))
+                    .references(&resolve)
                     .show(ui);
-                state.opened.extend(response.opened);
-                let resolve = move |_: &MessageReferenceData| Some(presentation(&name));
-                if let Some(format) = state.format {
-                    let parts = [ChatPart::Text(ChatTextPart {
-                        text: TEXT.to_owned(),
-                        format: Some(format),
-                        tokens: tokens(TEXT),
-                        ..ChatTextPart::default()
-                    })];
-                    let _ = ChatParts::new("m1", &parts).references(&resolve).show(ui);
-                } else {
-                    let shown = Markdown::new("text", TEXT)
-                        .tokens(&tokens(TEXT))
-                        .references(&resolve)
-                        .show(ui);
-                    state.clicked.extend(shown.clicked_link);
-                }
-                state.urls.extend(opened_so_far(ui));
-            },
-            State {
-                name: name.to_owned(),
-                format,
-                ..State::default()
-            },
-        )
+                state.clicked.extend(shown.clicked_link);
+            }
+            state.urls.extend(opened_so_far(ui));
+        },
+    )
 }
 
 fn press(harness: &mut Harness<'_, State>, button: PointerButton, at: Pos2) {

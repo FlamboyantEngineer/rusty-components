@@ -11,7 +11,7 @@ use rusty_components::{
 };
 
 use super::drawing::rects;
-use super::support::{Drive as _, names_of, wheel_event};
+use super::support::{Drive as _, names_of, wheel_event, window, window_of};
 
 /// 2025-12-15 12:00 UTC.
 const NOW: f64 = 1_765_800_000.0;
@@ -61,47 +61,42 @@ fn host() -> Host {
 }
 
 fn harness(host: Host) -> Harness<'static, Host> {
-    Harness::builder()
-        .with_size(egui::vec2(360.0, 520.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let mut log = Vec::new();
-                let mut list = ChatList::new("chats", &host.conversations)
-                    .heading("Recents")
-                    .new_chat(true)
-                    .show_search(host.search)
-                    .host_search(host.searches)
-                    .load_more(host.load_more)
-                    .loading(host.loading)
-                    .now(NOW)
-                    .context_menu(|menu, conversation| {
-                        if menu.add(MenuItem::new("Rename")).clicked() {
-                            log.push(format!("rename {}", conversation.id));
-                        }
-                    })
-                    .has_context_menu(|conversation| conversation.id != "sam");
-                if host.controlled {
-                    list = list.selected(host.selected.as_deref());
+    window_of(egui::vec2(360.0, 520.0), host, |ui, host: &mut Host| {
+        rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        let mut log = Vec::new();
+        let mut list = ChatList::new("chats", &host.conversations)
+            .heading("Recents")
+            .new_chat(true)
+            .show_search(host.search)
+            .host_search(host.searches)
+            .load_more(host.load_more)
+            .loading(host.loading)
+            .now(NOW)
+            .context_menu(|menu, conversation| {
+                if menu.add(MenuItem::new("Rename")).clicked() {
+                    log.push(format!("rename {}", conversation.id));
                 }
-                let out = list.show(ui);
-                if let Some(id) = out.selected {
-                    log.push(format!("select {id}"));
-                    host.selected = Some(id);
-                }
-                if let Some(query) = out.search {
-                    log.push(format!("search {query}"));
-                }
-                if out.new_chat {
-                    log.push("new".to_owned());
-                }
-                if out.load_more {
-                    log.push("more".to_owned());
-                }
-                host.log.extend(log);
-            },
-            host,
-        )
+            })
+            .has_context_menu(|conversation| conversation.id != "sam");
+        if host.controlled {
+            list = list.selected(host.selected.as_deref());
+        }
+        let out = list.show(ui);
+        if let Some(id) = out.selected {
+            log.push(format!("select {id}"));
+            host.selected = Some(id);
+        }
+        if let Some(query) = out.search {
+            log.push(format!("search {query}"));
+        }
+        if out.new_chat {
+            log.push("new".to_owned());
+        }
+        if out.load_more {
+            log.push("more".to_owned());
+        }
+        host.log.extend(log);
+    })
 }
 
 fn focused_row(harness: &Harness<'_, Host>) -> Option<String> {
@@ -511,17 +506,15 @@ fn rc_chat_list_2_3_row_states() {
 #[test]
 fn rc_chat_list_11_3_edge_fades() {
     let veiled = |fades: bool, more: bool| {
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(360.0, 520.0))
-            .build_ui(move |ui| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let chats = conversations();
-                let _ = ChatList::new("chats", &chats)
-                    .load_more(more)
-                    .edge_fades(fades)
-                    .now(NOW)
-                    .show(ui);
-            });
+        let mut harness = window(egui::vec2(360.0, 520.0), move |ui| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let chats = conversations();
+            let _ = ChatList::new("chats", &chats)
+                .load_more(more)
+                .edge_fades(fades)
+                .now(NOW)
+                .show(ui);
+        });
         harness.run_steps(2);
         let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
         let rows: Vec<egui::Rect> = harness
@@ -704,15 +697,13 @@ fn a_search_finds_words_of_the_title_and_the_message() {
 
 /// The filled boxes of a loading list `tall` points tall and at least `wide` wide, in order.
 fn placeholders(rows: rusty_components::ChatListLoadingRows, size: egui::Vec2) -> Vec<egui::Rect> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(360.0, 520.0))
-        .build_ui(move |ui| {
-            let _ = ChatList::new("chats", &[])
-                .loading(Some(ListLoading::Loading))
-                .loading_rows(rows)
-                .now(NOW)
-                .show(ui);
-        });
+    let mut harness = window(egui::vec2(360.0, 520.0), move |ui| {
+        let _ = ChatList::new("chats", &[])
+            .loading(Some(ListLoading::Loading))
+            .loading_rows(rows)
+            .now(NOW)
+            .show(ui);
+    });
     harness.run_steps(2);
     super::drawing::painted_rects(&harness.output().shapes)
         .into_iter()
