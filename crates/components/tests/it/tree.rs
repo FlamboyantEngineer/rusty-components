@@ -500,6 +500,13 @@ fn grove(nodes: Vec<TreeNode>, configure: fn(Tree<'_>) -> Tree<'_>) -> Harness<'
     harness
 }
 
+fn press_row(harness: &mut Harness<'_, Grove>, id: &str, modifiers: Modifiers) {
+    harness
+        .get_by_role_and_label(Role::TreeItem, &format!("Node {id}"))
+        .click_modifiers(modifiers);
+    harness.run();
+}
+
 /// The shown rows, top to bottom.
 fn shown(harness: &Harness<'_, Grove>) -> Vec<String> {
     let names = names_down(harness, Role::TreeItem).into_iter();
@@ -691,22 +698,16 @@ fn a_replacing_tree_selects_ranges() {
         ]
     };
     let mut harness = grove(rows(), replacing);
-    let press = |harness: &mut Harness<'_, Grove>, id: &str, modifiers: Modifiers| {
-        harness
-            .get_by_role_and_label(Role::TreeItem, &format!("Node {id}"))
-            .click_modifiers(modifiers);
-        harness.run();
-    };
-    press(&mut harness, "a", Modifiers::NONE);
+    press_row(&mut harness, "a", Modifiers::NONE);
     harness.press(Key::ArrowDown).run();
     assert_eq!(selected(&harness), ["b"]);
     harness.press_with(Modifiers::SHIFT, Key::ArrowDown).run();
     assert_eq!(selected(&harness), ["b", "d"], "past the disabled row");
     harness.press_with(Modifiers::SHIFT, Key::ArrowUp).run();
     assert_eq!(selected(&harness), ["b"]);
-    press(&mut harness, "e", Modifiers::SHIFT);
+    press_row(&mut harness, "e", Modifiers::SHIFT);
     assert_eq!(selected(&harness), ["b", "d", "e"]);
-    press(&mut harness, "a", Modifiers::SHIFT);
+    press_row(&mut harness, "a", Modifiers::SHIFT);
     assert_eq!(selected(&harness), ["a", "b"], "from the same anchor");
 }
 
@@ -1164,23 +1165,17 @@ fn rc_tree_8_1_sections() {
 fn a_toggling_tree_selects_ranges_and_escape_clears() {
     let rows = || ["a", "b", "c", "d", "e"].map(leaf).to_vec();
     let mut harness = grove(rows(), |tree| tree.selection_mode(SelectionMode::Multiple));
-    let press = |harness: &mut Harness<'_, Grove>, id: &str, modifiers: Modifiers| {
-        harness
-            .get_by_role_and_label(Role::TreeItem, &format!("Node {id}"))
-            .click_modifiers(modifiers);
-        harness.run();
-    };
-    press(&mut harness, "a", Modifiers::NONE);
-    press(&mut harness, "c", Modifiers::NONE);
-    press(&mut harness, "e", Modifiers::SHIFT);
+    press_row(&mut harness, "a", Modifiers::NONE);
+    press_row(&mut harness, "c", Modifiers::NONE);
+    press_row(&mut harness, "e", Modifiers::SHIFT);
     assert_eq!(selected(&harness), ["a", "c", "d", "e"]);
     harness.press_with(Modifiers::SHIFT, Key::ArrowUp).run();
     assert_eq!(selected(&harness), ["a", "c", "d"]);
-    press(&mut harness, "a", Modifiers::NONE);
-    press(&mut harness, "b", Modifiers::SHIFT);
+    press_row(&mut harness, "a", Modifiers::NONE);
+    press_row(&mut harness, "b", Modifiers::SHIFT);
     assert_eq!(selected(&harness), ["b", "c"], "from the same start");
     let changes = harness.state().changes;
-    press(&mut harness, "b", Modifiers::SHIFT);
+    press_row(&mut harness, "b", Modifiers::SHIFT);
     assert_eq!(harness.state().changes, changes, "nothing changed");
     harness.press(Key::Escape).run();
     assert_eq!(selected(&harness), Vec::<String>::new());

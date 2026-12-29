@@ -1109,11 +1109,6 @@ fn bench_order(harness: &Harness<'_, Bench>) -> Vec<String> {
         .collect()
 }
 
-fn press_key(harness: &mut Harness<'_, Bench>, modifiers: Modifiers, key: Key) {
-    harness.press_with(modifiers, key).run();
-    harness.run();
-}
-
 #[test]
 fn alt_and_the_arrows_move_the_focused_row() {
     // RC-TABLE-5.2, RC-TABLE-5.3, RC-TABLE-5.4
@@ -1123,8 +1118,8 @@ fn alt_and_the_arrows_move_the_focused_row() {
         ..Bench::default()
     });
     harness.run();
-    press_key(&mut harness, Modifiers::NONE, Key::Tab);
-    press_key(&mut harness, Modifiers::ALT, Key::ArrowDown);
+    command(&mut harness, Modifiers::NONE, Key::Tab);
+    command(&mut harness, Modifiers::ALT, Key::ArrowDown);
     assert_eq!(
         harness.state().moves,
         [TableMove {
@@ -1138,13 +1133,13 @@ fn alt_and_the_arrows_move_the_focused_row() {
         ["banana", "apple", "cherry", "date", "éclair"]
     );
     // Focus follows the moved row; at the top, nothing moves.
-    press_key(&mut harness, Modifiers::ALT, Key::ArrowUp);
-    press_key(&mut harness, Modifiers::ALT, Key::ArrowUp);
+    command(&mut harness, Modifiers::ALT, Key::ArrowUp);
+    command(&mut harness, Modifiers::ALT, Key::ArrowUp);
     assert_eq!(harness.state().moves.len(), 2);
     assert_eq!(bench_order(&harness)[0], "apple");
     // A fixed row keeps its place.
     harness.focus(Role::Row, "Cherry").run();
-    press_key(&mut harness, Modifiers::ALT, Key::ArrowUp);
+    command(&mut harness, Modifiers::ALT, Key::ArrowUp);
     assert_eq!(harness.state().moves.len(), 2);
 }
 
@@ -1158,21 +1153,21 @@ fn the_handle_drags_from_the_keyboard_and_a_sort_suspends_it() {
     });
     harness.run();
     assert!(harness.is_disabled_label("Drag Cherry"));
-    press_key(&mut harness, Modifiers::NONE, Key::Tab);
-    press_key(&mut harness, Modifiers::NONE, Key::ArrowRight);
+    command(&mut harness, Modifiers::NONE, Key::Tab);
+    command(&mut harness, Modifiers::NONE, Key::ArrowRight);
     assert!(harness.get_by_label("Drag Apple").is_focused());
-    press_key(&mut harness, Modifiers::NONE, Key::Enter);
-    press_key(&mut harness, Modifiers::NONE, Key::ArrowDown);
-    press_key(&mut harness, Modifiers::NONE, Key::Enter);
+    command(&mut harness, Modifiers::NONE, Key::Enter);
+    command(&mut harness, Modifiers::NONE, Key::ArrowDown);
+    command(&mut harness, Modifiers::NONE, Key::Enter);
     assert_eq!(
         bench_order(&harness),
         ["banana", "cherry", "apple", "date", "éclair"]
     );
     // Escape cancels a keyboard drag.
-    press_key(&mut harness, Modifiers::NONE, Key::Enter);
-    press_key(&mut harness, Modifiers::NONE, Key::ArrowDown);
-    press_key(&mut harness, Modifiers::NONE, Key::Escape);
-    press_key(&mut harness, Modifiers::NONE, Key::Enter);
+    command(&mut harness, Modifiers::NONE, Key::Enter);
+    command(&mut harness, Modifiers::NONE, Key::ArrowDown);
+    command(&mut harness, Modifiers::NONE, Key::Escape);
+    command(&mut harness, Modifiers::NONE, Key::Enter);
     assert_eq!(harness.state().moves.len(), 1);
     // A sort the table owns hides the handles.
     harness.state_mut().state.sort = vec![SortDescriptor::ascending("name")];
@@ -1298,8 +1293,7 @@ fn focus_cell(harness: &mut Harness<'_, Ledger>, row: &str, at: usize) {
 }
 
 fn press(harness: &mut Harness<'_, Ledger>, key: Key) {
-    harness.press(key).run();
-    harness.run();
+    command(harness, Modifiers::NONE, key);
 }
 
 fn type_into_editor(harness: &mut Harness<'_, Ledger>, label: &str, text: &str) {
@@ -1338,14 +1332,7 @@ fn f2_opens_the_default_editor_and_enter_commits() {
     );
 }
 
-fn rename_banana(harness: &mut Harness<'_, Ledger>) {
-    focus_cell(harness, "Banana", 1);
-    press(harness, Key::F2);
-    type_into_editor(harness, "Name", "Plantain");
-    press(harness, Key::Enter);
-}
-
-fn command(harness: &mut Harness<'_, Ledger>, modifiers: Modifiers, key: Key) {
+fn command<S>(harness: &mut Harness<'_, S>, modifiers: Modifiers, key: Key) {
     harness.press_with(modifiers, key).run();
     harness.run();
 }
@@ -1355,7 +1342,7 @@ fn control_z_undoes_and_shift_or_y_redoes_through_cells_changed() {
     // RC-TABLE-17.1, RC-TABLE-17.2
     let mut harness = editing_table(fruit());
     harness.run();
-    rename_banana(&mut harness);
+    rename(&mut harness, "Banana", "Plantain");
     assert!(harness.state().history.can_undo());
     command(&mut harness, Modifiers::COMMAND, Key::Z);
     let undone = CellChange {
@@ -1385,7 +1372,7 @@ fn an_undo_never_overwrites_a_change_made_since() {
     // RC-TABLE-17.3
     let mut harness = editing_table(fruit());
     harness.run();
-    rename_banana(&mut harness);
+    rename(&mut harness, "Banana", "Plantain");
     // The owner renames the row elsewhere, so the entry no longer applies.
     harness.state_mut().rows[1].name = "Musa".to_owned();
     harness.run();
