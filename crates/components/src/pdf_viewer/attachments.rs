@@ -6,15 +6,16 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use egui::{Context, CursorIcon, Id, Margin, Rect, Sense, Ui, UiBuilder, pos2, vec2};
+use egui::{Context, CursorIcon, Id, Margin, Rect, Sense, Ui, UiBuilder, vec2};
 use hayro::hayro_syntax::Pdf;
 use hayro::hayro_syntax::object::dict::keys;
 use hayro::hayro_syntax::object::{Array, Dict, Name, ObjectIdentifier, Stream};
-use hayro::kurbo::{Affine, Point};
+use hayro::kurbo::Affine;
 use rusty_theme::{Size, Theme};
 
 use super::engine::Engine;
-use super::navigation::text_string;
+use super::links::PdfPageViewport;
+use super::navigation::{annotation_rect, text_string};
 use super::{Inner, PdfViewer, strings};
 use crate::common::access::Describe as _;
 use crate::common::sort::OrderOnce as _;
@@ -213,13 +214,10 @@ fn read_pins(
         else {
             continue;
         };
-        let Some([x0, y0, x1, y1]) = annotation.get::<[f32; 4]>(keys::RECT) else {
+        let Some(rect) = annotation_rect(&annotation, transform) else {
             continue;
         };
-        let a = transform * Point::new(f64::from(x0), f64::from(y0));
-        let b = transform * Point::new(f64::from(x1), f64::from(y1));
-        let rect = Rect::from_two_pos(pos2(a.x as f32, a.y as f32), pos2(b.x as f32, b.y as f32));
-        if !rect.is_finite() || !seen.insert(read.2) {
+        if !seen.insert(read.2) {
             continue;
         }
         found.push(attachment(read, Some((index, rect))));
@@ -453,27 +451,17 @@ impl PdfViewer<'_> {
 
     /// The pins over a page: a button over each file the page pins, which opens it
     /// (RC-PDF-VIEWER-12.3). The page's bitmap draws the pin itself.
-    pub(super) fn attachment_pins(
-        ui: &Ui,
-        inner: &mut Inner,
-        index: usize,
-        page: Rect,
-        scale: f32,
-    ) {
+    pub(super) fn attachment_pins(ui: &Ui, inner: &mut Inner, on: PdfPageViewport) {
         let theme = Theme::of(ui);
         let mut opened = None;
         for (at, attachment) in inner.navigation.attachments.iter().enumerate() {
             let (Some(pinned), Some(pin)) = (attachment.page, attachment.pin) else {
                 continue;
             };
-            if pinned != index {
+            if pinned != on.page {
                 continue;
             }
-            let shown = inner.turned(index, pin);
-            let rect = Rect::from_min_max(
-                page.min + shown.min.to_vec2() * scale,
-                page.min + shown.max.to_vec2() * scale,
-            );
+            let rect = on.rect_to_screen(inner.turned(on.page, pin));
             let control = ui.scope_id().with(("pdf-attachment-pin", at));
             if let Some(refocus) = inner.files.refocus
                 && refocus == control

@@ -1289,16 +1289,16 @@ impl<'a> PdfViewer<'a> {
                 Self::draw_page(ui, inner, index, page, pixels_per_point);
                 Self::paint_matches(ui, inner, index, page, column.scale);
                 Self::paint_selection(ui, inner, index, page, column.scale);
-                Self::page_links(ui, inner, index, page, column.scale, out);
-                Self::attachment_pins(ui, inner, index, page, column.scale);
-                let viewport = PdfPageViewport {
+                let at = PdfPageViewport {
                     page: index,
                     rect: page,
                     scale: column.scale,
                 };
-                self.draw_overlay(ui, viewport);
+                Self::page_links(ui, inner, at, out);
+                Self::attachment_pins(ui, inner, at);
+                self.draw_overlay(ui, at);
                 members.join(&region);
-                out.page_viewports.push(viewport);
+                out.page_viewports.push(at);
             }
             let painter = ui.painter();
             for page in slice_part(&column.pages, near.clone()) {
