@@ -323,12 +323,8 @@ impl<'a> CommandPalette<'a> {
                 );
                 focus.draws_in(ui);
                 crate::overlay::describe(ui, Role::Dialog, &label);
-                let mut child = ui.new_child(
-                    UiBuilder::new()
-                        .id_salt(id.with("panel-ui"))
-                        .max_rect(panel)
-                        .layout(egui::Layout::top_down(egui::Align::Min)),
-                );
+                let mut child =
+                    ui.new_child(crate::common::column_in(panel).id_salt(id.with("panel-ui")));
                 let frame = crate::overlay::panel_frame(&theme, Margin::ZERO);
                 let drawn = frame
                     .show(&mut child, |ui| {

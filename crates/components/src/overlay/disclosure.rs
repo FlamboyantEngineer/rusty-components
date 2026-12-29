@@ -268,11 +268,10 @@ fn trigger(
         if let Some(actions) = actions {
             let start = ui.cursor().min.x;
             let row = ui.available_rect_before_wrap();
-            let mut child = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(Rect::from_min_size(row.min, vec2(row.width(), height)))
-                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
-            );
+            let mut child = ui.new_child(crate::common::row_in(Rect::from_min_size(
+                row.min,
+                vec2(row.width(), height),
+            )));
             actions(&mut child);
             let used = child.min_rect();
             let taken = used.right() - start;
@@ -300,10 +299,7 @@ fn panel_builder(ui: &Ui, id: Id, indicator: IndicatorPosition) -> UiBuilder {
         egui::pos2(top.x + start, top.y + 4.0),
         vec2((ui.available_width() - start - 6.0).max(0.0), f32::INFINITY),
     );
-    UiBuilder::new()
-        .id_salt(id.with("panel"))
-        .max_rect(max)
-        .layout(egui::Layout::top_down(egui::Align::Min))
+    crate::common::column_in(max).id_salt(id.with("panel"))
 }
 
 /// The panel: clipped to its animated height while it opens or closes (RC-DISCLOSURE-1.2).

@@ -794,11 +794,7 @@ impl BarUi<'_> {
         let left = (row.max.x - width).max(row.min.x);
         let rect = Rect::from_min_max(pos2(left, row.min.y), pos2(row.max.x.max(left), row.max.y));
         let item = self.ui.spacing().item_spacing.x;
-        let mut child = self.ui.new_child(
-            UiBuilder::new()
-                .max_rect(rect)
-                .layout(Layout::left_to_right(Align::Center)),
-        );
+        let mut child = self.ui.new_child(crate::common::row_in(rect));
         // A scrolling strip clips its content; the trailing group sits outside it.
         child.set_clip_rect(rect.expand(4.0).intersect(self.clip));
         child.spacing_mut().item_spacing.x = item;

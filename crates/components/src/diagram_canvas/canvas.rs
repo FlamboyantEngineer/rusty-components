@@ -717,12 +717,9 @@ fn node_content(
         viewport: view.rect.intersect(ui.clip_rect()),
     };
     if let Some(content) = state.content.as_deref_mut() {
-        child.scope_builder(
-            UiBuilder::new()
-                .max_rect(inner)
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-            |ui| content(ui, node, node_state),
-        );
+        child.scope_builder(crate::common::column_in(inner), |ui| {
+            content(ui, node, node_state)
+        });
     } else if child.is_rect_visible(screen) {
         let node_font = theme.font(theme.tokens.font_size_md * view.scale, Weight::Regular);
         let job =

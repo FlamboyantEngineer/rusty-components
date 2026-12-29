@@ -172,11 +172,7 @@ pub(super) fn paint_row(ui: &mut Ui, rect: Rect, row: &RowPaint<'_>) {
             .size(Size::Sm)
             .max_visible(2);
             group.decorative = true;
-            let mut child = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(at)
-                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
-            );
+            let mut child = ui.new_child(crate::common::row_in(at));
             let drawn = child.add(group);
             left += drawn.rect.width() + START_GAP;
         }

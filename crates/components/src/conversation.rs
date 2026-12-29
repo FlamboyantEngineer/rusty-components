@@ -193,10 +193,8 @@ impl Bubble {
             }
         };
         let rect = Rect::from_min_size(pos2(x, row.min.y), vec2(max_width, f32::INFINITY));
-        let builder = UiBuilder::new()
-            .max_rect(rect)
-            .ui_stack_info(UiStackInfo::default().with_tag(BUBBLE_TAG))
-            .layout(Layout::top_down(Align::Min));
+        let builder = crate::common::column_in(rect)
+            .ui_stack_info(UiStackInfo::default().with_tag(BUBBLE_TAG));
         let shown = ui.scope_builder(builder, |ui| {
             Frame::new()
                 .fill(fill)
@@ -262,11 +260,7 @@ impl Bubble {
         };
         // padding: 0 6px; min-block-size: 20px; gap: 4px.
         let room = Rect::from_min_size(pos2(x + 6.0, top), vec2(bubble.width(), 20.0));
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .max_rect(room)
-                .layout(Layout::left_to_right(Align::Center)),
-        );
+        let mut child = ui.new_child(crate::common::row_in(room));
         let background = child.painter().add(egui::Shape::Noop);
         child.spacing_mut().item_spacing.x = 4.0;
         child.style_mut().override_font_id =

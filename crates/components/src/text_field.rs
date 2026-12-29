@@ -268,14 +268,10 @@ fn text_box_upright(
     }
     let mut start_width = 0.0;
     if let Some(start) = start {
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .max_rect(Rect::from_min_max(
-                    pos2(row.min.x + pad, row.min.y),
-                    row.max,
-                ))
-                .layout(Layout::left_to_right(Align::Center)),
-        );
+        let mut child = ui.new_child(crate::common::row_in(Rect::from_min_max(
+            pos2(row.min.x + pad, row.min.y),
+            row.max,
+        )));
         child.spacing_mut().item_spacing = vec2(4.0, 0.0);
         start(&mut child);
         // `.ui-text-field__group[data-framed] { gap }` only between drawn parts.
@@ -305,11 +301,7 @@ fn text_box_upright(
     } else {
         Rect::from_min_size(pos2(text_left, row.min.y), vec2(text_width, height))
     };
-    let mut child = ui.new_child(
-        UiBuilder::new()
-            .max_rect(text_rect)
-            .layout(Layout::top_down(Align::Min)),
-    );
+    let mut child = ui.new_child(crate::common::column_in(text_rect));
     let placeholder = options
         .placeholder
         .map(|text| crate::common::placeholder(ui, text, &font, theme.muted()));

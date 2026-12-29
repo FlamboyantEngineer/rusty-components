@@ -278,9 +278,7 @@ pub(crate) fn reveal<R>(
 ) -> Option<R> {
     crate::common::upright(ui, |ui| {
         let room = ui.available_rect_before_wrap();
-        let builder = egui::UiBuilder::new()
-            .max_rect(room.with_max_y(f32::INFINITY))
-            .layout(egui::Layout::top_down(egui::Align::Min));
+        let builder = crate::common::column_in(room.with_max_y(f32::INFINITY));
         let shown = reveal_in(ui, id, (open, seconds), (builder, 0.0), content);
         shown.map(|(inner, size, height)| {
             let size = egui::vec2(size.x, height);

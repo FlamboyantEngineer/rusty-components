@@ -10,7 +10,7 @@ use crate::heading::{Heading, with_section_level};
 use crate::strings;
 use egui::{
     Align2, Area, Color32, Context, Id, Key, Margin, Modifiers, Order, Rect, Response, ScrollArea,
-    Sense, Stroke, Ui, UiBuilder, accesskit::Live, accesskit::Role, pos2, vec2,
+    Sense, Stroke, Ui, accesskit::Live, accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Flavor, Size, Theme, Weight};
 
@@ -401,12 +401,8 @@ impl<'a> Dialog<'a> {
             let panel = panel_rect(ui.ctx(), id, screen, size, edge, non_modal);
             let filled = drawn_part(ui.ctx(), id, panel);
             ui.interact(filled, id.with("panel"), Sense::CLICK | Sense::DRAG);
-            let mut child = ui.new_child(
-                UiBuilder::new()
-                    .id_salt(id.with("panel-ui"))
-                    .max_rect(panel)
-                    .layout(egui::Layout::top_down(egui::Align::Min)),
-            );
+            let mut child =
+                ui.new_child(crate::common::column_in(panel).id_salt(id.with("panel-ui")));
             self.panel(
                 &mut child,
                 &focus,

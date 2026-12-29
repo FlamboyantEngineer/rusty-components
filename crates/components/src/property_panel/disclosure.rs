@@ -3,9 +3,7 @@
 
 use std::fmt;
 
-use egui::{
-    Align, Id, Layout, Rect, Response, Sense, Shape, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
-};
+use egui::{Id, Rect, Response, Sense, Shape, Stroke, Ui, WidgetInfo, pos2, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
 use super::{
@@ -106,12 +104,8 @@ fn header(ui: &mut Ui, header: Header<'_>) -> Response {
         // `outline: var(--ref-focus-ring); outline-offset: -2px`.
         paint_focus_inset(ui.painter(), rect, corner, &theme);
     }
-    let mut child = ui.new_child(
-        UiBuilder::new()
-            .id_salt(header.id.with("parts"))
-            .max_rect(rect.shrink2(padding))
-            .layout(Layout::left_to_right(Align::Center)),
-    );
+    let mut child =
+        ui.new_child(crate::common::row_in(rect.shrink2(padding)).id_salt(header.id.with("parts")));
     if !header.enabled {
         child.multiply_opacity(theme.disabled_opacity());
     }
@@ -179,13 +173,11 @@ fn header(ui: &mut Ui, header: Header<'_>) -> Response {
     if let Some(actions) = header.actions {
         let start = rect.max.x + 4.0;
         let mut child = ui.new_child(
-            UiBuilder::new()
-                .id_salt(header.id.with("actions"))
-                .max_rect(Rect::from_min_max(
-                    pos2(start, rect.min.y),
-                    pos2(origin.x + width - end, rect.max.y),
-                ))
-                .layout(Layout::left_to_right(Align::Center)),
+            crate::common::row_in(Rect::from_min_max(
+                pos2(start, rect.min.y),
+                pos2(origin.x + width - end, rect.max.y),
+            ))
+            .id_salt(header.id.with("actions")),
         );
         // `.ui-property-section__actions { gap: 2px }`.
         child.spacing_mut().item_spacing.x = 2.0;

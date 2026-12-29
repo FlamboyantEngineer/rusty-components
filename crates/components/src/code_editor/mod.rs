@@ -20,8 +20,7 @@ use std::{
 };
 
 use egui::{
-    Align, CursorIcon, Id, IdSalt, Layout, Margin, Rect, Sense, Shape, Stroke, TextEdit, Ui,
-    UiBuilder, accesskit, pos2,
+    CursorIcon, Id, IdSalt, Margin, Rect, Sense, Shape, Stroke, TextEdit, Ui, accesskit, pos2,
     text::{CCursor, CCursorRange},
     text_edit::TextEditState,
     vec2,
@@ -362,11 +361,7 @@ impl<'a> CodeEditor<'a> {
             let rect = Rect::from_min_size(pos2(top_left.x, y), vec2(width, 32.0));
             ui.painter()
                 .rect_filled(rect.shrink(1.0), egui::CornerRadius::ZERO, theme.surface());
-            let mut row = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(rect.shrink2(vec2(8.0, 4.0)))
-                    .layout(Layout::left_to_right(Align::Center)),
-            );
+            let mut row = ui.new_child(crate::common::row_in(rect.shrink2(vec2(8.0, 4.0))));
             let (found, replaced) = self.search_bar(&mut row, text_id, editable, &mut memory);
             reveal = found.or(reveal);
             search_replaced = replaced;
@@ -795,11 +790,7 @@ impl<'a> CodeEditor<'a> {
             placeholder,
             enabled: ui.is_enabled(),
         };
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .max_rect(rect)
-                .layout(Layout::top_down(Align::Min)),
-        );
+        let mut child = ui.new_child(crate::common::column_in(rect));
         if !ui.is_enabled() {
             // `.ui-code-editor[data-disabled] .ui-code-editor__highlight { opacity }`.
             child.multiply_opacity(theme.disabled_opacity());
@@ -1217,11 +1208,7 @@ fn match_shapes(
 /// Shows the toolbar in `rect` (`.ui-code-editor__toolbar`: `min-height: 28px; padding: 2px 8px;
 /// gap: 8px`, a rule under it, muted small type). Gives the height it takes.
 fn show_toolbar(ui: &mut Ui, theme: &Theme, rect: Rect, toolbar: Toolbar<'_>) -> f32 {
-    let mut row = ui.new_child(
-        UiBuilder::new()
-            .max_rect(rect.shrink2(vec2(8.0, 2.0)))
-            .layout(Layout::left_to_right(Align::Center)),
-    );
+    let mut row = ui.new_child(crate::common::row_in(rect.shrink2(vec2(8.0, 2.0))));
     row.spacing_mut().item_spacing.x = 8.0;
     row.style_mut().override_text_style = None;
     row.visuals_mut().override_text_color = Some(theme.muted());

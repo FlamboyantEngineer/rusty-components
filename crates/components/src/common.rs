@@ -303,6 +303,20 @@ pub fn overlay_frame(theme: &Theme) -> Frame {
     )
 }
 
+/// A child in `rect` whose parts stand under one another from its top left.
+pub(crate) fn column_in(rect: Rect) -> egui::UiBuilder {
+    egui::UiBuilder::new()
+        .max_rect(rect)
+        .layout(egui::Layout::top_down(egui::Align::Min))
+}
+
+/// A child in `rect` whose parts stand in a row, centred up and down.
+pub(crate) fn row_in(rect: Rect) -> egui::UiBuilder {
+    egui::UiBuilder::new()
+        .max_rect(rect)
+        .layout(egui::Layout::left_to_right(egui::Align::Center))
+}
+
 /// A raised surface: `--ref-raised` fill, a 1 px `--ref-border`, `corner` and the token shadow,
 /// `padding` inside (menus, popovers, tooltips, toasts and toolbars differ only in these two).
 pub(crate) fn raised_frame(theme: &Theme, corner: CornerRadius, padding: Margin) -> Frame {
@@ -583,12 +597,7 @@ impl Trail {
     }
 
     fn show_dyn(self, ui: &mut Ui, rect: Rect, gap: f32, draw: &mut dyn FnMut(&mut Ui)) {
-        let mut trail = ui.new_child(
-            egui::UiBuilder::new()
-                .id_salt(self.key)
-                .max_rect(rect)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
+        let mut trail = ui.new_child(crate::common::row_in(rect).id_salt(self.key));
         trail.spacing_mut().item_spacing.x = gap;
         draw(&mut trail);
         let used = trail.min_rect().width();
@@ -703,15 +712,10 @@ fn row_with_trail_dyn(
             egui::pos2(origin.x + lead_room, top),
             egui::vec2(main_width, f32::INFINITY),
         );
-        let column = ui.scope_builder(
-            egui::UiBuilder::new()
-                .max_rect(main_rect)
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-            |ui| {
-                ui.set_width(main_width);
-                main(ui);
-            },
-        );
+        let column = ui.scope_builder(crate::common::column_in(main_rect), |ui| {
+            ui.set_width(main_width);
+            main(ui);
+        });
         let main_height = column.response.rect.height();
         let start = ui.cursor().min.x;
         let before = ui.min_rect().max.x;
@@ -845,9 +849,7 @@ fn upright_dyn(ui: &mut Ui, add: &mut dyn FnMut(&mut Ui)) {
         .unique_id()
         .with(("rusty-components/upright", ui.next_auto_id()));
     let last: Option<Vec2> = memory::load(ui.ctx(), key);
-    let builder = egui::UiBuilder::new()
-        .max_rect(upright_rect(ui, last))
-        .layout(egui::Layout::top_down(egui::Align::Min));
+    let builder = crate::common::column_in(upright_rect(ui, last));
     let size = ui.scope_builder(builder, add).response.rect.size();
     if last.is_none_or(|last| (last - size).abs().max_elem() > 0.5) {
         memory::store(ui.ctx(), key, size);

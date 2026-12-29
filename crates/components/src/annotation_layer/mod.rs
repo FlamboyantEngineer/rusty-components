@@ -8,7 +8,7 @@ mod stack;
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 
-use egui::{Align, Galley, IdSalt, Layout, Pos2, Rect, Response, Sense, Ui, UiBuilder, pos2, vec2};
+use egui::{Galley, IdSalt, Pos2, Rect, Response, Sense, Ui, pos2, vec2};
 use rusty_theme::Theme;
 
 use crate::common::memory;
@@ -291,12 +291,8 @@ impl<'a> AnnotationLayer<'a> {
         };
         let content_rect =
             Rect::from_min_size(top_left, vec2(content_width, ui.available_height()));
-        let mut content_ui = ui.new_child(
-            UiBuilder::new()
-                .id_salt("annotation-content")
-                .max_rect(content_rect)
-                .layout(Layout::top_down(Align::Min)),
-        );
+        let mut content_ui =
+            ui.new_child(crate::common::column_in(content_rect).id_salt("annotation-content"));
         content_ui.set_width(content_width);
         let inner = content(&mut content_ui, &mut targets);
         let content_height = content_ui.min_rect().height();

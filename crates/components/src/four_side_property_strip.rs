@@ -470,11 +470,7 @@ impl Strip<'_> {
         if frame_hit.clicked() && ui.is_enabled() {
             ui.memory_mut(|memory| memory.request_focus(control_id));
         }
-        let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(text_rect)
-                .layout(egui::Layout::top_down(Align::Min)),
-        );
+        let mut child = ui.new_child(crate::common::column_in(text_rect));
         let look = BareText {
             color: Some(theme.text()),
             min_size: text_rect.size(),

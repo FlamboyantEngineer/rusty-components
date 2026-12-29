@@ -446,120 +446,103 @@ impl<'a> NavigationRail<'a> {
         let mut toggled = false;
         let members = crate::common::access::Members::of(ui);
         let mut rail = ui
-            .scope_builder(
-                UiBuilder::new()
-                    .max_rect(rect)
-                    .id_salt("rail")
-                    .layout(egui::Layout::top_down(egui::Align::Min)),
-                |ui| {
-                    ui.set_min_size(rect.size());
-                    // Header: the toggle stays 16 pixels from the start in both states.
-                    ui.allocate_ui_with_layout(
-                        vec2(rect.width(), 44.0), // min-height: 44px
-                        egui::Layout::left_to_right(egui::Align::Center),
-                        |ui| {
-                            ui.add_space(16.0); // padding-inline-start: 16px
-                            let (glyph, label) = if collapsed {
-                                (Glyph::ChevronDoubleRight, "Expand navigation")
-                            } else {
-                                (Glyph::ChevronDoubleLeft, "Collapse navigation")
-                            };
-                            let toggle = ui.add(
-                                Button::icon(glyph, label)
-                                    .variant(Variant::Ghost)
-                                    .size(Size::Sm),
-                            );
-                            let expanded = !collapsed;
-                            crate::common::access::accesskit_node(
-                                ui.ctx(),
-                                toggle.id,
-                                &mut |node| {
-                                    node.set_expanded(expanded);
-                                },
-                            );
-                            if toggle.clicked() {
-                                toggled = true;
-                            }
-                            if !collapsed && let Some(header) = self.header {
-                                ui.add_space(8.0 - ui.spacing().item_spacing.x); // gap: 8px
-                                header(ui);
-                            }
-                        },
-                    );
-                    let mut footer_held = memory.footer.unwrap_or(FOOTER_HEIGHT);
-                    // `padding: 8px` above and below what the footer held last frame.
-                    let footer_height = self.footer.as_ref().map_or(0.0, |_| footer_held + 16.0);
-                    let body_rect = Rect::from_min_max(
-                        pos2(rect.min.x + 8.0, ui.cursor().min.y + 4.0), // padding: 4px 8px 12px
-                        pos2(rect.max.x - 8.0, rect.max.y - footer_height - 12.0),
-                    );
-                    let mut response = NavigationRailResponse::default();
-                    let mut order = Vec::new();
-                    let mut expand_rail = false;
-                    ui.scope_builder(
-                        UiBuilder::new()
-                            .max_rect(body_rect)
-                            .layout(egui::Layout::top_down(egui::Align::Min)),
-                        |ui| {
-                            egui::ScrollArea::vertical()
-                                .id_salt(id.with("body"))
-                                .auto_shrink([false, false])
-                                .show_revealing(ui, |ui| {
-                                    ui.spacing_mut().item_spacing.y = 2.0; // list gap: 2px
-                                    let mut rail_ui = RailUi {
-                                        ui,
-                                        parent: id,
-                                        collapsed,
-                                        order: Vec::new(),
-                                        response: NavigationRailResponse::default(),
-                                        expand_rail: false,
-                                        badges: Vec::new(),
-                                    };
-                                    body(&mut rail_ui);
-                                    // The body's padding, where a badge hangs over its entry.
-                                    let clip = body_rect.expand2(vec2(8.0, 4.0));
-                                    rail_ui.paint_badges(clip.intersect(rect));
-                                    order = rail_ui.order;
-                                    response = rail_ui.response;
-                                    expand_rail = rail_ui.expand_rail;
-                                });
-                        },
-                    );
-                    if let Some(footer) = self.footer {
-                        let footer_rect = Rect::from_min_max(
-                            pos2(rect.min.x, rect.max.y - footer_height),
-                            rect.max,
-                        );
-                        ui.painter().hline(
-                            footer_rect.x_range(),
-                            footer_rect.min.y + 0.5,
-                            Stroke::new(1.0, theme.border()),
-                        );
-                        let mut inner = if collapsed {
-                            footer_rect.shrink2(vec2(4.0, 8.0)) // padding-inline: 4px
+            .scope_builder(crate::common::column_in(rect).id_salt("rail"), |ui| {
+                ui.set_min_size(rect.size());
+                // Header: the toggle stays 16 pixels from the start in both states.
+                ui.allocate_ui_with_layout(
+                    vec2(rect.width(), 44.0), // min-height: 44px
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.add_space(16.0); // padding-inline-start: 16px
+                        let (glyph, label) = if collapsed {
+                            (Glyph::ChevronDoubleRight, "Expand navigation")
                         } else {
-                            footer_rect.shrink2(vec2(12.0, 8.0)) // padding: 8px 12px
+                            (Glyph::ChevronDoubleLeft, "Collapse navigation")
                         };
-                        inner.set_height(FOOTER_HEIGHT);
-                        inner = inner.translate(vec2(0.0, footer_rect.min.y + 8.0 - inner.min.y));
-                        let held = ui.scope_builder(
-                            UiBuilder::new().max_rect(inner).layout(if collapsed {
-                                egui::Layout::left_to_right(egui::Align::Center)
-                                    .with_main_align(egui::Align::Center)
-                            } else {
-                                egui::Layout::left_to_right(egui::Align::Center)
-                            }),
-                            |ui| footer(ui, collapsed),
+                        let toggle = ui.add(
+                            Button::icon(glyph, label)
+                                .variant(Variant::Ghost)
+                                .size(Size::Sm),
                         );
-                        let height = held.response.rect.height().max(FOOTER_HEIGHT);
-                        if (height - footer_held).abs() > 0.5 {
-                            ui.ctx().request_discard("navigation rail footer measured");
+                        let expanded = !collapsed;
+                        crate::common::access::accesskit_node(ui.ctx(), toggle.id, &mut |node| {
+                            node.set_expanded(expanded);
+                        });
+                        if toggle.clicked() {
+                            toggled = true;
                         }
-                        footer_held = height;
+                        if !collapsed && let Some(header) = self.header {
+                            ui.add_space(8.0 - ui.spacing().item_spacing.x); // gap: 8px
+                            header(ui);
+                        }
+                    },
+                );
+                let mut footer_held = memory.footer.unwrap_or(FOOTER_HEIGHT);
+                // `padding: 8px` above and below what the footer held last frame.
+                let footer_height = self.footer.as_ref().map_or(0.0, |_| footer_held + 16.0);
+                let body_rect = Rect::from_min_max(
+                    pos2(rect.min.x + 8.0, ui.cursor().min.y + 4.0), // padding: 4px 8px 12px
+                    pos2(rect.max.x - 8.0, rect.max.y - footer_height - 12.0),
+                );
+                let mut response = NavigationRailResponse::default();
+                let mut order = Vec::new();
+                let mut expand_rail = false;
+                ui.scope_builder(crate::common::column_in(body_rect), |ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt(id.with("body"))
+                        .auto_shrink([false, false])
+                        .show_revealing(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 2.0; // list gap: 2px
+                            let mut rail_ui = RailUi {
+                                ui,
+                                parent: id,
+                                collapsed,
+                                order: Vec::new(),
+                                response: NavigationRailResponse::default(),
+                                expand_rail: false,
+                                badges: Vec::new(),
+                            };
+                            body(&mut rail_ui);
+                            // The body's padding, where a badge hangs over its entry.
+                            let clip = body_rect.expand2(vec2(8.0, 4.0));
+                            rail_ui.paint_badges(clip.intersect(rect));
+                            order = rail_ui.order;
+                            response = rail_ui.response;
+                            expand_rail = rail_ui.expand_rail;
+                        });
+                });
+                if let Some(footer) = self.footer {
+                    let footer_rect =
+                        Rect::from_min_max(pos2(rect.min.x, rect.max.y - footer_height), rect.max);
+                    ui.painter().hline(
+                        footer_rect.x_range(),
+                        footer_rect.min.y + 0.5,
+                        Stroke::new(1.0, theme.border()),
+                    );
+                    let mut inner = if collapsed {
+                        footer_rect.shrink2(vec2(4.0, 8.0)) // padding-inline: 4px
+                    } else {
+                        footer_rect.shrink2(vec2(12.0, 8.0)) // padding: 8px 12px
+                    };
+                    inner.set_height(FOOTER_HEIGHT);
+                    inner = inner.translate(vec2(0.0, footer_rect.min.y + 8.0 - inner.min.y));
+                    let held = ui.scope_builder(
+                        UiBuilder::new().max_rect(inner).layout(if collapsed {
+                            egui::Layout::left_to_right(egui::Align::Center)
+                                .with_main_align(egui::Align::Center)
+                        } else {
+                            egui::Layout::left_to_right(egui::Align::Center)
+                        }),
+                        |ui| footer(ui, collapsed),
+                    );
+                    let height = held.response.rect.height().max(FOOTER_HEIGHT);
+                    if (height - footer_held).abs() > 0.5 {
+                        ui.ctx().request_discard("navigation rail footer measured");
                     }
-                    (response, order, expand_rail, footer_held)
-                },
-            )
+                    footer_held = height;
+                }
+                (response, order, expand_rail, footer_held)
+            })
             .inner;
         // Resize handle on the end edge of an expanded rail.
         if !collapsed && let Some(width_ref) = self.width {

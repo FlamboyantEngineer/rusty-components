@@ -224,10 +224,8 @@ impl ActionRow {
         lead: Lead<'_>,
     ) -> f32 {
         let mut child = ui.new_child(
-            UiBuilder::new()
-                .id_salt(key)
-                .max_rect(Rect::from_min_size(rect.min, vec2(limit, rect.height())))
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            crate::common::row_in(Rect::from_min_size(rect.min, vec2(limit, rect.height())))
+                .id_salt(key),
         );
         child.set_clip_rect(rect.intersect(ui.clip_rect()));
         // `.ui-action-row__lead { color: var(--ref-muted) }`, scrolling or not.

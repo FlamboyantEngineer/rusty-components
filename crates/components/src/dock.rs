@@ -163,12 +163,7 @@ pub struct DockResponse {
 impl DockResponse {
     /// Lays out the main content in the rest of the frame, beside the panel.
     pub fn main<R>(&self, ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .id_salt("dock-main")
-                .max_rect(self.main_rect)
-                .layout(Layout::top_down(Align::Min)),
-        );
+        let mut child = ui.new_child(crate::common::column_in(self.main_rect).id_salt("dock-main"));
         child.set_clip_rect(self.main_rect.intersect(ui.clip_rect()));
         content(&mut child)
     }
@@ -374,12 +369,7 @@ impl<'a> DockPanel<'a> {
             Some(_) => split_foot(rect, self.position, docked_expanded),
             None => (rect, None),
         };
-        let mut panel_ui = ui.new_child(
-            UiBuilder::new()
-                .id_salt(self.id)
-                .max_rect(inner)
-                .layout(Layout::top_down(Align::Min)),
-        );
+        let mut panel_ui = ui.new_child(crate::common::column_in(inner).id_salt(self.id));
         panel_ui.set_clip_rect(inner.intersect(ui.clip_rect()));
         if docked_expanded {
             self.expanded_ui(&mut panel_ui, &mut state, &mut content);
@@ -554,12 +544,7 @@ impl<'a> DockPanel<'a> {
             Vec2::splat(toggle_size),
         );
         let strip = Rect::from_min_max(header.min, pos2(toggle_rect.min.x - 4.0, header.max.y));
-        let mut strip_ui = ui.new_child(
-            UiBuilder::new()
-                .id_salt("strip")
-                .max_rect(strip)
-                .layout(Layout::left_to_right(Align::Center)),
-        );
+        let mut strip_ui = ui.new_child(crate::common::row_in(strip).id_salt("strip"));
         strip_ui.set_clip_rect(strip.intersect(ui.clip_rect()));
         let tab = self.tabs(&mut strip_ui, state);
         let mut toggle_ui = ui.new_child(self.toggle_scope(&theme, toggle_rect));
@@ -580,12 +565,7 @@ impl<'a> DockPanel<'a> {
         let Some(selected) = state.selected.clone() else {
             return;
         };
-        let mut body_ui = ui.new_child(
-            UiBuilder::new()
-                .id_salt(("pane", &selected))
-                .max_rect(body)
-                .layout(Layout::top_down(Align::Min)),
-        );
+        let mut body_ui = ui.new_child(crate::common::column_in(body).id_salt(("pane", &selected)));
         let pane = DockPaneUi {
             ui: &mut body_ui,
             id: selected,
@@ -982,12 +962,8 @@ impl<'a> DockPanel<'a> {
                 let top = ui.cursor().min;
                 let bottom = (ui.clip_rect().bottom() - 16.0).max(top.y);
                 let remaining = Rect::from_min_max(top, pos2(top.x + ui.available_width(), bottom));
-                let mut body = ui.new_child(
-                    UiBuilder::new()
-                        .id_salt(("drawer", &selected))
-                        .max_rect(remaining)
-                        .layout(Layout::top_down(Align::Min)),
-                );
+                let mut body = ui
+                    .new_child(crate::common::column_in(remaining).id_salt(("drawer", &selected)));
                 content(DockPaneUi {
                     ui: &mut body,
                     id: selected.clone(),
@@ -1025,12 +1001,9 @@ impl DockPaneUi<'_> {
         let rect = self.remaining;
         // One row of small (28 px) controls.
         let row = Rect::from_min_size(rect.min + pad, vec2(rect.width() - pad.x * 2.0, 28.0));
-        let mut child = self.ui.new_child(
-            UiBuilder::new()
-                .id_salt("actions")
-                .max_rect(row)
-                .layout(Layout::left_to_right(Align::Center)),
-        );
+        let mut child = self
+            .ui
+            .new_child(crate::common::row_in(row).id_salt("actions"));
         child.spacing_mut().item_spacing.x = 4.0;
         actions(&mut child);
         let bottom = child.min_rect().max.y.max(row.max.y) + pad.y;
@@ -1057,12 +1030,9 @@ impl DockPaneUi<'_> {
             pos2(self.remaining.min.x, self.remaining.max.y - height),
             self.remaining.max,
         );
-        let mut child = self.ui.new_child(
-            UiBuilder::new()
-                .id_salt("footer")
-                .max_rect(rect.shrink2(pad))
-                .layout(Layout::top_down(Align::Min)),
-        );
+        let mut child = self
+            .ui
+            .new_child(crate::common::column_in(rect.shrink2(pad)).id_salt("footer"));
         footer(&mut child);
         let used = child.min_rect().height() + pad.y * 2.0;
         crate::common::keep_size(self.ui, id, height, used, "a dock pane's footer");
@@ -1077,12 +1047,9 @@ impl DockPaneUi<'_> {
     /// The pane's content in the whole space left, without padding or a scroll area: the content
     /// fills the pane to its edges and scrolls itself if it must (RC-DOCK-PANEL-1.5).
     pub fn content_flush(self, content: impl FnOnce(&mut Ui)) {
-        let mut child = self.ui.new_child(
-            UiBuilder::new()
-                .id_salt("content")
-                .max_rect(self.remaining)
-                .layout(Layout::top_down(Align::Min)),
-        );
+        let mut child = self
+            .ui
+            .new_child(crate::common::column_in(self.remaining).id_salt("content"));
         child.set_clip_rect(self.remaining.intersect(self.ui.clip_rect()));
         content(&mut child);
     }
@@ -1094,12 +1061,9 @@ impl DockPaneUi<'_> {
         } else {
             vec2(8.0, 8.0)
         };
-        let mut child = self.ui.new_child(
-            UiBuilder::new()
-                .id_salt("content")
-                .max_rect(self.remaining)
-                .layout(Layout::top_down(Align::Min)),
-        );
+        let mut child = self
+            .ui
+            .new_child(crate::common::column_in(self.remaining).id_salt("content"));
         child.set_clip_rect(self.remaining.intersect(self.ui.clip_rect()));
         ScrollArea::vertical()
             .id_salt("content")

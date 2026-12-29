@@ -4,8 +4,7 @@
 use std::fmt;
 
 use egui::{
-    IdSalt, Key, Modifiers, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder,
-    WidgetInfo, vec2,
+    IdSalt, Key, Modifiers, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -470,11 +469,7 @@ impl<'a> InlineEdit<'a> {
                 egui::pos2(top_left.x + width - actions_width + 6.0, top_left.y + 2.0),
                 vec2(actions_width - 6.0, button),
             );
-            let mut child = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(rect)
-                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
-            );
+            let mut child = ui.new_child(crate::common::row_in(rect));
             child.spacing_mut().item_spacing = vec2(4.0, 0.0);
             let save = child
                 .push_id(save_id, |ui| {
@@ -511,11 +506,7 @@ impl<'a> InlineEdit<'a> {
                 egui::pos2(top_left.x, message_top),
                 vec2(width, f32::INFINITY),
             );
-            let mut child = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(rect)
-                    .layout(egui::Layout::top_down(egui::Align::Min)),
-            );
+            let mut child = ui.new_child(crate::common::column_in(rect));
             if let Some(error) = &self.error {
                 let _ = InlineError::new(error.clone()).show(&mut child);
             } else {

@@ -488,11 +488,7 @@ impl<'a> TagsInput<'a> {
 
     /// The restore button in `rect`: a press restores the committed tags. Tells whether it did.
     fn restore(&mut self, ui: &mut Ui, id: Id, rect: Rect, committed: &[String]) -> bool {
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .max_rect(rect)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
+        let mut child = ui.new_child(crate::common::row_in(rect));
         let pressed =
             restore_button(&mut child, id, &self.options.label, self.options.size).clicked();
         if pressed {

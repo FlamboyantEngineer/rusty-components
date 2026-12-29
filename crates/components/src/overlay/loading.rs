@@ -6,7 +6,7 @@ use crate::common::{
     setters,
 };
 use egui::{
-    Align2, Area, Id, Margin, Order, Rect, Response, Sense, Stroke, Ui, UiBuilder,
+    Align2, Area, Id, Margin, Order, Rect, Response, Sense, Stroke, Ui,
     accesskit::{Live, Role},
     vec2,
 };
@@ -218,13 +218,11 @@ pub fn loading_overlay(
     let size = card_size(ui, id, rect.width());
     let at = Rect::from_center_size(rect.center(), size);
     let mut child = ui.new_child(
-        UiBuilder::new()
-            .id_salt(id.with("card"))
-            .max_rect(Rect::from_min_size(
-                at.min,
-                vec2((rect.width() - 32.0).clamp(0.0, CARD_WIDTH), rect.height()),
-            ))
-            .layout(egui::Layout::top_down(egui::Align::Min)),
+        crate::common::column_in(Rect::from_min_size(
+            at.min,
+            vec2((rect.width() - 32.0).clamp(0.0, CARD_WIDTH), rect.height()),
+        ))
+        .id_salt(id.with("card")),
     );
     child.set_opacity(opacity);
     let response = child.add(card.clone());

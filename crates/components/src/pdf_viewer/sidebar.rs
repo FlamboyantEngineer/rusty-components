@@ -159,12 +159,7 @@ impl PdfViewer<'_> {
         let panel = Rect::from_min_size(stage.min, vec2(width, stage.height()));
         // `.ui-pdf-viewer__sidebar { background: canvas; border-inline-end: 1px solid border }`
         ui.painter().rect_filled(panel, 0.0, theme.canvas());
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .id_salt(id.with("sidebar"))
-                .max_rect(panel)
-                .layout(Layout::top_down(Align::Min)),
-        );
+        let mut child = ui.new_child(crate::common::column_in(panel).id_salt(id.with("sidebar")));
         child.set_clip_rect(panel.intersect(ui.clip_rect()));
         child.spacing_mut().item_spacing = Vec2::ZERO;
         let has_outline = !inner.outline.is_empty();

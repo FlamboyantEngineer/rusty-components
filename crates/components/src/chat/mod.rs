@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::hash::{Hash as _, Hasher as _};
 use std::sync::Arc;
 
-use egui::{Response, Sense, Ui, UiBuilder, vec2};
+use egui::{Response, Sense, Ui, vec2};
 use rusty_theme::{Theme, Weight};
 
 pub use header::ChatHeader;
@@ -1360,12 +1360,7 @@ impl<'a> Chat<'a> {
                 .map(|request| (request.id, crate::InsertOutcome::Unavailable))
                 .collect();
         }
-        let mut column = ui.new_child(
-            UiBuilder::new()
-                .id_salt("chat-column")
-                .max_rect(rect)
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        );
+        let mut column = ui.new_child(crate::common::column_in(rect).id_salt("chat-column"));
         // .ui-chat { gap: 8px }
         let gap = 8.0;
         column.spacing_mut().item_spacing.y = gap;

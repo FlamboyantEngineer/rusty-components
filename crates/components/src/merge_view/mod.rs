@@ -7,8 +7,8 @@ mod blocks;
 use std::{collections::HashMap, hash::Hash, sync::Arc};
 
 use egui::{
-    Align, CornerRadius, FontId, Id, IdSalt, Layout, Margin, Rangef, Rect, Response, Sense, Stroke,
-    StrokeKind, Ui, UiBuilder, WidgetInfo, accesskit::Role, pos2, text::LayoutJob, vec2,
+    Align, CornerRadius, FontId, Id, IdSalt, Margin, Rangef, Rect, Response, Sense, Stroke,
+    StrokeKind, Ui, WidgetInfo, accesskit::Role, pos2, text::LayoutJob, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -830,11 +830,7 @@ fn clean_block(ui: &mut Ui, theme: &Theme, font: &FontId, block: &MergeBlock) {
             theme.tint(tokens.info.color(), tokens.tint_subtle),
         );
     }
-    let mut child = ui.new_child(
-        UiBuilder::new()
-            .max_rect(rect)
-            .layout(Layout::top_down(Align::Min)),
-    );
+    let mut child = ui.new_child(crate::common::column_in(rect));
     let painter = child.painter_at(rect);
     let seen = rows_in_view(ui, rect.top(), lines.len());
     for (at, line) in lines.iter().enumerate().take(seen.end).skip(seen.start) {

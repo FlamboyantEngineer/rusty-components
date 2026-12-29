@@ -608,12 +608,7 @@ impl<'a> Timeline<'a> {
         // beside the names.
         let mut change = None;
         let mut selection_changed = false;
-        let mut body_ui = ui.new_child(
-            UiBuilder::new()
-                .id_salt(id.with("body"))
-                .max_rect(body)
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        );
+        let mut body_ui = ui.new_child(crate::common::column_in(body).id_salt(id.with("body")));
         let scroll = egui::ScrollArea::both()
             .id_salt(scroll_id)
             .auto_shrink([false, false])

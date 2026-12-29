@@ -8,8 +8,8 @@ mod rows;
 use std::{collections::BTreeSet, hash::Hash, sync::Arc};
 
 use egui::{
-    Align, Color32, CornerRadius, FontId, Id, IdSalt, Layout, Rangef, Rect, Response, Sense, Shape,
-    Stroke, Ui, UiBuilder, WidgetInfo,
+    Align, Color32, CornerRadius, FontId, Id, IdSalt, Rangef, Rect, Response, Sense, Shape, Stroke,
+    Ui, WidgetInfo,
     accesskit::Role,
     pos2,
     text::{LayoutJob, TextFormat},
@@ -487,10 +487,7 @@ impl<'a> TextDiff<'a> {
             return;
         };
         let mut child = ui.new_child(
-            UiBuilder::new()
-                .scope_id(id.with(("fold", fold.block)))
-                .max_rect(fold_area(pane, rect))
-                .layout(Layout::left_to_right(Align::Center)),
+            crate::common::row_in(fold_area(pane, rect)).scope_id(id.with(("fold", fold.block))),
         );
         // `.ui-text-diff__expand { min-height: 24px }`.
         let button = child.add(
@@ -628,12 +625,11 @@ impl<'a> TextDiff<'a> {
                 pos2(pane.rect.left() + 12.0, top + 8.0),
                 pos2(pane.rect.right() - 12.0, top + 8.0 + 4096.0),
             );
-            let mut child = ui.new_child(
-                UiBuilder::new()
-                    .id_salt(("widget", index, &line.line.id))
-                    .max_rect(area)
-                    .layout(Layout::top_down(Align::Min)),
-            );
+            let mut child = ui.new_child(crate::common::column_in(area).id_salt((
+                "widget",
+                index,
+                &line.line.id,
+            )));
             draw(&mut child, &line.line);
             let used = child.min_rect();
             if used.height() <= 0.0 {

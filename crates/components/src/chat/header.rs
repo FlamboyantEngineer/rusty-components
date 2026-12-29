@@ -1,6 +1,6 @@
 //! The chat's header: who takes part, the title, a status line and actions (RC-CHAT-5).
 
-use egui::{Layout, Rect, Sense, Stroke, Ui, UiBuilder, accesskit::Role, pos2, vec2};
+use egui::{Rect, Sense, Stroke, Ui, accesskit::Role, pos2, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::{access::accesskit_node, setters};
@@ -81,11 +81,10 @@ impl<'a> ChatHeader<'a> {
         );
         let mut x = inner.min.x;
         if self.show_identity && !self.people.is_empty() {
-            let mut child = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(Rect::from_min_max(pos2(x, inner.min.y), inner.max))
-                    .layout(Layout::left_to_right(egui::Align::Center)),
-            );
+            let mut child = ui.new_child(crate::common::row_in(Rect::from_min_max(
+                pos2(x, inner.min.y),
+                inner.max,
+            )));
             let mut people = self.people;
             let drawn = if people.len() == 1 {
                 let person = people.remove(0);

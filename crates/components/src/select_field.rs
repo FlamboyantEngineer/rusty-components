@@ -1246,11 +1246,7 @@ fn search_box(ui: &mut Ui, id: Id, text: &mut String, label: &str) -> bool {
         },
     ));
     let font = theme.control_font(Size::Md, Weight::Regular);
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(rect.shrink2(vec2(8.0, 0.0)))
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-    );
+    let mut child = ui.new_child(crate::common::row_in(rect.shrink2(vec2(8.0, 0.0))));
     let look = BareText {
         placeholder: Some(strings::SEARCH),
         min_size: vec2(width - 16.0, height),

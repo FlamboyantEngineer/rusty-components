@@ -596,11 +596,7 @@ impl<'a> CommentComposer<'a> {
                         ui.allocate_exact_size(vec2(width, row_height), egui::Sense::hover());
                     if images_on {
                         // `.ui-comment-composer__add-image`: the row's start.
-                        let mut start_ui = ui.new_child(
-                            UiBuilder::new()
-                                .max_rect(row)
-                                .layout(Layout::left_to_right(egui::Align::Center)),
-                        );
+                        let mut start_ui = ui.new_child(crate::common::row_in(row));
                         let add = start_ui
                             .push_id(id.with("add-image"), |ui| {
                                 ui.add(
@@ -616,11 +612,10 @@ impl<'a> CommentComposer<'a> {
                         button_ids.push(add.id);
                     }
                     let start = (row.right() - row_width).max(row.left());
-                    let mut child = ui.new_child(
-                        UiBuilder::new()
-                            .max_rect(Rect::from_min_max(egui::pos2(start, row.top()), row.max))
-                            .layout(Layout::left_to_right(egui::Align::Center)),
-                    );
+                    let mut child = ui.new_child(crate::common::row_in(Rect::from_min_max(
+                        egui::pos2(start, row.top()),
+                        row.max,
+                    )));
                     // `.ui-comment-composer__actions { gap: 6px }`.
                     child.spacing_mut().item_spacing = vec2(6.0, 0.0);
                     if can_cancel {

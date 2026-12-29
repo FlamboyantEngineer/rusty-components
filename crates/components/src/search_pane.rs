@@ -504,13 +504,11 @@ impl<'a> SearchPane<'a> {
         let ready = state == SearchPaneState::Results;
         let current = current_index.and_then(|index| results.get(index));
         let mut bar_ui = ui.new_child(
-            UiBuilder::new()
-                .id_salt("find")
-                .max_rect(Rect::from_min_size(
-                    pos2(bar_left, top_left.y),
-                    vec2(top_left.x + width - bar_left, 10_000.0),
-                ))
-                .layout(Layout::top_down(Align::Min)),
+            crate::common::column_in(Rect::from_min_size(
+                pos2(bar_left, top_left.y),
+                vec2(top_left.x + width - bar_left, 10_000.0),
+            ))
+            .id_salt("find"),
         );
         let mut bar = FindBar::new(&mut *self.query)
             .matches(

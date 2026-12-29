@@ -581,13 +581,11 @@ fn draw_block(ui: &mut Ui, context: &mut Context<'_, '_>, block: &MarkdownBlock,
             let left = ui.max_rect().left();
             let width = ui.available_width();
             let mut child = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(Rect::from_min_size(
-                        pos2(left + 15.0, top),
-                        vec2((width - 15.0).max(16.0), 1.0e5),
-                    ))
-                    .layout(Layout::top_down(Align::Min))
-                    .accessibility_role(Role::Blockquote),
+                crate::common::column_in(Rect::from_min_size(
+                    pos2(left + 15.0, top),
+                    vec2((width - 15.0).max(16.0), 1.0e5),
+                ))
+                .accessibility_role(Role::Blockquote),
             );
             child.spacing_mut().item_spacing = vec2(0.0, 0.0);
             child.style_mut().visuals.override_text_color = Some(theme.muted());
@@ -675,9 +673,7 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
     let width = ui.available_width();
     let top = ui.cursor().min.y;
     let mut list_ui = ui.new_child(
-        UiBuilder::new()
-            .max_rect(Rect::from_min_size(pos2(left, top), vec2(width, 1.0e5)))
-            .layout(Layout::top_down(Align::Min))
+        crate::common::column_in(Rect::from_min_size(pos2(left, top), vec2(width, 1.0e5)))
             .accessibility_role(Role::List),
     );
     list_ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
@@ -691,13 +687,11 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
         };
         let item_top = list_ui.cursor().min.y;
         let mut item_ui = list_ui.new_child(
-            UiBuilder::new()
-                .max_rect(Rect::from_min_size(
-                    pos2(left + gutter, item_top),
-                    vec2((width - gutter).max(16.0), 1.0e5),
-                ))
-                .layout(Layout::top_down(Align::Min))
-                .accessibility_role(Role::ListItem),
+            crate::common::column_in(Rect::from_min_size(
+                pos2(left + gutter, item_top),
+                vec2((width - gutter).max(16.0), 1.0e5),
+            ))
+            .accessibility_role(Role::ListItem),
         );
         item_ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         let line = context.size * context.line;
@@ -714,11 +708,10 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
             };
             context.stops += 1;
             let mut shown = checked;
-            let mut row = item_ui.new_child(
-                UiBuilder::new()
-                    .max_rect(Rect::from_min_size(pos2(left, item_top), vec2(width, line)))
-                    .layout(Layout::left_to_right(Align::Center)),
-            );
+            let mut row = item_ui.new_child(crate::common::row_in(Rect::from_min_size(
+                pos2(left, item_top),
+                vec2(width, line),
+            )));
             let response = row.add(Checkbox::new(&mut shown, label));
             accesskit_node(
                 row.ctx(),

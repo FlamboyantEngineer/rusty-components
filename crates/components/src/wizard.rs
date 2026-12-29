@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use egui::{Align, Id, IdSalt, Layout, Response, Sense, Stroke, Ui, UiBuilder, WidgetInfo, vec2};
+use egui::{Align, Id, IdSalt, Response, Sense, Stroke, Ui, UiBuilder, WidgetInfo, vec2};
 use rusty_theme::{Theme, Weight};
 
 use crate::common::memory;
@@ -701,26 +701,22 @@ fn vertical_layout(
     let origin = ui.cursor().min;
     let total = ui.available_width();
     let mut left = ui.new_child(
-        UiBuilder::new()
-            .id_salt(id.with("steps"))
-            .max_rect(egui::Rect::from_min_size(
-                origin,
-                vec2(column, f32::INFINITY),
-            ))
-            .layout(Layout::top_down(Align::Min)),
+        crate::common::column_in(egui::Rect::from_min_size(
+            origin,
+            vec2(column, f32::INFINITY),
+        ))
+        .id_salt(id.with("steps")),
     );
     steps(&mut left);
     let used = left.min_rect();
     crate::common::keep_size(ui, width_id, last, used.width(), "a wizard's steps");
     let x = origin.x + column + 16.0;
     let mut right = ui.new_child(
-        UiBuilder::new()
-            .id_salt(id.with("form"))
-            .max_rect(egui::Rect::from_min_size(
-                egui::pos2(x + 1.0 + 24.0, origin.y),
-                vec2((origin.x + total - x - 25.0).max(0.0), f32::INFINITY),
-            ))
-            .layout(Layout::top_down(Align::Min)),
+        crate::common::column_in(egui::Rect::from_min_size(
+            egui::pos2(x + 1.0 + 24.0, origin.y),
+            vec2((origin.x + total - x - 25.0).max(0.0), f32::INFINITY),
+        ))
+        .id_salt(id.with("form")),
     );
     right.set_width(right.available_width());
     form(&mut right);

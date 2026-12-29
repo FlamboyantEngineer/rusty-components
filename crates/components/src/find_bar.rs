@@ -6,8 +6,8 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use egui::{
-    Align, Id, IdSalt, Key, Layout, Modifiers, Popup, Rect, Response, Sense, Shape, Ui, UiBuilder,
-    WidgetInfo, accesskit, pos2, vec2,
+    Id, IdSalt, Key, Modifiers, Popup, Rect, Response, Sense, Shape, Ui, WidgetInfo, accesskit,
+    pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -435,10 +435,8 @@ impl<'a> FindBar<'a> {
         let width = ui.available_width();
         let top_left = ui.cursor().min;
         ui.scope_builder(
-            UiBuilder::new()
-                .id_salt(salt)
-                .max_rect(Rect::from_min_size(top_left, vec2(width, 10_000.0)))
-                .layout(Layout::top_down(Align::Min)),
+            crate::common::column_in(Rect::from_min_size(top_left, vec2(width, 10_000.0)))
+                .id_salt(salt),
             |ui| self.show_inside(ui, &label, width),
         )
         .inner
@@ -575,12 +573,7 @@ impl<'a> FindBar<'a> {
                 .map(|(_, rect)| rect.translate(origin))
         };
         let child = |ui: &mut Ui, rect: Rect, salt: &str| {
-            ui.new_child(
-                UiBuilder::new()
-                    .id_salt(salt)
-                    .max_rect(rect)
-                    .layout(Layout::left_to_right(Align::Center)),
-            )
+            ui.new_child(crate::common::row_in(rect).id_salt(salt))
         };
 
         // The find box.

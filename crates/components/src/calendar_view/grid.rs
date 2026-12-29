@@ -2,8 +2,7 @@
 //! `calendar-day.tsx`, `use-calendar-grid.ts`).
 
 use egui::{
-    Align, CornerRadius, Layout, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder,
-    WidgetInfo, pos2, vec2,
+    CornerRadius, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -296,11 +295,7 @@ pub(super) fn month(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
 
 /// A crowded day's `+n more` button, opening every event of the day (RC-CALENDAR-VIEW-2.4).
 fn more(ui: &mut Ui, run: &mut Run<'_>, day: Date, hidden: usize, rect: Rect) {
-    let mut child = ui.new_child(
-        UiBuilder::new()
-            .max_rect(rect)
-            .layout(Layout::left_to_right(Align::Center)),
-    );
+    let mut child = ui.new_child(crate::common::row_in(rect));
     let response = child.add(
         Button::new(strings::more_events(hidden))
             .variant(Variant::Ghost)

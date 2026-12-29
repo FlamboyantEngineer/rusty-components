@@ -81,10 +81,8 @@ pub(super) fn show(
                 }
                 let id = entry_id(state, &node.id);
                 let mut entry = ui.new_child(
-                    UiBuilder::new()
+                    crate::common::column_in(ui.available_rect_before_wrap())
                         .scope_id(id)
-                        .max_rect(ui.available_rect_before_wrap())
-                        .layout(egui::Layout::top_down(egui::Align::Min))
                         .sense(Sense::FOCUSABLE | Sense::CLICK)
                         .accessibility_role(Role::ListItem)
                         .accessibility_label(node.label.clone()),

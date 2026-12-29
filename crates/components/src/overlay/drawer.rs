@@ -3,8 +3,8 @@
 use crate::common::{memory, setters};
 use crate::heading::{Heading, with_section_level};
 use egui::{
-    Context, CornerRadius, Id, Margin, Order, Rect, ScrollArea, Sense, Stroke, Ui, UiBuilder,
-    accesskit::Role, pos2, vec2,
+    Context, CornerRadius, Id, Margin, Order, Rect, ScrollArea, Sense, Stroke, Ui, accesskit::Role,
+    pos2, vec2,
 };
 use rusty_theme::Theme;
 
@@ -243,12 +243,8 @@ impl<'a> Drawer<'a> {
                         painter.vline(panel.left(), panel.y_range(), stroke)
                     }
                 };
-                let mut child = ui.new_child(
-                    UiBuilder::new()
-                        .id_salt(id.with("panel-ui"))
-                        .max_rect(panel)
-                        .layout(egui::Layout::top_down(egui::Align::Min)),
-                );
+                let mut child =
+                    ui.new_child(crate::common::column_in(panel).id_salt(id.with("panel-ui")));
                 child.set_clip_rect(panel.intersect(ui.clip_rect()));
                 if !interactive {
                     child.disable();

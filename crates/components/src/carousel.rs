@@ -582,11 +582,7 @@ impl<'a> Carousel<'a> {
                     );
                     painter.rect_filled(bar, rusty_theme::radius(BAR / 2.0), theme.accent());
                 }
-                let mut child = ui.new_child(
-                    UiBuilder::new()
-                        .max_rect(rect)
-                        .layout(egui::Layout::top_down(egui::Align::Min)),
-                );
+                let mut child = ui.new_child(crate::common::column_in(rect));
                 child.set_clip_rect(rect.intersect(ui.clip_rect()));
                 child.multiply_opacity(opacity);
                 if let Some(thumbnail) = &self.thumbnail {

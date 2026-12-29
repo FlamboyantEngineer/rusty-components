@@ -861,12 +861,7 @@ impl Float {
         // takes the height left to it ([`height_left`]).
         let scrolls = remembered_size(ui.ctx(), id).is_some_and(|size| size.y > room + 0.5);
         let padding = self.frame.total_margin().sum();
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .id_salt(id.with("float"))
-                .max_rect(max)
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        );
+        let mut child = ui.new_child(crate::common::column_in(max).id_salt(id.with("float")));
         if known {
             // `[data-entering] { animation: ref-fade var(--ref-duration-fast) ease-out }`: the
             // panel fades in from its first visible pass (RC-OVERLAY-1.3).

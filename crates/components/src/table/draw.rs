@@ -1866,12 +1866,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let left = rect.left().max(self.origin.x + self.view.min.x);
         let right = rect.right().min(self.origin.x + self.view.max.x);
         let inner = Rect::from_x_y_ranges(left..=right, rect.y_range()).shrink2(vec2(16.0, 12.0));
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .scope_id(id.with("content"))
-                .max_rect(inner)
-                .layout(Layout::top_down(Align::Min)),
-        );
+        let mut child = ui.new_child(crate::common::column_in(inner).scope_id(id.with("content")));
         cell(&mut child, row, TableSlot::Detail);
         let height = (child.min_rect().height() + 24.0)
             .ceil()
@@ -2315,11 +2310,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
     fn trailing_row(&mut self, ui: &mut Ui, rect: Rect) {
         let inner = rect.shrink2(vec2(PADDING, 4.0));
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .max_rect(inner)
-                .layout(Layout::left_to_right(Align::Center)),
-        );
+        let mut child = ui.new_child(crate::common::row_in(inner));
         if let Some(trailing) = self.table.trailing.as_mut() {
             trailing(&mut child);
         }
@@ -4265,10 +4256,7 @@ fn centred(ui: &mut Ui, (cell, column): (Id, Id), rect: Rect, content: impl FnOn
     let known: Option<f32> = recall_drawn(&ctx, cell).or_else(|| recall_drawn(&ctx, column));
     let width = known.unwrap_or(rect.width()).min(rect.width());
     let left = rect.center().x - width / 2.0;
-    let builder = UiBuilder::new()
-        .scope_id(scope)
-        .max_rect(rect.with_min_x(left))
-        .layout(Layout::left_to_right(Align::Center));
+    let builder = crate::common::row_in(rect.with_min_x(left)).scope_id(scope);
     let mut child = ui.new_child(builder);
     content(&mut child);
     // Content that fills the room it got, such as a progress bar, takes the whole cell the next time.

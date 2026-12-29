@@ -6,9 +6,7 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
-use egui::{
-    Align, CornerRadius, Key, Layout, Modifiers, Response, Role, Sense, Ui, UiBuilder, vec2,
-};
+use egui::{CornerRadius, Key, Modifiers, Response, Role, Sense, Ui, UiBuilder, vec2};
 
 use rusty_theme::Theme;
 
@@ -434,10 +432,9 @@ impl<'a> MessageScroller<'a> {
                 .vertical_scroll_offset(used)
                 .show_viewport(ui, |ui, _| {
                     let origin = ui.max_rect().min.y;
-                    let builder = UiBuilder::new()
-                        .max_rect(ui.max_rect().shrink2(vec2(PADDING, 0.0)))
-                        .layout(Layout::top_down(Align::Min))
-                        .accessibility_role(Role::Log);
+                    let builder =
+                        crate::common::column_in(ui.max_rect().shrink2(vec2(PADDING, 0.0)))
+                            .accessibility_role(Role::Log);
                     ui.scope_builder(builder, |ui| {
                         ui.spacing_mut().item_spacing.y = PADDING;
                         ui.add_space(PADDING);

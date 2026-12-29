@@ -432,14 +432,10 @@ impl<'a> Card<'a> {
                             0.0,
                         ),
                     );
-                    let mut child = ui.new_child(
-                        UiBuilder::new()
-                            .max_rect(Rect::from_min_size(
-                                rect.min,
-                                vec2(rect.width(), f32::INFINITY),
-                            ))
-                            .layout(egui::Layout::top_down(egui::Align::Min)),
-                    );
+                    let mut child = ui.new_child(crate::common::column_in(Rect::from_min_size(
+                        rect.min,
+                        vec2(rect.width(), f32::INFINITY),
+                    )));
                     child.set_clip_rect(child.clip_rect().intersect(Rect::from_min_size(
                         rect.min,
                         vec2(rect.width(), f32::INFINITY),
@@ -781,12 +777,7 @@ impl<'a> Card<'a> {
             // .ui-card__leading { gap: 6px; min-height: 28px }
             let room = (top.x + width - controls_width - x - 40.0).max(0.0);
             let rect = Rect::from_min_size(pos2(x, top.y), vec2(room, 28.0));
-            let mut child = ui.new_child(
-                UiBuilder::new()
-                    .id_salt(id.with("leading"))
-                    .max_rect(rect)
-                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
-            );
+            let mut child = ui.new_child(crate::common::row_in(rect).id_salt(id.with("leading")));
             child.spacing_mut().item_spacing.x = 6.0;
             if one_line {
                 child.set_clip_rect(rect.intersect(child.clip_rect()));

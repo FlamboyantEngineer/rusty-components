@@ -6,9 +6,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use egui::{
-    Align, Context, CursorIcon, Id, Layout, Margin, Rect, Sense, Ui, UiBuilder, pos2, vec2,
-};
+use egui::{Context, CursorIcon, Id, Margin, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 use hayro::hayro_syntax::Pdf;
 use hayro::hayro_syntax::object::dict::keys;
 use hayro::hayro_syntax::object::{Array, Dict, Name, ObjectIdentifier, Stream};
@@ -565,10 +563,7 @@ impl PdfViewer<'_> {
         ui.painter().rect_filled(line, 0.0, theme.border());
         let content = ui.available_rect_before_wrap();
         let mut child = ui.new_child(
-            UiBuilder::new()
-                .id_salt(id.with(("attachment-content", index)))
-                .max_rect(content)
-                .layout(Layout::top_down(Align::Min)),
+            crate::common::column_in(content).id_salt(id.with(("attachment-content", index))),
         );
         child.set_clip_rect(content.intersect(ui.clip_rect()));
         self.attachment_content(&mut child, id, inner, &attachment, content);
@@ -696,11 +691,7 @@ fn picture(ui: &mut Ui, id: Id, file: &PdfAttachmentFile, uri: &str, content: Re
     let mut zoom: f64 =
         crate::common::memory::load(ui.ctx(), view_id.with("zoom")).unwrap_or(100.0);
     // `.ui-pdf-viewer__attachment-content { padding: 8px }`, `.ui-image-hotspots { gap: 8px }`
-    let mut child = ui.new_child(
-        UiBuilder::new()
-            .max_rect(content.shrink(8.0))
-            .layout(Layout::top_down(Align::Min)),
-    );
+    let mut child = ui.new_child(crate::common::column_in(content.shrink(8.0)));
     child.spacing_mut().item_spacing.y = 8.0;
     let mut shown = crate::common::zoom_or_fit(zoom);
     let mut requested = ZoomControl::new(&mut shown)

@@ -1,7 +1,7 @@
 //! A tool call's body: its error, then its arguments and result as copyable JSON, or the host's
 //! own body (RC-CHAT-TOOL-CALL-2).
 
-use egui::{Align, Frame, Layout, Margin, Sense, Stroke, Ui, accesskit::Role, vec2};
+use egui::{Frame, Margin, Sense, Stroke, Ui, accesskit::Role, vec2};
 use rusty_theme::{Theme, Weight};
 
 use super::{ToolCallData, ToolCallStatus, format_tool_value};
@@ -138,11 +138,7 @@ fn part(ui: &mut Ui, id: &str, value: &str, title: &str, copy: &str, row: bool) 
         );
         let button =
             egui::Rect::from_min_max(egui::pos2(header.max.x - height, header.min.y), header.max);
-        let mut button_ui = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(button)
-                .layout(Layout::left_to_right(Align::Center)),
-        );
+        let mut button_ui = ui.new_child(crate::common::row_in(button));
         CopyButton::new(text.as_str())
             .label(copy)
             .size(Size::Sm)

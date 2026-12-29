@@ -197,14 +197,10 @@ impl<'a> RichTextEditor<'a> {
         let width = ui.available_width();
         let top = ui.cursor().top();
         let mut restored = false;
-        let mut inner = ui.new_child(
-            UiBuilder::new()
-                .max_rect(Rect::from_min_size(
-                    pos2(ui.cursor().left(), top),
-                    vec2(width, f32::INFINITY),
-                ))
-                .layout(Layout::top_down(Align::Min)),
-        );
+        let mut inner = ui.new_child(crate::common::column_in(Rect::from_min_size(
+            pos2(ui.cursor().left(), top),
+            vec2(width, f32::INFINITY),
+        )));
         inner.spacing_mut().item_spacing = vec2(0.0, 0.0);
         let shared = view::surface_of(ui, context.control_id.with("surface"));
         let editable = enabled && !self.read_only;

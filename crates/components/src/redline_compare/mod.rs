@@ -525,10 +525,8 @@ impl<'a> RedlineCompare<'a> {
             Sense::hover()
         };
         let mut child = ui.new_child(
-            UiBuilder::new()
+            crate::common::column_in(Rect::from_min_size(pos2(left, top), vec2(width, 100_000.0)))
                 .scope_id(context.row_id)
-                .max_rect(Rect::from_min_size(pos2(left, top), vec2(width, 100_000.0)))
-                .layout(Layout::top_down(Align::Min))
                 .sense(sense)
                 .accessibility_role(Role::ListItem)
                 .accessibility_label(label),

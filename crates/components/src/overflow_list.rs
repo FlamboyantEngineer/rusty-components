@@ -2,7 +2,7 @@
 
 use std::hash::Hash;
 
-use egui::{Align, Id, IdSalt, Layout, Rect, Response, Sense, Ui, UiBuilder, vec2};
+use egui::{Align, Id, IdSalt, Layout, Rect, Response, Sense, Ui, vec2};
 use rusty_theme::Size;
 
 use crate::{
@@ -451,16 +451,14 @@ fn measure(ui: &mut Ui, key: Id, content: impl FnOnce(&mut Ui)) -> egui::Vec2 {
     /// is given (RC-LAYOUT-1.5).
     const ROOM: f32 = 10_000.0;
     let mut child = ui.new_child(
-        UiBuilder::new()
-            .id_salt(key.with("measure"))
-            .max_rect(egui::Rect::from_min_size(
-                ui.cursor().min,
-                egui::Vec2::splat(ROOM),
-            ))
-            .layout(Layout::left_to_right(Align::Center))
-            .sense(Sense::hover())
-            .invisible()
-            .sizing_pass(),
+        crate::common::row_in(egui::Rect::from_min_size(
+            ui.cursor().min,
+            egui::Vec2::splat(ROOM),
+        ))
+        .id_salt(key.with("measure"))
+        .sense(Sense::hover())
+        .invisible()
+        .sizing_pass(),
     );
     // A row as low as its content, whose own controls keep their least height.
     let least = std::mem::take(&mut child.spacing_mut().interact_size.y);

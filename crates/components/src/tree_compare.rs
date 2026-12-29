@@ -11,7 +11,7 @@ use std::{
 
 use egui::{
     Color32, CornerRadius, Id, IdSalt, Key, Margin, Modifiers, Rect, Response, Sense, Stroke,
-    StrokeKind, TextWrapMode, Ui, UiBuilder, WidgetInfo, WidgetText, accesskit::Role, pos2, vec2,
+    StrokeKind, TextWrapMode, Ui, WidgetInfo, WidgetText, accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -788,11 +788,7 @@ fn paint_row(
             continue;
         }
         if let Some(render) = render.as_mut() {
-            let mut child = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(text_rect)
-                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
-            );
+            let mut child = ui.new_child(crate::common::row_in(text_rect));
             child.set_clip_rect(text_rect.intersect(ui.clip_rect()));
             render(&mut child, row, side);
             continue;

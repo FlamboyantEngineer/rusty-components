@@ -637,11 +637,7 @@ impl<'a> ColorField<'a> {
             .placeholder
             .clone()
             .unwrap_or_else(|| strings::NO_COLOR.to_owned());
-        let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(text_rect)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
+        let mut child = ui.new_child(crate::common::row_in(text_rect));
         crate::common::typing::settle_composition(ui.ctx(), control_id);
         let look = BareText {
             color: Some(if disabled {

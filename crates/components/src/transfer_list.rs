@@ -551,14 +551,10 @@ impl<'a> TransferList<'a> {
         let index = side.index();
         let theme = Theme::of(ui);
         let label = self.side_label(side).to_owned();
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .max_rect(Rect::from_min_size(
-                    rect.min,
-                    vec2(rect.width(), f32::INFINITY),
-                ))
-                .layout(Layout::top_down(Align::Min)),
-        );
+        let mut child = ui.new_child(crate::common::column_in(Rect::from_min_size(
+            rect.min,
+            vec2(rect.width(), f32::INFINITY),
+        )));
         child.set_width(rect.width());
         child.spacing_mut().item_spacing.y = PANE_GAP;
         let selection = side.of_mut(&mut memory.selections);

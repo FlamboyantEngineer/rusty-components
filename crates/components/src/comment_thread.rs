@@ -806,14 +806,10 @@ impl<'a> CommentThread<'a> {
         let mut trailing_height = 0.0;
         if trailing {
             let start = (top.x + full - trailing_width).max(top.x);
-            let mut child = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(Rect::from_min_size(
-                        pos2(start, top.y),
-                        vec2(top.x + full - start, row_height),
-                    ))
-                    .layout(Layout::left_to_right(Align::Center)),
-            );
+            let mut child = ui.new_child(crate::common::row_in(Rect::from_min_size(
+                pos2(start, top.y),
+                vec2(top.x + full - start, row_height),
+            )));
             child.spacing_mut().item_spacing = vec2(8.0, 0.0);
             if self.resolved {
                 self.status_chip(&mut child, id);
@@ -1245,11 +1241,7 @@ impl<'a> CommentThread<'a> {
                     ),
                     vec2(size, size),
                 );
-                let mut child = ui.new_child(
-                    UiBuilder::new()
-                        .max_rect(rect)
-                        .layout(Layout::left_to_right(Align::Center)),
-                );
+                let mut child = ui.new_child(crate::common::row_in(rect));
                 let trigger = Button::icon(Glyph::EllipsisHorizontal, strings::COMMENT_ACTIONS)
                     .size(Size::Sm);
                 let mut chosen = None;

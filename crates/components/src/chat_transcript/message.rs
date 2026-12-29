@@ -593,15 +593,13 @@ impl<'a> ChatMessage<'a> {
             describe_relative_time(time, self.now, offset, 7)
         });
         let name = self.name(described.as_ref().map(|d| d.absolute.as_str()));
-        let mut builder = UiBuilder::new()
-            .scope_id(id)
-            .sense(sense)
-            .max_rect(Rect::from_min_max(
-                pos2(row_rect.min.x, top),
-                pos2(row_rect.max.x, row_rect.max.y),
-            ))
-            .layout(Layout::top_down(Align::Min))
-            .accessibility_role(Role::Article);
+        let mut builder = crate::common::column_in(Rect::from_min_max(
+            pos2(row_rect.min.x, top),
+            pos2(row_rect.max.x, row_rect.max.y),
+        ))
+        .scope_id(id)
+        .sense(sense)
+        .accessibility_role(Role::Article);
         if !name.is_empty() {
             builder = builder.accessibility_label(name);
         }
@@ -1108,11 +1106,7 @@ impl<'a> ChatMessage<'a> {
             bubble.max.x - 4.0 - last_width
         };
         let rect = Rect::from_min_size(pos2(left, bottom - height), vec2(400.0, height));
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .max_rect(rect)
-                .layout(Layout::left_to_right(Align::Center)),
-        );
+        let mut child = ui.new_child(crate::common::row_in(rect));
         // `.ui-chat-message-actions { transition: opacity var(--ref-duration-fast) ease-out }`:
         // the bar fades in as it shows (RC-CHAT-TRANSCRIPT-2.14).
         child.multiply_opacity(crate::motion::enter(
@@ -1179,9 +1173,7 @@ impl EndRow {
         let full = ui.available_rect_before_wrap();
         let x = self.end.map_or(full.min.x, |end| end - *width);
         let place = pos2(x.max(full.min.x), full.min.y);
-        let builder = UiBuilder::new()
-            .max_rect(Rect::from_min_size(place, vec2(full.width(), 20.0)))
-            .layout(Layout::left_to_right(Align::Center));
+        let builder = crate::common::row_in(Rect::from_min_size(place, vec2(full.width(), 20.0)));
         let drawn = ui.scope_builder(builder, draw).response.rect;
         if (drawn.width() - *width).abs() > 0.5 {
             if self.end.is_some() {

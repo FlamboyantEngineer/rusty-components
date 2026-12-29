@@ -4,8 +4,8 @@
 use std::{fmt, sync::Arc};
 
 use egui::{
-    Align, CornerRadius, CursorIcon, Galley, Id, IdSalt, Layout, Rect, Response, Sense, Stroke,
-    StrokeKind, TextFormat, Ui, UiBuilder, Vec2, WidgetInfo, pos2, text::LayoutJob, vec2,
+    CornerRadius, CursorIcon, Galley, Id, IdSalt, Rect, Response, Sense, Stroke, StrokeKind,
+    TextFormat, Ui, UiBuilder, Vec2, WidgetInfo, pos2, text::LayoutJob, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -515,11 +515,7 @@ fn finish_pill(
 /// `.ui-filter-bar__chip-remove`: a small ghost icon button inside the chip, drawn in a child so
 /// it takes no room from the row.
 fn remove_button(ui: &mut Ui, rect: Rect, label: &str) -> bool {
-    let mut child = ui.new_child(
-        UiBuilder::new()
-            .max_rect(rect)
-            .layout(Layout::left_to_right(Align::Center)),
-    );
+    let mut child = ui.new_child(crate::common::row_in(rect));
     child
         .add_sized(
             rect.size(),

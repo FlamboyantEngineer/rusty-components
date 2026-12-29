@@ -679,10 +679,7 @@ impl<'a> PdfViewer<'a> {
             .corner_radius(radius(theme.tokens.radius));
         let response = ui
             .scope_builder(
-                UiBuilder::new()
-                    .id_salt(id.with("root"))
-                    .max_rect(rect)
-                    .layout(Layout::top_down(Align::Min)),
+                crate::common::column_in(rect).id_salt(id.with("root")),
                 |ui| {
                     frame
                         .show(ui, |ui| {
@@ -1039,11 +1036,7 @@ impl<'a> PdfViewer<'a> {
         let slot = vec2(48.0, Size::Sm.control_height(theme.tokens));
         let page_field = &mut inner.page_field;
         let (slot_rect, _) = ui.allocate_exact_size(slot, Sense::hover());
-        let mut slot_ui = ui.new_child(
-            UiBuilder::new()
-                .max_rect(slot_rect)
-                .layout(Layout::top_down(Align::Min)),
-        );
+        let mut slot_ui = ui.new_child(crate::common::column_in(slot_rect));
         let field = NumberField::new(strings::PAGE, page_field)
             .id_salt(field_id)
             .committed_value(Some(shown))
@@ -1108,12 +1101,7 @@ impl<'a> PdfViewer<'a> {
         } else {
             Self::drop_thumbnails(inner);
         }
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .id_salt(id.with("stage"))
-                .max_rect(pages)
-                .layout(Layout::top_down(Align::Min)),
-        );
+        let mut child = ui.new_child(crate::common::column_in(pages).id_salt(id.with("stage")));
         let ((), _) = LoadingRegion::new(id.with("loading"))
             .loading(loading)
             .show(&mut child, |ui| {
@@ -1169,12 +1157,7 @@ impl<'a> PdfViewer<'a> {
             pos2(over.center().x - width / 2.0, over.top()),
             vec2(width, over.height()),
         );
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .id_salt(id.with("password"))
-                .max_rect(at)
-                .layout(Layout::top_down(Align::Min)),
-        );
+        let mut child = ui.new_child(crate::common::column_in(at).id_salt(id.with("password")));
         let theme = Theme::of(&child);
         let mut submit = false;
         overlay_frame(&theme)

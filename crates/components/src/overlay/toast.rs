@@ -638,13 +638,11 @@ fn draw_toast(
         }
     }
     let mut child = ui.new_child(
-        UiBuilder::new()
-            .id_salt(id.with("ui"))
-            .max_rect(Rect::from_min_size(
-                rect.min,
-                vec2(rect.width(), f32::INFINITY),
-            ))
-            .layout(egui::Layout::top_down(egui::Align::Min)),
+        crate::common::column_in(Rect::from_min_size(
+            rect.min,
+            vec2(rect.width(), f32::INFINITY),
+        ))
+        .id_salt(id.with("ui")),
     );
     // `.ui-toast[data-exiting] { opacity: 0 }` under `transition: opacity var(--ref-duration)`,
     // within the queue's exit time (RC-TOAST-1.6).
@@ -730,13 +728,11 @@ fn draw_toast(
                     let text_width = (inner.right() - buttons_width - 8.0 - text_left).max(60.0);
                     let top = last.map_or(0.0, |height| ((row - height) / 2.0).max(0.0));
                     let mut lines = ui.new_child(
-                        UiBuilder::new()
-                            .id_salt("text")
-                            .max_rect(Rect::from_min_size(
-                                pos2(text_left, inner.top() + top),
-                                vec2(text_width, f32::INFINITY),
-                            ))
-                            .layout(egui::Layout::top_down(egui::Align::Min)),
+                        crate::common::column_in(Rect::from_min_size(
+                            pos2(text_left, inner.top() + top),
+                            vec2(text_width, f32::INFINITY),
+                        ))
+                        .id_salt("text"),
                     );
                     text_lines(&mut lines, content, &theme);
                     let text = lines.min_rect();
