@@ -2,7 +2,7 @@
 //! sides' line diffs against their common base, walked together into clean chunks and conflicts.
 
 use crate::common::part::slice_part;
-use crate::diff::{DiffKind, diff_sequences, split_lines};
+use crate::diff::{DiffKind, diff_ranges, split_lines};
 
 /// What a chunk of a three-way merge holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -50,30 +50,21 @@ struct Span {
 /// The changes one side made to the base, in order: each run of deleted and inserted lines.
 fn find_changes(base: &[String], side: &[String]) -> Vec<SideChange> {
     let mut changes: Vec<SideChange> = Vec::new();
-    let mut position = 0;
-    let mut open = false;
-    for hunk in diff_sequences(base, side) {
-        if hunk.kind == DiffKind::Equal {
-            open = false;
-            position += hunk.items.len();
+    for (kind, old, new) in diff_ranges(base, side) {
+        if kind == DiffKind::Equal {
             continue;
         }
-        if !open {
-            changes.push(SideChange {
-                start: position,
-                end: position,
-                lines: Vec::new(),
-            });
-            open = true;
-        }
-        let Some(change) = changes.last_mut() else {
-            continue;
-        };
-        if hunk.kind == DiffKind::Delete {
-            position += hunk.items.len();
-            change.end = position;
-        } else {
-            change.lines = hunk.items;
+        let lines = slice_part(side, new).to_vec();
+        match changes.last_mut() {
+            // What replaces the deletion just before it.
+            Some(change) if kind == DiffKind::Insert && change.end == old.start => {
+                change.lines = lines;
+            }
+            _ => changes.push(SideChange {
+                start: old.start,
+                end: old.end,
+                lines,
+            }),
         }
     }
     changes

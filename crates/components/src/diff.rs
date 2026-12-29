@@ -2,8 +2,9 @@
 //! with a search from both ends, in linear space, bounded by a shared work budget so no input
 //! blocks a frame.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::hash::Hash;
+use std::ops::Range;
 
 use unicode_general_category::{GeneralCategory, get_general_category};
 
@@ -75,7 +76,17 @@ const DIFF_BUDGET: i64 = 40_000_000;
 const MAX_SEARCH_STEPS: usize = 1000;
 const MIN_SEARCH_STEPS: usize = 64;
 
-type Edit<T> = (DiffKind, Vec<T>);
+/// A run of tokens both sides share: where it starts on each, and its length.
+#[derive(Clone, Copy)]
+struct SharedRun {
+    old: usize,
+    new: usize,
+    len: usize,
+}
+
+/// A hunk by the tokens it covers on the old side and on the new one. A deletion's new range and
+/// an insertion's old range are empty, at the place of the change.
+pub(crate) type RangeHunk = (DiffKind, Range<usize>, Range<usize>);
 
 /// The furthest reach on each diagonal of one direction, and the diagonals trimmed off the grid.
 struct Direction {
@@ -84,16 +95,16 @@ struct Direction {
     trim_end: i64,
 }
 
-struct Bisection<'a, T> {
-    a: &'a [T],
-    b: &'a [T],
+struct Bisection<'a> {
+    a: &'a [usize],
+    b: &'a [usize],
     offset: i64,
     delta: i64,
     forward: Direction,
     backward: Direction,
 }
 
-impl<T: PartialEq> Bisection<'_, T> {
+impl Bisection<'_> {
     fn reach(&self, backward: bool, index: i64) -> i64 {
         let direction = if backward {
             &self.backward
@@ -222,7 +233,7 @@ fn to_usize(value: i64) -> usize {
 
 /// Finds a point on a shortest edit path by searching from both ends (Myers' middle snake),
 /// bounded in steps; `None` once the whole diff's work is spent.
-fn find_split<T: PartialEq>(a: &[T], b: &[T], work: &mut DiffWork) -> Option<(usize, usize)> {
+fn find_split(a: &[usize], b: &[usize], work: &mut DiffWork) -> Option<(usize, usize)> {
     let length = a.len() + b.len();
     let max_d = length.div_ceil(2);
     let steps = max_d
@@ -261,90 +272,112 @@ fn find_split<T: PartialEq>(a: &[T], b: &[T], work: &mut DiffWork) -> Option<(us
     search.furthest().map(|(x, y)| (to_usize(x), to_usize(y)))
 }
 
-fn is_disjoint<T: Eq + Hash>(a: &[T], b: &[T]) -> bool {
-    let seen: HashSet<&T> = a.iter().collect();
-    !b.iter().any(|token| seen.contains(token))
+/// The search for the runs two sequences of numbered tokens share.
+struct SharedSearch<'w> {
+    runs: Vec<SharedRun>,
+    /// Whether each number stands in the part being compared; all unset between two comparisons.
+    seen: Vec<bool>,
+    work: &'w mut DiffWork,
 }
 
-fn diff_tokens<T: Clone + Eq + Hash>(
-    a: &[T],
-    b: &[T],
-    edits: &mut Vec<Edit<T>>,
-    work: &mut DiffWork,
-) {
-    work.remaining -= to_i64(a.len() + b.len());
-    let prefix = a.iter().zip(b).take_while(|(x, y)| x == y).count();
-    let suffix = slice_part(a, prefix..)
-        .iter()
-        .rev()
-        .zip(slice_part(b, prefix..).iter().rev())
-        .take_while(|(x, y)| x == y)
-        .count();
-    let old_middle = slice_part(a, prefix..a.len() - suffix);
-    let new_middle = slice_part(b, prefix..b.len() - suffix);
-    edits.push((DiffKind::Equal, slice_part(a, ..prefix).to_vec()));
-    let split =
-        if old_middle.is_empty() || new_middle.is_empty() || is_disjoint(old_middle, new_middle) {
-            None
-        } else {
-            find_split(old_middle, new_middle, work)
-        };
-    if let Some((x, y)) = split {
-        diff_tokens(
-            slice_part(old_middle, ..x),
-            slice_part(new_middle, ..y),
-            edits,
-            work,
-        );
-        diff_tokens(
-            slice_part(old_middle, x..),
-            slice_part(new_middle, y..),
-            edits,
-            work,
-        );
-    } else {
-        edits.push((DiffKind::Delete, old_middle.to_vec()));
-        edits.push((DiffKind::Insert, new_middle.to_vec()));
+impl SharedSearch<'_> {
+    fn is_disjoint(&mut self, a: &[usize], b: &[usize]) -> bool {
+        self.mark(a, true);
+        let shared = b.iter().any(|&token| self.seen.get(token) == Some(&true));
+        self.mark(a, false);
+        !shared
     }
-    edits.push((DiffKind::Equal, slice_part(a, a.len() - suffix..).to_vec()));
-}
 
-/// Merges edits into hunks: empty edits go, neighbours of one kind join, and each run of changes
-/// between two equal hunks becomes one deletion followed by one insertion.
-fn to_hunks<T>(edits: Vec<Edit<T>>) -> Vec<Edit<T>> {
-    let mut hunks: Vec<Edit<T>> = Vec::new();
-    let mut deleted: Vec<T> = Vec::new();
-    let mut inserted: Vec<T> = Vec::new();
-    let flush = |hunks: &mut Vec<Edit<T>>, deleted: &mut Vec<T>, inserted: &mut Vec<T>| {
-        if !deleted.is_empty() {
-            hunks.push((DiffKind::Delete, std::mem::take(deleted)));
-        }
-        if !inserted.is_empty() {
-            hunks.push((DiffKind::Insert, std::mem::take(inserted)));
-        }
-    };
-    for (kind, tokens) in edits {
-        match kind {
-            DiffKind::Delete => deleted.extend(tokens),
-            DiffKind::Insert => inserted.extend(tokens),
-            DiffKind::Equal if !tokens.is_empty() => {
-                flush(&mut hunks, &mut deleted, &mut inserted);
-                match hunks.last_mut() {
-                    Some((DiffKind::Equal, last)) => last.extend(tokens),
-                    _ => hunks.push((DiffKind::Equal, tokens)),
-                }
+    fn mark(&mut self, tokens: &[usize], on: bool) {
+        for &token in tokens {
+            if let Some(seen) = self.seen.get_mut(token) {
+                *seen = on;
             }
-            DiffKind::Equal => {}
         }
     }
-    flush(&mut hunks, &mut deleted, &mut inserted);
+
+    /// Adds the `len` tokens shared from `(old, new)` on, to the last run when they go on from it.
+    fn push(&mut self, (old, new): (usize, usize), len: usize) {
+        match self.runs.last_mut() {
+            Some(last) if (last.old + last.len, last.new + last.len) == (old, new) => {
+                last.len += len;
+            }
+            _ if len > 0 => self.runs.push(SharedRun { old, new, len }),
+            _ => {}
+        }
+    }
+
+    /// Adds the runs `a` and `b` share, in order; the two start at `old` and `new` in the whole
+    /// sequences.
+    fn find(&mut self, a: &[usize], b: &[usize], (old, new): (usize, usize)) {
+        self.work.remaining -= to_i64(a.len() + b.len());
+        let prefix = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+        let (a, b) = (slice_part(a, prefix..), slice_part(b, prefix..));
+        let backwards = a.iter().rev().zip(b.iter().rev());
+        let suffix = backwards.take_while(|(x, y)| x == y).count();
+        let a = slice_part(a, ..a.len() - suffix);
+        let b = slice_part(b, ..b.len() - suffix);
+        self.push((old, new), prefix);
+        let (old, new) = (old + prefix, new + prefix);
+        if !a.is_empty()
+            && !b.is_empty()
+            && !self.is_disjoint(a, b)
+            && let Some((x, y)) = find_split(a, b, self.work)
+        {
+            self.find(slice_part(a, ..x), slice_part(b, ..y), (old, new));
+            self.find(slice_part(a, x..), slice_part(b, y..), (old + x, new + y));
+        }
+        self.push((old + a.len(), new + b.len()), suffix);
+    }
+}
+
+/// The runs two sequences share. Equal tokens get equal numbers first, so the search neither
+/// hashes nor copies them.
+fn shared_runs<T: Eq + Hash>(old: &[T], new: &[T], work: &mut DiffWork) -> Vec<SharedRun> {
+    let mut numbers: HashMap<&T, usize> = HashMap::with_capacity(old.len());
+    let mut number = |token| {
+        let next = numbers.len();
+        *numbers.entry(token).or_insert(next)
+    };
+    let a: Vec<usize> = old.iter().map(&mut number).collect();
+    let b: Vec<usize> = new.iter().map(&mut number).collect();
+    let mut search = SharedSearch {
+        runs: Vec::new(),
+        seen: vec![false; numbers.len()],
+        work,
+    };
+    search.find(&a, &b, (0, 0));
+    search.runs
+}
+
+/// The hunks around the shared runs of two sequences of these lengths: what lies between two runs
+/// is one deletion followed by one insertion.
+fn to_hunks(mut runs: Vec<SharedRun>, (old, new): (usize, usize)) -> Vec<RangeHunk> {
+    runs.push(SharedRun { old, new, len: 0 });
+    let mut hunks = Vec::new();
+    let (mut old, mut new) = (0, 0);
+    for run in runs {
+        hunks.push((DiffKind::Delete, old..run.old, new..new));
+        hunks.push((DiffKind::Insert, run.old..run.old, new..run.new));
+        (old, new) = (run.old + run.len, run.new + run.len);
+        hunks.push((DiffKind::Equal, run.old..old, run.new..new));
+    }
+    hunks.retain(|(_, old, new)| !old.is_empty() || !new.is_empty());
     hunks
 }
 
-fn diff_hunks<T: Clone + Eq + Hash>(a: &[T], b: &[T], work: &mut DiffWork) -> Vec<Edit<T>> {
-    let mut edits = Vec::new();
-    diff_tokens(a, b, &mut edits, work);
-    to_hunks(edits)
+/// The diff of two sequences by the places of their items (RC-DIFF-3).
+pub(crate) fn diff_ranges<T: Eq + Hash>(old: &[T], new: &[T]) -> Vec<RangeHunk> {
+    let runs = shared_runs(old, new, &mut DiffWork::default());
+    to_hunks(runs, (old.len(), new.len()))
+}
+
+/// The items a hunk covers: the new side's for an insertion, else the old side's.
+pub(crate) fn hunk_items<'t, T>(hunk: RangeHunk, old: &'t [T], new: &'t [T]) -> &'t [T] {
+    match hunk {
+        (DiffKind::Insert, _, range) => slice_part(new, range),
+        (DiffKind::Equal | DiffKind::Delete, range, _) => slice_part(old, range),
+    }
 }
 
 /// Splits a text into lines at `\n`, `\r\n` or `\r`; a final line break ends the last line
@@ -375,28 +408,14 @@ pub(crate) fn split_lines(text: &str) -> Vec<String> {
 /// numbers its first line has in the old and the new text; a change deletes before it inserts
 /// (RC-DIFF-1).
 pub fn diff_lines(old_text: &str, new_text: &str) -> Vec<LineDiffHunk> {
-    let hunks = diff_hunks(
-        &split_lines(old_text),
-        &split_lines(new_text),
-        &mut DiffWork::default(),
-    );
-    let (mut old_start, mut new_start) = (1, 1);
-    hunks
+    let (old, new) = (split_lines(old_text), split_lines(new_text));
+    diff_ranges(&old, &new)
         .into_iter()
-        .map(|(kind, lines)| {
-            let hunk = LineDiffHunk {
-                kind,
-                lines,
-                old_start,
-                new_start,
-            };
-            if kind != DiffKind::Insert {
-                old_start += hunk.lines.len();
-            }
-            if kind != DiffKind::Delete {
-                new_start += hunk.lines.len();
-            }
-            hunk
+        .map(|hunk| LineDiffHunk {
+            kind: hunk.0,
+            old_start: hunk.1.start + 1,
+            new_start: hunk.2.start + 1,
+            lines: hunk_items(hunk, &old, &new).to_vec(),
         })
         .collect()
 }
@@ -440,28 +459,6 @@ pub(crate) fn split_words(text: &str) -> Vec<&str> {
     tokens
 }
 
-/// Folds a run of only spaces between two changes into them (RC-DIFF-2.3).
-fn join_spaced_changes(hunks: Vec<Edit<&str>>) -> Vec<Edit<&str>> {
-    let count = hunks.len();
-    let kinds: Vec<DiffKind> = hunks.iter().map(|(kind, _)| *kind).collect();
-    let mut edits = Vec::new();
-    for (index, (kind, tokens)) in hunks.into_iter().enumerate() {
-        let space = kind == DiffKind::Equal && tokens.iter().all(|token| token.trim().is_empty());
-        let between = index > 0
-            && index + 1 < count
-            && kinds
-                .get(index + 1)
-                .is_some_and(|kind| *kind != DiffKind::Equal);
-        if space && between {
-            edits.push((DiffKind::Delete, tokens.clone()));
-            edits.push((DiffKind::Insert, tokens));
-        } else {
-            edits.push((kind, tokens));
-        }
-    }
-    to_hunks(edits)
-}
-
 /// The word diff of two texts: equal, deleted and inserted runs of text in order (RC-DIFF-2).
 /// `work` bounds the comparisons it makes, and those of the diffs it is shared with (RC-DIFF-2.2).
 pub(crate) fn diff_words_with(
@@ -469,12 +466,22 @@ pub(crate) fn diff_words_with(
     new_text: &str,
     work: &mut DiffWork,
 ) -> Vec<WordDiffHunk> {
-    let hunks = diff_hunks(&split_words(old_text), &split_words(new_text), work);
-    join_spaced_changes(hunks)
+    let (old, new) = (split_words(old_text), split_words(new_text));
+    let ends = (old.len(), new.len());
+    let mut runs = shared_runs(&old, &new, work);
+    // A run of only spaces between two changes goes with them (RC-DIFF-2.3).
+    runs.retain(|run| {
+        let end = (run.old + run.len, run.new + run.len);
+        let words = slice_part(&old, run.old..end.0);
+        (run.old, run.new) == (0, 0)
+            || end == ends
+            || words.iter().any(|token| !token.trim().is_empty())
+    });
+    to_hunks(runs, ends)
         .into_iter()
-        .map(|(kind, tokens)| WordDiffHunk {
-            kind,
-            text: tokens.concat(),
+        .map(|hunk| WordDiffHunk {
+            kind: hunk.0,
+            text: hunk_items(hunk, &old, &new).concat(),
         })
         .collect()
 }
@@ -489,9 +496,12 @@ pub fn diff_sequences<T: Clone + Eq + Hash>(
     old_items: &[T],
     new_items: &[T],
 ) -> Vec<SequenceDiffHunk<T>> {
-    diff_hunks(old_items, new_items, &mut DiffWork::default())
+    diff_ranges(old_items, new_items)
         .into_iter()
-        .map(|(kind, items)| SequenceDiffHunk { kind, items })
+        .map(|hunk| SequenceDiffHunk {
+            kind: hunk.0,
+            items: hunk_items(hunk, old_items, new_items).to_vec(),
+        })
         .collect()
 }
 
@@ -572,6 +582,10 @@ mod tests {
             diff(&mut work);
         }
         assert_eq!(diff(&mut work), 2, "one deletion and one insertion");
+        // What one diff takes of the allowance, so that a shared one ends where it always did.
+        let mut work = DiffWork { remaining: 1000 };
+        diff(&mut work);
+        assert_eq!(work.remaining, 951);
     }
 
     // RC-DIFF-1.3: a long text with scattered changes keeps its shared lines.
