@@ -970,13 +970,7 @@ fn a_held_chord_sends_once() {
         harness
             .type_in(Role::MultilineTextInput, "Message", "two")
             .run_steps(2);
-        harness.event(egui::Event::Key {
-            key: Key::Enter,
-            physical_key: None,
-            pressed: true,
-            repeat: true,
-            modifiers,
-        });
+        harness.event(key_held(Key::Enter, modifiers, 1));
         harness.run_steps(2);
         let host = harness.state();
         assert_eq!(host.sent.len() + host.sent_now.len(), 1, "{modifiers:?}");

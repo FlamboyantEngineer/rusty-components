@@ -420,26 +420,16 @@ fn the_submit_keys_follow_the_platform() {
     }
 }
 
-fn key_event(key: Key, repeat: bool, modifiers: Modifiers) -> egui::Event {
-    egui::Event::Key {
-        key,
-        physical_key: None,
-        pressed: true,
-        repeat,
-        modifiers,
-    }
-}
-
 // RC-COMMENT-COMPOSER-1.2: a held chord submits once: its repeats leave what is typed after it.
 #[test]
 fn a_held_chord_submits_once() {
     let mut harness = harness(Host::default());
     harness.run();
     type_reply(&mut harness, "one");
-    harness.event(key_event(Key::Enter, false, Modifiers::COMMAND));
+    harness.event(key_held(Key::Enter, Modifiers::COMMAND, 0));
     harness.run_steps(3);
     type_reply(&mut harness, "two");
-    harness.event(key_event(Key::Enter, true, Modifiers::COMMAND));
+    harness.event(key_held(Key::Enter, Modifiers::COMMAND, 1));
     harness.run_steps(3);
     assert_eq!(harness.state().submitted, ["one"]);
     assert_eq!(harness.state().draft, "two");

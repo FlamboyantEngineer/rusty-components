@@ -95,12 +95,7 @@ fn action_rows_report_presses() {
     harness.click(Role::Button, "Pears").run();
     harness.click_label("Cherries").run();
     assert_eq!(harness.state().pressed, vec!["Pears".to_owned()]);
-    assert!(
-        harness
-            .get_by_label("Cherries")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled_label("Cherries"));
 }
 
 // RC-LIST-ROW-2.1, RC-LIST-ROW-2.4, RC-LIST-ROW-2.5: a link row is a link named by its title and
@@ -183,13 +178,7 @@ fn toggled_selection_uses_checkboxes_and_space() {
     harness.focus(Role::Row, "Apples").run();
     harness.press(Key::Space).run();
     assert_eq!(selected(&harness), ["apples", "pears"]);
-    assert_eq!(
-        harness
-            .get_by_role_and_label(Role::Row, "Pears")
-            .accesskit_node()
-            .is_selected(),
-        Some(true)
-    );
+    assert_eq!(harness.is_selected(Role::Row, "Pears"), Some(true));
 }
 
 // RC-LIST-ROW-3.3, RC-LIST-ROW-3.1: with replaced selection a press selects one row, the arrow
@@ -825,20 +814,10 @@ fn dividers_separators_and_loading() {
             .any(|y| (y - f32::midpoint(beta.bottom(), gamma.top())).abs() < 1.0),
         "{lines:?}"
     );
-    assert!(
-        !harness
-            .get_by_role_and_label(Role::List, "Rows")
-            .accesskit_node()
-            .is_busy()
-    );
+    assert!(!harness.is_busy(Role::List, "Rows"));
     *harness.state_mut() = Some(ListLoading::Loading);
     harness.step();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::List, "Rows")
-            .accesskit_node()
-            .is_busy()
-    );
+    assert!(harness.is_busy(Role::List, "Rows"));
 }
 
 // RC-LIST-ROW-2.2: trailing controls follow the primary control in the row, not inside it.

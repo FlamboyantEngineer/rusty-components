@@ -17,9 +17,9 @@ use rusty_components::{
     ChatQuote, ChatSource, ChatSources, ChatToolCall, ToolCallData, ToolCallStatus,
 };
 
-use super::support::{
-    Drive as _, hold, key_held, key_up, opened_so_far, page_of, window, window_of,
-};
+#[cfg(any(feature = "charts", feature = "conversation"))]
+use super::support::window;
+use super::support::{Drive as _, hold, key_held, key_up, opened_so_far, page_of, window_of};
 
 // RC-FOCUS-1.4: a held Enter or Space presses a button once; the next press counts again.
 #[test]

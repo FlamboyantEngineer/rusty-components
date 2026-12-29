@@ -13,7 +13,8 @@ use rusty_components::{
 
 use super::drawing::{circles, rects, texts};
 use super::support::{
-    Drive as _, copied_texts, drag, opened_links, opened_so_far, primary, window, window_of,
+    Drive as _, copied_texts, drag, key_held, key_up, opened_links, opened_so_far, primary, window,
+    window_of,
 };
 
 fn text(value: &str) -> MarkdownInline {
@@ -645,13 +646,12 @@ fn a_held_enter_follows_a_link_in_text_once() {
     harness.focus(Role::Link, "the guide").run();
     let mut opened = 0;
     for step in 0..8 {
-        harness.input_mut().events.push(egui::Event::Key {
-            key: egui::Key::Enter,
-            physical_key: None,
-            pressed: step != 6,
-            repeat: (1..6).contains(&step),
-            modifiers: egui::Modifiers::NONE,
-        });
+        // One press held for six frames, let go, and pressed again.
+        let event = match step {
+            6 => key_up(egui::Key::Enter, egui::Modifiers::NONE),
+            _ => key_held(egui::Key::Enter, egui::Modifiers::NONE, step % 7),
+        };
+        harness.input_mut().events.push(event);
         harness.step();
         opened += opened_links(&harness).len();
     }

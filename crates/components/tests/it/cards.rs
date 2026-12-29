@@ -116,12 +116,7 @@ fn a_loading_card_hides_its_body() {
             });
     });
     assert!(!harness.shows_label("Body text"));
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Region, "Weather")
-            .accesskit_node()
-            .is_busy()
-    );
+    assert!(harness.is_busy(Role::Region, "Weather"));
 }
 
 // RC-CARD-7.1, RC-CARD-7.2: below its compact breakpoint the card moves its description behind
@@ -233,13 +228,7 @@ fn cards_open_until_some_are_selected() {
         .map(String::as_str)
         .collect();
     assert_eq!(selected, ["east", "south"]);
-    assert_eq!(
-        harness
-            .get_by_role_and_label(Role::Row, "South")
-            .accesskit_node()
-            .is_selected(),
-        Some(true)
-    );
+    assert_eq!(harness.is_selected(Role::Row, "South"), Some(true));
 }
 
 /// The card's frame as painted: the 1 px stroked rect in the raised or surface fill.

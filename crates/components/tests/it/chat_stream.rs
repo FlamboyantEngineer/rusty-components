@@ -40,18 +40,12 @@ fn texts(reply: &ChatMessageData) -> Vec<(String, TextStatus)> {
     reply
         .parts
         .iter()
-        .filter_map(|part| match part {
-            ChatPart::Text(text) => Some((text.text.clone(), text.status)),
-            ChatPart::Reasoning(_)
-            | ChatPart::ToolCall(_)
-            | ChatPart::Question(_)
-            | ChatPart::Plan(_)
-            | ChatPart::Compaction(_)
-            | ChatPart::Sources(_)
-            | ChatPart::Files(_)
-            | ChatPart::Code(_)
-            | ChatPart::Diff(_)
-            | ChatPart::Custom(_) => None,
+        .filter_map(|part| {
+            if let ChatPart::Text(text) = part {
+                Some((text.text.clone(), text.status))
+            } else {
+                None
+            }
         })
         .collect()
 }
@@ -60,19 +54,14 @@ fn tool(reply: &ChatMessageData, id: &str) -> rusty_components::ToolCallData {
     reply
         .parts
         .iter()
-        .find_map(|part| match part {
-            ChatPart::ToolCall(tool) if tool.call.id == id => Some(tool.call.clone()),
-            ChatPart::Text(_)
-            | ChatPart::Reasoning(_)
-            | ChatPart::ToolCall(_)
-            | ChatPart::Question(_)
-            | ChatPart::Plan(_)
-            | ChatPart::Compaction(_)
-            | ChatPart::Sources(_)
-            | ChatPart::Files(_)
-            | ChatPart::Code(_)
-            | ChatPart::Diff(_)
-            | ChatPart::Custom(_) => None,
+        .find_map(|part| {
+            if let ChatPart::ToolCall(tool) = part
+                && tool.call.id == id
+            {
+                Some(tool.call.clone())
+            } else {
+                None
+            }
         })
         .expect("the call is in the reply")
 }
@@ -183,18 +172,12 @@ fn rc_chat_stream_2_2_reasoning_streams_and_completes() {
     let reasoning: Vec<_> = r
         .parts
         .iter()
-        .filter_map(|part| match part {
-            ChatPart::Reasoning(part) => Some((part.text.clone(), part.status, part.duration_ms)),
-            ChatPart::Text(_)
-            | ChatPart::ToolCall(_)
-            | ChatPart::Question(_)
-            | ChatPart::Plan(_)
-            | ChatPart::Compaction(_)
-            | ChatPart::Sources(_)
-            | ChatPart::Files(_)
-            | ChatPart::Code(_)
-            | ChatPart::Diff(_)
-            | ChatPart::Custom(_) => None,
+        .filter_map(|part| {
+            if let ChatPart::Reasoning(part) = part {
+                Some((part.text.clone(), part.status, part.duration_ms))
+            } else {
+                None
+            }
         })
         .collect();
     assert_eq!(

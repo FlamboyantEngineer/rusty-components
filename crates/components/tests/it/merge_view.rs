@@ -1,10 +1,7 @@
 //! Behaviour of the merge view, driven by role and label as a user would.
 
 use egui::Role;
-use egui_kittest::{
-    Harness,
-    kittest::{NodeT as _, Queryable as _},
-};
+use egui_kittest::{Harness, kittest::Queryable as _};
 
 use rusty_components::{MergeConflictResolution, MergeView, MergeViewResult};
 
@@ -138,12 +135,7 @@ fn editing_resolves() {
 fn moves_between_conflicts() {
     let mut harness = harness();
     harness.run();
-    assert!(
-        harness
-            .get_by_label("Previous conflict")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled_label("Previous conflict"));
     harness.click_label("Next conflict").run();
     assert_eq!(
         focused_label(&harness).as_deref(),
@@ -154,12 +146,7 @@ fn moves_between_conflicts() {
         focused_label(&harness).as_deref(),
         Some("Result of conflict 2")
     );
-    assert!(
-        harness
-            .get_by_label("Next conflict")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled_label("Next conflict"));
     harness
         .get_by_role_and_label(Role::Group, "Conflict 2 of 2")
         .get_by_label("Take Theirs")
@@ -168,12 +155,7 @@ fn moves_between_conflicts() {
     harness.state_mut().base = BASE.replace("loam", "clay");
     harness.state_mut().resolutions.clear();
     harness.run();
-    assert!(
-        harness
-            .get_by_label("Previous conflict")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled_label("Previous conflict"));
 }
 
 /// Where every painted run of `text` stands, with its clip.

@@ -110,12 +110,7 @@ fn only_differences() {
     assert!(!harness.shows(Role::TreeItem, "Beds"));
     // The summary and the tree's empty state both say so.
     assert_eq!(harness.query_all_by_label("No differences").count(), 2);
-    assert!(
-        harness
-            .get_by_label("Next difference")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled_label("Next difference"));
 }
 
 // RC-TREE-COMPARE-4.1: the buttons, F7 and Shift+F7 step between differences, wrapping.

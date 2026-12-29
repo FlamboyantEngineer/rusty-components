@@ -346,12 +346,7 @@ fn the_table_view_shares_the_selection() {
     harness.state_mut().selection.insert("sketches".to_owned());
     harness.run();
     harness.run();
-    let selected = |harness: &Harness<'_, Plan>, name: &str| {
-        harness
-            .get_by_role_and_label(Role::Row, name)
-            .accesskit_node()
-            .is_selected()
-    };
+    let selected = |harness: &Harness<'_, Plan>, name: &str| harness.is_selected(Role::Row, name);
     assert_eq!(selected(&harness, "Sketches"), Some(true));
     harness.click(Role::RowHeader, "Release").run();
     harness.run();

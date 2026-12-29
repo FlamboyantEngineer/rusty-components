@@ -15,6 +15,8 @@ use rusty_components::{
 };
 
 use super::drawing::rects;
+#[cfg(feature = "conversation")]
+use super::support::key_event;
 use super::support::{Drive as _, page_of, wheel_event, window, window_of};
 
 fn focused(harness: &Harness<'_, impl Sized>) -> Option<(String, Rect)> {
@@ -1295,13 +1297,8 @@ fn a_chat_deleted_in_its_menu_hands_its_focus_on() {
     );
     harness.run_steps(3);
     assert_takes_focus(&mut harness, Role::Row, "Bravo");
-    harness.input_mut().events.push(egui::Event::Key {
-        key: Key::F10,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: Modifiers::SHIFT,
-    });
+    let open_menu = key_event(Key::F10, Modifiers::SHIFT);
+    harness.input_mut().events.push(open_menu);
     harness.run_steps(6);
     harness.click(Role::MenuItem, "Delete").run_steps(8);
     assert_eq!(*harness.state(), ["Alpha", "Charlie"]);

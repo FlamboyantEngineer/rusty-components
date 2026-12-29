@@ -8,7 +8,9 @@ use egui_kittest::Harness;
 use rusty_components::{ChartCursor, LinkedChannel, LinkedLineChart};
 use rusty_components::{DragTrigger, ListView, ListViewItem, Tabs};
 
-use super::support::{Drive as _, primary, window, window_of};
+#[cfg(feature = "conversation")]
+use super::support::window;
+use super::support::{Drive as _, primary, window_of};
 
 /// A finger's events, as eframe sends them: the touch and the pointer it stands for in one pass.
 fn finger<S>(harness: &mut Harness<'_, S>, phase: TouchPhase, pos: Pos2) {

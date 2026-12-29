@@ -41,12 +41,7 @@ fn breadcrumb_links_report_their_crumb() {
     harness.click(Role::Link, "Garden").run();
     harness.click(Role::Link, "Row four").run();
     assert_eq!(harness.state(), &vec!["garden".to_owned()]);
-    assert!(
-        harness
-            .get_by_label("Row four")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled_label("Row four"));
 }
 
 // RC-BREADCRUMB-2.2: the arrow keys move between crumbs other than the current one, stopping at
@@ -297,12 +292,7 @@ fn zoom_reset_requests_reset_value() {
     });
     harness.click_label("Reset zoom").run();
     assert!((*harness.state() - 100.0).abs() < 1e-9);
-    assert!(
-        harness
-            .get_by_label("Reset zoom")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled_label("Reset zoom"));
 }
 
 // RC-DRAG-HANDLE-1.1, RC-DRAG-HANDLE-1.3: the handle is a button named after its row, disabled
@@ -588,7 +578,7 @@ fn breadcrumb_is_a_named_landmark_in_order() {
     harness.get_by_role_and_label(Role::Navigation, "Shed path");
     let x = |label: &str| harness.rect_of_label(label).center().x;
     assert!(x("Home") < x("Garden") && x("Garden") < x("Orchard") && x("Orchard") < x("Row four"));
-    assert!(harness.get_by_label("Shed").accesskit_node().is_disabled());
+    assert!(harness.is_disabled_label("Shed"));
 }
 
 // RC-ACTION-ROW-1.1, RC-ACTION-ROW-1.3: the row draws the actions in the caller's order and
@@ -1364,13 +1354,7 @@ fn rc_zoom_control_1_2_levels_are_sorted_and_requests_reported() {
     let _ = harness.get_by_label("60%");
     harness.click_label("Zoom in").run();
     harness.click_label("Zoom in").run();
-    assert!(
-        harness
-            .get_by_label("Zoom in")
-            .accesskit_node()
-            .is_disabled(),
-        "200 is the last"
-    );
+    assert!(harness.is_disabled_label("Zoom in"), "200 is the last");
     assert_eq!(harness.state().requested, [100.0, 200.0]);
     assert!((harness.state().zoom - 200.0).abs() < 1e-9);
     let levels = [25.0, 50.0, 75.0, 100.0, 125.0, 150.0, 200.0, 300.0, 400.0];

@@ -143,13 +143,7 @@ fn rc_chat_list_selection_and_new_chat() {
     let mut harness = harness(host());
     harness.run_steps(2);
     harness.click(Role::Row, "Sam Rivera").run_steps(2);
-    assert_eq!(
-        harness
-            .get_by_role_and_label(Role::Row, "Sam Rivera")
-            .accesskit_node()
-            .is_selected(),
-        Some(true)
-    );
+    assert_eq!(harness.is_selected(Role::Row, "Sam Rivera"), Some(true));
     harness.click(Role::Button, "New chat").run_steps(2);
     assert_eq!(harness.state().log, vec!["select sam", "new"]);
 
@@ -160,10 +154,7 @@ fn rc_chat_list_selection_and_new_chat() {
     let mut harness = self::harness(controlled);
     harness.run_steps(2);
     assert_eq!(
-        harness
-            .get_by_role_and_label(Role::Row, "Trip notes, Has earlier versions")
-            .accesskit_node()
-            .is_selected(),
+        harness.is_selected(Role::Row, "Trip notes, Has earlier versions"),
         Some(true)
     );
 }

@@ -7,7 +7,7 @@ use egui_kittest::{
 };
 use rusty_components::{FacetList, FacetOption, Form, list_facet_options, order_ticked};
 
-use super::support::{Drive as _, names_of, page_of};
+use super::support::{Drive as _, key_held, names_of, page_of};
 
 fn statuses() -> Vec<FacetOption> {
     vec![
@@ -181,14 +181,8 @@ fn enter_on_a_value_submits_the_form() {
 fn a_held_space_ticks_a_value_once() {
     let mut harness = harness_small();
     harness.focus(Role::CheckBox, "Done").run();
-    for repeat in [false, true] {
-        harness.event(egui::Event::Key {
-            key: egui::Key::Space,
-            physical_key: None,
-            pressed: true,
-            repeat,
-            modifiers: egui::Modifiers::NONE,
-        });
+    for step in 0..2 {
+        harness.event(key_held(egui::Key::Space, egui::Modifiers::NONE, step));
         harness.run();
     }
     assert_eq!(*harness.state(), ["done"]);

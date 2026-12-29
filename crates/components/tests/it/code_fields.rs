@@ -13,7 +13,7 @@ use rusty_components::{
 };
 
 use super::drawing::{painted_rects, rects};
-use super::support::{Drive as _, key_event, page_of};
+use super::support::{Drive as _, key_event, key_held, page_of};
 
 #[derive(Default)]
 struct Pin {
@@ -562,12 +562,7 @@ fn translucent_swatches_are_told_apart() {
                 .item(SwatchItem::new(colors[1]).color_name("Second"))
                 .show(ui);
         });
-        let selected = |name: &str| {
-            harness
-                .get_by_role_and_label(Role::ListBoxOption, name)
-                .accesskit_node()
-                .is_selected()
-        };
+        let selected = |name: &str| harness.is_selected(Role::ListBoxOption, name);
         assert_eq!(selected("First"), Some(true), "{colors:?}");
         assert_eq!(selected("Second"), Some(false), "{colors:?}");
     }
@@ -1108,16 +1103,10 @@ fn every_key_of_a_frame_finds_its_cell() {
 fn a_held_enter_completes_once() {
     let mut harness = pin_harness("1234", 4, |pin| pin);
     focus_cell(&mut harness, 4, 4);
-    for repeat in [false, true, true, true] {
+    for step in 0..4 {
         send(
             &mut harness,
-            Event::Key {
-                key: Key::Enter,
-                physical_key: None,
-                pressed: true,
-                repeat,
-                modifiers: egui::Modifiers::NONE,
-            },
+            key_held(Key::Enter, egui::Modifiers::NONE, step),
         );
     }
     assert_eq!(harness.state().completions, ["1234"]);

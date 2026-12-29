@@ -99,18 +99,12 @@ fn text_of(message: &ChatMessageData) -> String {
     message
         .parts
         .iter()
-        .filter_map(|part| match part {
-            ChatPart::Text(text) => Some(text.text.as_str()),
-            ChatPart::Reasoning(_)
-            | ChatPart::ToolCall(_)
-            | ChatPart::Question(_)
-            | ChatPart::Plan(_)
-            | ChatPart::Compaction(_)
-            | ChatPart::Sources(_)
-            | ChatPart::Files(_)
-            | ChatPart::Code(_)
-            | ChatPart::Diff(_)
-            | ChatPart::Custom(_) => None,
+        .filter_map(|part| {
+            if let ChatPart::Text(text) = part {
+                Some(text.text.as_str())
+            } else {
+                None
+            }
         })
         .collect::<Vec<_>>()
         .join("|")
@@ -159,19 +153,14 @@ fn call_status(message: &ChatMessageData, id: &str) -> ToolCallStatus {
     message
         .parts
         .iter()
-        .find_map(|part| match part {
-            ChatPart::ToolCall(tool) if tool.call.id == id => Some(tool.call.status),
-            ChatPart::Text(_)
-            | ChatPart::Reasoning(_)
-            | ChatPart::ToolCall(_)
-            | ChatPart::Question(_)
-            | ChatPart::Plan(_)
-            | ChatPart::Compaction(_)
-            | ChatPart::Sources(_)
-            | ChatPart::Files(_)
-            | ChatPart::Code(_)
-            | ChatPart::Diff(_)
-            | ChatPart::Custom(_) => None,
+        .find_map(|part| {
+            if let ChatPart::ToolCall(tool) = part
+                && tool.call.id == id
+            {
+                Some(tool.call.status)
+            } else {
+                None
+            }
         })
         .expect("the call")
 }
@@ -737,18 +726,12 @@ fn rc_chat_controller_1_7_timing_from_the_first_event() {
             duration_ms: None,
         }],
     );
-    let duration = f.last().parts.iter().find_map(|part| match part {
-        ChatPart::ToolCall(tool) => tool.call.duration_ms,
-        ChatPart::Text(_)
-        | ChatPart::Reasoning(_)
-        | ChatPart::Question(_)
-        | ChatPart::Plan(_)
-        | ChatPart::Compaction(_)
-        | ChatPart::Sources(_)
-        | ChatPart::Files(_)
-        | ChatPart::Code(_)
-        | ChatPart::Diff(_)
-        | ChatPart::Custom(_) => None,
+    let duration = f.last().parts.iter().find_map(|part| {
+        if let ChatPart::ToolCall(tool) = part {
+            tool.call.duration_ms
+        } else {
+            None
+        }
     });
     assert_eq!(duration, Some(1500));
 }

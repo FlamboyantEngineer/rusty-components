@@ -11,7 +11,9 @@ use egui_kittest::{
 use rusty_components::{AttachmentData, AttachmentList, AttachmentListResponse, AttachmentStatus};
 
 use super::drawing::rects;
-use super::support::{Drive as _, TestImages, window, window_of};
+#[cfg(feature = "conversation")]
+use super::support::window;
+use super::support::{Drive as _, TestImages, window_of};
 
 struct Host {
     files: Vec<AttachmentData>,

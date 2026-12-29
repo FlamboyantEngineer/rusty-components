@@ -268,7 +268,7 @@ fn the_format_toolbar_formats_the_selection() {
     let mut harness = with_toolbars(paragraph("Plant the peas"));
     harness.run();
     let _toolbar = harness.get_by_role_and_label(Role::Toolbar, "Text formatting");
-    assert!(harness.get_by_label("Undo").accesskit_node().is_disabled());
+    assert!(harness.is_disabled_label("Undo"));
     select_all(&mut harness);
     formatting(&harness).get_by_label("Bold").click();
     harness.run();
@@ -283,7 +283,7 @@ fn the_format_toolbar_formats_the_selection() {
             .toggled(),
         Some(accesskit::Toggled::True)
     );
-    assert!(!harness.get_by_label("Undo").accesskit_node().is_disabled());
+    assert!(!harness.is_disabled_label("Undo"));
 }
 
 // RC-RICH-TEXT-EDITOR-6.2: the block type select shows the selection's block type, and choosing

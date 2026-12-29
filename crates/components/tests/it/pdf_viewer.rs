@@ -863,11 +863,7 @@ fn open_with_room(host: Host) -> Harness<'static, Host> {
 }
 
 fn is_selected(harness: &Harness<'static, Host>, role: Role, label: &str) -> bool {
-    harness
-        .get_by_role_and_label(role, label)
-        .accesskit_node()
-        .is_selected()
-        == Some(true)
+    harness.is_selected(role, label) == Some(true)
 }
 
 #[test]

@@ -860,12 +860,7 @@ fn streaming_is_busy_and_cancelled_says_stopped() {
             .show_text(ui, "Cut short");
     });
     harness.run_steps(4);
-    let busy = |name: &str| {
-        harness
-            .get_by_role_and_label(Role::Article, name)
-            .accesskit_node()
-            .is_busy()
-    };
+    let busy = |name: &str| harness.is_busy(Role::Article, name);
     assert!(busy("Ben"));
     assert!(!busy("Cleo"));
     assert!(!busy("Dana"));

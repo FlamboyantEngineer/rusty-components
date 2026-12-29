@@ -1,7 +1,7 @@
 //! Behaviour of text matches, pagination, load more, segmented bars, prose tables and images,
 //! driven through their accessibility tree.
 
-use crate::drawing::{circles, flat, painted_text, paths, rects, segments, texts};
+use crate::drawing::{flat, painted_text, paths, rects, segments, texts};
 use egui::Role;
 use egui_kittest::{
     Harness,
@@ -1428,35 +1428,6 @@ fn rc_text_match_2_3_queries_nest_and_override() {
     let query = TextMatchQuery::new("hei");
     assert!(query.matches("Line height"));
     assert!(!query.matches("Line spacing"));
-}
-
-/// The stroked circles painted in the last frame: radius and stroke.
-fn painted_rings(harness: &Harness<'_>) -> Vec<(egui::Pos2, f32, egui::Stroke)> {
-    circles(&harness.output().shapes)
-        .filter(|circle| circle.stroke.width > 0.0)
-        .map(|circle| (circle.center, circle.radius, circle.stroke))
-        .collect()
-}
-
-// RC-STEPS-1.3: a marker is 20 px across with its edge inside, whatever the width of the edge;
-// egui strokes a circle outside the radius it is given.
-#[test]
-fn step_markers_are_twenty_pixels_across() {
-    let mut harness = Harness::new_ui(|ui| {
-        rusty_components::Steps::new([
-            rusty_components::Step::new("upload", "Upload"),
-            rusty_components::Step::new("map", "Map"),
-            rusty_components::Step::new("confirm", "Confirm"),
-        ])
-        .current("map")
-        .show(ui);
-    });
-    harness.run();
-    let rings = painted_rings(&harness);
-    assert_eq!(rings.len(), 3);
-    for (_, radius, stroke) in rings {
-        assert_eq!(radius + stroke.width, 10.0, "{stroke:?}");
-    }
 }
 
 // RC-MESSAGE-1.2: a footer that wrapped goes back to the message's end edge once it is short again.

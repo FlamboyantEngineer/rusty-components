@@ -213,12 +213,7 @@ fn moving_duplicating_and_deleting() {
         .expect("menu")
         .click();
     harness.run();
-    assert!(
-        harness
-            .get_by_label("Move up")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled_label("Move up"));
     harness.click_label("Move down").run();
     harness.run();
     assert_eq!(ids(&harness.state().tree), ["g", "a"]);
@@ -426,10 +421,7 @@ fn a_secondary_click_opens_the_innermost_nodes_actions() {
     );
     assert_eq!(harness.query_all_by_label("Move up").count(), 1, "one menu");
     assert!(
-        harness
-            .get_by_label("Move up")
-            .accesskit_node()
-            .is_disabled(),
+        harness.is_disabled_label("Move up"),
         "the inner rule is first in its group"
     );
     harness.click_label("Delete").run();
@@ -447,10 +439,7 @@ fn a_secondary_click_opens_the_innermost_nodes_actions() {
         egui::pos2(group_menu.right() + 5.0, group_menu.center().y),
     );
     assert!(
-        !harness
-            .get_by_label("Move up")
-            .accesskit_node()
-            .is_disabled(),
+        !harness.is_disabled_label("Move up"),
         "the group is second at the root"
     );
     harness.click_label("Move up").run();

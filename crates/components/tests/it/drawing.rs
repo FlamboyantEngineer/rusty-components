@@ -310,6 +310,7 @@ pub(crate) fn marks_in<S>(harness: &Harness<'_, S>, text: &str) -> Vec<(String, 
 }
 
 /// The smallest filled rectangle painted around `at`.
+#[cfg(feature = "conversation")]
 pub(crate) fn fill_around<S>(harness: &Harness<'_, S>, at: Pos2) -> Option<(Rect, Color32)> {
     rects(&harness.output().shapes)
         .filter(|rect| rect.fill.a() > 0 && rect.rect.contains(at))

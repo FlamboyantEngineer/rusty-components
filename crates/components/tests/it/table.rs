@@ -298,13 +298,7 @@ fn checkboxes_select_rows_and_the_header_selects_every_enabled_row() {
         .map(String::as_str)
         .collect();
     assert_eq!(selected, ["apple"]);
-    assert_eq!(
-        harness
-            .get_by_role_and_label(Role::Row, "Apple")
-            .accesskit_node()
-            .is_selected(),
-        Some(true)
-    );
+    assert_eq!(harness.is_selected(Role::Row, "Apple"), Some(true));
 }
 
 #[test]
@@ -1199,12 +1193,7 @@ fn the_handle_drags_from_the_keyboard_and_a_sort_suspends_it() {
         ..Bench::default()
     });
     harness.run();
-    assert!(
-        harness
-            .get_by_label("Drag Cherry")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled_label("Drag Cherry"));
     press_key(&mut harness, Modifiers::NONE, Key::Tab);
     press_key(&mut harness, Modifiers::NONE, Key::ArrowRight);
     assert!(harness.get_by_label("Drag Apple").is_focused());
@@ -2654,18 +2643,8 @@ fn rc_table_18_3_pinned_rows_act_but_never_move() {
         },
     );
     harness.run();
-    assert!(
-        harness
-            .get_by_label("Drag Banana")
-            .accesskit_node()
-            .is_disabled()
-    );
-    assert!(
-        !harness
-            .get_by_label("Drag Apple")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled_label("Drag Banana"));
+    assert!(!harness.is_disabled_label("Drag Apple"));
     harness.click(Role::Cell, "Yellow").run();
     assert_eq!(harness.state().actions, ["banana"], "its row action");
     harness.press(Key::Space).run();

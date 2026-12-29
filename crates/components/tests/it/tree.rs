@@ -123,13 +123,7 @@ fn rows_select_and_activate() {
     harness.run();
     harness.click(Role::TreeItem, "Roots").run();
     assert!(harness.state().state.selected.contains("roots"));
-    assert_eq!(
-        harness
-            .get_by_role_and_label(Role::TreeItem, "Roots")
-            .accesskit_node()
-            .is_selected(),
-        Some(true)
-    );
+    assert_eq!(harness.is_selected(Role::TreeItem, "Roots"), Some(true));
     harness.press(Key::Enter).run();
     assert_eq!(harness.state().actions, ["roots"]);
 }

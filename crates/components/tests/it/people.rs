@@ -713,24 +713,25 @@ fn step_markers_draw_each_status() {
         .map(|circle| {
             (
                 circle.center.x.round() as i32,
-                ((circle.radius + circle.stroke.width) * 2.0).round() as i32,
+                (circle.radius + circle.stroke.width) * 2.0,
                 circle.stroke,
             )
         })
         .collect();
     let left = rings.first().map_or(0, |ring| ring.0) - 100;
-    // Each ring's outer edge is 20 px across; the skipped step has no solid ring.
+    // Each ring's outer edge is 20 px across, whatever its width: egui strokes a circle outside the
+    // radius it is given. The skipped step has no solid ring.
     assert_eq!(
         rings,
         [
-            (left + 100, 20, egui::Stroke::new(1.0, theme.accent())),
-            (left + 300, 20, egui::Stroke::new(2.0, theme.accent_ink())),
+            (left + 100, 20.0, egui::Stroke::new(1.0, theme.accent())),
+            (left + 300, 20.0, egui::Stroke::new(2.0, theme.accent_ink())),
             (
                 left + 500,
-                20,
+                20.0,
                 egui::Stroke::new(1.0, theme.border_strong())
             ),
-            (left + 700, 20, egui::Stroke::new(1.0, danger)),
+            (left + 700, 20.0, egui::Stroke::new(1.0, danger)),
         ]
     );
     let accent_fill: Vec<_> = circles

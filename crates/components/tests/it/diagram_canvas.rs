@@ -814,38 +814,20 @@ fn rc_diagram_canvas_1_1_draws_only_the_dots_that_show() {
     }
 }
 
-// RC-FOCUS-3.1, 3.2
-#[test]
-fn only_the_primary_button_drags_on_the_canvas() {
-    let center = |harness: &Harness<'static, Owner>, role, label: &str| {
-        harness.rect_of(role, label).center()
-    };
-    let drags =
-        |name: &str, editing: bool, spots: &dyn Fn(&Harness<'static, Owner>) -> (Pos2, Pos2)| {
-            super::drags::assert_only_the_primary_button_drags(
-                name,
-                || canvas(editing),
-                spots,
-                |harness| {
-                    let owner = harness.state();
-                    format!(
-                        "{:?} {:?} {:?} {:?}",
-                        owner.viewport,
-                        owner.nodes.iter().map(|n| (n.x, n.y)).collect::<Vec<_>>(),
-                        owner.connected,
-                        owner.added
-                    )
-                },
-            );
-        };
-    drags("background", false, &|_| {
-        (pos2(500.0, 400.0), pos2(540.0, 370.0))
-    });
-    drags("node", true, &|harness| {
+fn center(harness: &Harness<'static, Owner>, role: Role, label: &str) -> Pos2 {
+    harness.rect_of(role, label).center()
+}
+
+/// Where a drag starts and ends.
+type Spots = fn(&Harness<'static, Owner>) -> (Pos2, Pos2);
+
+/// The drags that change a diagram being edited.
+const DRAGS: [(&str, Spots); 3] = [
+    ("node", |harness| {
         let from = center(harness, Role::Group, "Outlet");
         (from, from + vec2(60.0, 40.0))
-    });
-    drags("port", true, &|harness| {
+    }),
+    ("port", |harness| {
         let port = harness
             .get_all_by_role(Role::Button)
             .find(|node| {
@@ -857,10 +839,34 @@ fn only_the_primary_button_drags_on_the_canvas() {
             port.rect().center(),
             center(harness, Role::Group, "Outlet") + vec2(20.0, 12.0),
         )
-    });
-    drags("palette", true, &|harness| {
+    }),
+    ("palette", |harness| {
         (center(harness, Role::Button, "Tank"), pos2(500.0, 400.0))
-    });
+    }),
+];
+
+// RC-FOCUS-3.1, 3.2
+#[test]
+fn only_the_primary_button_drags_on_the_canvas() {
+    let background: Spots = |_| (pos2(500.0, 400.0), pos2(540.0, 370.0));
+    let edits = DRAGS.map(|(name, spots)| (name, true, spots));
+    for (name, editing, spots) in [("background", false, background)].into_iter().chain(edits) {
+        super::drags::assert_only_the_primary_button_drags(
+            name,
+            || canvas(editing),
+            spots,
+            |harness| {
+                let owner = harness.state();
+                format!(
+                    "{:?} {:?} {:?} {:?}",
+                    owner.viewport,
+                    owner.nodes.iter().map(|n| (n.x, n.y)).collect::<Vec<_>>(),
+                    owner.connected,
+                    owner.added
+                )
+            },
+        );
+    }
 }
 
 // RC-FOCUS-3.1: the minimap follows the primary button alone, from its press on.
@@ -995,12 +1001,7 @@ fn rc_diagram_canvas_3_3_fit_centres_the_nodes_in_whole_percents() {
         },
     );
     empty.run();
-    assert!(
-        empty
-            .get_by_label("Fit to view")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(empty.is_disabled_label("Fit to view"));
 }
 
 #[test]
@@ -1194,10 +1195,7 @@ fn rc_diagram_canvas_3_5_the_minimap_shows_and_moves_the_view() {
 // node is drawn where it is, and no later click connects or adds.
 #[test]
 fn a_drag_let_go_unseen_changes_no_diagram() {
-    let center = |harness: &Harness<'static, Owner>, role, label: &str| {
-        harness.rect_of(role, label).center()
-    };
-    let over = |name: &str, spots: &dyn Fn(&Harness<'static, Owner>) -> (Pos2, Pos2)| {
+    for (name, spots) in DRAGS {
         super::drags::assert_a_drag_let_go_unseen_is_over(
             name,
             || canvas(true),
@@ -1213,27 +1211,7 @@ fn a_drag_let_go_unseen_changes_no_diagram() {
                 )
             },
         );
-    };
-    over("node", &|harness| {
-        let from = center(harness, Role::Group, "Outlet");
-        (from, from + vec2(60.0, 40.0))
-    });
-    over("port", &|harness| {
-        let port = harness
-            .get_all_by_role(Role::Button)
-            .find(|node| {
-                let label = node.accesskit_node().label().unwrap_or_default();
-                label.starts_with("Inlet")
-            })
-            .expect("a port of the inlet");
-        (
-            port.rect().center(),
-            center(harness, Role::Group, "Outlet") + vec2(20.0, 12.0),
-        )
-    });
-    over("palette", &|harness| {
-        (center(harness, Role::Button, "Tank"), pos2(500.0, 400.0))
-    });
+    }
 }
 
 // RC-DIAGRAM-CANVAS-6.1: nodes and edges out of view draw nothing and still have their names.
