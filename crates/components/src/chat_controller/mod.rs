@@ -9,6 +9,7 @@
 
 mod approval;
 mod chat;
+mod context;
 mod engine;
 mod reply;
 mod run;
@@ -175,6 +176,7 @@ pub struct ChatController {
     attachments: Vec<AttachmentData>,
     own_allowed: Vec<String>,
     approval: approval::Levels,
+    context: context::Room,
     history: Vec<ComposerMessage>,
 
     run: Option<Run>,
@@ -238,6 +240,7 @@ impl ChatController {
             attachments: Vec::new(),
             own_allowed: Vec::new(),
             approval: approval::Levels::default(),
+            context: context::Room::default(),
             history: Vec::new(),
             run: None,
             requests: Requests::new(),

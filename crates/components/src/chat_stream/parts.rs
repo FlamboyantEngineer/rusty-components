@@ -3,7 +3,8 @@
 use super::ChatStreamContext;
 use crate::{
     ApprovalDecision, AttachmentData, ChatFilesPart, ChatMessageData, ChatPart, ChatQuestionStatus,
-    ChatSource, ChatSourcesPart, ChatStatus, ReasoningStatus, TextStatus, ToolCallStatus,
+    ChatSource, ChatSourcesPart, ChatStatus, CompactionStatus, ReasoningStatus, TextStatus,
+    ToolCallStatus,
 };
 
 /// How a reply ended: complete, stopped by the reader, or failed (`ChatReplyOutcome`).
@@ -46,6 +47,7 @@ pub(super) fn close_open_parts(
             | ChatPart::ToolCall(_)
             | ChatPart::Question(_)
             | ChatPart::Plan(_)
+            | ChatPart::Compaction(_)
             | ChatPart::Sources(_)
             | ChatPart::Files(_)
             | ChatPart::Code(_)
@@ -89,6 +91,11 @@ pub(super) fn add_part(parts: &mut Vec<ChatPart>, part: ChatPart, context: &Chat
             old.title = new.title;
             old.steps = new.steps;
         }
+        (ChatPart::Compaction(old), ChatPart::Compaction(new)) => {
+            old.status = new.status;
+            old.tokens_before = new.tokens_before.or(old.tokens_before);
+            old.tokens_after = new.tokens_after.or(old.tokens_after);
+        }
         (slot, part) => *slot = part,
     }
 }
@@ -103,6 +110,7 @@ pub(super) fn append_source(parts: &mut Vec<ChatPart>, source: ChatSource) {
         | ChatPart::ToolCall(_)
         | ChatPart::Question(_)
         | ChatPart::Plan(_)
+        | ChatPart::Compaction(_)
         | ChatPart::Files(_)
         | ChatPart::Code(_)
         | ChatPart::Diff(_)
@@ -176,10 +184,18 @@ fn settle_part(part: &mut ChatPart, outcome: &ChatReplyOutcome) {
         ChatPart::Question(question) if cut && question.status == ChatQuestionStatus::Pending => {
             question.status = ChatQuestionStatus::Dismissed;
         }
+        ChatPart::Compaction(part) if part.status == CompactionStatus::Running => {
+            part.status = if cut {
+                CompactionStatus::Stopped
+            } else {
+                CompactionStatus::Complete
+            };
+        }
         ChatPart::Text(_)
         | ChatPart::Reasoning(_)
         | ChatPart::Question(_)
         | ChatPart::Plan(_)
+        | ChatPart::Compaction(_)
         | ChatPart::Sources(_)
         | ChatPart::Files(_)
         | ChatPart::Code(_)

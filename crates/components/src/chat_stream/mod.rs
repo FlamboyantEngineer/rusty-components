@@ -9,11 +9,11 @@ pub use parts::{ChatReplyOutcome, cancel_unfinished_calls, end_chat_reply};
 use parts::{add_part, append_file, append_source, close_open_parts, find_part};
 
 use crate::{
-    AttachmentData, ChatCodePart, ChatCustomPart, ChatDiffPart, ChatMessageData, ChatPart,
-    ChatPlanPart, ChatPlanStep, ChatQuestionData, ChatQuestionItem, ChatQuestionStatus,
-    ChatReasoningPart, ChatSource, ChatTextPart, ChatToolCallPart, ChatToolKind, PlanStepStatus,
-    ReasoningFormat, ReasoningStatus, TextStatus, ToolApproval, ToolCallData, ToolCallStatus,
-    ToolGrouping,
+    AttachmentData, ChatCodePart, ChatCompactionPart, ChatCustomPart, ChatDiffPart,
+    ChatMessageData, ChatPart, ChatPlanPart, ChatPlanStep, ChatQuestionData, ChatQuestionItem,
+    ChatQuestionStatus, ChatReasoningPart, ChatSource, ChatTextPart, ChatToolCallPart,
+    ChatToolKind, PlanStepStatus, ReasoningFormat, ReasoningStatus, TextStatus, ToolApproval,
+    ToolCallData, ToolCallStatus, ToolGrouping,
 };
 
 /// How long the part or call with an id has run, in milliseconds.
@@ -65,6 +65,15 @@ pub struct ToolCallEvent {
     pub kind: Option<ChatToolKind>,
     /// The arguments, as JSON text or any text.
     pub args: Option<String>,
+}
+
+/// How much of what the model can read at once a conversation takes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ChatContextUsage {
+    /// The tokens of the conversation, with the instructions and tools sent along.
+    pub tokens: u64,
+    /// The most tokens the model reads, when known.
+    pub window: Option<u64>,
 }
 
 /// One step of an assistant's reply, as plain data (`ChatStreamEvent`).
@@ -146,6 +155,12 @@ pub enum ChatStreamEvent {
         /// Its new status.
         status: PlanStepStatus,
     },
+    /// Marks where the host condenses the conversation so far, or moves the mark with its id on, such
+    /// as from running to complete (RC-CHAT-STREAM-2.10).
+    Compaction(ChatCompactionPart),
+    /// How much of what the model can read the conversation takes. The reply is unchanged; a
+    /// [`ChatController`](crate::ChatController) keeps it (RC-CHAT-CONTROLLER-6).
+    Usage(ChatContextUsage),
     /// Adds a source, or replaces the one with its id (`source`).
     Source(ChatSource),
     /// Adds a file the reply produced (`file`).
@@ -288,6 +303,9 @@ pub fn reduce_chat_stream(
                 }
             }
         }
+        ChatStreamEvent::Compaction(part) => {
+            add_part(parts, ChatPart::Compaction(part.clone()), context);
+        }
         ChatStreamEvent::Source(source) => append_source(parts, source.clone()),
         ChatStreamEvent::File(attachment) => {
             close_open_parts(parts, context, |_| false);
@@ -298,7 +316,7 @@ pub fn reduce_chat_stream(
         ChatStreamEvent::Custom(custom) => {
             add_part(parts, ChatPart::Custom(custom.clone()), context);
         }
-        ChatStreamEvent::Reaction { .. } => {}
+        ChatStreamEvent::Reaction { .. } | ChatStreamEvent::Usage(_) => {}
         ChatStreamEvent::Status(text) => {
             reply.status_text = (!text.is_empty()).then(|| text.clone());
         }
@@ -319,6 +337,7 @@ fn tool_call<'p>(parts: &'p mut [ChatPart], id: &str) -> Option<&'p mut ToolCall
         | ChatPart::ToolCall(_)
         | ChatPart::Question(_)
         | ChatPart::Plan(_)
+        | ChatPart::Compaction(_)
         | ChatPart::Sources(_)
         | ChatPart::Files(_)
         | ChatPart::Code(_)

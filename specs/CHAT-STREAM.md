@@ -60,3 +60,7 @@ reply unchanged: the controller, or the host, applies them with `set_message_rea
 - **2.9** Updates: `UpdateDelta` appends to the update with its id, or adds it as a streaming text
   part with `update` (RC-CHAT-PARTS-1.2), completing other streaming text or reasoning. Any part
   added after it completes it, a `TextDelta` too: the answer never joins an update.
+- **2.10** Compaction: `Compaction` adds the mark of a compaction (RC-CHAT-PARTS-3.6), completing
+  streaming text and reasoning, or moves the one with its id on, keeping the tokens the event leaves
+  out. One still running when the reply ends becomes `Complete`, or `Stopped` when the reply was
+  stopped or failed. `Usage` leaves the reply unchanged (RC-CHAT-CONTROLLER-6.1).

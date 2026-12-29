@@ -13,18 +13,18 @@ use egui::{
 use rusty_theme::{Theme, Weight};
 
 pub use part::{
-    ChatCodePart, ChatCustomPart, ChatDiffPart, ChatFilesPart, ChatPart, ChatPlanPart,
-    ChatReasoningPart, ChatSourcesPart, ChatTextFormat, ChatTextPart, ChatToolCallPart, TextStatus,
-    ToolGrouping,
+    ChatCodePart, ChatCompactionPart, ChatCustomPart, ChatDiffPart, ChatFilesPart, ChatPart,
+    ChatPlanPart, ChatReasoningPart, ChatSourcesPart, ChatTextFormat, ChatTextPart,
+    ChatToolCallPart, TextStatus, ToolGrouping,
 };
 
 #[cfg(feature = "math")]
 use crate::common::memory::memo;
 use crate::common::{access::accesskit_node, memory};
 use crate::{
-    AnsweredMark, AttachmentList, ChatPlan, ChatQuestion, ChatQuestionAnswer, ChatReasoning,
-    ChatSource, ChatSources, ChatSteps, ChatToolCall, ChatToolKind, CodeBlock, Denial, Glyph,
-    Markdown, MarkdownBlock, MessageReferenceData, MessageReferencePresentation,
+    AnsweredMark, AttachmentList, ChatCompaction, ChatPlan, ChatQuestion, ChatQuestionAnswer,
+    ChatReasoning, ChatSource, ChatSources, ChatSteps, ChatToolCall, ChatToolKind, CodeBlock,
+    Denial, Glyph, Markdown, MarkdownBlock, MessageReferenceData, MessageReferencePresentation,
     MessageReferenceResolver, MessageToken, QuestionRequest, TextDiff, TokenKind, ToolCallData,
     ToolCallStatus, ToolCallVariant,
     chat_text_tokens::{
@@ -310,6 +310,7 @@ impl<'a> ChatParts<'a> {
             | ChatPart::ToolCall(_)
             | ChatPart::Question(_)
             | ChatPart::Plan(_)
+            | ChatPart::Compaction(_)
             | ChatPart::Files(_)
             | ChatPart::Code(_)
             | ChatPart::Diff(_)
@@ -480,6 +481,11 @@ impl Drawer<'_, '_> {
                 ChatPlan::new(&plan.id, &plan.steps)
                     .title(plan.title.as_deref())
                     .show(ui);
+            }
+            ChatPart::Compaction(part) => {
+                ui.add(
+                    ChatCompaction::new(part.status).tokens(part.tokens_before, part.tokens_after),
+                );
             }
             ChatPart::Sources(sources) => self.sources(ui, sources, source_start),
             ChatPart::Files(files) => {
@@ -752,6 +758,7 @@ impl Drawer<'_, '_> {
                         ChatPart::Text(_)
                         | ChatPart::Question(_)
                         | ChatPart::Plan(_)
+                        | ChatPart::Compaction(_)
                         | ChatPart::Sources(_)
                         | ChatPart::Files(_)
                         | ChatPart::Code(_)

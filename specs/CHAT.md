@@ -51,7 +51,7 @@ the transcript overlay, hook classes and caller attributes.
   and closed choices are kept per message. Decisions come out in the response with their
   message and part.
 - **1.6** Presets: `Standard` is a chat between people: no thinking line, approvals, questions,
-  ratings or Apply, no reasoning, tool call, question or plan parts, every message inset. A message
+  ratings or Apply, no reasoning, tool call, question, plan or compaction parts, every message inset. A message
   with no other part is left out, before the days and groups are made, unless it streams, failed,
   was deleted, has reactions or shows a status text.
   `Assistant` hides avatars and names, in the messages and the header (`show_header_identity`
@@ -126,7 +126,9 @@ the transcript overlay, hook classes and caller attributes.
   has no parts or has a status text; while its latest part is not text, unless
   `thinking_until` is `Content`; with `End` also while its text streams, as the writing
   indicator. With `Content`, a reply whose latest part is in a group of steps shows no line, even
-  with a status text: the running group's label says what the assistant does. It reads the reply's status text, else `thinking_text`, else "Thinking…", and is
+  with a status text: the running group's label says what the assistant does. A compaction (RC-CHAT-ACTIVITY-5) that runs
+  at the reply's end shows no line either, since it says so itself; one that ended shows the line
+  again until more comes. The line reads the reply's status text, else `thinking_text`, else "Thinking…", and is
   gone while the reply waits for the reader.
 - **3.3** Read receipts: under each message, the participants whose `read_positions` name it,
   the reader left out.

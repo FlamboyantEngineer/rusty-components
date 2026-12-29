@@ -4,6 +4,7 @@
 //! assistant does now.
 
 mod announce;
+mod compaction;
 mod plan;
 mod status_line;
 
@@ -14,6 +15,7 @@ use crate::common::memory;
 use crate::common::{access::accesskit_node, setters};
 use crate::{AnimatedGlyph, Markdown, Trace, TraceIcon, TraceLine, TraceStatus, strings};
 
+pub use compaction::{ChatCompaction, CompactionStatus};
 pub use plan::{ChatPlan, ChatPlanStep, PlanStepStatus};
 pub use status_line::{ChatStatusLine, StatusLineActivity, StatusLineIcon};
 

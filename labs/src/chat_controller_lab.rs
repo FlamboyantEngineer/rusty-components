@@ -6,8 +6,9 @@ use std::collections::VecDeque;
 
 use egui::Ui;
 use rusty_components::{
-    ChatFile, ChatMessageData, ChatParticipant, ChatPreset, ChatQuestionItem, ChatQuestionOption,
-    ChatStreamEvent, ChatToolKind, QuestionSelection, Switch,
+    ChatCompactionPart, ChatContextUsage, ChatFile, ChatMessageData, ChatParticipant, ChatPreset,
+    ChatQuestionItem, ChatQuestionOption, ChatStreamEvent, ChatToolKind, CompactionStatus,
+    QuestionSelection, Switch,
 };
 
 use crate::chat_lab::agent::{ScriptedAgent, Step, last_words, pause, result, tool, words};
@@ -114,6 +115,28 @@ pub(crate) fn script(messages: &[ChatMessageData], turn: usize) -> VecDeque<Step
         steps.push_back(Step::Emit(ChatStreamEvent::Status(String::new())));
         steps.extend(words(
             "Take the coastal path: it is longer but nearly flat, and Saturday stays dry.",
+        ));
+    } else if asked.contains("long") {
+        // A conversation that fills the model's window: the service condenses it and goes on.
+        let mark = |status, tokens_after| {
+            Step::Emit(ChatStreamEvent::Compaction(ChatCompactionPart {
+                id: format!("compact-{turn}"),
+                status,
+                tokens_before: Some(182_000),
+                tokens_after,
+            }))
+        };
+        steps.push_back(Step::Emit(ChatStreamEvent::Usage(ChatContextUsage {
+            tokens: 182_000,
+            window: Some(200_000),
+        })));
+        steps.push_back(mark(CompactionStatus::Running, None));
+        steps.extend(pause("", 50));
+        steps.push_back(mark(CompactionStatus::Complete, Some(24_000)));
+        steps.extend(pause("Thinking…", 16));
+        steps.push_back(Step::Emit(ChatStreamEvent::Status(String::new())));
+        steps.extend(words(
+            "So far: the coastal path on Saturday, leaving by eight for the low tide.",
         ));
     } else if asked.contains("test") || asked.contains("build") {
         // A long command, to steer while it runs: it goes on and finishes in its own reply.
@@ -242,7 +265,7 @@ pub fn chat_controller(ui: &mut Ui, lab: &mut Option<ControllerLab>) {
     section(
         ui,
         "Assistant chat over a controller",
-        "useChatController's port: the controller keeps the conversation, folds each reply the host streams through its send context, queues messages sent while a reply runs (steer, edit, move or remove them), dismisses a waiting question when the reader sends instead, and lists the reader's messages for Up-arrow recall. Ask anything for a search and an answer; “run the tests” runs a long command: queue a message meanwhile and press its Steer, and the command goes on while the assistant takes your note. To try Stop, queue a follow-up while the command runs. Stop targets the reply you were watching, even if it finishes just as you click. “delete the old route” asks to approve a call (Always allow skips the next ask); “which day?” asks a question card; “what to pack” asks one while a check runs, and your answer steers the reply without a message of its own; “fail” fails the reply for Retry; “thanks” earns a reaction; “compare the paths” says what it does between its steps, which Show updates leaves out or brings back, also while the reply runs. Use the paperclip, paste a screenshot (its thumbnail shows at once, while it uploads) or turn on sample files and paste text into the composer. Each file uploads for a second and a half. Remove any file or send the completed ones with the next message. New chat resets the conversation.",
+        "useChatController's port: the controller keeps the conversation, folds each reply the host streams through its send context, queues messages sent while a reply runs (steer, edit, move or remove them), dismisses a waiting question when the reader sends instead, and lists the reader's messages for Up-arrow recall. Ask anything for a search and an answer; “run the tests” runs a long command: queue a message meanwhile and press its Steer, and the command goes on while the assistant takes your note. To try Stop, queue a follow-up while the command runs. Stop targets the reply you were watching, even if it finishes just as you click. “delete the old route” asks to approve a call (Always allow skips the next ask); “which day?” asks a question card; “what to pack” asks one while a check runs, and your answer steers the reply without a message of its own; “fail” fails the reply for Retry; “thanks” earns a reaction; “compare the paths” says what it does between its steps, which Show updates leaves out or brings back, also while the reply runs. “a long talk” fills the model's window, so the service condenses the conversation, marked where it happens, and goes on. Use the paperclip, paste a screenshot (its thumbnail shows at once, while it uploads) or turn on sample files and paste text into the composer. Each file uploads for a second and a half. Remove any file or send the completed ones with the next message. New chat resets the conversation.",
         |ui| {
             let people = [
                 ChatParticipant::new("me", "Sam Rivera"),
@@ -309,6 +332,20 @@ pub fn chat_controller(ui: &mut Ui, lab: &mut Option<ControllerLab>) {
                 },
             );
             caption(ui, &state);
+            if let Some(usage) = controller.context_usage() {
+                let window = usage.window.unwrap_or_default();
+                let state = if controller.is_compacting() {
+                    "compacting"
+                } else if controller.needs_compaction() {
+                    "needs compaction"
+                } else {
+                    "has room"
+                };
+                caption(
+                    ui,
+                    &format!("Context: {} of {window} tokens · {state}", usage.tokens),
+                );
+            }
             if let Some(status) = controller.status_text() {
                 caption(ui, &format!("Status: {status}"));
             }

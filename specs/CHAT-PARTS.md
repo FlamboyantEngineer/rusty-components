@@ -88,6 +88,10 @@ stands), DOM ids, hook classes and caller attributes.
   (`answered`), with `.dismisses_questions(true)` Dismiss reports them (`dismissed_question`),
   `.question_request(part_id, request)` passes on how the host handles them, and
   `.question_answered_mark` marks answered tabs.
+- **3.6** Compaction: a compaction part (`ChatCompactionPart`) renders as `ChatCompaction`
+  (RC-CHAT-ACTIVITY-5) where the conversation was condensed. It ends a run of steps, and a standard
+  chat leaves it out with the assistant's other work (RC-CHAT-1.6). (ui-components' chat has no such
+  part.)
 
 ## RC-CHAT-PARTS-4 Other parts
 

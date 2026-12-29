@@ -7,15 +7,19 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use egui::accesskit::Role;
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
 
 use rusty_components::{
-    ApprovalDecision, AttachmentData, AttachmentStatus, ChatApprovalLevel, ChatController,
-    ChatControllerReaction, ChatFile, ChatMessageData, ChatOutgoingMessage, ChatPart,
-    ChatParticipant, ChatPreset, ChatQuestionAnswer, ChatQuestionItem, ChatQuestionStatus,
-    ChatQueueOperation, ChatReaderResponse, ChatReplyEnded, ChatRequestTarget, ChatResponse,
-    ChatSendContext, ChatSendOptions, ChatStatus, ChatStreamEvent, ChatTextPart, ChatUploadContext,
-    ChatUploadResult, ToolCallEvent, ToolCallStatus, is_awaiting_reader,
+    ApprovalDecision, AttachmentData, AttachmentStatus, ChatApprovalLevel, ChatCompactionPart,
+    ChatContextUsage, ChatController, ChatControllerReaction, ChatFile, ChatMessageData,
+    ChatOutgoingMessage, ChatPart, ChatParticipant, ChatPreset, ChatQuestionAnswer,
+    ChatQuestionItem, ChatQuestionStatus, ChatQueueOperation, ChatReaderResponse, ChatReplyEnded,
+    ChatRequestTarget, ChatResponse, ChatSendContext, ChatSendOptions, ChatStatus, ChatStreamEvent,
+    ChatTextPart, ChatUploadContext, ChatUploadResult, CompactionStatus, ToolCallEvent,
+    ToolCallStatus, is_awaiting_reader,
 };
 
 use super::support::Drive as _;
@@ -101,6 +105,7 @@ fn text_of(message: &ChatMessageData) -> String {
             | ChatPart::ToolCall(_)
             | ChatPart::Question(_)
             | ChatPart::Plan(_)
+            | ChatPart::Compaction(_)
             | ChatPart::Sources(_)
             | ChatPart::Files(_)
             | ChatPart::Code(_)
@@ -161,6 +166,7 @@ fn call_status(message: &ChatMessageData, id: &str) -> ToolCallStatus {
             | ChatPart::ToolCall(_)
             | ChatPart::Question(_)
             | ChatPart::Plan(_)
+            | ChatPart::Compaction(_)
             | ChatPart::Sources(_)
             | ChatPart::Files(_)
             | ChatPart::Code(_)
@@ -737,6 +743,7 @@ fn rc_chat_controller_1_7_timing_from_the_first_event() {
         | ChatPart::Reasoning(_)
         | ChatPart::Question(_)
         | ChatPart::Plan(_)
+        | ChatPart::Compaction(_)
         | ChatPart::Sources(_)
         | ChatPart::Files(_)
         | ChatPart::Code(_)
@@ -1883,4 +1890,144 @@ fn rc_chat_4_15_the_reader_changes_the_level_in_the_composer() {
     assert!(harness.shows(Role::Button, "Approval: Automatic"));
     let controller = &harness.state().fixture.controller;
     assert_eq!(controller.approval_level(), Some("auto"));
+}
+
+fn compaction(
+    status: CompactionStatus,
+    before: Option<u64>,
+    after: Option<u64>,
+) -> ChatStreamEvent {
+    ChatStreamEvent::Compaction(ChatCompactionPart {
+        id: "compact".to_owned(),
+        status,
+        tokens_before: before,
+        tokens_after: after,
+    })
+}
+
+fn usage(tokens: u64, window: Option<u64>) -> ChatStreamEvent {
+    ChatStreamEvent::Usage(ChatContextUsage { tokens, window })
+}
+
+/// The compactions of a reply.
+fn compactions(message: &ChatMessageData) -> Vec<&ChatCompactionPart> {
+    let parts = message.parts.iter().filter_map(|part| {
+        if let ChatPart::Compaction(part) = part {
+            Some(part)
+        } else {
+            None
+        }
+    });
+    parts.collect()
+}
+
+// RC-CHAT-CONTROLLER-6.1, RC-CHAT-CONTROLLER-6.2: the controller asks for a compaction once the
+// conversation fills its share of the window, and not while a figure is missing.
+#[test]
+fn rc_chat_controller_6_2_asks_for_a_compaction_at_its_share() {
+    let mut f = Fixture::new();
+    f.send("Go on");
+    assert!(!f.controller.needs_compaction());
+    f.emit(0, [usage(900, None)]);
+    assert!(!f.controller.needs_compaction(), "no window is known");
+    f.emit(0, [usage(799, Some(1_000))]);
+    assert!(!f.controller.needs_compaction());
+    f.emit(0, [usage(800, Some(1_000))]);
+    assert!(f.controller.needs_compaction());
+    assert!(f.last().parts.is_empty(), "usage draws nothing");
+
+    let mut early = ChatController::new("me", "bot", |_, _| {}).compacts_at(0.5);
+    early.set_context_usage(Some(ChatContextUsage {
+        tokens: 500,
+        window: Some(1_000),
+    }));
+    assert!(early.needs_compaction());
+    early.reset_conversation(Vec::new());
+    assert_eq!(early.context_usage(), None);
+    assert!(!early.needs_compaction());
+}
+
+// RC-CHAT-CONTROLLER-6.1, RC-CHAT-CONTROLLER-6.3, RC-CHAT-STREAM-2.10: the mark runs, then
+// completes in place with the tokens before it kept, and the usage follows.
+#[test]
+fn rc_chat_controller_6_3_a_compaction_makes_room() {
+    let mut f = Fixture::new();
+    f.send("Go on");
+    f.emit(
+        0,
+        [
+            delta("So far."),
+            usage(950, Some(1_000)),
+            compaction(CompactionStatus::Running, Some(950), None),
+        ],
+    );
+    assert!(f.controller.is_compacting());
+    assert!(!f.controller.needs_compaction(), "it already runs");
+    f.emit(
+        0,
+        [
+            compaction(CompactionStatus::Complete, None, Some(200)),
+            delta("Next."),
+        ],
+    );
+    assert!(!f.controller.is_compacting());
+    let marks = compactions(f.last());
+    assert_eq!(marks.len(), 1);
+    assert_eq!(marks[0].status, CompactionStatus::Complete);
+    assert_eq!(marks[0].tokens_before, Some(950));
+    assert_eq!(marks[0].tokens_after, Some(200));
+    assert_eq!(text_of(f.last()), "So far.|Next.");
+    let now = f.controller.context_usage().expect("a usage");
+    assert_eq!((now.tokens, now.window), (200, Some(1_000)));
+    // Without a figure for what is left none is known until the next reply measures it.
+    f.emit(0, [compaction(CompactionStatus::Complete, None, None)]);
+    assert_eq!(f.controller.context_usage(), None);
+}
+
+// RC-CHAT-STREAM-2.10: a compaction that still runs ends with its reply.
+#[test]
+fn rc_chat_stream_2_10_a_running_compaction_ends_with_the_reply() {
+    for (stopped, status) in [
+        (true, CompactionStatus::Stopped),
+        (false, CompactionStatus::Complete),
+    ] {
+        let mut f = Fixture::new();
+        f.send("Go on");
+        f.emit(0, [compaction(CompactionStatus::Running, None, None)]);
+        if stopped {
+            f.controller.stop();
+        } else {
+            f.emit(0, [ChatStreamEvent::Finish]);
+        }
+        assert_eq!(compactions(f.last())[0].status, status);
+        assert!(!f.controller.is_compacting());
+    }
+}
+
+// RC-CHAT-ACTIVITY-5.1, RC-CHAT-ACTIVITY-5.2, RC-CHAT-PARTS-3.6, RC-CHAT-3.2: the chat says that it
+// compacts, without a second line for thinking, and then what it saved.
+#[test]
+fn rc_chat_activity_5_1_the_chat_shows_a_compaction() {
+    let mut harness = harness();
+    harness
+        .state_mut()
+        .fixture
+        .controller
+        .send(outgoing("Go on"), ChatSendOptions::default());
+    let stream = harness.state().fixture.calls.borrow()[0].1.clone();
+    stream.emit(compaction(CompactionStatus::Running, Some(182_400), None));
+    harness.run_steps(4);
+    let running = harness.get_by_role_and_label(Role::Status, "Compacting the conversation…");
+    assert!(running.accesskit_node().is_busy());
+    assert!(harness.query_by_label("Thinking…").is_none());
+    stream.emit(compaction(CompactionStatus::Complete, None, Some(24_000)));
+    harness.run_steps(4);
+    let words = "Conversation compacted · 182k to 24k tokens";
+    harness.get_by_role_and_label(Role::Status, words);
+    assert!(harness.query_all_by_label("Thinking…").next().is_some());
+    stream.emit(delta("Take the coast."));
+    stream.emit(compaction(CompactionStatus::Failed, None, None));
+    stream.emit(ChatStreamEvent::Finish);
+    harness.run_steps(4);
+    harness.get_by_role_and_label(Role::Status, "The conversation could not be compacted");
 }

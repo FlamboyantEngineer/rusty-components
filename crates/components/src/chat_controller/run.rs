@@ -50,10 +50,12 @@ fn event_part_id(event: &ChatStreamEvent) -> Option<&str> {
         | ChatStreamEvent::ToolResult { id, .. }
         | ChatStreamEvent::ApprovalRequest { id, .. }
         | ChatStreamEvent::Plan { id, .. }
+        | ChatStreamEvent::Compaction(crate::ChatCompactionPart { id, .. })
         | ChatStreamEvent::ToolCall(crate::ToolCallEvent { id, .. }) => Some(id),
         ChatStreamEvent::PlanStep { plan_id, .. } => Some(plan_id),
         ChatStreamEvent::TextDelta(_)
         | ChatStreamEvent::Question { .. }
+        | ChatStreamEvent::Usage(_)
         | ChatStreamEvent::Source(_)
         | ChatStreamEvent::File(_)
         | ChatStreamEvent::Code(_)
@@ -185,6 +187,8 @@ impl ChatController {
                     | ChatStreamEvent::Question { .. }
                     | ChatStreamEvent::Plan { .. }
                     | ChatStreamEvent::PlanStep { .. }
+                    | ChatStreamEvent::Compaction(_)
+                    | ChatStreamEvent::Usage(_)
                     | ChatStreamEvent::Source(_)
                     | ChatStreamEvent::File(_)
                     | ChatStreamEvent::Code(_)
@@ -213,6 +217,9 @@ impl ChatController {
         } = event
         {
             self.apply_reaction(emoji, message_id.as_deref(), *reacted);
+            return Ok(());
+        }
+        if self.context.follow(event) {
             return Ok(());
         }
         let now = self.now_ms();

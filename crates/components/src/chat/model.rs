@@ -238,6 +238,7 @@ pub(crate) fn message_text_blocks(
         | ChatPart::ToolCall(_)
         | ChatPart::Question(_)
         | ChatPart::Plan(_)
+        | ChatPart::Compaction(_)
         | ChatPart::Sources(_)
         | ChatPart::Files(_)
         | ChatPart::Diff(_)
@@ -294,6 +295,7 @@ pub(crate) fn message_excerpt(
             | ChatPart::ToolCall(_)
             | ChatPart::Question(_)
             | ChatPart::Plan(_)
+            | ChatPart::Compaction(_)
             | ChatPart::Sources(_)
             | ChatPart::Diff(_)
             | ChatPart::Custom(_) => None,
@@ -350,6 +352,7 @@ pub(crate) fn editable_text(message: &ChatMessageData) -> Option<ComposerMessage
         | ChatPart::ToolCall(_)
         | ChatPart::Question(_)
         | ChatPart::Plan(_)
+        | ChatPart::Compaction(_)
         | ChatPart::Sources(_)
         | ChatPart::Files(_)
         | ChatPart::Code(_)

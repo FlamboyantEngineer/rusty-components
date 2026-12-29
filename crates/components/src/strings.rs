@@ -1703,6 +1703,14 @@ pub fn older_messages_loaded(count: usize) -> String {
 pub const CHAT_REASONING_STREAMING: &str = "Thinking\u{2026}";
 /// `chatStepsRunning`: labels a group of steps while its run goes on.
 pub const CHAT_STEPS_RUNNING: &str = "Working\u{2026}";
+/// Marks the place where the conversation is being condensed (RC-CHAT-ACTIVITY-5).
+pub const CHAT_COMPACTING: &str = "Compacting the conversation\u{2026}";
+/// Marks the place where the conversation was condensed.
+pub const CHAT_COMPACTED: &str = "Conversation compacted";
+/// Marks the place where condensing the conversation was stopped.
+pub const CHAT_COMPACTION_STOPPED: &str = "Compaction stopped";
+/// Marks the place where condensing the conversation failed.
+pub const CHAT_COMPACTION_FAILED: &str = "The conversation could not be compacted";
 /// `chatThinking`: the status line's text while the assistant thinks.
 pub const CHAT_THINKING: &str = "Thinking\u{2026}";
 /// `chatSearch`: names the chat's search.
@@ -1861,6 +1869,28 @@ pub fn chat_steps_undone(count: usize) -> String {
         "1 step not done".to_owned()
     } else {
         format!("{} steps not done", grouped(count))
+    }
+}
+
+/// How far a compaction shrank the conversation, such as `182k to 24k tokens`.
+#[must_use]
+pub fn chat_compaction_tokens(before: u64, after: u64) -> String {
+    format!("{} to {} tokens", short_count(before), short_count(after))
+}
+
+/// A count in at most four characters or so: `950`, `24k`, `1.2M`.
+fn short_count(count: u64) -> String {
+    if count < 1_000 {
+        return count.to_string();
+    }
+    let thousands = count.saturating_add(500) / 1_000;
+    if thousands < 1_000 {
+        return format!("{thousands}k");
+    }
+    let tenths = count.saturating_add(50_000) / 100_000;
+    match tenths % 10 {
+        0 => format!("{}M", tenths / 10),
+        rest => format!("{}.{rest}M", tenths / 10),
     }
 }
 
