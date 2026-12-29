@@ -473,6 +473,33 @@ fn rc_chat_5_5_truncation_reserves_time_and_preserves_full_title() {
     assert_eq!(h.query_all_by_role(Role::ListBoxOption).count(), 1);
 }
 
+fn trip_chats(numbers: impl Iterator<Item = u32>) -> Vec<ChatConversation> {
+    numbers
+        .map(|i| ChatConversation::new(i.to_string(), format!("Trip {i}")))
+        .collect()
+}
+
+#[test]
+fn rc_chat_5_5_enter_follows_the_highlighted_id_when_recent_chats_refresh() {
+    for (updated, highlighted, chosen) in [
+        (trip_chats((1..=40).rev()), "Trip 2", "open 2"),
+        (trip_chats(3..=40), "Trip 3", "open 3"),
+    ] {
+        let mut host = host(conversation(), ChatPreset::Assistant);
+        host.recent = Some(trip_chats(1..=40));
+        let mut h = harness(host);
+        h.run_steps(4);
+        open_history(&mut h);
+        h.press(egui::Key::ArrowDown).run_steps(3);
+        assert!(h.has_focus(Role::ListBoxOption, "Trip 2"));
+        h.state_mut().recent = Some(updated);
+        h.run_steps(4);
+        assert!(h.has_focus(Role::ListBoxOption, highlighted));
+        h.press(egui::Key::Enter).run_steps(4);
+        assert_eq!(h.state().events, ["history", chosen]);
+    }
+}
+
 #[test]
 fn rc_chat_5_5_history_empty_search_escape_and_scroll() {
     let mut host = host(conversation(), ChatPreset::Assistant);
@@ -481,11 +508,7 @@ fn rc_chat_5_5_history_empty_search_escape_and_scroll() {
     h.run_steps(4);
     open_history(&mut h);
     h.get_by_label("No conversations yet");
-    h.state_mut().recent = Some(
-        (1..=40)
-            .map(|i| ChatConversation::new(i.to_string(), format!("Trip {i}")))
-            .collect(),
-    );
+    h.state_mut().recent = Some(trip_chats(1..=40));
     h.run_steps(3);
     h.get_by_role(Role::SearchInput).type_text("missing");
     h.run_steps(3);
@@ -762,6 +785,30 @@ fn rc_chat_5_3_search_steps_through_matches() {
             .count(),
         0
     );
+}
+
+#[test]
+fn rc_chat_5_3_search_selects_late_results_and_keeps_the_current_match() {
+    let mut h = harness(host(conversation(), ChatPreset::Standard));
+    h.run();
+    h.click(Role::Button, "Search this conversation").run();
+    h.type_in(Role::SearchInput, "Search this conversation", "train")
+        .run();
+    h.get_by_label_contains("No results");
+    let update = |id, words| message(id, Some("ana"), "2026-03-02T09:55:00Z", words);
+    h.state_mut().messages.extend([
+        update("m3", "Which train?"),
+        update("m4", "The first train."),
+    ]);
+    h.run_steps(4);
+    h.get_by_label_contains("2 of 2");
+    h.state_mut()
+        .messages
+        .push(update("m5", "Train leaves at six."));
+    h.run_steps(4);
+    h.get_by_label_contains("2 of 3");
+    h.press(egui::Key::Enter).run();
+    h.get_by_label_contains("3 of 3");
 }
 
 /// Each painted text holding `part` with the parts of it drawn on a mark.
@@ -2173,11 +2220,7 @@ fn rc_chat_5_5_history_starts_on_the_current_conversation() {
     ] {
         let mut host = host(conversation(), ChatPreset::Assistant);
         host.conversation = current;
-        host.recent = Some(
-            (1..=40)
-                .map(|i| ChatConversation::new(i.to_string(), format!("Trip {i}")))
-                .collect(),
-        );
+        host.recent = Some(trip_chats(1..=40));
         let mut h = harness(host);
         h.run_steps(4);
         open_history(&mut h);

@@ -266,17 +266,26 @@ impl ChatController {
         }
     }
 
+    /// A restored conversation can end with a failed message by someone else.
+    fn retryable_reply(&self) -> Option<&ChatMessageData> {
+        if self.run.is_some() {
+            return None;
+        }
+        self.current_reply().filter(|reply| {
+            reply.author_id.as_deref() == Some(self.assistant())
+                && reply.status == ChatStatus::Error
+                && !reply.deleted
+        })
+    }
+
     /// Whether the message is the controller's failed reply and it can run again now
     /// (`canRetry`, RC-CHAT-CONTROLLER-1.4).
     pub fn can_retry(&self, message: &ChatMessageData) -> bool {
-        if self.run.is_some() || message.status != ChatStatus::Error || message.deleted {
-            return false;
-        }
-        let current = match &self.reply_id {
-            Some(id) => Some(id.as_str()),
-            None => self.messages.last().map(|last| last.id.as_str()),
-        };
-        current == Some(message.id.as_str())
+        message.status == ChatStatus::Error
+            && !message.deleted
+            && self
+                .retryable_reply()
+                .is_some_and(|reply| reply.id == message.id)
     }
 
     /// Runs the failed turn again (RC-CHAT-CONTROLLER-1.4): a new reply in place of the failed
@@ -289,10 +298,10 @@ impl ChatController {
     /// Retries only when `message_id` is the failed reply (`onRetry`).
     pub fn retry_message(&mut self, message_id: Option<&str>) {
         self.drain();
-        let Some(reply) = self.current_reply().cloned() else {
+        let Some(reply) = self.retryable_reply() else {
             return;
         };
-        if !self.can_retry(&reply) || message_id.is_some_and(|id| id != reply.id) {
+        if message_id.is_some_and(|id| id != reply.id) {
             return;
         }
         let base = self
@@ -301,8 +310,11 @@ impl ChatController {
             .filter(|last| last.reply_id == reply.id)
             .and_then(|last| last.base_parts.clone());
         match base {
-            Some(parts) => self.continue_reply(ChatMessageData { parts, ..reply }),
-            None => self.restart_reply(&reply.id),
+            Some(parts) => self.continue_reply(ChatMessageData {
+                parts,
+                ..reply.clone()
+            }),
+            None => self.restart_reply(&reply.id.clone()),
         }
     }
 

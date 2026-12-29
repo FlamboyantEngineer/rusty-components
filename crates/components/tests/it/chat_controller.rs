@@ -315,6 +315,37 @@ fn rc_chat_controller_1_4_errors_and_retry_in_place() {
 }
 
 #[test]
+fn rc_chat_controller_1_4_retry_only_replaces_a_restored_assistant_reply() {
+    for author in [Some("me"), Some("ana"), None, Some("bot")] {
+        let mut h = harness();
+        let mut failed = ChatMessageData::new(
+            "m1",
+            author,
+            "2026-03-02T09:55:00Z",
+            vec![ChatPart::text("Original text")],
+        );
+        failed.status = ChatStatus::Error;
+        failed.error = Some("Offline".to_owned());
+        h.state_mut()
+            .fixture
+            .controller
+            .reset_conversation(vec![failed]);
+        h.run_steps(4);
+        if author == Some("bot") {
+            h.click(Role::Button, "Retry").run_steps(3);
+            assert_eq!(h.state().fixture.calls.borrow().len(), 1);
+        } else {
+            assert!(!h.shows(Role::Button, "Retry"));
+            let f = &mut h.state_mut().fixture;
+            f.controller.retry();
+            assert_eq!(f.calls.borrow().len(), 0);
+            assert_eq!(text_of(f.last()), "Original text");
+            assert_eq!(f.last().id, "m1");
+        }
+    }
+}
+
+#[test]
 fn rc_chat_controller_1_5_queue_goes_out_in_order() {
     let mut f = Fixture::new();
     f.send("First");

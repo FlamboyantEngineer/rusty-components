@@ -49,7 +49,7 @@ fn opening(author: &str, first: &str, second: &str) -> Vec<ChatMessageData> {
         ChatMessageData::new(
             "o2",
             Some(author),
-            "2026-03-02T10:01:00Z",
+            "2026-03-02T11:01:00+01:00",
             vec![text(second)],
         ),
     ]

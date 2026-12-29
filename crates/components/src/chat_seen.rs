@@ -2,9 +2,9 @@
 //! calls apart, for a tab's badge or a notification, as ui-components' `chat-seen` and
 //! `useChatSeen` (RC-CHAT-46).
 
-use std::collections::HashSet;
+use std::{cmp::Ordering, collections::HashSet};
 
-use crate::{ChatMessageData, ChatPart};
+use crate::{ChatMessageData, ChatPart, chat_transcript::chat_timestamp};
 
 /// How far the reader has seen a conversation: every message up to `message_id`, and of that one
 /// whether its content had arrived and how many of its tool calls (RC-CHAT-46.1). Plain data, so a
@@ -120,6 +120,16 @@ fn message_unseen(
     items
 }
 
+/// When the seen message is gone, parse its timestamp once for the entire history.
+/// Different offsets or fractions can put RFC 3339 strings out of chronological order.
+fn compare_to_seen(seen: &ChatSeen) -> impl Fn(&str) -> Ordering {
+    let instant = chat_timestamp(&seen.created_at, &jiff::tz::TimeZone::UTC);
+    move |created_at| match instant.zip(chat_timestamp(created_at, &jiff::tz::TimeZone::UTC)) {
+        Some((then, now)) => now.cmp(&then),
+        None => created_at.cmp(&seen.created_at),
+    }
+}
+
 /// Everything in `messages` (oldest first) the reader has not seen past `seen`, oldest first;
 /// with no `seen`, everything. When the seen message is gone, what was written after it is
 /// unseen (RC-CHAT-46.2).
@@ -135,9 +145,10 @@ pub fn list_unseen_chat_items(
             .collect();
     };
     let Some(index) = messages.iter().position(|m| m.id == seen.message_id) else {
+        let compare = compare_to_seen(seen);
         return messages
             .iter()
-            .filter(|message| message.created_at > seen.created_at)
+            .filter(|message| compare(&message.created_at).is_gt())
             .flat_map(|message| message_unseen(message, current_user, false, 0))
             .collect();
     };
@@ -198,8 +209,14 @@ pub fn mark_chat_seen(
         return Some(next);
     };
     match messages.iter().position(|m| m.id == seen.message_id) {
-        None if seen.created_at <= next.created_at => Some(next),
-        None => Some(seen.clone()),
+        None => {
+            let compare = compare_to_seen(seen);
+            if compare(&next.created_at).is_lt() {
+                Some(seen.clone())
+            } else {
+                Some(next)
+            }
+        }
         Some(at) if at < index => Some(next),
         Some(at) if at > index => Some(seen.clone()),
         Some(_) => Some(ChatSeen {
