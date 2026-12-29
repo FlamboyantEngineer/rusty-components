@@ -65,7 +65,7 @@ The Cargo features of `rusty-components`, `rusty-theme` and `rusty-labs`. The
 - **3.3** `rusty-theme` has `geist` and `fallback-fonts`, both on by default, and `math`, off by default.
 - **3.4** `rusty-labs` has `a11y`, off by default (specs/LABS.md, Tools and process).
 
-The lint gate compiles the crate with `full`, with the defaults, without them and with each feature
-that changes its source alone; the test gate runs the tests with `full` and with no feature, and
-those of saved state with `full` and `persistence` (`crates/components/tests/it/main.rs` names the
-feature of each test module).
+The lint gate compiles the crate with every feature, with `full`, with the defaults, without them
+and with each feature that changes its source alone; the test gate runs the tests with `full` and
+`persistence` and with no feature (`crates/components/tests/it/main.rs` names the feature of each
+test module).

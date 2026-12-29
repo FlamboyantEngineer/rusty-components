@@ -194,7 +194,7 @@ mod tests {
     fn bundled_images_draw_as_image_drew_them() {
         let images = bundled_images();
         assert!(images.len() > 3_300, "{} images", images.len());
-        for (index, bytes) in images.iter().enumerate() {
+        let check = |(index, bytes): (usize, &&[u8])| {
             let expected = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
                 .expect("the image crate decodes it")
                 .to_rgba8();
@@ -219,6 +219,13 @@ mod tests {
                 at as usize,
             );
             assert_eq!(ours, square.as_raw().as_slice(), "image {index} at {px} px");
-        }
+        };
+        let threads = std::thread::available_parallelism().map_or(1, usize::from);
+        std::thread::scope(|scope| {
+            for first in 0..threads {
+                let part = images.iter().enumerate().skip(first).step_by(threads);
+                scope.spawn(move || part.for_each(check));
+            }
+        });
     }
 }

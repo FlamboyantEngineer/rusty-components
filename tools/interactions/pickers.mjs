@@ -33,8 +33,7 @@ const positions = {
   },
 };
 
-export default async function interact(page, lab) {
-  const flavor = page.url().includes('flavor=shadcn') ? 'shadcn' : 'reference';
+export default async function interact(page, lab, flavor) {
   const step = positions[flavor][lab];
   if (!step) return;
   if (step.draw) {

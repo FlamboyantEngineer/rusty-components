@@ -6,9 +6,8 @@ const positions = {
   shadcn: [797, 269],
 };
 
-export default async function interact(page, lab) {
+export default async function interact(page, lab, flavor) {
   if (lab !== 'attribution') return;
-  const flavor = page.url().includes('flavor=shadcn') ? 'shadcn' : 'reference';
   const [x, y] = positions[flavor];
   await page.mouse.click(x, y);
   await page.waitForTimeout(600);

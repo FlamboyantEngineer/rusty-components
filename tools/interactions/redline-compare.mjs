@@ -6,9 +6,8 @@ const positions = {
   shadcn: { split: [56, 233], next: [967, 282] },
 };
 
-export default async function interact(page, lab) {
+export default async function interact(page, lab, flavor) {
   if (lab !== 'redline-compare') return;
-  const flavor = page.url().includes('flavor=shadcn') ? 'shadcn' : 'reference';
   const { split, next } = positions[flavor];
   await page.mouse.click(...split);
   await page.waitForTimeout(300);

@@ -5,10 +5,9 @@ const positions = {
   'chat-model-picker': { reference: [485, 280], shadcn: [485, 280] },
 };
 
-export default async function interact(page, lab) {
+export default async function interact(page, lab, flavor) {
   const spot = positions[lab];
   if (!spot) return;
-  const flavor = page.url().includes('flavor=shadcn') ? 'shadcn' : 'reference';
   await page.mouse.click(...spot[flavor]);
   await page.waitForTimeout(500);
 }
