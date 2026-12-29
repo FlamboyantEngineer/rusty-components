@@ -509,37 +509,22 @@ fn mitchell(
     if to_width == 0 || to_height == 0 || width == 0 || height == 0 {
         return vec![0; to_width * to_height * 4];
     }
-    let pixels = rgba.as_chunks::<4>().0;
-    let wide = resample(width, height, to_width, |x, y| {
-        pixels.get(y * width + x).copied().unwrap_or_default()
-    });
-    let wide = wide.as_chunks::<4>().0;
-    // The columns as rows: the second pass reads and writes them crosswise.
-    let tall = resample(height, to_width, to_height, |y, x| {
-        wide.get(y * to_width + x).copied().unwrap_or_default()
-    });
-    let tall = tall.as_chunks::<4>().0;
-    (0..to_height)
-        .flat_map(|y| (0..to_width).map(move |x| (x, y)))
-        .flat_map(|(x, y)| tall.get(x * to_height + y).copied().unwrap_or_default())
-        .collect()
+    let columns = resample(rgba.as_chunks::<4>().0, width, to_width);
+    resample(&columns, height, to_height).into_flattened()
 }
 
-/// Filters each of `lines` lines of `length` samples (read by `sample(along, line)`) down or up to
-/// `to` samples, giving them line by line.
-fn resample(
-    length: usize,
-    lines: usize,
-    to: usize,
-    sample: impl Fn(usize, usize) -> [u8; 4],
-) -> Vec<u8> {
+/// Filters each line of `length` samples down or up to `to` samples, giving them crosswise: the
+/// first sample of every line, then the second of every line. Twice turns them back.
+fn resample(pixels: &[[u8; 4]], length: usize, to: usize) -> Vec<[u8; 4]> {
     /// The most samples one output sample reads.
     const MAX_WEIGHTS: usize = 64;
     let ratio = length as f32 / to as f32;
     let scale = ratio.max(1.0);
     let support = 2.0 * scale;
     let inverse = 1.0 / scale;
-    let mut out = vec![0; lines * to * 4];
+    let unit = |level: u8| f32::from(level) * (1.0 / 255.0);
+    let level = |value: f32| (value * 255.0) as u8;
+    let mut out = Vec::with_capacity(pixels.len() / length * to);
     for at in 0..to {
         let centre = (at as f32 + 0.5) * ratio;
         // A float cast to `usize` saturates: a sample before the first is the first.
@@ -557,29 +542,26 @@ fn resample(
             .collect();
         let sum: f32 = weights.iter().fold(0.0, |sum, weight| sum + weight);
         let inverse_sum = 1.0 / sum;
-        for line in 0..lines {
-            let mut total = [0.0_f32; 4];
-            for (offset, weight) in weights.iter().enumerate() {
-                let [r, g, b, a] =
-                    sample(left + offset, line).map(|level| f32::from(level) * (1.0 / 255.0));
-                total[0] += r * weight * a;
-                total[1] += g * weight * a;
-                total[2] += b * weight * a;
-                total[3] += a * weight;
-            }
-            if total[3] != 0.0 {
-                let unweight = 1.0 / total[3];
-                total[0] *= unweight;
-                total[1] *= unweight;
-                total[2] *= unweight;
-                total[3] *= inverse_sum;
-            }
-            let start = (line * to + at) * 4;
-            if let Some(target) = out.get_mut(start..start + 4) {
-                for (level, value) in target.iter_mut().zip(total) {
-                    *level = (value * 255.0) as u8;
+        for line in pixels.chunks_exact(length) {
+            let [mut red, mut green, mut blue, mut alpha] = [0.0_f32; 4];
+            let read = line.get(left..right).unwrap_or_default();
+            for (&[r, g, b, a], &weight) in read.iter().zip(&weights) {
+                // A transparent sample adds nothing.
+                if a != 0 {
+                    let a = unit(a);
+                    red += unit(r) * weight * a;
+                    green += unit(g) * weight * a;
+                    blue += unit(b) * weight * a;
+                    alpha += a * weight;
                 }
             }
+            let unweight = if alpha == 0.0 { 1.0 } else { 1.0 / alpha };
+            out.push([
+                level(red * unweight),
+                level(green * unweight),
+                level(blue * unweight),
+                level(alpha * inverse_sum),
+            ]);
         }
     }
     out
@@ -632,5 +614,34 @@ mod tests {
                 assert!(got.abs_diff(want) <= 1, "{pixel:?}");
             }
         }
+    }
+
+    // RC-EMOJI-PICKER-5.1: a bitmap scales to the levels swash gives it, clear samples adding none.
+    #[test]
+    fn a_bitmap_scales_to_exact_levels() {
+        let picture: [[u8; 4]; 12] = [
+            [255, 0, 0, 255],
+            [0, 255, 0, 128],
+            [0, 0, 255, 0],
+            [40, 80, 120, 200],
+            [9, 9, 9, 255],
+            [250, 250, 0, 64],
+            [0, 0, 0, 0],
+            [90, 60, 30, 255],
+            [1, 2, 3, 4],
+            [200, 100, 50, 255],
+            [70, 140, 210, 180],
+            [255, 255, 255, 255],
+        ];
+        let scaled = mitchell(picture.as_flattened(), 4, 3, 3, 2);
+        let expected: [[u8; 4]; 6] = [
+            [143, 41, 3, 200],
+            [62, 242, 3, 53],
+            [62, 74, 78, 151],
+            [97, 60, 28, 125],
+            [153, 127, 105, 144],
+            [170, 170, 170, 208],
+        ];
+        assert_eq!(scaled, expected.as_flattened());
     }
 }
