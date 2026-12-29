@@ -310,7 +310,7 @@ fn the_stage_draws_no_border() {
 /// Serves `slow://` addresses as still loading and `ready://wide` like `test://400x200`.
 fn slow_images(uri: &str) -> ImageLoadResult {
     match uri {
-        "ready://wide" => filled([400, 200], egui::Color32::GREEN),
+        "ready://wide" => Ok(filled([400, 200], egui::Color32::GREEN)),
         other if other.starts_with("slow://") => Ok(ImagePoll::Pending { size: None }),
         _ => Err(LoadError::NotSupported),
     }

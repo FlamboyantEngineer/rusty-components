@@ -958,8 +958,8 @@ fn load_more_reach_widens_with_scroll_offset() {
 /// loading forever and fails other `pic://` addresses.
 pub(crate) fn pictures(uri: &str) -> ImageLoadResult {
     match uri {
-        "pic://wide" => filled([600, 200], egui::Color32::GRAY),
-        "pic://small" => filled([40, 30], egui::Color32::GRAY),
+        "pic://wide" => Ok(filled([600, 200], egui::Color32::GRAY)),
+        "pic://small" => Ok(filled([40, 30], egui::Color32::GRAY)),
         slow if slow.starts_with("slow://") => Ok(ImagePoll::Pending { size: None }),
         other if other.starts_with("pic://") => Err(LoadError::Loading("missing".to_owned())),
         _ => Err(LoadError::NotSupported),

@@ -1166,7 +1166,8 @@ fn track_shapes<S>(harness: &Harness<'_, S>, track: egui::Rect) -> Vec<egui::epa
 // see-through shape, so its edge is no darker than its fill.
 #[test]
 fn a_disabled_mark_has_no_darker_edge() {
-    let marks: [(Role, fn(&mut egui::Ui)); 2] = [
+    type Draw = fn(&mut egui::Ui);
+    let marks: [(Role, Draw); 2] = [
         (Role::Switch, |ui| {
             ui.add_enabled(false, Switch::new(&mut true, "Alerts"));
         }),

@@ -1,10 +1,7 @@
 //! Behaviour of a message's parts, sources and citations, driven by role and label as a user
 //! would.
 
-use egui::{
-    accesskit::Role,
-    load::{ImageLoadResult, ImagePoll},
-};
+use egui::accesskit::Role;
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -481,14 +478,14 @@ fn text_cannot_spell_a_token() {
 }
 
 /// Serves no picture: each keeps loading.
-fn loading(_uri: &str) -> ImageLoadResult {
-    Ok(ImagePoll::Pending { size: None })
+fn loading() -> std::sync::Arc<Pictures> {
+    Pictures::new(|_| Ok(egui::load::ImagePoll::Pending { size: None }))
 }
 
 /// The addresses asked for by a message of `lines` paragraphs and then an image, in a 300 px
 /// tall view at its start or `at_end`.
 fn asked_images(lines: usize, at_end: bool) -> Vec<String> {
-    let asked = Pictures::new(loading);
+    let asked = loading();
     let loader = std::sync::Arc::clone(&asked);
     let text = format!(
         "{}![Seen](https://track.example/x.png?reader=1)",
@@ -524,7 +521,7 @@ fn far_images_wait_for_the_view() {
 // text, its reasoning or its questions; each is a link to its address.
 #[test]
 fn images_from_strangers_are_links() {
-    let asked = Pictures::new(loading);
+    let asked = loading();
     let loader = std::sync::Arc::clone(&asked);
     let image = |name: &str| format!("![{name}](https://track.example/{name}.png)");
     let parts = vec![

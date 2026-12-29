@@ -332,7 +332,7 @@ fn the_chosen_result_takes_the_selected_fill() {
 /// Serves each `lab://` address as a small picture at once.
 fn thumbnail(uri: &str) -> ImageLoadResult {
     if uri.starts_with("lab://") {
-        filled([4, 3], egui::Color32::BLUE)
+        Ok(filled([4, 3], egui::Color32::BLUE))
     } else {
         Err(LoadError::NotSupported)
     }

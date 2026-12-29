@@ -403,9 +403,9 @@ impl ImageLoader for Pictures {
 }
 
 /// A picture of one color.
-pub(super) fn filled(size: [usize; 2], color: Color32) -> ImageLoadResult {
+pub(super) fn filled(size: [usize; 2], color: Color32) -> ImagePoll {
     let image = Arc::new(ColorImage::filled(size, color));
-    Ok(ImagePoll::Ready { image })
+    ImagePoll::Ready { image }
 }
 
 /// Serves `test://<w>x<h>` as a picture of that size; anything else under `test://` fails.
@@ -415,7 +415,7 @@ pub(super) fn test_images(uri: &str) -> ImageLoadResult {
     };
     let mut sides = size.split('x').map(str::parse::<usize>);
     match (sides.next(), sides.next()) {
-        (Some(Ok(w)), Some(Ok(h))) => filled([w, h], Color32::BLUE),
+        (Some(Ok(w)), Some(Ok(h))) => Ok(filled([w, h], Color32::BLUE)),
         _ => Err(LoadError::Loading("missing".to_owned())),
     }
 }
