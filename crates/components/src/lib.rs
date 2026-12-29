@@ -400,9 +400,9 @@ pub use chat::{
 };
 #[cfg(feature = "conversation")]
 pub use chat_activity::{
-    ActivityResponse, ChatPlan, ChatPlanStep, ChatReasoning, ChatStatusLine, ChatSteps,
-    ChatToolKind, PlanStepStatus, ReasoningFormat, ReasoningStatus, StatusLineActivity,
-    StatusLineIcon, StepsAction,
+    ActivityResponse, ChatCompaction, ChatPlan, ChatPlanStep, ChatReasoning, ChatStatusLine,
+    ChatSteps, ChatToolKind, CompactionStatus, PlanStepStatus, ReasoningFormat, ReasoningStatus,
+    StatusLineActivity, StatusLineIcon, StepsAction,
 };
 #[cfg(feature = "conversation")]
 pub use chat_approval_picker::{ChatApprovalLevel, ChatApprovalPicker, ChatApprovalPickerResponse};
@@ -432,11 +432,11 @@ pub use chat_model_picker::{
 };
 #[cfg(feature = "conversation")]
 pub use chat_parts::{
-    AppliedCode, ChatCodePart, ChatCustomPart, ChatDiffPart, ChatFilesPart, ChatPart, ChatParts,
-    ChatPartsExpansion, ChatPartsResponse, ChatPlanPart, ChatReasoningPart, ChatRequestTarget,
-    ChatSourcesPart, ChatTextFormat, ChatTextPart, ChatToolCallPart, ChatToolGroup,
-    ChatToolGroupLabels, RenderPartFn, TextStatus, ToolDecision, ToolGroupLabelsFn, ToolGrouping,
-    ToolRenderFn, ToolReplaces,
+    AppliedCode, ChatCodePart, ChatCompactionPart, ChatCustomPart, ChatDiffPart, ChatFilesPart,
+    ChatPart, ChatParts, ChatPartsExpansion, ChatPartsResponse, ChatPlanPart, ChatReasoningPart,
+    ChatRequestTarget, ChatSourcesPart, ChatTextFormat, ChatTextPart, ChatToolCallPart,
+    ChatToolGroup, ChatToolGroupLabels, RenderPartFn, TextStatus, ToolDecision, ToolGroupLabelsFn,
+    ToolGrouping, ToolRenderFn, ToolReplaces,
 };
 #[cfg(feature = "conversation")]
 pub use chat_question::{
@@ -452,8 +452,8 @@ pub use chat_reactions::{
 pub use chat_sources::{ChatCitation, ChatSource, ChatSources, ChatSourcesResponse};
 #[cfg(feature = "conversation")]
 pub use chat_stream::{
-    ChangedApprovedCall, ChatReplyOutcome, ChatStreamContext, ChatStreamEvent, ToolCallEvent,
-    cancel_unfinished_calls, end_chat_reply, reduce_chat_stream,
+    ChangedApprovedCall, ChatContextUsage, ChatReplyOutcome, ChatStreamContext, ChatStreamEvent,
+    ToolCallEvent, cancel_unfinished_calls, end_chat_reply, reduce_chat_stream,
 };
 #[cfg(feature = "conversation")]
 pub use chat_tool_call::{

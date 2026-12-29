@@ -156,6 +156,7 @@ fn latest_text(messages: &[ChatMessageData]) -> (String, Vec<String>) {
             | ChatPart::ToolCall(_)
             | ChatPart::Question(_)
             | ChatPart::Plan(_)
+            | ChatPart::Compaction(_)
             | ChatPart::Sources(_)
             | ChatPart::Code(_)
             | ChatPart::Diff(_)

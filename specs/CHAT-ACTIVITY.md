@@ -8,7 +8,8 @@ transcript. `ChatReasoning` is the assistant's reasoning: open while it streams 
 long it took once complete. `ChatSteps` folds the consecutive reasoning and tool calls of one reply
 into one group: open while the run goes on, collapsed once it ends to one line summing up what it
 did ("Edited files, ran a command"). `ChatPlan` is an ordered list of steps that each say where they
-stand. `ChatStatusLine` is one live line saying what the assistant does now. Reasoning and groups of
+stand. `ChatStatusLine` is one live line saying what the assistant does now. `ChatCompaction` marks where
+the conversation was condensed. Reasoning and groups of
 steps are trace steps ([TRACE.md](TRACE.md)): a muted line with a chevron after it and a panel
 ruled at its start.
 
@@ -92,3 +93,17 @@ Markdown's streaming mode, hook classes and caller attributes.
 - **4.2** Announcements: the text is announced politely when the line appears and whenever it
   changes, at most once every two seconds; only the latest waiting text is announced. While
   writing, nothing is announced.
+
+## RC-CHAT-ACTIVITY-5 Compaction
+
+Not in ui-components.
+
+- **5.1** `ChatCompaction::new(status)` marks the place where the conversation so far was condensed,
+  because it had outgrown what the model reads at once: a line across the chat, as a date separator
+  draws it (RC-CHAT-TRANSCRIPT-5.2), around an icon and extra-small muted words in medium weight, cut
+  with an ellipsis where they do not fit. `Running` shows the busy indicator and "Compacting the
+  conversation…", shimmering; `Complete` arrows pointing in and "Conversation compacted", followed by
+  the tokens before and after when `.tokens(before, after)` gives both, such as "182k to 24k tokens";
+  `Stopped` and `Failed` say so with their own icon.
+- **5.2** It is a polite status named by its words, busy while it runs. Reduced motion stills the
+  shimmer.

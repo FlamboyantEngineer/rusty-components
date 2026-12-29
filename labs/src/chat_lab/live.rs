@@ -122,6 +122,7 @@ fn message_text(message: &ChatMessageData) -> Option<String> {
             | ChatPart::ToolCall(_)
             | ChatPart::Question(_)
             | ChatPart::Plan(_)
+            | ChatPart::Compaction(_)
             | ChatPart::Sources(_)
             | ChatPart::Files(_)
             | ChatPart::Code(_)

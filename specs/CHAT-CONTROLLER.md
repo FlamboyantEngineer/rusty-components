@@ -206,3 +206,19 @@ Not in ui-components.
   force, so turning off an automatic level makes the assistant ask again.
 - **5.4** The level stays when `reset_conversation` replaces the conversation, as the composer keeps
   showing it; a host that keeps one per conversation sets it then.
+
+## RC-CHAT-CONTROLLER-6 Room in the model's window
+
+Not in ui-components. The host condenses the conversation, since only it knows what the model is
+sent; the controller tells it when, and marks where in the chat.
+
+- **6.1** A `Usage` event tells how many tokens the conversation takes and, when known, how many the
+  model reads. `context_usage()` returns the last one, `set_context_usage` puts a stored one back or
+  forgets it, and `reset_conversation` forgets it. A completed compaction sets the tokens to its
+  `tokens_after`, or forgets the usage when it has none, until the next `Usage`.
+- **6.2** `needs_compaction()` is true once the tokens reach a share of the window, 0.8 unless
+  `compacts_at(share)` sets another. It is false while either figure is unknown and while a compaction
+  runs. The host asks before each request to the model, also between the steps of one reply.
+- **6.3** The host marks its compaction with `Compaction` events (RC-CHAT-STREAM-2.10), and
+  `is_compacting()` is true while the running reply holds one that runs. `messages()` keeps every
+  message: a compaction changes only what the host sends.

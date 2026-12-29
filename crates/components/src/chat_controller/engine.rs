@@ -376,6 +376,7 @@ impl ChatController {
         self.messages = messages;
         self.conversation = self.new_id();
         self.own_allowed.clear();
+        self.context.forget();
         self.pending = false;
         self.reply_id = None;
         let queue = std::mem::take(&mut self.queue);

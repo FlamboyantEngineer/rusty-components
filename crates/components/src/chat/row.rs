@@ -12,8 +12,8 @@ use super::{Chat, ChatResponse, State, ThinkingUntil};
 use crate::{
     Avatar, ChatAuthor, ChatDelivery, ChatMessage, ChatMessageActions, ChatMessageData, ChatOrigin,
     ChatPart, ChatParts, ChatQuoteData, ChatReactionChange, ChatReadReceipts, ChatStatus,
-    ChatStatusLine, ChatVariant, ChatWidth, GroupPosition, ReactionBar, StatusLineActivity,
-    TimePlacement, TranscriptRow, chat_reaction_entries,
+    ChatStatusLine, ChatVariant, ChatWidth, CompactionStatus, GroupPosition, ReactionBar,
+    StatusLineActivity, TimePlacement, TranscriptRow, chat_reaction_entries,
 };
 
 /// Draws the message `index` of the chat in its transcript row.
@@ -286,7 +286,11 @@ fn preset_width(chat: &Chat<'_>, sent: bool) -> Option<ChatWidth> {
 fn assistant_work(part: &ChatPart) -> bool {
     matches!(
         part,
-        ChatPart::Reasoning(_) | ChatPart::ToolCall(_) | ChatPart::Question(_) | ChatPart::Plan(_)
+        ChatPart::Reasoning(_)
+            | ChatPart::ToolCall(_)
+            | ChatPart::Question(_)
+            | ChatPart::Plan(_)
+            | ChatPart::Compaction(_)
     )
 }
 
@@ -381,6 +385,11 @@ fn thinking(
     let Some(latest) = shown_parts(message, chat.updates).next_back() else {
         return Some((None, StatusLineActivity::Thinking));
     };
+    if let ChatPart::Compaction(part) = latest {
+        // It says itself that it runs; once it ended, the assistant thinks on (RC-CHAT-3.2).
+        return (part.status != CompactionStatus::Running)
+            .then(|| (message.status_text.clone(), StatusLineActivity::Thinking));
+    }
     // Until content, a running group at the reply's end says what it does itself (RC-CHAT-3.2).
     if until == ThinkingUntil::Content
         && matches!(

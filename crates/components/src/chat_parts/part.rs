@@ -4,8 +4,8 @@
 use std::{any::Any, fmt, sync::Arc};
 
 use crate::{
-    AttachmentData, ChatPlanStep, ChatQuestionData, ChatSource, CodeBlockVariant, MessageToken,
-    ReasoningFormat, ReasoningStatus, ToolCallData,
+    AttachmentData, ChatPlanStep, ChatQuestionData, ChatSource, CodeBlockVariant, CompactionStatus,
+    MessageToken, ReasoningFormat, ReasoningStatus, ToolCallData,
 };
 
 /// How a text part draws: as Markdown, or as plain text with its line breaks.
@@ -95,6 +95,20 @@ pub struct ChatPlanPart {
     pub steps: Vec<ChatPlanStep>,
 }
 
+/// The place where the assistant's host condensed the conversation so far, because it had outgrown
+/// what the model reads at once (RC-CHAT-PARTS-3.6).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChatCompactionPart {
+    /// Keys the part.
+    pub id: String,
+    /// Where it stands.
+    pub status: CompactionStatus,
+    /// The tokens the conversation took before, when known.
+    pub tokens_before: Option<u64>,
+    /// The tokens it takes now, when known.
+    pub tokens_after: Option<u64>,
+}
+
 /// The sources an answer cites; `[n]` markers in the message's text parts link to them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChatSourcesPart {
@@ -175,6 +189,8 @@ pub enum ChatPart {
     Question(ChatQuestionData),
     /// A plan.
     Plan(ChatPlanPart),
+    /// The place where the earlier conversation was condensed to make room.
+    Compaction(ChatCompactionPart),
     /// Sources.
     Sources(ChatSourcesPart),
     /// Files.
@@ -211,6 +227,7 @@ impl ChatPart {
             Self::ToolCall(_) => "tool-call",
             Self::Question(_) => "question",
             Self::Plan(_) => "plan",
+            Self::Compaction(_) => "compaction",
             Self::Sources(_) => "sources",
             Self::Files(_) => "files",
             Self::Code(_) => "code",
@@ -228,6 +245,7 @@ impl ChatPart {
             Self::ToolCall(part) => Some(&part.call.id),
             Self::Question(part) => Some(&part.id),
             Self::Plan(part) => Some(&part.id),
+            Self::Compaction(part) => Some(&part.id),
             Self::Sources(part) => part.id.as_deref(),
             Self::Files(part) => part.id.as_deref(),
             Self::Code(part) => part.id.as_deref(),
@@ -245,6 +263,7 @@ impl ChatPart {
             | Self::Reasoning(_)
             | Self::Question(_)
             | Self::Plan(_)
+            | Self::Compaction(_)
             | Self::Sources(_)
             | Self::Files(_)
             | Self::Code(_)
@@ -262,6 +281,7 @@ impl ChatPart {
             | Self::Reasoning(_)
             | Self::ToolCall(_)
             | Self::Plan(_)
+            | Self::Compaction(_)
             | Self::Sources(_)
             | Self::Files(_)
             | Self::Code(_)
