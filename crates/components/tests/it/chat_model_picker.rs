@@ -75,7 +75,16 @@ fn harness(host: Host) -> Harness<'static, Host> {
     )
 }
 
-fn open(harness: &mut Harness<'_, Host>, name: &str) {
+fn enabled() -> Harness<'static, Host> {
+    let mut harness = harness(Host {
+        enabled: true,
+        ..Host::default()
+    });
+    harness.run_steps(2);
+    harness
+}
+
+fn open<S>(harness: &mut Harness<'_, S>, name: &str) {
     harness.click(Role::Button, name).run_steps(3);
 }
 
@@ -86,11 +95,7 @@ fn pick(harness: &mut Harness<'_, Host>, label: &str) {
 /// RC-CHAT-MODEL-PICKER-1.2, RC-CHAT-MODEL-PICKER-2.1, RC-CHAT-MODEL-PICKER-4.1, RC-CHAT-MODEL-PICKER-4.2
 #[test]
 fn chooses_models_and_moves_the_effort() {
-    let mut harness = harness(Host {
-        enabled: true,
-        ..Host::default()
-    });
-    harness.run_steps(2);
+    let mut harness = enabled();
     open(&mut harness, "Model: Balanced, Medium effort");
     harness.get_by_label("Model");
     harness.get_by_label("Effort");
@@ -118,11 +123,7 @@ fn chooses_models_and_moves_the_effort() {
 /// RC-CHAT-MODEL-PICKER-3.2: an unavailable model shows why and cannot be chosen.
 #[test]
 fn unavailable_models_refuse() {
-    let mut harness = harness(Host {
-        enabled: true,
-        ..Host::default()
-    });
-    harness.run_steps(2);
+    let mut harness = enabled();
     open(&mut harness, "Model: Balanced, Medium effort");
     let legacy = harness.get_by_role_and_label(Role::MenuItemCheckBox, "Legacy");
     assert!(legacy.accesskit_node().is_disabled());
@@ -264,12 +265,7 @@ fn submenus_style_opens_the_efforts_and_more_models() {
         ..Grouped::default()
     });
     harness.run_steps(2);
-    harness
-        .click(
-            egui::accesskit::Role::Button,
-            "Model: Balanced, Medium effort",
-        )
-        .run_steps(3);
+    open(&mut harness, "Model: Balanced, Medium effort");
     // No "Model" heading in this style; the models' info text leads them.
     assert!(!harness.shows(Role::Heading, "Model"));
     harness.get_by_label("Pick per message.");
@@ -288,12 +284,7 @@ fn submenus_style_opens_the_efforts_and_more_models() {
     harness.click(Role::MenuItemCheckBox, "High").run_steps(3);
     assert_eq!(harness.state().efforts, ["high"]);
     assert!(!harness.shows(Role::MenuItem, "Effort"));
-    harness
-        .click(
-            egui::accesskit::Role::Button,
-            "Model: Balanced, High effort",
-        )
-        .run_steps(3);
+    open(&mut harness, "Model: Balanced, High effort");
     harness.click(Role::MenuItem, "More models").run_steps(4);
     harness.get_by_label("Older models.");
     harness
@@ -308,12 +299,7 @@ fn submenus_style_opens_the_efforts_and_more_models() {
 fn sections_style_keeps_more_models_a_row() {
     let mut harness = grouped(Grouped::default());
     harness.run_steps(2);
-    harness
-        .click(
-            egui::accesskit::Role::Button,
-            "Model: Balanced, Medium effort",
-        )
-        .run_steps(3);
+    open(&mut harness, "Model: Balanced, Medium effort");
     harness.get_by_role_and_label(Role::Heading, "Model");
     harness.get_by_role_and_label(Role::Heading, "Effort");
     harness.get_by_role_and_label(Role::MenuItemCheckBox, "Low");
@@ -332,12 +318,7 @@ fn parts_follow_the_order() {
         ..Grouped::default()
     });
     harness.run_steps(2);
-    harness
-        .click(
-            egui::accesskit::Role::Button,
-            "Model: Balanced, Medium effort",
-        )
-        .run_steps(3);
+    open(&mut harness, "Model: Balanced, Medium effort");
     let more = top(&harness, Role::MenuItem, "More models");
     let effort = top(&harness, Role::MenuItem, "Effort");
     let swift = top(&harness, Role::MenuItemCheckBox, "Swift");
@@ -354,12 +335,7 @@ fn effort_slider_keeps_the_menu_open() {
         ..Grouped::default()
     });
     harness.run_steps(2);
-    harness
-        .click(
-            egui::accesskit::Role::Button,
-            "Model: Balanced, Medium effort",
-        )
-        .run_steps(3);
+    open(&mut harness, "Model: Balanced, Medium effort");
     assert!(!harness.shows(Role::MenuItem, "Effort"));
     harness.get_by_label("More effort takes longer.");
     let slider = harness.get_by_role_and_label(Role::Slider, "Effort");
@@ -393,9 +369,7 @@ fn effort_slider_first_and_single() {
         ..Grouped::default()
     });
     harness.run_steps(2);
-    harness
-        .click(egui::accesskit::Role::Button, "Model: Single, Low effort")
-        .run_steps(3);
+    open(&mut harness, "Model: Single, Low effort");
     let slider = harness.get_by_role_and_label(Role::Slider, "Effort");
     assert!(slider.accesskit_node().is_disabled());
     assert!(top(&harness, Role::Slider, "Effort") < top(&harness, Role::MenuItemCheckBox, "Swift"));
@@ -426,9 +400,7 @@ fn assistant_chat_defaults_to_submenus() {
                 .show(ui);
         });
         harness.run_steps(2);
-        harness
-            .click(egui::accesskit::Role::Button, "Model: Swift, Low effort")
-            .run_steps(3);
+        open(&mut harness, "Model: Swift, Low effort");
         assert_eq!(harness.shows(Role::MenuItem, "Effort"), submenus);
         assert_eq!(harness.shows(Role::Heading, "Effort"), !submenus);
     }
@@ -487,9 +459,7 @@ fn sparkle_fill_floats_unless_still() {
     for animated in [true, false] {
         let mut harness = stepped(animated);
         harness.run_steps(2);
-        harness
-            .click(egui::accesskit::Role::Button, "Model: One, Ultra effort")
-            .run_steps(3);
+        open(&mut harness, "Model: One, Ultra effort");
         let slider = harness.get_by_role_and_label(Role::Slider, "Effort");
         assert_eq!(slider.accesskit_node().value().as_deref(), Some("Ultra"));
         assert_eq!(harness.try_run().is_err(), animated, "animated: {animated}");
@@ -521,9 +491,7 @@ fn any_steps_take_any_fill_and_sparkles_hide_dots() {
         ],
     );
     harness.run_steps(2);
-    harness
-        .click(Role::Button, "Model: One, Quick effort")
-        .run_steps(3);
+    open(&mut harness, "Model: One, Quick effort");
     let slider = harness.get_by_role_and_label(Role::Slider, "Effort");
     assert_eq!(slider.accesskit_node().value().as_deref(), Some("Quick"));
     assert_eq!(slider.accesskit_node().max_numeric_value(), Some(2.0));
@@ -559,9 +527,7 @@ fn thumb_glides_to_a_new_step_unless_still() {
             ],
         );
         harness.run_steps(2);
-        harness
-            .click(Role::Button, "Model: One, Two effort")
-            .run_steps(3);
+        open(&mut harness, "Model: One, Two effort");
         let end = thumb_x(&harness);
         harness.focus(Role::Slider, "Effort").run_steps(2);
         harness.press(egui::Key::Home).step();
@@ -588,9 +554,7 @@ fn assistive_technology_moves_the_effort() {
 
     let mut harness = stepped(false);
     harness.run_steps(2);
-    harness
-        .click(Role::Button, "Model: One, Ultra effort")
-        .run_steps(3);
+    open(&mut harness, "Model: One, Ultra effort");
     for (action, value) in [(Action::Decrement, None), (Action::SetValue, Some(1.0))] {
         super::assistive::ask(&mut harness, Role::Slider, "Effort", action, value);
     }
@@ -623,9 +587,7 @@ fn a_persist_key_is_shared_between_pickers() {
             },
         );
         harness.run_steps(2);
-        harness
-            .click(Role::Button, "Model: Balanced, Medium effort")
-            .run_steps(3);
+        open(&mut harness, "Model: Balanced, Medium effort");
         harness.click(Role::MenuItemCheckBox, "Swift").run_steps(3);
         *harness.state_mut() = "two";
         harness.run_steps(3);
@@ -651,11 +613,7 @@ fn no_models_draw_nothing() {
 /// Escape and a press outside close it too.
 #[test]
 fn choosing_or_leaving_closes_the_menu() {
-    let mut harness = harness(Host {
-        enabled: true,
-        ..Host::default()
-    });
-    harness.run_steps(2);
+    let mut harness = enabled();
     let menu_open =
         |harness: &Harness<'_, Host>| harness.query_all_by_role(Role::MenuItemCheckBox).count() > 0;
     open(&mut harness, "Model: Balanced, Medium effort");
@@ -687,11 +645,7 @@ fn choosing_or_leaving_closes_the_menu() {
 /// them when it names none; each row shows its description.
 #[test]
 fn models_take_the_efforts_they_name() {
-    let mut harness = harness(Host {
-        enabled: true,
-        ..Host::default()
-    });
-    harness.run_steps(2);
+    let mut harness = enabled();
     let efforts_shown = |harness: &Harness<'_, Host>| -> Vec<String> {
         harness
             .query_all_by_role(Role::MenuItemCheckBox)
