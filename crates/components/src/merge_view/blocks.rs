@@ -52,28 +52,34 @@ pub(crate) enum LineChange {
     Conflict,
 }
 
-/// One line of a side.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct MergeLine {
-    /// Its 1-based number in the side's text.
-    pub number: usize,
-    pub text: String,
-    pub change: LineChange,
-}
-
-/// One chunk as a merge view draws it: each side's lines (ours, base, theirs) and the rows the
-/// sides line up on.
+/// One chunk as a merge view draws it: where each side (ours, base, theirs) is in its text, and
+/// the rows the sides line up on.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct MergeBlock {
     pub chunk: MergeChunk,
     /// The conflict's 0-based number, or `None` for a clean chunk.
     pub conflict: Option<usize>,
-    pub lines: [Vec<MergeLine>; 3],
+    /// The 1-based number of each side's first line.
+    pub starts: [usize; 3],
     /// The most lines any side has in the chunk.
     pub rows: usize,
 }
 
-fn line_change(kind: MergeChunkKind, side: usize) -> LineChange {
+impl MergeBlock {
+    pub(crate) fn lines(&self, side: usize) -> &[String] {
+        match side {
+            0 => &self.chunk.ours,
+            1 => &self.chunk.base,
+            _ => &self.chunk.theirs,
+        }
+    }
+
+    pub(crate) fn start(&self, side: usize) -> usize {
+        self.starts.get(side).copied().unwrap_or(1)
+    }
+}
+
+pub(crate) fn line_change(kind: MergeChunkKind, side: usize) -> LineChange {
     match kind {
         MergeChunkKind::Conflict => LineChange::Conflict,
         MergeChunkKind::Unchanged => LineChange::Unchanged,
@@ -93,38 +99,20 @@ pub(crate) fn merge_blocks(chunks: Vec<MergeChunk>) -> Vec<MergeBlock> {
     chunks
         .into_iter()
         .map(|chunk| {
-            let mut sides = next.iter_mut().enumerate();
-            let lines = [&chunk.ours, &chunk.base, &chunk.theirs].map(|texts| {
-                let Some((side, next)) = sides.next() else {
-                    return Vec::new();
-                };
-                let change = line_change(chunk.kind, side);
-                let start = *next;
-                *next += texts.len();
-                texts
-                    .iter()
-                    .enumerate()
-                    .map(|(offset, text)| MergeLine {
-                        number: start + offset,
-                        text: text.clone(),
-                        change,
-                    })
-                    .collect()
-            });
+            let lens = [chunk.ours.len(), chunk.base.len(), chunk.theirs.len()];
+            let starts = next;
+            for (next, len) in next.iter_mut().zip(lens) {
+                *next += len;
+            }
             let conflict = (chunk.kind == MergeChunkKind::Conflict).then(|| {
                 conflicts += 1;
                 conflicts - 1
             });
-            let rows = chunk
-                .ours
-                .len()
-                .max(chunk.base.len())
-                .max(chunk.theirs.len());
             MergeBlock {
                 chunk,
                 conflict,
-                lines,
-                rows,
+                starts,
+                rows: lens.into_iter().max().unwrap_or(0),
             }
         })
         .collect()
@@ -236,6 +224,16 @@ pub(crate) fn merge_text(
     }
 }
 
+pub(crate) fn count_conflicts(blocks: &[MergeBlock]) -> usize {
+    let conflicts = blocks.iter().filter(|block| block.conflict.is_some());
+    conflicts.count()
+}
+
+pub(crate) fn count_unresolved(resolutions: &[MergeConflictResolution]) -> usize {
+    let unresolved = MergeConflictResolution::Unresolved;
+    resolutions.iter().filter(|one| **one == unresolved).count()
+}
+
 /// The result for a list of resolutions.
 pub(crate) fn merge_result(
     blocks: &[MergeBlock],
@@ -246,10 +244,7 @@ pub(crate) fn merge_result(
     MergeViewResult {
         text: merge_text(blocks, resolutions, markers, texts),
         resolutions: resolutions.to_vec(),
-        unresolved: resolutions
-            .iter()
-            .filter(|resolution| **resolution == MergeConflictResolution::Unresolved)
-            .count(),
+        unresolved: count_unresolved(resolutions),
     }
 }
 
@@ -263,11 +258,7 @@ pub fn merge_view_result(
     markers: &ConflictMarkers,
 ) -> MergeViewResult {
     let blocks = merge_blocks(merge_three_way(base, ours, theirs));
-    let conflicts = blocks
-        .iter()
-        .filter(|block| block.conflict.is_some())
-        .count();
-    let resolutions = vec![MergeConflictResolution::Unresolved; conflicts];
+    let resolutions = vec![MergeConflictResolution::Unresolved; count_conflicts(&blocks)];
     merge_result(&blocks, &resolutions, markers, [base, ours, theirs])
 }
 
@@ -288,8 +279,8 @@ mod tests {
         let blocks = merge_blocks(merge_three_way("a\nb\nc\n", "a\nX\nc\n", "a\nY\nc\nd\n"));
         let conflicts: Vec<Option<usize>> = blocks.iter().map(|block| block.conflict).collect();
         assert_eq!(conflicts, vec![None, Some(0), None, None]);
-        assert_eq!(blocks[2].lines[2][0].number, 3);
-        assert_eq!(blocks[3].lines[2][0].change, LineChange::Changed);
+        assert_eq!(blocks[2].starts[2], 3);
+        assert_eq!(line_change(blocks[3].chunk.kind, 2), LineChange::Changed);
         assert_eq!(blocks[1].rows, 1);
     }
 
