@@ -65,6 +65,13 @@ fn harness(host: Host) -> Harness<'static, Host> {
     })
 }
 
+/// A message of `parts`, settled.
+fn shown(parts: Vec<ChatPart>) -> Harness<'static, Host> {
+    let mut harness = harness(host(parts));
+    harness.run_steps(3);
+    harness
+}
+
 fn call(id: &str, name: &str, kind: ChatToolKind, status: ToolCallStatus) -> ChatPart {
     ChatPart::ToolCall(ChatToolCallPart {
         call: ToolCallData {
@@ -74,6 +81,23 @@ fn call(id: &str, name: &str, kind: ChatToolKind, status: ToolCallStatus) -> Cha
         },
         grouping: ToolGrouping::Auto,
         default_expanded: None,
+    })
+}
+
+/// A call that succeeded.
+fn done(id: &str, name: &str, kind: ChatToolKind) -> ChatPart {
+    call(id, name, kind, ToolCallStatus::Succeeded)
+}
+
+/// Reasoning that still streams.
+fn thinking(id: &str, text: String, format: ReasoningFormat) -> ChatPart {
+    ChatPart::Reasoning(ChatReasoningPart {
+        id: id.to_owned(),
+        text,
+        title: None,
+        status: ReasoningStatus::Streaming,
+        duration_ms: None,
+        format,
     })
 }
 
@@ -96,18 +120,8 @@ fn reasoning(id: &str) -> ChatPart {
 fn folds_steps_into_groups() {
     let mut host = host(vec![
         reasoning("r1"),
-        call(
-            "c1",
-            "read_file",
-            ChatToolKind::Read,
-            ToolCallStatus::Succeeded,
-        ),
-        call(
-            "c2",
-            "write_file",
-            ChatToolKind::Edit,
-            ToolCallStatus::Succeeded,
-        ),
+        done("c1", "read_file", ChatToolKind::Read),
+        done("c2", "write_file", ChatToolKind::Edit),
         ChatPart::text("Both files are in order."),
         call(
             "c3",
@@ -149,16 +163,7 @@ fn opens_a_group_for_an_approval() {
     if let ChatPart::ToolCall(part) = &mut asking {
         part.call.approval = Some(ToolApproval::default());
     }
-    let mut harness = harness(host(vec![
-        call(
-            "c1",
-            "read_file",
-            ChatToolKind::Read,
-            ToolCallStatus::Succeeded,
-        ),
-        asking,
-    ]));
-    harness.run_steps(3);
+    let mut harness = shown(vec![done("c1", "read_file", ChatToolKind::Read), asking]);
     assert_eq!(harness.state().expansion.groups.get("c1"), Some(&true));
     harness.click(Role::Button, "Approve").run_steps(3);
     assert_eq!(
@@ -188,7 +193,7 @@ fn source(title: &str, url: Option<&str>) -> ChatSource {
 // text; each sources part is a disclosure, collapsed, numbered on from the one before.
 #[test]
 fn cites_sources_across_parts() {
-    let mut harness = harness(host(vec![
+    let mut harness = shown(vec![
         ChatPart::text("Rye keeps [1] and wheat [2, 3]; see [7]."),
         ChatPart::Sources(ChatSourcesPart {
             id: Some("s1".to_owned()),
@@ -201,8 +206,7 @@ fn cites_sources_across_parts() {
             id: None,
             sources: vec![source("Field journal", None)],
         }),
-    ]));
-    harness.run_steps(3);
+    ]);
     harness.get_by_role_and_label(Role::Link, "Source 1: Grain storage");
     harness.get_by_role_and_label(Role::Link, "Source 2: Wheat notes");
     harness.get_by_role_and_label(Role::Button, "Source 3: Field journal");
@@ -226,14 +230,13 @@ fn cites_sources_across_parts() {
 // which stays open until Escape.
 #[test]
 fn opens_a_citation_card_on_press() {
-    let mut harness = harness(host(vec![
+    let mut harness = shown(vec![
         ChatPart::text("Noted in the journal [1]."),
         ChatPart::Sources(ChatSourcesPart {
             id: None,
             sources: vec![source("Field journal", None)],
         }),
-    ]));
-    harness.run_steps(3);
+    ]);
     assert!(!harness.shows(Role::Dialog, "Field journal"));
     harness
         .click(Role::Button, "Source 1: Field journal")
@@ -262,7 +265,7 @@ fn mention(range: std::ops::Range<usize>, label: &str) -> MessageToken {
 fn draws_tokens_in_both_formats() {
     let markdown = "**Ask** @Ana about it";
     let plain = "Ask @Ben\nabout it";
-    let mut harness = harness(host(vec![
+    let harness = shown(vec![
         ChatPart::Text(ChatTextPart {
             text: markdown.to_owned(),
             tokens: vec![mention(8..12, "Ana Ruiz")],
@@ -274,8 +277,7 @@ fn draws_tokens_in_both_formats() {
             tokens: vec![mention(4..8, "Ben Ito")],
             ..ChatTextPart::default()
         }),
-    ]));
-    harness.run_steps(3);
+    ]);
     harness.get_by_role_and_label(Role::Label, "Ask @Ana Ruiz about it");
     harness.get_by_label("Ask @Ben Ito\nabout it");
 }
@@ -284,10 +286,7 @@ fn draws_tokens_in_both_formats() {
 // part made from the fence.
 #[test]
 fn applies_fenced_code() {
-    let mut harness = harness(host(vec![ChatPart::text(
-        "Run this:\n\n```sh\necho ready\n```",
-    )]));
-    harness.run_steps(3);
+    let mut harness = shown(vec![ChatPart::text("Run this:\n\n```sh\necho ready\n```")]);
     harness.click(Role::Button, "Apply").run_steps(3);
     let applied = &harness.state().applied;
     assert_eq!(applied.len(), 1);
@@ -298,16 +297,14 @@ fn applies_fenced_code() {
 // RC-CHAT-PARTS-3.5: a question part draws as a card whose answers report the message and part.
 #[test]
 fn answers_a_question_part() {
-    let mut harness = harness(host(vec![ChatPart::Question(ChatQuestionData {
+    let mut harness = shown(vec![ChatPart::Question(ChatQuestionData {
         id: "ask".to_owned(),
         questions: vec![ChatQuestionItem {
             options: vec![ChatQuestionOption::new("yes", "Yes")],
             ..ChatQuestionItem::new("go", "Go ahead?", QuestionSelection::Single)
         }],
-        status: ChatQuestionStatus::Pending,
-        answers: Vec::new(),
-    })]));
-    harness.run_steps(3);
+        ..ChatQuestionData::default()
+    })]);
     harness.click(Role::RadioButton, "Yes").run_steps(3);
     harness.click(Role::Button, "Submit").run_steps(3);
     assert_eq!(
@@ -371,12 +368,7 @@ fn labels_an_inspection_group() {
     let parts = |status| {
         vec![
             ChatPart::text("Let me look."),
-            call(
-                "c1",
-                "search_notes",
-                ChatToolKind::Search,
-                ToolCallStatus::Succeeded,
-            ),
+            done("c1", "search_notes", ChatToolKind::Search),
             call("c2", "read_file", ChatToolKind::Read, status),
         ]
     };
@@ -408,12 +400,7 @@ fn labels_an_inspection_group() {
 fn keeps_the_defaults_of_a_mixed_group() {
     let parts = |status| {
         vec![
-            call(
-                "c1",
-                "search_notes",
-                ChatToolKind::Search,
-                ToolCallStatus::Succeeded,
-            ),
+            done("c1", "search_notes", ChatToolKind::Search),
             call("c2", "write_file", ChatToolKind::Edit, status),
         ]
     };
@@ -462,12 +449,11 @@ fn text_cannot_spell_a_token() {
         "&#x0FfF9;&#X00FFFA;0&#0065531; and @ana",
     ] {
         let at = spelled.len() - 4;
-        let mut harness = harness(host(vec![ChatPart::Text(ChatTextPart {
+        let harness = shown(vec![ChatPart::Text(ChatTextPart {
             text: spelled.to_owned(),
             tokens: vec![mention(at..at + 4, "Ana Ruiz")],
             ..ChatTextPart::default()
-        })]));
-        harness.run_steps(3);
+        })]);
         let text = harness
             .get_by_role(Role::Label)
             .accesskit_node()
@@ -562,17 +548,9 @@ fn images_from_strangers_are_links() {
                     QuestionSelection::Single,
                 )
             }],
-            status: ChatQuestionStatus::Pending,
-            answers: Vec::new(),
+            ..ChatQuestionData::default()
         }),
-        ChatPart::Reasoning(ChatReasoningPart {
-            id: "why".to_owned(),
-            text: image("reasoning"),
-            title: None,
-            status: ReasoningStatus::Streaming,
-            duration_ms: None,
-            format: ReasoningFormat::Markdown,
-        }),
+        thinking("why", image("reasoning"), ReasoningFormat::Markdown),
     ];
     let mut harness = window_of(
         egui::vec2(600.0, 900.0),
@@ -622,8 +600,7 @@ fn links_of_the_hosts_own_are_reported() {
                     QuestionSelection::Single,
                 )
             }],
-            status: ChatQuestionStatus::Pending,
-            answers: Vec::new(),
+            ..ChatQuestionData::default()
         }),
         ChatPart::Question(ChatQuestionData {
             id: "asked".to_owned(),
@@ -638,14 +615,7 @@ fn links_of_the_hosts_own_are_reported() {
                 other_text: None,
             }],
         }),
-        ChatPart::Reasoning(ChatReasoningPart {
-            id: "why".to_owned(),
-            text: link("reasoning"),
-            title: None,
-            status: ReasoningStatus::Streaming,
-            duration_ms: None,
-            format: ReasoningFormat::Markdown,
-        }),
+        thinking("why", link("reasoning"), ReasoningFormat::Markdown),
     ];
     let mut harness = window_of(
         egui::vec2(600.0, 900.0),
@@ -760,8 +730,7 @@ fn addresses_keep_what_reads_as_math_or_a_mention() {
         text,
         ..ChatTextPart::default()
     });
-    let mut harness = harness(host(vec![part]));
-    harness.run_steps(3);
+    let harness = shown(vec![part]);
     let url = |name: &str| {
         let link = harness.get_by_role_and_label(Role::Link, name);
         link.accesskit_node().data().url().map(str::to_owned)
@@ -878,12 +847,7 @@ fn files_retry_and_code_applies() {
 fn renderers_and_custom_parts() {
     let parts = || {
         vec![
-            call(
-                "c1",
-                "chart",
-                ChatToolKind::Other,
-                ToolCallStatus::Succeeded,
-            ),
+            done("c1", "chart", ChatToolKind::Other),
             ChatPart::text("Here it is."),
             ChatPart::Custom(ChatCustomPart {
                 id: Some("x1".to_owned()),
@@ -1002,23 +966,16 @@ fn a_tool_glyph_marks_its_succeeded_calls() {
     );
 }
 
-fn streaming_reasoning() -> Vec<ChatPart> {
-    vec![ChatPart::Reasoning(ChatReasoningPart {
-        id: "r1".to_owned(),
-        text: "Looking at the files.".to_owned(),
-        title: None,
-        status: ReasoningStatus::Streaming,
-        duration_ms: None,
-        format: ReasoningFormat::Plain,
-    })]
-}
-
 // RC-CHAT-PARTS-3.4: a reasoning part renders as `ChatReasoning`, opening on its own while it
 // streams unless `.expands_activity(false)`.
 #[test]
 fn reasoning_opens_while_it_streams_unless_told_not_to() {
     let shown = |expands: bool| {
-        let parts = streaming_reasoning();
+        let parts = [thinking(
+            "r1",
+            "Looking at the files.".to_owned(),
+            ReasoningFormat::Plain,
+        )];
         let mut harness = window(egui::vec2(640.0, 300.0), move |ui| {
             rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
             let _ = ChatParts::new("m1", &parts)
@@ -1063,8 +1020,7 @@ fn a_group_counts_the_calls_not_done_apart() {
             .map(|(at, status)| edit(&format!("c{at}"), status))
             .collect();
         parts.push(ChatPart::text("That is all."));
-        let mut harness = harness(host(parts));
-        harness.run_steps(3);
+        let harness = shown(parts);
         assert_eq!(
             harness.is_expanded(Role::Button, label),
             Some(false),
@@ -1077,7 +1033,7 @@ fn a_group_counts_the_calls_not_done_apart() {
 // as in a reply the reader steered, so it never reads as a step not done.
 #[test]
 fn a_running_call_runs_after_the_message_stops_streaming() {
-    let mut harness = harness(host(vec![
+    let harness = shown(vec![
         call(
             "c1",
             "run_tests",
@@ -1085,8 +1041,7 @@ fn a_running_call_runs_after_the_message_stops_streaming() {
             ToolCallStatus::Running,
         ),
         ChatPart::text("Steered."),
-    ]));
-    harness.run_steps(3);
+    ]);
     assert_eq!(
         harness.is_expanded(Role::Button, "Working\u{2026}"),
         Some(true)
