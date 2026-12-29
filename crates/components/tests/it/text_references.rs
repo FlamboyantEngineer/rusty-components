@@ -319,7 +319,7 @@ fn tab_reaches_the_links_of_a_table_out_of_view() {
         harness.run();
         harness.focus(Role::Button, "Start").run();
         for row in 0..14 {
-            harness.press(egui::Key::Tab).run_steps(30);
+            harness.press(egui::Key::Tab).run_steps(6);
             assert_eq!(
                 focused_label(&harness),
                 Some(format!("row {row}")),
@@ -329,7 +329,7 @@ fn tab_reaches_the_links_of_a_table_out_of_view() {
         for row in (0..13).rev() {
             harness
                 .press_with(egui::Modifiers::SHIFT, egui::Key::Tab)
-                .run_steps(30);
+                .run_steps(6);
             assert_eq!(
                 focused_label(&harness),
                 Some(format!("row {row}")),
