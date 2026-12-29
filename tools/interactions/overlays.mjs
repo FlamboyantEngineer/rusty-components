@@ -22,8 +22,7 @@ const positions = {
 
 export const height = 900;
 
-export default async function interact(page, lab) {
-  const flavor = page.url().includes('flavor=shadcn') ? 'shadcn' : 'reference';
+export default async function interact(page, lab, flavor) {
   const points = positions[flavor][lab] ?? [];
   for (const [x, y] of points) {
     if (lab === 'hover-card') {

@@ -44,8 +44,7 @@ const typed = { 'command-palette': 'o' };
 
 export const height = 1400;
 
-export default async function interact(page, lab) {
-  const flavor = page.url().includes('flavor=shadcn') ? 'shadcn' : 'reference';
+export default async function interact(page, lab, flavor) {
   if (lab in typed) {
     await page.mouse.click(1000, 400);
     await page.keyboard.press('Control+K');

@@ -5,9 +5,8 @@ const positions = {
   shadcn: { input: [300, 331] },
 };
 
-export default async function interact(page, lab) {
+export default async function interact(page, lab, flavor) {
   if (lab !== 'message-composer') return;
-  const flavor = page.url().includes('flavor=shadcn') ? 'shadcn' : 'reference';
   await page.mouse.click(...positions[flavor].input);
   await page.keyboard.type('Ask @be', { delay: 30 });
   await page.waitForTimeout(200);

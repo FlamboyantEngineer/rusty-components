@@ -7,8 +7,8 @@
 //   node tools/showcase.mjs --out <file.html> [--labs button,select] [--flavors] [--title <text>]
 //                           [--note <text>] [--interact <script.mjs>]
 //
-// --interact names a module whose default export `async (page, lab) => void` runs before each
-// screenshot, to open a menu or hover a button. Its points are those of a page without the lab's
+// --interact names a module whose default export `async (page, lab, flavor) => void` runs before each
+// screenshot, to open a menu or hover a button; `flavor` is 'reference' or 'shadcn'. Its points are those of a page without the lab's
 // outline, which `--interact` hides, unless the module exports `outline = true`; its `height`
 // export is the window's height when `--height` gives none. A lab whose picture the script's input
 // does not change, or, among the labs of `--labs`, one it sends no input to, is named at the end,
@@ -85,7 +85,7 @@ for (const lab of labs) {
       await openLab(page, url).catch((error) => errors.push(String(error)));
       const before = await settled(page);
       const input = countInput(page);
-      await script?.default(page, lab);
+      await script?.default(page, lab, flavor);
       const png = script ? await settled(page) : before;
       if (script && input.count === 0) idle.push(`${lab} ${look}`);
       else if (script && before.equals(png)) untouched.push(`${lab} ${look}`);

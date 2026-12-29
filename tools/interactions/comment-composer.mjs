@@ -5,9 +5,8 @@ const positions = {
   shadcn: { slow: [250, 498], mentions: [445, 1088] },
 };
 
-export default async function interact(page, lab) {
+export default async function interact(page, lab, flavor) {
   if (lab !== 'comment-composer') return;
-  const flavor = page.url().includes('flavor=shadcn') ? 'shadcn' : 'reference';
   const at = positions[flavor];
   await page.mouse.click(...at.slow);
   await page.keyboard.type('Saving this reply');

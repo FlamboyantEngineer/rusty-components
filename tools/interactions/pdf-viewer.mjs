@@ -3,10 +3,10 @@
 // the first line of the report selected by a drag over its text.
 export const height = 1400;
 
-export default async function interact(page, lab) {
+export default async function interact(page, lab, flavor) {
   if (lab !== 'pdf-viewer') return;
   // shadcn/ui's taller controls move the toolbar and the page down.
-  const shift = page.url().includes("flavor=shadcn") ? 10 : 0;
+  const shift = flavor === 'shadcn' ? 10 : 0;
   await page.mouse.click(660, 247 + shift);
   await page.waitForTimeout(150);
   await page.keyboard.type('harvest');

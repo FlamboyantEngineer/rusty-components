@@ -5,9 +5,8 @@ const positions = {
   shadcn: { add: [210, 261], grow: [307, 261] },
 };
 
-export default async function interact(page, lab) {
+export default async function interact(page, lab, flavor) {
   if (lab !== 'message-scroller') return;
-  const flavor = page.url().includes('flavor=shadcn') ? 'shadcn' : 'reference';
   await page.mouse.click(...positions[flavor].add);
   await page.waitForTimeout(300);
   await page.mouse.click(...positions[flavor].grow);

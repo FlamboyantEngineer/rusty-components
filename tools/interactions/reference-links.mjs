@@ -5,8 +5,7 @@ const positions = { reference: [580, 463], shadcn: [588, 477] };
 // Its points count the outline at the page's left.
 export const outline = true;
 
-export default async function interact(page) {
-  const flavor = page.url().includes('flavor=shadcn') ? 'shadcn' : 'reference';
+export default async function interact(page, _lab, flavor) {
   const [x, y] = positions[flavor];
   await page.mouse.move(x - 20, y);
   await page.mouse.move(x, y, { steps: 4 });

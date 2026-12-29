@@ -15,9 +15,9 @@ async function drag(page, from, to, release) {
   await page.waitForTimeout(400);
 }
 
-export default async function interact(page, lab) {
+export default async function interact(page, lab, flavor) {
   if (lab !== 'split-tabs') return;
-  const spot = page.url().includes('flavor=shadcn') ? at.shadcn : at.reference;
+  const spot = at[flavor];
   await drag(page, spot.lighthouse, spot.bottomEdge, true);
   await drag(page, spot.details, spot.rightEdge, false);
 }
