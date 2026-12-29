@@ -23,6 +23,7 @@ pub struct ControllerLab {
     files: usize,
     paste_samples: bool,
     allowed: Vec<String>,
+    updates: bool,
 }
 
 /// The service's script for a reply to the conversation, by the words of its last message.
@@ -73,6 +74,47 @@ pub(crate) fn script(messages: &[ChatMessageData], turn: usize) -> VecDeque<Step
             denied,
         });
         return steps;
+    } else if asked.contains("compare") {
+        // Updates between the steps: Show updates leaves them out and brings them back.
+        for (step, (update, name, target, found)) in [
+            (
+                "I'll read the notes on both paths first.",
+                "search_notes",
+                "coast and ridge",
+                "5 notes",
+            ),
+            (
+                "The ridge is shorter but steeper, so I'm checking its climb.",
+                "read_profile",
+                "ridge path",
+                "640 m of climb",
+            ),
+            (
+                "That leaves the weather on the coast.",
+                "check_forecast",
+                "Saturday",
+                "Dry, light wind",
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let note = format!("update-{turn}-{step}");
+            steps.extend(update.split_inclusive(' ').map(|word| {
+                Step::Emit(ChatStreamEvent::UpdateDelta {
+                    id: note.clone(),
+                    text: word.to_owned(),
+                })
+            }));
+            let id = format!("compare-{turn}-{step}");
+            steps.push_back(tool(&id, name, target, ChatToolKind::Search));
+            steps.extend(pause("Comparing the paths…", 12));
+            steps.push_back(result(&id, found));
+        }
+        steps.push_back(Step::Emit(ChatStreamEvent::Status(String::new())));
+        steps.extend(words(
+            "Take the coastal path: it is longer but nearly flat, and Saturday stays dry.",
+        ));
     } else if asked.contains("test") || asked.contains("build") {
         // A long command, to steer while it runs: it goes on and finishes in its own reply.
         let id = format!("command-{turn}");
@@ -188,6 +230,7 @@ impl ControllerLab {
             files: 0,
             paste_samples: false,
             allowed: Vec::new(),
+            updates: true,
         }
     }
 }
@@ -199,7 +242,7 @@ pub fn chat_controller(ui: &mut Ui, lab: &mut Option<ControllerLab>) {
     section(
         ui,
         "Assistant chat over a controller",
-        "useChatController's port: the controller keeps the conversation, folds each reply the host streams through its send context, queues messages sent while a reply runs (steer, edit, move or remove them), dismisses a waiting question when the reader sends instead, and lists the reader's messages for Up-arrow recall. Ask anything for a search and an answer; “run the tests” runs a long command: queue a message meanwhile and press its Steer, and the command goes on while the assistant takes your note. To try Stop, queue a follow-up while the command runs. Stop targets the reply you were watching, even if it finishes just as you click. “delete the old route” asks to approve a call (Always allow skips the next ask); “which day?” asks a question card; “what to pack” asks one while a check runs, and your answer steers the reply without a message of its own; “fail” fails the reply for Retry; “thanks” earns a reaction. Use the paperclip, paste a screenshot (its thumbnail shows at once, while it uploads) or turn on sample files and paste text into the composer. Each file uploads for a second and a half. Remove any file or send the completed ones with the next message. New chat resets the conversation.",
+        "useChatController's port: the controller keeps the conversation, folds each reply the host streams through its send context, queues messages sent while a reply runs (steer, edit, move or remove them), dismisses a waiting question when the reader sends instead, and lists the reader's messages for Up-arrow recall. Ask anything for a search and an answer; “run the tests” runs a long command: queue a message meanwhile and press its Steer, and the command goes on while the assistant takes your note. To try Stop, queue a follow-up while the command runs. Stop targets the reply you were watching, even if it finishes just as you click. “delete the old route” asks to approve a call (Always allow skips the next ask); “which day?” asks a question card; “what to pack” asks one while a check runs, and your answer steers the reply without a message of its own; “fail” fails the reply for Retry; “thanks” earns a reaction; “compare the paths” says what it does between its steps, which Show updates leaves out or brings back, also while the reply runs. Use the paperclip, paste a screenshot (its thumbnail shows at once, while it uploads) or turn on sample files and paste text into the composer. Each file uploads for a second and a half. Remove any file or send the completed ones with the next message. New chat resets the conversation.",
         |ui| {
             let people = [
                 ChatParticipant::new("me", "Sam Rivera"),
@@ -241,6 +284,12 @@ pub fn chat_controller(ui: &mut Ui, lab: &mut Option<ControllerLab>) {
                 });
             }
             ui.add(Switch::new(&mut lab.agent.hold, "Hold the reply"));
+            if ui
+                .add(Switch::new(&mut lab.updates, "Show updates"))
+                .changed()
+            {
+                controller.set_shows_updates(lab.updates);
+            }
             lab.allowed = controller.always_allowed().to_vec();
             let count = controller.messages().len();
             let state = format!(

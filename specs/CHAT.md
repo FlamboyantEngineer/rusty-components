@@ -81,6 +81,10 @@ the transcript overlay, hook classes and caller attributes.
 - **1.13** An assistant's avatar is a rounded square (`AvatarShape::Rounded`), a person's a circle,
   in the messages, the header and the read receipts. The name picks its color, as everywhere else
   a person is drawn.
+- **1.14** `updates(false)` leaves out the assistant's updates between its steps
+  (RC-CHAT-PARTS-1.2), which show by default: the chat draws none, Copy, quotes and the search
+  skip them, and the thinking line and the caret go by the latest part that shows. The host's
+  messages keep them, so `updates(true)` shows them again in their place.
 
 ## RC-CHAT-2 Message commands
 

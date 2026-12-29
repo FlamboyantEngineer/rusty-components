@@ -57,3 +57,6 @@ reply unchanged: the controller, or the host, applies them with `set_message_rea
   stream also cancels approvals still waiting and dismisses pending questions.
 - **2.8** `Status` sets the reply's status text, which an empty text clears. Events about a part
   the reply does not hold change nothing.
+- **2.9** Updates: `UpdateDelta` appends to the update with its id, or adds it as a streaming text
+  part with `update` (RC-CHAT-PARTS-1.2), completing other streaming text or reasoning. Any part
+  added after it completes it, a `TextDelta` too: the answer never joins an update.

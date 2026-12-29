@@ -560,6 +560,7 @@ pub struct Chat<'a> {
     commands: Commands,
     feedback_reasons: Vec<String>,
     apply_code: Option<String>,
+    updates: bool,
     text_format: ChatTextFormat,
     math: bool,
     images: crate::MarkupImagePolicy,
@@ -667,6 +668,7 @@ impl<'a> Chat<'a> {
             },
             feedback_reasons: Vec::new(),
             apply_code: None,
+            updates: true,
             text_format: ChatTextFormat::default(),
             math: true,
             images: crate::MarkupImagePolicy::Show,
@@ -912,6 +914,12 @@ impl<'a> Chat<'a> {
         /// Apply on code blocks, labelled `label` ("Apply" by default) (`onApplyCode`).
         apply_code(label: Option<&str>) =
             Some(label.unwrap_or(strings::CODE_BLOCK_APPLY).to_owned());
+        /// Whether the assistant's updates between its steps show ([`ChatTextPart::update`],
+        /// RC-CHAT-1.14), as they do by default; without them the chat neither draws, copies,
+        /// quotes nor searches them.
+        ///
+        /// [`ChatTextPart::update`]: crate::ChatTextPart::update
+        updates(shown: bool) = shown;
         /// How text parts read (`textFormat`).
         text_format(format: ChatTextFormat) = format;
         /// What Markdown images in messages draw
@@ -1040,7 +1048,10 @@ impl<'a> Chat<'a> {
                     .unwrap_or_default();
                 (
                     strings::CHAT_REPLYING_TO,
-                    Some((author, message_excerpt(ctx, message, self.text_format))),
+                    Some((
+                        author,
+                        message_excerpt(ctx, message, self.text_format, self.updates),
+                    )),
                 )
             })
         }
@@ -1093,7 +1104,9 @@ impl<'a> Chat<'a> {
                 state.start_queued_edit(last.id.clone(), ctx);
             }
         } else if let Some(last) = self.messages.iter().rev().find(|m| {
-            m.author_id.as_deref() == Some(self.current_user) && !m.deleted && has_written_text(m)
+            m.author_id.as_deref() == Some(self.current_user)
+                && !m.deleted
+                && has_written_text(m, self.updates)
         }) {
             state.start_edit(last.id.clone(), ctx);
         }
@@ -1412,7 +1425,7 @@ impl<'a> Chat<'a> {
         if self.searchable {
             state
                 .search
-                .bar(&mut column, id.with("search"), self.messages);
+                .bar(&mut column, id.with("search"), self.messages, self.updates);
         }
         let used = column.min_rect().height();
         let transcript_height = (total - used - state.bottom_height - gap - state.excess).max(80.0);
@@ -1618,7 +1631,7 @@ impl<'a> Chat<'a> {
             Some(ChatSequenceItem::Message { index, .. }) => self
                 .messages
                 .get(*index)
-                .map(|message| read_message_text(message).into_owned())
+                .map(|message| read_message_text(message, self.updates).into_owned())
                 .unwrap_or_default(),
             _ => String::new(),
         };

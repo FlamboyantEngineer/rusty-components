@@ -1512,6 +1512,159 @@ fn rc_chat_controller_3_7_pasted_pictures_are_freed_with_their_file() {
     assert!(loads(&harness.ctx, &sent_url), "sent");
 }
 
+fn update(id: &str, text: &str) -> ChatStreamEvent {
+    ChatStreamEvent::UpdateDelta {
+        id: id.to_owned(),
+        text: text.to_owned(),
+    }
+}
+
+fn done(id: &str) -> ChatStreamEvent {
+    ChatStreamEvent::ToolResult {
+        id: id.to_owned(),
+        result: Some("Done".to_owned()),
+        error: None,
+        duration_ms: None,
+    }
+}
+
+/// The reply's text parts, each with whether it is an update.
+fn texts_of(message: &ChatMessageData) -> Vec<(&str, bool)> {
+    let texts = message.parts.iter().filter_map(|part| {
+        if let ChatPart::Text(text) = part {
+            Some((text.text.as_str(), text.update))
+        } else {
+            None
+        }
+    });
+    texts.collect()
+}
+
+// RC-CHAT-STREAM-2.9: updates grow by id, and the answer never joins one.
+#[test]
+fn rc_chat_stream_2_9_updates_stream_apart_from_the_answer() {
+    let mut fixture = Fixture::new();
+    fixture.send("Compare the paths");
+    fixture.emit(
+        0,
+        [
+            update("a", "Reading "),
+            update("a", "the notes."),
+            update("b", "Checking the climb."),
+            delta("Take the "),
+            delta("coast."),
+            ChatStreamEvent::Finish,
+        ],
+    );
+    assert_eq!(
+        texts_of(fixture.last()),
+        [
+            ("Reading the notes.", true),
+            ("Checking the climb.", true),
+            ("Take the coast.", false),
+        ]
+    );
+}
+
+// RC-CHAT-CONTROLLER-1.11: an update under way goes on in the reply before the steer.
+#[test]
+fn rc_chat_controller_1_11_an_update_goes_on_in_its_reply_after_a_steer() {
+    let mut fixture = Fixture::new();
+    fixture.send("Compare the paths");
+    take_steers(&fixture.stream(0));
+    fixture.emit(0, [update("a", "Reading ")]);
+    fixture
+        .controller
+        .send_now(outgoing("Skip the ridge"), ChatSendOptions::default());
+    fixture.emit(0, [update("a", "the notes."), update("b", "Skipping it.")]);
+    let messages = fixture.controller.messages();
+    assert_eq!(texts_of(&messages[1]), [("Reading the notes.", true)]);
+    assert_eq!(texts_of(&messages[3]), [("Skipping it.", true)]);
+}
+
+// RC-CHAT-CONTROLLER-1.11, RC-CHAT-1.14, RC-CHAT-PARTS-1.2: the chat leaves updates out and shows
+// them again in their place while the reply runs; the conversation always has them.
+#[test]
+fn rc_chat_controller_1_11_updates_hide_and_come_back() {
+    let mut harness = harness();
+    harness
+        .state_mut()
+        .fixture
+        .controller
+        .send(outgoing("Compare the paths"), ChatSendOptions::default());
+    let stream = harness.state().fixture.calls.borrow()[0].1.clone();
+    for event in [
+        update("a", "Reading the notes."),
+        call("one", "search_notes"),
+        done("one"),
+        update("b", "Checking the climb."),
+        call("two", "read_profile"),
+    ] {
+        stream.emit(event);
+    }
+    harness.run_steps(4);
+    let shows = |harness: &Harness<'static, Host>, text: &str| {
+        harness.query_all_by_label_contains(text).next().is_some()
+    };
+    let rect = |harness: &Harness<'static, Host>, text: &str| harness.get_by_label(text).rect();
+    assert!(shows(&harness, "Reading the notes."));
+    assert!(shows(&harness, "Checking the climb."));
+
+    harness
+        .state_mut()
+        .fixture
+        .controller
+        .set_shows_updates(false);
+    stream.emit(done("two"));
+    stream.emit(update("c", "One more look."));
+    harness.run_steps(4);
+    assert!(!harness.state().fixture.controller.shows_updates());
+    for hidden in [
+        "Reading the notes.",
+        "Checking the climb.",
+        "One more look.",
+    ] {
+        assert!(!shows(&harness, hidden), "{hidden}");
+    }
+    stream.emit(delta("Take the coast."));
+    stream.emit(ChatStreamEvent::Finish);
+    harness.run_steps(4);
+    assert!(shows(&harness, "Take the coast."));
+    // Copy shows under the pointer and takes what the chat shows.
+    harness.hover_at(rect(&harness, "Take the coast.").center());
+    harness.run_steps(10);
+    harness.get_by_role_and_label(Role::Button, "Copy").click();
+    harness.step();
+    let commands = &harness.output().platform_output.commands;
+    let copied = commands.iter().find_map(|command| {
+        if let egui::OutputCommand::CopyText(text) = command {
+            Some(text.as_str())
+        } else {
+            None
+        }
+    });
+    assert_eq!(copied, Some("Take the coast."));
+    let kept = [
+        ("Reading the notes.", true),
+        ("Checking the climb.", true),
+        ("One more look.", true),
+        ("Take the coast.", false),
+    ];
+    let state = harness.state();
+    let reply = state.fixture.controller.messages().last().expect("a reply");
+    assert_eq!(texts_of(reply), kept);
+
+    harness
+        .state_mut()
+        .fixture
+        .controller
+        .set_shows_updates(true);
+    harness.run_steps(4);
+    let top = |text: &str| rect(&harness, text).top();
+    assert!(top("Reading the notes.") < top("Checking the climb."));
+    assert!(top("One more look.") < top("Take the coast."));
+}
+
 fn approval_levels() -> Vec<ChatApprovalLevel> {
     vec![
         ChatApprovalLevel::new("ask", "Ask first"),

@@ -161,6 +161,7 @@ pub struct ChatController {
     clock: Clock,
     failure_text: String,
     held_allowed: Option<Vec<String>>,
+    shows_updates: bool,
     on_allowed_change: Option<AllowedChange>,
     wake: Wake,
     ids: Ids,
@@ -224,6 +225,7 @@ impl ChatController {
             clock: Box::new(jiff::Timestamp::now),
             failure_text: strings::CHAT_REPLY_FAILED.to_owned(),
             held_allowed: None,
+            shows_updates: true,
             on_allowed_change: None,
             wake: Wake::default(),
             ids,
@@ -282,6 +284,20 @@ impl ChatController {
     /// let the controller keep them until [`ChatController::reset_conversation`].
     pub fn set_always_allowed(&mut self, tools: Option<Vec<String>>) {
         self.held_allowed = tools;
+    }
+
+    /// Shows the assistant's updates between its steps ([`ChatTextPart::update`]), as at first, or
+    /// leaves them out of the chat, at any time (RC-CHAT-CONTROLLER-1.11). The conversation keeps
+    /// them either way, so they come back in their place.
+    ///
+    /// [`ChatTextPart::update`]: crate::ChatTextPart::update
+    pub fn set_shows_updates(&mut self, shown: bool) {
+        self.shows_updates = shown;
+    }
+
+    /// Whether the chat shows the assistant's updates between its steps.
+    pub fn shows_updates(&self) -> bool {
+        self.shows_updates
     }
 
     /// The conversation, with its streaming reply.
