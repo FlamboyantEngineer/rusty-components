@@ -252,6 +252,13 @@ impl SelectField<'_> {
             .inner
     }
 
+    /// The trigger's width in `room`: its `natural` one (RC-SELECT-FIELD-2.2) or all of the room
+    /// (RC-SELECT-FIELD-2.3).
+    fn fitted(&self, natural: f32, room: f32) -> f32 {
+        let wanted = if self.full_width { room } else { natural };
+        wanted.min(room).max(48.0)
+    }
+
     /// The select: its trigger, clear button, chips and open list.
     fn control(
         mut self,
@@ -316,12 +323,8 @@ impl SelectField<'_> {
             ui.available_width()
         } else {
             let room = ui.available_width() - if clear_shown { clear_side + 4.0 } else { 0.0 };
-            let wanted = if self.full_width {
-                room
-            } else {
-                natural_width(ui, &mut run.memory, measured, &placeholder, &font)
-            };
-            wanted.min(room).max(48.0)
+            let natural = natural_width(ui, &mut run.memory, measured, &placeholder, &font);
+            self.fitted(natural, room)
         };
 
         // Keys on the trigger and in the list (RC-SELECT-FIELD-3.1, RC-SELECT-FIELD-3.6).
