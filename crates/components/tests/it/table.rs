@@ -2494,6 +2494,30 @@ fn a_revision_keeps_the_keys_between_idle_passes() {
     assert_eq!(harness.state().selected.len(), 2_000);
 }
 
+// RC-TABLE-7.3: without a selection of several rows, details or more rows to load, a pass asks for
+// each row's key once.
+#[test]
+fn a_plain_table_asks_for_each_key_once_a_pass() {
+    let calls = std::rc::Rc::new(std::cell::Cell::new(0_usize));
+    let seen = std::rc::Rc::clone(&calls);
+    let rows: Vec<u32> = (0..200).collect();
+    let mut harness = window(vec2(600.0, 500.0), move |ui| {
+        let columns = [TableColumn::new("number", "Number", |row: &u32| {
+            f64::from(*row).into()
+        })];
+        let key = |row: &u32| {
+            seen.set(seen.get() + 1);
+            row.to_string()
+        };
+        let table = Table::new("Numbers", &rows, &columns, key).max_height(300.0);
+        let _ = table.show(ui, &mut TableState::default());
+    });
+    harness.run();
+    calls.set(0);
+    harness.step();
+    assert_eq!(calls.get(), 200);
+}
+
 // RC-TABLE-7.4: with a revision an idle pass reads only the texts it draws, also where a column's
 // width or the rows' heights follow every row's text; a new revision measures them again.
 #[test]

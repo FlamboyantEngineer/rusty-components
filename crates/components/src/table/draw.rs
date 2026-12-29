@@ -618,6 +618,17 @@ fn reach<T>(
     [top, bottom]: [&[usize]; 2],
     memory: &mut Memory,
 ) -> ReachedKeys {
+    // Only select all, ranges, kept detail heights and loading more read the keys.
+    if table.selection_mode != SelectionMode::Multiple
+        && table.has_detail.is_none()
+        && !table.load_more
+    {
+        memory.reached = None;
+        return ReachedKeys {
+            presented: Arc::default(),
+            selectable: None,
+        };
+    }
     // Select all reaches the rows under closed rows too (RC-TABLE-3.1).
     let nests = table.child_rows.is_some() && table.selection_mode == SelectionMode::Multiple;
     if let (Some(order), Some(reached)) = (&memory.order, &memory.reached)
@@ -719,7 +730,8 @@ struct Run<'r, 'a, T> {
     lefts: Vec<f32>,
     /// The drawn rows of the current page.
     page: Vec<Node<'a, T>>,
-    /// The keys of every row the table presents, on any page, in order.
+    /// The keys of every row the table presents, on any page, in order; empty where nothing reads
+    /// them ([`reach`]).
     presented: Arc<[String]>,
     /// [`ReachedKeys::selectable`].
     selectable: Option<Arc<[String]>>,
