@@ -102,6 +102,13 @@ pub enum ValidationStatus {
     Warning,
 }
 
+impl ValidationStatus {
+    /// An error when `invalid`, else nothing.
+    pub(crate) fn invalid_if(invalid: bool) -> Self {
+        if invalid { Self::Invalid } else { Self::Valid }
+    }
+}
+
 /// A field's validation: its status, the message it shows and every issue (RC-FIELD-3.1).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Validation {

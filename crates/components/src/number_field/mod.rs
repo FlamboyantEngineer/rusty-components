@@ -28,7 +28,7 @@ use crate::{
         Density, FieldReport, FrameState, Issue, LabelLayout, Validation, Validity,
         control_frame_shapes,
     },
-    field_value::FieldOptions,
+    field_value::{FieldOptions, Saved},
     strings,
 };
 use rules::{Breach, Rules};
@@ -51,17 +51,7 @@ struct Draft {
     /// The value and text the draft last showed; another value replaces the draft.
     shown: Option<(Option<Decimal>, String)>,
     /// The committed value while the caller passes none (RC-NUMBER-FIELD-4.3).
-    own_committed: Committed,
-}
-
-/// A committed value, given or kept.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Committed {
-    /// The field keeps its own, starting at the value.
-    #[default]
-    Own,
-    /// This one.
-    Is(Option<Decimal>),
+    own_committed: Option<Saved<Option<Decimal>>>,
 }
 
 /// What [`NumberField::show`] returns.
@@ -117,7 +107,7 @@ type Expression<'a> = &'a dyn Fn(&str) -> Result<Decimal, String>;
 pub struct NumberField<'a> {
     value: &'a mut Option<Decimal>,
     options: FieldOptions,
-    committed: Committed,
+    committed: Option<Saved<Option<Decimal>>>,
     rules: Rules,
     behavior: CommitBehavior,
     format: Format,
@@ -138,7 +128,7 @@ impl<'a> NumberField<'a> {
         Self {
             value,
             options: FieldOptions::new(label.into()),
-            committed: Committed::Own,
+            committed: None,
             rules: Rules::default(),
             behavior: CommitBehavior::default(),
             format: Format::default(),
@@ -159,7 +149,7 @@ impl<'a> NumberField<'a> {
         id_salt(id_salt: impl egui::AsIdSalt) => options.id_salt = Some(egui::IdSalt::new(id_salt));
         /// The committed value (`committedValue`), which the field is dirty against. Without it the
         /// field keeps its own, starting at the value and moving on each commit.
-        committed_value(committed: Option<Decimal>) => committed = Committed::Is(committed);
+        committed_value(committed: Option<Decimal>) => committed = Some(Saved(committed));
         /// The smallest value (`minValue`), also the origin of the step grid.
         min(min: impl Into<Decimal>) => rules.min = Some(min.into());
         /// The largest value (`maxValue`).
@@ -297,13 +287,10 @@ impl<'a> NumberField<'a> {
         // A value that changed while no edit was under way (another record, a late load) is the
         // committed one from then on (RC-NUMBER-FIELD-4.3).
         let idle = !draft.focused && !ui.memory(|memory| memory.has_focus(control_id));
-        if idle || draft.own_committed == Committed::Own {
-            draft.own_committed = Committed::Is(*self.value);
+        if idle || draft.own_committed.is_none() {
+            draft.own_committed = Some(Saved(*self.value));
         }
-        let committed_of = |draft: &Draft| match (given, draft.own_committed) {
-            (Committed::Is(value), _) | (Committed::Own, Committed::Is(value)) => value,
-            (Committed::Own, Committed::Own) => None,
-        };
+        let committed_of = |draft: &Draft| given.or(draft.own_committed).and_then(|saved| saved.0);
         let committed = committed_of(&draft);
         self.follow_value(ui, control_id, &mut draft);
 
@@ -433,7 +420,7 @@ impl<'a> NumberField<'a> {
         let commit = |value: Option<Decimal>, draft: &mut Draft, committed_now: &mut bool| {
             if value != committed {
                 *committed_now = true;
-                draft.own_committed = Committed::Is(value);
+                draft.own_committed = Some(Saved(value));
             }
         };
 
@@ -574,8 +561,7 @@ impl<'a> NumberField<'a> {
         draft.shown = Some((*self.value, self.write(*self.value)));
         draft.focused = focused;
         // Nothing to come back to: the field would start the same (RC-FIELD-6.6).
-        let settled =
-            !draft.edited && !focused && draft.own_committed == Committed::Is(*self.value);
+        let settled = !draft.edited && !focused && draft.own_committed == Some(Saved(*self.value));
         crate::common::memory::keep_settled(ui.ctx(), draft_id, draft, settled);
         if changed {
             response.mark_changed();

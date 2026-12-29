@@ -211,13 +211,8 @@ pub(crate) fn first_multiple(
 
 /// How many decimal digits an integer has.
 fn digit_count(value: i128) -> usize {
-    let mut rest = value.unsigned_abs();
-    let mut count = 1;
-    while rest >= 10 {
-        rest /= 10;
-        count += 1;
-    }
-    count
+    let log = value.unsigned_abs().checked_ilog10();
+    log.map_or(1, |log| log as usize + 1)
 }
 
 /// `numerator / divisor` rounded to a whole number by `mode`; the divisor is above zero.

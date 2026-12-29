@@ -11,16 +11,6 @@ use rusty_theme::{Theme, Weight};
 
 use crate::common::focus_visible;
 
-/// How the last key settled the draft, so the blur that follows commits nothing twice
-/// (RC-INLINE-TEXT-FIELD-1.2, 1.3).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-enum Settled {
-    #[default]
-    Open,
-    Committed(String),
-    Discarded,
-}
-
 /// What an inline text field keeps between frames.
 #[derive(Clone, Debug, Default)]
 struct Draft {
@@ -29,7 +19,9 @@ struct Draft {
     text: String,
     /// The text last committed from this draft.
     committed: Option<String>,
-    settled: Settled,
+    /// Enter or Escape settled the text as it is, so the blur that follows commits nothing twice
+    /// (RC-INLINE-TEXT-FIELD-1.2, 1.3).
+    settled: bool,
     focused: bool,
     composing: bool,
 }
@@ -175,16 +167,16 @@ impl<'a> InlineTextField<'a> {
         let mut committed = None;
         let mut cancelled = false;
         if draft.text != before {
-            draft.settled = Settled::Open;
+            draft.settled = false;
             response.mark_changed();
         }
         if enter {
-            draft.settled = Settled::Committed(draft.text.clone());
+            draft.settled = true;
             draft.committed = Some(draft.text.clone());
             committed = Some(draft.text.clone());
             ui.memory_mut(|memory| memory.request_focus(id));
         } else if escape {
-            draft.settled = Settled::Discarded;
+            draft.settled = true;
             cancelled = true;
             if reverts {
                 self.value.clone_into(&mut draft.text);
@@ -197,19 +189,13 @@ impl<'a> InlineTextField<'a> {
         // sets has no focus to leave later: it commits at once.
         let focused = response.has_focus() || enter || reverts;
         let set = draft.text != before && !focused && !draft.focused;
-        if (draft.focused && !focused || set) && editable {
-            let settled = match &draft.settled {
-                Settled::Discarded => true,
-                Settled::Committed(text) => *text == draft.text,
-                Settled::Open => false,
-            };
-            if !settled && draft.text != self.value {
-                draft.committed = Some(draft.text.clone());
-                committed = Some(draft.text.clone());
-            }
+        let leaves = draft.focused && !focused || set;
+        if leaves && editable && !draft.settled && draft.text != self.value {
+            draft.committed = Some(draft.text.clone());
+            committed = Some(draft.text.clone());
         }
         if !focused {
-            draft.settled = Settled::Open;
+            draft.settled = false;
         }
         draft.focused = focused;
         crate::common::typing::leave_text(ui.ctx(), id, &draft.text);

@@ -113,7 +113,7 @@ pub(crate) type TextCheck<'a> = Box<dyn Fn(&str) -> Vec<crate::Issue> + 'a>;
 pub(crate) type Check<'a, T> = Box<dyn Fn(T) -> Vec<crate::Issue> + 'a>;
 
 /// The value a caller saved, which a field shows dirty against and restores.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Saved<T>(pub T);
 
 /// The committed value a field keeps while its caller gives none, and whether focus was inside

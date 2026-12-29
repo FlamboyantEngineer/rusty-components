@@ -229,11 +229,7 @@ impl InputGroup<'_> {
         let state = FrameState {
             // `:has(> .ui-input-group__control:focus)`: any focus in the control.
             focused: response.has_focus(),
-            status: if self.invalid {
-                ValidationStatus::Invalid
-            } else {
-                ValidationStatus::Valid
-            },
+            status: ValidationStatus::invalid_if(self.invalid),
             disabled: !enabled,
             ..FrameState::default()
         };
