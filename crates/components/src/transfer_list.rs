@@ -226,7 +226,6 @@ struct TransferMemory {
 struct SideRows<'a> {
     all: Vec<&'a TransferItem>,
     shown: Vec<&'a TransferItem>,
-    movable: BTreeSet<String>,
 }
 
 /// The share of a line's height above its baseline, in the theme's font.
@@ -354,16 +353,13 @@ impl<'a> TransferList<'a> {
                 .filter(|item| holds(&item.label))
                 .collect(),
         };
-        let movable = shown
-            .iter()
-            .filter(|item| !self.blocked(&item.id))
-            .map(|item| item.id.clone())
-            .collect();
-        SideRows {
-            all,
-            shown,
-            movable,
-        }
+        SideRows { all, shown }
+    }
+
+    /// The ids of the rows of `side` that can move, in its order.
+    fn movable<'s>(&self, side: &'s SideRows<'_>) -> impl Iterator<Item = &'s String> {
+        let ids = side.shown.iter().map(|item| &item.id);
+        ids.filter(|key| !self.blocked(key))
     }
 
     /// Shows the list; `value` holds the chosen ids, in the chosen side's order
@@ -397,7 +393,10 @@ impl<'a> TransferList<'a> {
         ];
         // A side's selection only holds rows it shows and can move (RC-TRANSFER-LIST-2.1).
         for (selection, side) in memory.selections.iter_mut().zip(&rows) {
-            selection.retain(|key| side.movable.contains(key));
+            if !selection.is_empty() {
+                let movable: HashSet<&String> = self.movable(side).collect();
+                selection.retain(|key| movable.contains(key));
+            }
         }
 
         let members = crate::common::access::Members::of(ui);
@@ -727,15 +726,25 @@ impl<'a> TransferList<'a> {
             let forward = side == TransferSide::Available;
             let to = self.side_label(side.other());
             let selected = side.of(&memory.selections);
-            let movable = &side.of(rows).movable;
+            let movable = || self.movable(side.of(rows));
             let (one, all) = if forward {
                 (Glyph::ChevronRight, Glyph::ChevronDoubleRight)
             } else {
                 (Glyph::ChevronLeft, Glyph::ChevronDoubleLeft)
             };
-            for (glyph, name, keys) in [
-                (one, format!("Move selected to {to}"), selected),
-                (all, format!("Move all to {to}"), movable),
+            for (glyph, name, every, any) in [
+                (
+                    one,
+                    format!("Move selected to {to}"),
+                    false,
+                    !selected.is_empty(),
+                ),
+                (
+                    all,
+                    format!("Move all to {to}"),
+                    true,
+                    movable().next().is_some(),
+                ),
             ] {
                 let pressed = child
                     .add(
@@ -743,12 +752,17 @@ impl<'a> TransferList<'a> {
                             .size(Size::Sm)
                             .variant(Variant::Secondary)
                             .tooltip(name.as_str())
-                            .enabled(self.enabled && !keys.is_empty())
+                            .enabled(self.enabled && any)
                             .focusable_when_disabled(self.enabled && !self.read_only),
                     )
                     .clicked();
-                if pressed && self.enabled && !keys.is_empty() {
-                    out.transfer = Some((side, keys.clone()));
+                if pressed && self.enabled && any {
+                    let keys = if every {
+                        movable().cloned().collect()
+                    } else {
+                        selected.clone()
+                    };
+                    out.transfer = Some((side, keys));
                 }
             }
             if forward {
