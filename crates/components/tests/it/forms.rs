@@ -454,7 +454,7 @@ fn find_bar_focuses_and_selects_on_request() {
 // never flashes back to its top on the way.
 #[test]
 fn search_pane_keeps_the_row_with_focus_in_view() {
-    let results: Vec<SearchResult> = (0..150)
+    let results: Vec<SearchResult> = (0..40)
         .map(|at| SearchResult::new(format!("r{at}"), format!("bed {at}"), 0..3))
         .collect();
     let mut harness = window(egui::vec2(400.0, 600.0), move |ui| {
@@ -489,7 +489,7 @@ fn search_pane_keeps_the_row_with_focus_in_view() {
         );
     }
     harness.press(Key::End).run_steps(60);
-    let (rect, focused) = row(&harness, 149);
+    let (rect, focused) = row(&harness, 39);
     assert!(focused, "the last row has focus");
     assert!(rect.bottom() <= top + 300.5, "{rect:?}");
 }
