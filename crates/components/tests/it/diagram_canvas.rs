@@ -555,16 +555,11 @@ fn rc_diagram_canvas_4_3_dragging_a_node_moves_it_snapped_to_the_grid() {
     let mut harness = canvas(true);
     harness.run();
     let from = harness.rect_of(Role::Group, "Outlet").center();
-    harness.event(Event::PointerMoved(from));
-    harness.run();
-    harness.event(primary(from, true));
-    harness.run();
-    for step in 1..=3 {
-        harness.event(Event::PointerMoved(from + vec2(11.0, 6.0) * step as f32));
-        harness.run();
-    }
-    harness.event(primary(from + vec2(33.0, 18.0), false));
-    harness.run();
+    drag(
+        &mut harness,
+        from,
+        &[1.0, 2.0, 3.0].map(|step| vec2(11.0, 6.0) * step),
+    );
     let outlet = &harness.state().nodes[2];
     assert_eq!(pos2(outlet.x, outlet.y), pos2(230.0, -40.0));
 }

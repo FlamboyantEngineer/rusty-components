@@ -496,33 +496,24 @@ mod tests {
         StateMachineTransition::new(id, from.to_string(), to.to_string()).label(id)
     }
 
-    fn run(
-        states: &[String],
-        transitions: &[StateMachineTransition],
-        measured: &Measured,
-        size: SequenceSize,
-        density: SequenceDensity,
-        geometry: SequenceGeometry,
-    ) -> SequenceLayout {
-        layout_sequence(&LayoutInput {
+    /// Medium states in the default density and geometry.
+    fn input<'a>(
+        states: &'a [String],
+        transitions: &'a [StateMachineTransition],
+        measured: &'a Measured,
+    ) -> LayoutInput<'a> {
+        LayoutInput {
             states,
             transitions,
-            size,
-            density,
-            geometry,
+            size: SequenceSize::Md,
+            density: SequenceDensity::Default,
+            geometry: SequenceGeometry::default(),
             measured,
-        })
+        }
     }
 
     fn plain(transitions: &[StateMachineTransition]) -> SequenceLayout {
-        run(
-            &ids(6),
-            transitions,
-            &Measured::default(),
-            SequenceSize::Md,
-            SequenceDensity::Default,
-            SequenceGeometry::default(),
-        )
+        layout_sequence(&input(&ids(6), transitions, &Measured::default()))
     }
 
     fn route<'a>(
@@ -554,14 +545,11 @@ mod tests {
                 } else {
                     normal
                 };
-                let layout = run(
-                    &ids(6),
-                    &links,
-                    &Measured::default(),
+                let layout = layout_sequence(&LayoutInput {
                     size,
                     density,
-                    SequenceGeometry::default(),
-                );
+                    ..input(&ids(6), &links, &Measured::default())
+                });
                 assert!(layout.states.iter().all(|state| state.width == width));
                 assert_eq!(layout.row_height, height);
                 for route in &layout.routes {
@@ -570,14 +558,11 @@ mod tests {
                 }
                 let mut measured = Measured::default();
                 measured.states.insert("0".into(), Vec2::new(360.0, 80.0));
-                let layout = run(
-                    &ids(6),
-                    &[],
-                    &measured,
+                let layout = layout_sequence(&LayoutInput {
                     size,
                     density,
-                    SequenceGeometry::default(),
-                );
+                    ..input(&ids(6), &[], &measured)
+                });
                 assert!(layout.states.iter().all(|state| state.width == 360.0));
                 assert_eq!(layout.row_height, 80.0);
             }
@@ -602,45 +587,20 @@ mod tests {
 
     #[test]
     fn rc_state_machine_view_4_1_empty_single_compact_measured_and_filled() {
-        let none = run(
-            &[],
-            &[],
-            &Measured::default(),
-            SequenceSize::Md,
-            SequenceDensity::Default,
-            SequenceGeometry::default(),
-        );
+        let none = layout_sequence(&input(&[], &[], &Measured::default()));
         assert_eq!((none.width, none.height), (16.0, 16.0));
-        let one = run(
-            &ids(1),
-            &[],
-            &Measured::default(),
-            SequenceSize::Md,
-            SequenceDensity::Default,
-            SequenceGeometry::default(),
-        );
+        let one = layout_sequence(&input(&ids(1), &[], &Measured::default()));
         assert_eq!((one.width, one.row_height), (160.0, 44.0));
-        let compact = run(
-            &ids(6),
-            &[],
-            &Measured::default(),
-            SequenceSize::Md,
-            SequenceDensity::Compact,
-            SequenceGeometry::default(),
-        );
+        let compact = layout_sequence(&LayoutInput {
+            density: SequenceDensity::Compact,
+            ..input(&ids(6), &[], &Measured::default())
+        });
         assert_eq!(compact.row_height, 32.0);
         let wide = Measured {
             viewport_width: 1216.0,
             ..Measured::default()
         };
-        let filled = run(
-            &ids(6),
-            &[],
-            &wide,
-            SequenceSize::Md,
-            SequenceDensity::Default,
-            SequenceGeometry::default(),
-        );
+        let filled = layout_sequence(&input(&ids(6), &[], &wide));
         assert_eq!(filled.states[0].width, 200.0);
     }
 
@@ -669,14 +629,7 @@ mod tests {
         assert!(normal.routes.iter().all(|route| route.lane == 0));
         let mut measured = Measured::default();
         measured.labels.insert("a".into(), Vec2::new(800.0, 22.0));
-        let wide = run(
-            &ids(6),
-            &links,
-            &measured,
-            SequenceSize::Md,
-            SequenceDensity::Default,
-            SequenceGeometry::default(),
-        );
+        let wide = layout_sequence(&input(&ids(6), &links, &measured));
         assert_eq!(route(&wide, &links, "b").lane, 1);
         assert_eq!(route(&wide, &links, "c").lane, 1);
         let a = route(&wide, &links, "a");
@@ -722,19 +675,15 @@ mod tests {
         assert_eq!(layout.row_y - (a.label_y + a.label_size.y), 15.0);
         assert!(layout.routes.iter().all(|route| route.radius == 10.0));
         let flat_links = [link("short", 0, 0)];
-        let flat = run(
-            &ids(6),
-            &flat_links,
-            &Measured::default(),
-            SequenceSize::Md,
-            SequenceDensity::Default,
-            SequenceGeometry {
+        let flat = layout_sequence(&LayoutInput {
+            geometry: SequenceGeometry {
                 lane_pitch: 0.0,
                 row_spacer: 0.0,
                 corner_radius: 1000.0,
                 state_gap: 5.0,
             },
-        );
+            ..input(&ids(6), &flat_links, &Measured::default())
+        });
         let short = route(&flat, &flat_links, "short");
         assert!(short.radius <= (short.source_x - short.target_x).abs() / 2.0);
         assert!(short.radius <= (short.y - flat.row_y).abs() / 2.0);
@@ -742,19 +691,15 @@ mod tests {
             flat.states[1].x - flat.states[0].x - flat.states[0].width,
             5.0
         );
-        let odd = run(
-            &ids(6),
-            &links,
-            &Measured::default(),
-            SequenceSize::Md,
-            SequenceDensity::Default,
-            SequenceGeometry {
+        let odd = layout_sequence(&LayoutInput {
+            geometry: SequenceGeometry {
                 lane_pitch: f32::NAN,
                 row_spacer: -1.0,
                 corner_radius: 10.0,
                 state_gap: f32::INFINITY,
             },
-        );
+            ..input(&ids(6), &links, &Measured::default())
+        });
         let (a, b) = (route(&odd, &links, "a"), route(&odd, &links, "b"));
         assert_eq!((a.y - b.y).abs(), 26.0);
         assert_eq!(odd.row_y - (a.label_y + a.label_size.y), 15.0);
@@ -781,14 +726,10 @@ mod tests {
             link("loop", 2, 2),
         ];
         for density in [SequenceDensity::Default, SequenceDensity::Compact] {
-            let layout = run(
-                &ids(6),
-                &links,
-                &Measured::default(),
-                SequenceSize::Md,
+            let layout = layout_sequence(&LayoutInput {
                 density,
-                SequenceGeometry::default(),
-            );
+                ..input(&ids(6), &links, &Measured::default())
+            });
             for route in &layout.routes {
                 let (edge, tip) = if route.forward {
                     (layout.row_y, -6.0)
@@ -837,14 +778,7 @@ mod tests {
         let links = [link("a", 0, 1), link("b", 0, 1), link("reverse", 4, 0)];
         let mut measured = Measured::default();
         measured.labels.insert("a".into(), Vec2::new(200.0, 80.0));
-        let layout = run(
-            &ids(6),
-            &links,
-            &measured,
-            SequenceSize::Md,
-            SequenceDensity::Default,
-            SequenceGeometry::default(),
-        );
+        let layout = layout_sequence(&input(&ids(6), &links, &measured));
         let (a, b) = (route(&layout, &links, "a"), route(&layout, &links, "b"));
         assert_eq!((a.y - b.y).abs(), 84.0);
         assert!(layout.routes.iter().all(|route| route.label_y >= 0.0));

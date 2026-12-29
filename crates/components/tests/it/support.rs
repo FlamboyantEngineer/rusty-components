@@ -219,14 +219,20 @@ pub(super) fn press_at<S>(harness: &mut Harness<'_, S>, at: Pos2, pressed: bool)
     send(harness, primary(at, pressed));
 }
 
-/// Drags with the primary button in `steps` equal moves, showing the frames after each event.
-pub(super) fn drag<S>(harness: &mut Harness<'_, S>, from: Pos2, to: Pos2, steps: u8) {
+/// Presses the primary button at `from` and moves to `to` in `steps` equal moves, showing the
+/// frames after each event and leaving the button down.
+pub(super) fn drag_to<S>(harness: &mut Harness<'_, S>, from: Pos2, to: Pos2, steps: u8) {
     send(harness, Event::PointerMoved(from));
     press_at(harness, from, true);
     for step in 1..=steps {
         let at = from + (to - from) * (f32::from(step) / f32::from(steps));
         send(harness, Event::PointerMoved(at));
     }
+}
+
+/// Drags with the primary button in `steps` equal moves, showing the frames after each event.
+pub(super) fn drag<S>(harness: &mut Harness<'_, S>, from: Pos2, to: Pos2, steps: u8) {
+    drag_to(harness, from, to, steps);
     press_at(harness, to, false);
 }
 

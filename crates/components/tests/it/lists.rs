@@ -15,8 +15,8 @@ use rusty_components::{
 
 use super::drawing::{rects, segments, texts};
 use super::support::{
-    Drive as _, assert_edge_scrolls_the_page, focused_label, page_of, primary, wheel_event, window,
-    window_of,
+    Drive as _, assert_edge_scrolls_the_page, drag_to, focused_label, page_of, primary,
+    wheel_event, window, window_of,
 };
 
 /// What the list samples report.
@@ -417,22 +417,8 @@ fn a_row_held_at_the_edge_scrolls_the_list() {
     assert_ne!(moves[0].target, "2");
 }
 
-/// Presses at `from` and moves to `to` in steps, leaving the button down.
-fn drag_to(harness: &mut Harness<'_, impl Sized>, from: egui::Pos2, to: egui::Pos2) {
-    harness.event(egui::Event::PointerMoved(from));
-    harness.run();
-    harness.event(primary(from, true));
-    harness.run();
-    for step in 1..=4_u8 {
-        harness.event(egui::Event::PointerMoved(
-            from.lerp(to, f32::from(step) / 4.0),
-        ));
-        harness.run();
-    }
-}
-
 fn drag_and_drop(harness: &mut Harness<'_, impl Sized>, from: egui::Pos2, to: egui::Pos2) {
-    drag_to(harness, from, to);
+    drag_to(harness, from, to, 4);
     harness.event(primary(to, false));
     harness.run();
     harness.run();
@@ -569,7 +555,7 @@ fn a_drag_ends_without_its_row() {
     harness.run();
     let from = row_rect(&harness, 3).center();
     let to = from + egui::vec2(0.0, 30.0);
-    drag_to(&mut harness, from, to);
+    drag_to(&mut harness, from, to, 4);
     for _ in 0..12 {
         harness.event(wheel_event(egui::vec2(0.0, -120.0)));
         harness.run();
@@ -589,7 +575,7 @@ fn a_drag_ends_without_its_row() {
     harness.run();
     let from = row_rect(&harness, 1).center();
     let to = from + egui::vec2(0.0, 100.0);
-    drag_to(&mut harness, from, to);
+    drag_to(&mut harness, from, to, 4);
     assert_eq!(accent_lines(&harness), 1);
     harness.state_mut().rows.remove(1);
     harness.run();
