@@ -10,7 +10,7 @@ use egui::{
 
 use super::{Focus, backdrop::layers_below};
 use crate::common::access::accesskit_node;
-use crate::common::memory;
+use crate::common::{memory, reveal::takes_focus};
 
 /// How many passes a closed overlay's opener is asked for again: egui may run a pass twice with the
 /// Escape that dropped focus, and a dialog beneath takes focus only once the closed one is no
@@ -85,7 +85,7 @@ fn around(widgets: &egui::WidgetRects, widget: Id) -> Vec<Id> {
     };
     let ids = |found: &mut dyn Iterator<Item = &egui::WidgetRect>| -> Vec<Id> {
         found
-            .filter(|found| found.enabled && found.sense.is_focusable())
+            .filter(|found| takes_focus(found))
             .map(|found| found.id)
             .take(NEIGHBOURS)
             .collect()
@@ -216,8 +216,10 @@ fn settle_back(ctx: &Context, pass: u64) {
     // a pass or two after the overlay closed. One drawn no more or disabled, focus elsewhere, or a
     // press ends that.
     let pressed = ctx.input(|input| input.pointer.any_pressed());
-    let opener_takes =
-        ctx.viewport(|viewport| takes_focus(&viewport.this_pass.widgets, back.opener));
+    let opener_takes = ctx.viewport(|viewport| {
+        let opener = viewport.this_pass.widgets.get(back.opener);
+        opener.is_some_and(takes_focus)
+    });
     let settling = pass == back.closed
         || pass <= back.closed + RETRIES
             && !pressed
@@ -246,15 +248,8 @@ fn nearest(ctx: &Context, back: &Back) -> Option<Id> {
         let widgets = &viewport.this_pass.widgets;
         let now = around(widgets, back.opener);
         let mut near = now.iter().chain(&back.neighbours).copied();
-        near.find(|id| takes_focus(widgets, *id))
+        near.find(|id| widgets.get(*id).is_some_and(takes_focus))
     })
-}
-
-/// Whether `widget` is among `widgets` and can take focus.
-fn takes_focus(widgets: &egui::WidgetRects, widget: Id) -> bool {
-    widgets
-        .get(widget)
-        .is_some_and(|widget| widget.enabled && widget.sense.is_focusable())
 }
 
 /// A widget's place in the accessibility tree.
