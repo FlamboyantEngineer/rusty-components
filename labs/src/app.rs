@@ -744,18 +744,18 @@ mod tests {
         }
 
         let threads = std::thread::available_parallelism().map_or(1, usize::from);
-        let scrolled: Vec<_> = std::thread::scope(|scope| {
-            let parts: Vec<_> = (0..threads)
-                .map(|first| {
-                    let part = Lab::ALL.iter().skip(first).step_by(threads);
-                    scope.spawn(move || part.filter_map(|&lab| scrolled(lab)).collect::<Vec<_>>())
-                })
-                .collect();
-            parts
-                .into_iter()
-                .flat_map(|part| part.join().expect("a lab panicked"))
-                .collect()
+        let found = std::sync::Mutex::new(Vec::new());
+        std::thread::scope(|scope| {
+            for first in 0..threads {
+                let part = Lab::ALL.iter().skip(first).step_by(threads);
+                let found = &found;
+                scope.spawn(move || {
+                    let scrolled = part.filter_map(|&lab| scrolled(lab)).collect::<Vec<_>>();
+                    found.lock().expect("no lab panics").extend(scrolled);
+                });
+            }
         });
+        let scrolled = found.into_inner().expect("no lab panics");
         assert!(scrolled.is_empty(), "{scrolled:#?}");
     }
 

@@ -544,8 +544,8 @@ fn resample(pixels: &[[u8; 4]], length: usize, to: usize) -> Vec<[u8; 4]> {
         let inverse_sum = 1.0 / sum;
         for line in pixels.chunks_exact(length) {
             let [mut red, mut green, mut blue, mut alpha] = [0.0_f32; 4];
-            let read = line.get(left..right).unwrap_or_default();
-            for (&[r, g, b, a], &weight) in read.iter().zip(&weights) {
+            let samples = line.get(left..right).unwrap_or_default();
+            for (&[r, g, b, a], &weight) in samples.iter().zip(&weights) {
                 // A transparent sample adds nothing.
                 if a != 0 {
                     let a = unit(a);
