@@ -10,7 +10,7 @@ use egui_kittest::{
 use rusty_components::{
     DateRange, Decimal, FilterBar, FilterCondition, FilterField, FilterFieldType, FilterMatcher,
     FilterOperator, FilterOption, FilterRecordValue, FilterValue, NumberBounds, SearchField,
-    matches_filter_condition,
+    matches_filter_condition as passes,
 };
 
 use super::support::{Drive as _, calendar_button, names_of, page_of, window_of};
@@ -37,6 +37,21 @@ fn condition(field: &str, operator: FilterOperator, value: FilterValue) -> Filte
     }
 }
 
+/// Text to look for, as a filter's value.
+pub(super) fn typed(text: &str) -> FilterValue {
+    FilterValue::Text(text.to_owned())
+}
+
+/// A list of one option, as a filter's value.
+pub(super) fn one(option: &str) -> FilterValue {
+    FilterValue::List(vec![option.to_owned()])
+}
+
+/// A date, as a filter's value.
+fn day(date: &str) -> FilterValue {
+    FilterValue::Date(date.to_owned())
+}
+
 fn text(value: &str) -> FilterRecordValue {
     FilterRecordValue::from(value)
 }
@@ -45,35 +60,15 @@ fn text(value: &str) -> FilterRecordValue {
 #[test]
 fn text_matches_without_case_or_accents() {
     let field = &fields()[0];
-    let contains = condition(
-        "name",
-        FilterOperator::Contains,
-        FilterValue::Text("CAFE".to_owned()),
-    );
-    assert!(matches_filter_condition(&text("Le café"), &contains, field));
-    assert!(matches_filter_condition(
-        &text("cafe\u{301} noir"),
-        &contains,
-        field
-    ));
-    assert!(!matches_filter_condition(&text("tea"), &contains, field));
-    let not = condition(
-        "name",
-        FilterOperator::NotContains,
-        FilterValue::Text("cafe".to_owned()),
-    );
-    assert!(!matches_filter_condition(&text("Café"), &not, field));
-    assert!(matches_filter_condition(
-        &FilterRecordValue::Null,
-        &not,
-        field
-    ));
-    let starts = condition(
-        "name",
-        FilterOperator::StartsWith,
-        FilterValue::Text("le c".to_owned()),
-    );
-    assert!(matches_filter_condition(&text("Le café"), &starts, field));
+    let contains = condition("name", FilterOperator::Contains, typed("CAFE"));
+    assert!(passes(&text("Le café"), &contains, field));
+    assert!(passes(&text("cafe\u{301} noir"), &contains, field));
+    assert!(!passes(&text("tea"), &contains, field));
+    let not = condition("name", FilterOperator::NotContains, typed("cafe"));
+    assert!(!passes(&text("Café"), &not, field));
+    assert!(passes(&FilterRecordValue::Null, &not, field));
+    let starts = condition("name", FilterOperator::StartsWith, typed("le c"));
+    assert!(passes(&text("Le café"), &starts, field));
 }
 
 // RC-FILTER-BAR-3.1: numbers compare as numbers, plainly written text counts, ranges include
@@ -86,13 +81,9 @@ fn numbers_compare_and_ranges_include_their_ends() {
         FilterOperator::AtLeast,
         FilterValue::Number(Decimal::from(3)),
     );
-    assert!(matches_filter_condition(
-        &FilterRecordValue::Number(3.0),
-        &at_least,
-        field
-    ));
-    assert!(matches_filter_condition(&text("2.5e2"), &at_least, field));
-    assert!(!matches_filter_condition(&text("1,000"), &at_least, field));
+    assert!(passes(&FilterRecordValue::Number(3.0), &at_least, field));
+    assert!(passes(&text("2.5e2"), &at_least, field));
+    assert!(!passes(&text("1,000"), &at_least, field));
     let between = condition(
         "count",
         FilterOperator::Between,
@@ -101,16 +92,8 @@ fn numbers_compare_and_ranges_include_their_ends() {
             max: Some(Decimal::from(5)),
         }),
     );
-    assert!(matches_filter_condition(
-        &FilterRecordValue::Number(5.0),
-        &between,
-        field
-    ));
-    assert!(!matches_filter_condition(
-        &FilterRecordValue::Number(5.5),
-        &between,
-        field
-    ));
+    assert!(passes(&FilterRecordValue::Number(5.0), &between, field));
+    assert!(!passes(&FilterRecordValue::Number(5.5), &between, field));
 }
 
 // RC-FILTER-BAR-3.1, RC-FILTER-BAR-3.2: an instant falls on its day in the matcher's time zone,
@@ -118,11 +101,7 @@ fn numbers_compare_and_ranges_include_their_ends() {
 #[test]
 fn dates_fall_on_their_day_in_the_time_zone() {
     let fields = fields();
-    let on = condition(
-        "due",
-        FilterOperator::Equals,
-        FilterValue::Date("2024-03-03".to_owned()),
-    );
+    let on = condition("due", FilterOperator::Equals, day("2024-03-03"));
     let tokyo = FilterMatcher::new(std::slice::from_ref(&on), &fields).time_zone("Asia/Tokyo");
     assert!(tokyo.matches(|_| text("2024-03-02T23:30:00Z")));
     let utc = FilterMatcher::new(std::slice::from_ref(&on), &fields).time_zone("UTC");
@@ -135,16 +114,8 @@ fn dates_fall_on_their_day_in_the_time_zone() {
         FilterOperator::Between,
         FilterValue::DateRange(DateRange::new("2024-03-01", "2024-03-03")),
     );
-    assert!(matches_filter_condition(
-        &text("2024-03-01"),
-        &range,
-        &fields[3]
-    ));
-    assert!(!matches_filter_condition(
-        &text("next week"),
-        &range,
-        &fields[3]
-    ));
+    assert!(passes(&text("2024-03-01"), &range, &fields[3]));
+    assert!(!passes(&text("next week"), &range, &fields[3]));
 }
 
 // RC-FILTER-BAR-3.1, RC-FILTER-BAR-3.2: lists pass when one entry passes, a negated operator fails
@@ -152,36 +123,24 @@ fn dates_fall_on_their_day_in_the_time_zone() {
 #[test]
 fn lists_empty_values_and_incomplete_conditions() {
     let fields = fields();
-    let any = condition(
-        "status",
-        FilterOperator::AnyOf,
-        FilterValue::List(vec!["open".to_owned()]),
-    );
+    let any = condition("status", FilterOperator::AnyOf, one("open"));
     let tags = FilterRecordValue::List(vec![text("done"), text("open")]);
-    assert!(matches_filter_condition(&tags, &any, &fields[1]));
-    let none = condition(
-        "status",
-        FilterOperator::NoneOf,
-        FilterValue::List(vec!["open".to_owned()]),
-    );
-    assert!(!matches_filter_condition(&tags, &none, &fields[1]));
+    assert!(passes(&tags, &any, &fields[1]));
+    let none = condition("status", FilterOperator::NoneOf, one("open"));
+    assert!(!passes(&tags, &none, &fields[1]));
     let empty = condition("status", FilterOperator::Empty, FilterValue::Null);
-    assert!(matches_filter_condition(
+    assert!(passes(
         &FilterRecordValue::List(Vec::new()),
         &empty,
         &fields[1]
     ));
-    assert!(matches_filter_condition(&text(""), &empty, &fields[1]));
+    assert!(passes(&text(""), &empty, &fields[1]));
     let incomplete = condition(
         "status",
         FilterOperator::AnyOf,
         FilterValue::List(Vec::new()),
     );
-    let unknown = condition(
-        "gone",
-        FilterOperator::Contains,
-        FilterValue::Text("x".to_owned()),
-    );
+    let unknown = condition("gone", FilterOperator::Contains, typed("x"));
     let matcher = FilterMatcher::new(&[incomplete, unknown, any], &fields);
     assert!(matcher.matches(|id| if id == "status" {
         text("open")
@@ -255,10 +214,7 @@ fn adding_a_field_opens_its_editor() {
     harness.focus(Role::TextInput, "Value").run();
     harness.type_in(Role::TextInput, "Value", "plan").run();
     harness.run();
-    assert_eq!(
-        harness.state().conditions[0].value,
-        FilterValue::Text("plan".to_owned())
-    );
+    assert_eq!(harness.state().conditions[0].value, typed("plan"));
     assert!(harness.shows(Role::Button, "Name contains plan"));
 }
 
@@ -266,16 +222,8 @@ fn adding_a_field_opens_its_editor() {
 #[test]
 fn removing_and_clearing_focus_the_add_button() {
     let mut harness = bar(vec![
-        condition(
-            "name",
-            FilterOperator::Contains,
-            FilterValue::Text("a".to_owned()),
-        ),
-        condition(
-            "name",
-            FilterOperator::Contains,
-            FilterValue::Text("b".to_owned()),
-        ),
+        condition("name", FilterOperator::Contains, typed("a")),
+        condition("name", FilterOperator::Contains, typed("b")),
     ]);
     harness.run();
     harness
@@ -283,10 +231,7 @@ fn removing_and_clearing_focus_the_add_button() {
         .run();
     harness.run();
     assert_eq!(harness.state().conditions.len(), 1);
-    assert_eq!(
-        harness.state().conditions[0].value,
-        FilterValue::Text("b".to_owned())
-    );
+    assert_eq!(harness.state().conditions[0].value, typed("b"));
     assert!(harness.has_focus(Role::Button, "Add filter"));
     harness.click(Role::Button, "Clear all").run();
     assert_eq!(harness.state().conditions.len(), 0);
@@ -297,11 +242,7 @@ fn removing_and_clearing_focus_the_add_button() {
 // with its remove button.
 #[test]
 fn a_condition_on_an_unknown_field_draws_an_unavailable_chip() {
-    let mut harness = bar(vec![condition(
-        "owner",
-        FilterOperator::AnyOf,
-        FilterValue::List(vec!["ada".to_owned()]),
-    )]);
+    let mut harness = bar(vec![condition("owner", FilterOperator::AnyOf, one("ada"))]);
     harness.run();
     assert!(harness.shows_label("owner is no longer available"));
     harness
@@ -373,21 +314,9 @@ fn the_search_and_the_buttons_share_a_middle() {
 #[test]
 fn edits_in_place_and_keeps_unknown_fields() {
     let mut harness = bar(vec![
-        condition(
-            "owner",
-            FilterOperator::AnyOf,
-            FilterValue::List(vec!["ada".to_owned()]),
-        ),
-        condition(
-            "name",
-            FilterOperator::Contains,
-            FilterValue::Text("a".to_owned()),
-        ),
-        condition(
-            "name",
-            FilterOperator::Contains,
-            FilterValue::Text("b".to_owned()),
-        ),
+        condition("owner", FilterOperator::AnyOf, one("ada")),
+        condition("name", FilterOperator::Contains, typed("a")),
+        condition("name", FilterOperator::Contains, typed("b")),
     ]);
     harness.run();
     assert_eq!(harness.state().changes, 0, "drawing changes nothing");
@@ -401,13 +330,7 @@ fn edits_in_place_and_keeps_unknown_fields() {
         .iter()
         .map(|condition| (condition.field.as_str(), &condition.value))
         .collect();
-    assert_eq!(
-        kept,
-        [
-            ("owner", &FilterValue::List(vec!["ada".to_owned()])),
-            ("name", &FilterValue::Text("b".to_owned())),
-        ]
-    );
+    assert_eq!(kept, [("owner", &one("ada")), ("name", &typed("b")),]);
     assert_eq!(harness.state().changes, 1);
 }
 
@@ -419,11 +342,7 @@ fn an_editor_left_with_its_page_comes_back_closed() {
         egui::vec2(700.0, 500.0),
         (
             true,
-            vec![condition(
-                "name",
-                FilterOperator::Contains,
-                FilterValue::Text("tea".to_owned()),
-            )],
+            vec![condition("name", FilterOperator::Contains, typed("tea"))],
         ),
         move |ui, (drawn, conditions): &mut (bool, Vec<FilterCondition>)| {
             if *drawn {
@@ -455,13 +374,7 @@ fn an_editor_left_with_its_page_comes_back_closed() {
 // editor with it: the next filter on the same field does not open.
 #[test]
 fn removing_a_filter_closes_its_editor() {
-    let named = |text: &str| {
-        condition(
-            "name",
-            FilterOperator::Contains,
-            FilterValue::Text(text.to_owned()),
-        )
-    };
+    let named = |text: &str| condition("name", FilterOperator::Contains, typed(text));
     let mut harness = bar(vec![named("one"), named("two")]);
     harness.run();
     harness.click(Role::Button, "Name contains one").run();
@@ -557,11 +470,10 @@ fn passing(
     let fields = fields();
     let condition = condition(field, operator, value.clone());
     let field = fields.iter().find(|known| known.id == field);
-    let passes = |value: &FilterRecordValue| {
-        field.is_some_and(|field| matches_filter_condition(value, &condition, field))
-    };
+    let kept =
+        |value: &FilterRecordValue| field.is_some_and(|field| passes(value, &condition, field));
     let all = values.iter().enumerate();
-    all.filter(|(_, value)| passes(value))
+    all.filter(|(_, value)| kept(value))
         .map(|(at, _)| at)
         .collect()
 }
@@ -584,7 +496,7 @@ fn every_comparison_passes_its_own_side() {
         let passed = passing("count", operator, &three, &numbers);
         assert_eq!(passed, expected, "{operator:?}");
     }
-    let third = FilterValue::Date("2024-03-03".to_owned());
+    let third = day("2024-03-03");
     let days = ["2024-03-02", "2024-03-03", "2024-03-04"].map(text);
     let table = [
         (Operator::Before, 0),
@@ -603,7 +515,7 @@ fn every_comparison_passes_its_own_side() {
 // RC-FILTER-BAR-3.1: a text equals the whole value and starts with its beginning.
 #[test]
 fn text_equals_the_whole_and_starts_with_the_beginning() {
-    let tea = FilterValue::Text("tea".to_owned());
+    let tea = typed("tea");
     let texts = ["Tea", "Teapot", "Green tea"].map(text);
     let table: [(FilterOperator, &[usize]); 4] = [
         (FilterOperator::Equals, &[0]),
@@ -633,11 +545,7 @@ fn editors_show_the_value_they_are_given() {
                 max: Some(Decimal::from(5)),
             }),
         ),
-        condition(
-            "due",
-            FilterOperator::Before,
-            FilterValue::Date("2024-03-09".to_owned()),
-        ),
+        condition("due", FilterOperator::Before, day("2024-03-09")),
         condition("flag", FilterOperator::Equals, FilterValue::Boolean(false)),
     ]);
     harness.run();
@@ -678,11 +586,7 @@ fn editors_show_the_value_they_are_given() {
 #[test]
 fn a_read_only_bar_is_read_and_not_changed() {
     let conditions = vec![
-        condition(
-            "name",
-            FilterOperator::Contains,
-            FilterValue::Text("plan".to_owned()),
-        ),
+        condition("name", FilterOperator::Contains, typed("plan")),
         condition("gone", FilterOperator::Equals, FilterValue::Null),
     ];
     let fields = fields();
