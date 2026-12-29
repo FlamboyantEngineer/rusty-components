@@ -273,35 +273,30 @@ impl TimeUnit {
 
 /// The unit's boundaries from `first` to `last`, at most `most` of them.
 fn boundaries(first: Date, last: Date, unit: TimeUnit, most: usize) -> Vec<Date> {
-    let (start, next): (Option<Date>, Box<dyn Fn(Date) -> Option<Date>>) = match unit {
-        TimeUnit::Day => (Some(first), Box::new(|date| Some(date.add_days(1)))),
-        TimeUnit::Week => {
-            let ahead = i64::from((7 - first.weekday()) % 7);
-            let start = first.add_days(ahead);
-            (Some(start), Box::new(|date| Some(date.add_days(7))))
-        }
-        TimeUnit::Month | TimeUnit::Quarter => {
-            let months = if unit == TimeUnit::Month { 1 } else { 3 };
-            let (_, month, day) = first.ymd();
-            let offset = (i64::from(month) - 1).rem_euclid(months);
-            let ahead = if day == 1 && offset == 0 {
-                0
-            } else {
-                months - offset
-            };
-            let start = first.month_start(ahead);
-            let next = move |date: Date| Some(date.month_start(months));
-            (Some(start), Box::new(next))
+    let (year, month, day) = first.ymd();
+    // Counted wider than a year, which the steps can pass at either end of the calendar.
+    let january = |year: i64| Date::new(i32::try_from(year).ok()?, 1, 1);
+    let start = match unit {
+        TimeUnit::Day => Some(first),
+        TimeUnit::Week => Some(first.add_days(i64::from((7 - first.weekday()) % 7))),
+        TimeUnit::Month => Some(first.month_start(i64::from(day > 1))),
+        TimeUnit::Quarter => {
+            let into = (i64::from(month) - 1) % 3;
+            let starts = into == 0 && day == 1;
+            Some(first.month_start(if starts { 0 } else { 3 - into }))
         }
         TimeUnit::Year(step) => {
-            // Counted wider than a year, which the steps can pass at either end of the calendar.
             let step = i64::from(step);
-            let january = |year: i64| Date::new(i32::try_from(year).ok()?, 1, 1);
-            let year = i64::from(first.ymd().0).div_euclid(step) * step;
-            let start = january(year).or_else(|| january(year + step));
-            let next = move |date: Date| january(i64::from(date.ymd().0) + step);
-            (start, Box::new(next))
+            let year = i64::from(year).div_euclid(step) * step;
+            january(year).or_else(|| january(year + step))
         }
+    };
+    let next = |date: Date| match unit {
+        TimeUnit::Day => Some(date.add_days(1)),
+        TimeUnit::Week => Some(date.add_days(7)),
+        TimeUnit::Month => Some(date.month_start(1)),
+        TimeUnit::Quarter => Some(date.month_start(3)),
+        TimeUnit::Year(step) => january(i64::from(date.ymd().0) + i64::from(step)),
     };
     // Dates stop at the last one there is.
     std::iter::successors(start, |date| next(*date).filter(|next| next > date))

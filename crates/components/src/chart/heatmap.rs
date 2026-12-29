@@ -305,7 +305,7 @@ impl CalendarHeatmap {
             let days = last.days() - first.days() + 1;
             let missing = given.clone().any(|(_, value)| !value.is_finite());
             let absent = i64::try_from(given.count()).is_ok_and(|given| given < days);
-            self.scale(ui, &levels, (missing, absent), &theme);
+            Self::scale(ui, &levels, (missing, absent), &theme);
         }
         let first_week = first.add_days(-i64::from(
             (first.weekday() + 7 - self.first_day_of_week) % 7,
@@ -460,7 +460,7 @@ impl CalendarHeatmap {
     }
 
     /// The scale naming each level, then missing and absent days when any draw (RC-CHART-11.2).
-    fn scale(&self, ui: &mut Ui, levels: &Levels, (missing, absent): (bool, bool), theme: &Theme) {
+    fn scale(ui: &mut Ui, levels: &Levels, (missing, absent): (bool, bool), theme: &Theme) {
         let heat = theme.tokens.category_0.color();
         let span = levels.span;
         let mut items: Vec<(Color32, DayState, String)> = vec![(
