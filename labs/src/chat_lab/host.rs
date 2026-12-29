@@ -90,7 +90,7 @@ impl PeopleHost {
             .partition(|(at, _)| *at <= now);
         self.timers = later;
         for (_, timer) in due {
-            self.run(timer, now);
+            self.run(timer);
         }
         if !self.timers.is_empty() {
             ui.ctx().request_repaint();
@@ -107,7 +107,7 @@ impl PeopleHost {
         }
     }
 
-    fn run(&mut self, timer: Timer, now: f64) {
+    fn run(&mut self, timer: Timer) {
         match timer {
             Timer::Delivery(id, delivery) => self.update(&id, |m| m.delivery = Some(delivery)),
             Timer::Typing(who) => self.typing = who.into_iter().collect(),
@@ -121,7 +121,7 @@ impl PeopleHost {
                     let reply = ChatMessageData::new(
                         format!("reply-{}", self.replies),
                         Some(id),
-                        lab_time(now),
+                        LAB_NOW_TEXT,
                         vec![ChatPart::text(text)],
                     );
                     self.messages.push(reply);
@@ -167,7 +167,7 @@ impl PeopleHost {
         let mut message = ChatMessageData::new(
             format!("sent-{}", self.sent),
             Some(READER),
-            lab_time(now),
+            LAB_NOW_TEXT,
             parts,
         );
         message.reply_to.clone_from(&outgoing.reply_to);
@@ -218,9 +218,4 @@ impl PeopleHost {
             self.later(now + 0.7, Timer::Older);
         }
     }
-}
-
-/// When a message sent in a live demo is written: the lab's fixed "now".
-pub(crate) fn lab_time(_seconds: f64) -> String {
-    LAB_NOW_TEXT.to_owned()
 }

@@ -14,6 +14,9 @@ use rusty_components::{
     ChatWaiter, ToolCallEvent,
 };
 
+use super::written_text;
+use crate::conversation_labs::word_deltas;
+
 /// One scripted event every 60 ms.
 const STEP: f64 = 0.06;
 /// A file takes a second and a half to upload.
@@ -35,8 +38,7 @@ pub(crate) enum Step {
 
 /// The words of `text` as text deltas, one per step.
 pub(crate) fn words(text: &str) -> impl Iterator<Item = Step> + '_ {
-    text.split_inclusive(' ')
-        .map(|word| Step::Emit(ChatStreamEvent::TextDelta(word.to_owned())))
+    word_deltas(text).map(Step::Emit)
 }
 
 /// `count` steps that only repeat the status line, as a pause of `count` × 60 ms.
@@ -68,28 +70,8 @@ pub(crate) fn result(id: &str, text: &str) -> Step {
 
 /// The text the reader wrote last, lower-cased: what a script answers.
 pub(crate) fn last_words(messages: &[ChatMessageData]) -> String {
-    messages
-        .last()
-        .map(|message| {
-            message
-                .parts
-                .iter()
-                .filter_map(|part| match part {
-                    ChatPart::Text(text) => Some(text.text.to_lowercase()),
-                    ChatPart::Reasoning(_)
-                    | ChatPart::ToolCall(_)
-                    | ChatPart::Question(_)
-                    | ChatPart::Plan(_)
-                    | ChatPart::Compaction(_)
-                    | ChatPart::Sources(_)
-                    | ChatPart::Files(_)
-                    | ChatPart::Code(_)
-                    | ChatPart::Diff(_)
-                    | ChatPart::Custom(_) => None,
-                })
-                .collect::<String>()
-        })
-        .unwrap_or_default()
+    let last = messages.last().map(written_text);
+    last.unwrap_or_default().to_lowercase()
 }
 
 /// The reader's note as the agent reads it: its text, the names of its files and the options

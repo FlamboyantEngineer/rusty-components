@@ -10,7 +10,7 @@ use rusty_components::{
 
 use super::{
     ChatLab, LAB_NOW, PLANNER, READER, assistant_people, queued, reasoning_part, text_message,
-    tool_part,
+    tool_call, tool_part,
 };
 use crate::section::{caption, section};
 
@@ -20,27 +20,29 @@ export function ModeToggle() {
   return <Switch onChange={(dark) => setTheme(dark ? 'dark' : 'light')}>Dark mode</Switch>;
 }";
 
-fn asked() -> ChatMessageData {
+fn asked(reader: &str, time: &str) -> ChatMessageData {
     text_message(
         "look-ask",
-        READER,
-        "2026-04-20T10:20:00",
+        reader,
+        time,
         "Add a dark mode toggle to the settings page.",
     )
 }
 
-/// A finished reply: what it thought, the command it ran, then the answer with a code block.
-pub(crate) fn look_reply() -> [ChatMessageData; 2] {
-    let ChatPart::ToolCall(mut command) = tool_part(
+/// A question of `reader` and the finished reply of `assistant`, written at `times` (in UTC):
+/// what it thought, the command it ran, then the answer with a code block.
+pub(crate) fn look_pair(
+    [reader, assistant]: [&str; 2],
+    [asked_at, replied_at]: [&str; 2],
+) -> [ChatMessageData; 2] {
+    let mut command = tool_call(
         "look-search",
         "run_command",
         Some("Ran"),
         Some("grep -rl ThemeProvider src"),
         ChatToolKind::Command,
         ToolCallStatus::Succeeded,
-    ) else {
-        unreachable!("tool_part makes a tool call")
-    };
+    );
     command.grouping = rusty_components::ToolGrouping::Standalone;
     command.call.duration_ms = Some(300);
     command.call.args = Some(r#"{"command":"grep -rl ThemeProvider src"}"#.to_owned());
@@ -59,11 +61,11 @@ pub(crate) fn look_reply() -> [ChatMessageData; 2] {
     ]
     .join("\n");
     [
-        asked(),
+        asked(reader, asked_at),
         ChatMessageData::new(
             "look-reply",
-            Some(PLANNER),
-            "2026-04-20T10:21:00Z",
+            Some(assistant),
+            format!("{replied_at}Z"),
             vec![
                 reasoning_part(
                     "look-thought",
@@ -76,6 +78,13 @@ pub(crate) fn look_reply() -> [ChatMessageData; 2] {
             ],
         ),
     ]
+}
+
+pub(crate) fn look_reply() -> [ChatMessageData; 2] {
+    look_pair(
+        [READER, PLANNER],
+        ["2026-04-20T10:20:00", "2026-04-20T10:21:00"],
+    )
 }
 
 /// The same conversation with a follow-up whose reply is still at work.
@@ -140,7 +149,7 @@ fn look_question() -> Vec<ChatMessageData> {
         )
     };
     vec![
-        asked(),
+        asked(READER, "2026-04-20T10:20:00"),
         ChatMessageData::new(
             "look-asking",
             Some(PLANNER),

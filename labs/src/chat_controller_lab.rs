@@ -12,7 +12,7 @@ use rusty_components::{
 };
 
 use crate::chat_lab::agent::{ScriptedAgent, Step, last_words, pause, result, tool, words};
-use crate::section::{caption, section};
+use crate::section::{caption, listed, section};
 
 /// 2026-03-02 10:05 UTC, in seconds: the lab's wall clock starts here.
 pub(crate) const LAB_START: f64 = 1_772_445_900.0;
@@ -325,11 +325,7 @@ pub fn chat_controller(ui: &mut Ui, lab: &mut Option<ControllerLab>) {
                 },
                 controller.queue().len(),
                 controller.history().len(),
-                if lab.allowed.is_empty() {
-                    "none".to_owned()
-                } else {
-                    lab.allowed.join(", ")
-                },
+                listed(&lab.allowed, "none"),
             );
             caption(ui, &state);
             if let Some(usage) = controller.context_usage() {

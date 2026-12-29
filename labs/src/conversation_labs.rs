@@ -14,28 +14,29 @@ use rusty_components::{
     ChatPart, ChatParticipant, ChatParts, ChatPartsExpansion, ChatPartsResponse, ChatPlan,
     ChatPlanStep, ChatPreset, ChatQuestion, ChatQuestionAnswer, ChatQuestionData, ChatQuestionItem,
     ChatQuestionOption, ChatQuestionStatus, ChatQueuedMessage, ChatQuote, ChatQuoteData,
-    ChatReaction, ChatReactionChange, ChatReadReceipts, ChatReasoning, ChatReasoningPart,
-    ChatReplyOutcome, ChatResponse, ChatSequenceItem, ChatSource, ChatSourcesPart, ChatStatus,
-    ChatStatusLine, ChatSteps, ChatStreamContext, ChatStreamEvent, ChatTextFormat, ChatTextPart,
-    ChatToolCall, ChatToolCallPart, ChatToolGroup, ChatToolGroupLabels, ChatToolKind,
-    ChatTranscript, ChatTypingIndicator, ChatUnreadDivider, ChatVariant, Checkbox,
-    CodeBlockVariant, CommentAuthor, CommentComposer, CommentFormat, CommentMention, CommentText,
-    CommentTextSegment, CommentThread, ComposerAction, ComposerInsertions, ComposerMenuEvent,
-    ComposerMenuItem, ComposerMenuSection, ComposerMessage, ComposerOption, ComposerSelect,
-    ComposerSuggestion, ComposerToggle, Date, DeliveryPresentation, Glyph, GroupOptions,
-    GroupableMessage, InsertOutcome, Label, ListLoading, MentionCandidate, MentionSearch,
-    MenuEntry, MenuItem, MessageComposer, MessageScroller, MessageToken, PlanStepStatus,
-    PresenceStatus, QuestionRequest, QuestionSelection, Reaction, ReactionBar, ReasoningFormat,
-    ReasoningStatus, ReplyOptions, ScrollMode, ScrollerEdge, ScrollerItem, ScrollerMode,
-    ScrollerOpening, SegmentedChoice, Size, StatusLineActivity, StatusLineIcon, StepsAction,
-    Submission, Switch, TextField, ThreadActivity, ThreadComment, TimePlacement, TokenKind, Tone,
-    ToolApproval, ToolCallData, ToolCallStatus, ToolCallVariant, ToolGrouping, TranscriptEntry,
-    TranscriptMessage, TranscriptPresentation, TranscriptRow, Variant, chat_reaction_entries,
-    end_chat_reply, group_chat_messages, parse_mentions, reduce_chat_stream, serialize_mention,
-    set_chat_reaction,
+    ChatReaction, ChatReactionChange, ChatReadReceipts, ChatReasoning, ChatReplyOutcome,
+    ChatResponse, ChatSequenceItem, ChatSource, ChatSourcesPart, ChatStatus, ChatStatusLine,
+    ChatSteps, ChatStreamContext, ChatStreamEvent, ChatTextFormat, ChatTextPart, ChatToolCall,
+    ChatToolCallPart, ChatToolGroup, ChatToolGroupLabels, ChatToolKind, ChatTranscript,
+    ChatTypingIndicator, ChatUnreadDivider, ChatVariant, Checkbox, CodeBlockVariant, CommentAuthor,
+    CommentComposer, CommentFormat, CommentMention, CommentText, CommentTextSegment, CommentThread,
+    ComposerAction, ComposerInsertions, ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection,
+    ComposerMessage, ComposerOption, ComposerSelect, ComposerSuggestion, ComposerToggle, Date,
+    DeliveryPresentation, Glyph, GroupOptions, GroupableMessage, InsertOutcome, Label, ListLoading,
+    MentionCandidate, MentionSearch, MenuEntry, MenuItem, MessageComposer, MessageScroller,
+    MessageToken, PlanStepStatus, PresenceStatus, QuestionRequest, QuestionSelection, Reaction,
+    ReactionBar, ReasoningFormat, ReasoningStatus, ReplyOptions, ScrollMode, ScrollerEdge,
+    ScrollerItem, ScrollerMode, ScrollerOpening, SegmentedChoice, Size, StatusLineActivity,
+    StatusLineIcon, StepsAction, Submission, Switch, TextField, ThreadActivity, ThreadComment,
+    TimePlacement, TokenKind, Tone, ToolApproval, ToolCallData, ToolCallStatus, ToolCallVariant,
+    ToolGrouping, TranscriptEntry, TranscriptMessage, TranscriptPresentation, TranscriptRow,
+    Variant, chat_reaction_entries, end_chat_reply, group_chat_messages, parse_mentions,
+    reduce_chat_stream, serialize_mention, set_chat_reaction,
 };
 
-use crate::section::{Later, caption, cycled, log, section};
+use crate::chat_controller_lab::LAB_START;
+use crate::chat_lab::{look_pair, reasoning_part, tool_part};
+use crate::section::{Later, caption, cycled, listed, log, section};
 
 /// What the conversation samples keep between frames.
 #[derive(Debug, Default)]
@@ -92,9 +93,9 @@ struct ThreadSamples {
 }
 
 /// The lab's clock: comment times are written relative to it.
-const NOW: f64 = 1_765_800_000.0;
+pub(crate) const NOW: f64 = 1_765_800_000.0;
 
-fn person(name: &str) -> CommentAuthor {
+pub(crate) fn person(name: &str) -> CommentAuthor {
     CommentAuthor::new(name)
 }
 
@@ -2555,11 +2556,7 @@ fn steps_call(
     status: ToolCallStatus,
     target: &str,
 ) -> ChatPart {
-    ChatPart::ToolCall(ChatToolCallPart {
-        call: tool_call(id, name, kind, status, Some(target)),
-        grouping: ToolGrouping::Auto,
-        default_expanded: None,
-    })
+    tool_part(id, name, None, Some(target), kind, status)
 }
 
 impl PartsSamples {
@@ -2587,14 +2584,12 @@ impl PartsSamples {
             }),
         ];
         let reply = vec![
-            ChatPart::Reasoning(ChatReasoningPart {
-                id: "r1".to_owned(),
-                text: "The recipe lives in two files; read both before editing.".to_owned(),
-                title: None,
-                status: ReasoningStatus::Complete,
-                duration_ms: Some(3_000),
-                format: ReasoningFormat::Markdown,
-            }),
+            reasoning_part(
+                "r1",
+                "The recipe lives in two files; read both before editing.",
+                None,
+                Some(3_000),
+            ),
             steps_call(
                 "p1",
                 "read_file",
@@ -2679,14 +2674,12 @@ impl PartsSamples {
                 default_expanded: None,
             }),
             ChatPart::text("Waiting for your go-ahead before I delete the old recipe."),
-            ChatPart::Reasoning(ChatReasoningPart {
-                id: "w3".to_owned(),
-                text: "Next, check the oven schedule.".to_owned(),
-                title: Some("Checking the oven".to_owned()),
-                status: ReasoningStatus::Streaming,
-                duration_ms: None,
-                format: ReasoningFormat::Markdown,
-            }),
+            reasoning_part(
+                "w3",
+                "Next, check the oven schedule.",
+                Some("Checking the oven"),
+                None,
+            ),
             steps_call(
                 "w4",
                 "run_command",
@@ -3446,9 +3439,8 @@ const PART_ORDERS: [(&str, [ChatModelPickerPart; 3]); 3] = {
 };
 
 /// Info text the labs show at the head of the efforts and of the More models.
-pub(crate) const LAB_EFFORT_INFO: &str =
-    "More effort gives more thorough replies, but takes longer.";
-pub(crate) const LAB_MORE_MODELS_INFO: &str = "Older and preview models.";
+const LAB_EFFORT_INFO: &str = "More effort gives more thorough replies, but takes longer.";
+const LAB_MORE_MODELS_INFO: &str = "Older and preview models.";
 
 fn lab_models() -> Vec<ChatModelOption> {
     vec![
@@ -3515,6 +3507,19 @@ pub(crate) fn lab_efforts() -> Vec<ChatEffortOption> {
     ]
 }
 
+/// A picker of `models` and `efforts` that starts with the balanced model, with the info texts.
+pub(crate) fn lab_picker<'a>(
+    id: &str,
+    models: &'a [ChatModelOption],
+    efforts: &'a [ChatEffortOption],
+) -> ChatModelPicker<'a> {
+    ChatModelPicker::new(id, models)
+        .efforts(efforts)
+        .default_model("balanced")
+        .effort_info(LAB_EFFORT_INFO)
+        .more_models_info(LAB_MORE_MODELS_INFO)
+}
+
 /// A segmented choice of the parts' order.
 fn order_choice(ui: &mut Ui, order: &mut usize) {
     ui.add(
@@ -3573,13 +3578,9 @@ pub fn chat_model_picker(ui: &mut Ui, state: &mut ConversationState) {
         "menu_style(Submenus), the default in an assistant chat: the common models come alone, then an Effort row showing the current effort, whose submenu leads with info text and lists the efforts with their chips, then More models. Change the order of the three parts with the control.",
         |ui| {
             order_choice(ui, &mut samples.order);
-            let _ = ChatModelPicker::new("lab-submenus-picker", &models)
-                .efforts(&efforts)
-                .default_model("balanced")
+            let _ = lab_picker("lab-submenus-picker", &models, &efforts)
                 .menu_style(ChatModelMenuStyle::Submenus)
                 .order(&cycled(&PART_ORDERS, samples.order).1)
-                .effort_info(LAB_EFFORT_INFO)
-                .more_models_info(LAB_MORE_MODELS_INFO)
                 .show(ui);
         },
     );
@@ -3589,14 +3590,10 @@ pub fn chat_model_picker(ui: &mut Ui, state: &mut ConversationState) {
         "effort_display(Slider): the effort is a slider with a step per effort the model takes, in the menu's popup, below the menu, or above it when the effort comes first. The arrow keys or a press on the track move it without closing the menu. Choose Swift, which takes no effort, and the slider goes.",
         |ui| {
             order_choice(ui, &mut samples.slider_order);
-            let _ = ChatModelPicker::new("lab-slider-picker", &models)
-                .efforts(&efforts)
-                .default_model("balanced")
+            let _ = lab_picker("lab-slider-picker", &models, &efforts)
                 .menu_style(ChatModelMenuStyle::Submenus)
                 .effort_display(ChatEffortDisplay::Slider)
                 .order(&cycled(&PART_ORDERS, samples.slider_order).1)
-                .effort_info(LAB_EFFORT_INFO)
-                .more_models_info(LAB_MORE_MODELS_INFO)
                 .show(ui);
         },
     );
@@ -3782,6 +3779,12 @@ fn approve_stream_call(
     }
 }
 
+/// The words of `text` as text deltas.
+pub(crate) fn word_deltas(text: &str) -> impl Iterator<Item = ChatStreamEvent> + '_ {
+    text.split_inclusive(' ')
+        .map(|word| ChatStreamEvent::TextDelta(word.to_owned()))
+}
+
 /// A reply that reads a file, answers with a source, and asks to save a summary.
 fn stream_script() -> Vec<ChatStreamEvent> {
     use rusty_components::{ChatSource, ChatStreamEvent as E, ToolCallEvent};
@@ -3819,21 +3822,13 @@ fn stream_script() -> Vec<ChatStreamEvent> {
         E::Status(String::new()),
     ];
     let words = "The notes cover three days [1]: a walk along the harbour, a morning at the museum and a climb into the hills. ";
-    script.extend(
-        words
-            .split_inclusive(' ')
-            .map(|word| E::TextDelta(word.to_owned())),
-    );
+    script.extend(word_deltas(words));
     script.push(E::Source(
         ChatSource::new("Trip notes")
             .id("notes")
             .url("https://example.com/notes/trip"),
     ));
-    script.extend(
-        "I can save this as a summary next to them."
-            .split_inclusive(' ')
-            .map(|w| E::TextDelta(w.to_owned())),
-    );
+    script.extend(word_deltas("I can save this as a summary next to them."));
     script.push(call(
         STREAM_APPROVAL,
         "write_file",
@@ -3852,11 +3847,7 @@ fn stream_script() -> Vec<ChatStreamEvent> {
         error: None,
         duration_ms: Some(140),
     });
-    script.extend(
-        "Saved the summary to notes/summary.md."
-            .split_inclusive(' ')
-            .map(|w| E::TextDelta(w.to_owned())),
-    );
+    script.extend(word_deltas("Saved the summary to notes/summary.md."));
     script.push(E::Finish);
     script
 }
@@ -4002,84 +3993,14 @@ fn chat_file(id: &str, name: &str) -> AttachmentData {
     file
 }
 
-/// "Now" for the chat samples: 2026-03-02 10:05 UTC.
-const CHAT_NOW: f64 = 1_772_445_900.0;
-
-fn chat_text(text: &str) -> ChatPart {
-    ChatPart::Text(ChatTextPart {
-        text: text.to_owned(),
-        ..ChatTextPart::default()
-    })
-}
-
 fn chat_message(id: &str, author: Option<&str>, at: &str, text: &str) -> ChatMessageData {
-    ChatMessageData::new(id, author, at, vec![chat_text(text)])
-}
-
-/// The assistant chat's opening turn, as ui-components' preset lab opens: a question, then a
-/// reply with its reasoning, the command it ran and an answer with a code block.
-fn look_reply() -> (ChatMessageData, ChatMessageData) {
-    let question = chat_message(
-        "look-ask",
-        Some("me"),
-        "2026-03-02T09:58:00Z",
-        "Add a dark mode toggle to the settings page.",
-    );
-    let mut call = ToolCallData::new("look-search", "run_command");
-    call.label = Some("Ran".to_owned());
-    call.target = Some("grep -rl ThemeProvider src".to_owned());
-    call.kind = ChatToolKind::Command;
-    call.status = ToolCallStatus::Succeeded;
-    call.duration_ms = Some(300);
-    call.args = Some(r#"{"command":"grep -rl ThemeProvider src"}"#.to_owned());
-    call.result = Some("src/layout.tsx".to_owned());
-    let answer = [
-        "The theme provider is already set up in `src/layout.tsx`, so the toggle only has to call `setTheme`.",
-        "",
-        "**Changes**",
-        "",
-        "- Added `src/mode-toggle.tsx` with a Light and Dark option.",
-        "- Put `<ModeToggle />` next to the Appearance heading in `src/settings/page.tsx`.",
-        "",
-        "```tsx",
-        "const { setTheme } = useTheme();",
-        "",
-        "export function ModeToggle() {",
-        "  return <Switch onChange={(dark) => setTheme(dark ? 'dark' : 'light')}>Dark mode</Switch>;",
-        "}",
-        "```",
-    ]
-    .join("\n");
-    let reply = ChatMessageData::new(
-        "look-reply",
-        Some("assistant"),
-        "2026-03-02T09:59:00Z",
-        vec![
-            ChatPart::Reasoning(ChatReasoningPart {
-                id: "look-thought".to_owned(),
-                text: "I need to know how themes are set up before I add a toggle. If a theme \
-                    provider is already in the layout, the toggle only has to call `setTheme`."
-                    .to_owned(),
-                title: None,
-                status: ReasoningStatus::Complete,
-                duration_ms: Some(4000),
-                format: ReasoningFormat::Markdown,
-            }),
-            ChatPart::ToolCall(ChatToolCallPart {
-                call,
-                grouping: ToolGrouping::Standalone,
-                default_expanded: None,
-            }),
-            chat_text(&answer),
-        ],
-    );
-    (question, reply)
+    ChatMessageData::new(id, author, at, vec![ChatPart::text(text)])
 }
 
 impl ChatSamples {
     fn new() -> Self {
-        let (question, answer) = look_reply();
-        let mut assistant = vec![question, answer];
+        let times = ["2026-03-02T09:58:00", "2026-03-02T09:59:00"];
+        let mut assistant = look_pair(["me", "assistant"], times).to_vec();
         assistant.extend(tool_group_history());
         Self {
             assistant,
@@ -4163,15 +4084,7 @@ fn lab_tool_group_labels(group: &ChatToolGroup) -> Option<ChatToolGroupLabels> {
 
 /// A finished tool call of `kind` for the seeded replies.
 fn done_call(id: &str, name: &str, target: &str, kind: ChatToolKind) -> ChatPart {
-    let mut call = ToolCallData::new(id, name);
-    call.target = Some(target.to_owned());
-    call.kind = kind;
-    call.status = ToolCallStatus::Succeeded;
-    ChatPart::ToolCall(ChatToolCallPart {
-        call,
-        grouping: ToolGrouping::Auto,
-        default_expanded: None,
-    })
+    steps_call(id, name, kind, ToolCallStatus::Succeeded, target)
 }
 
 /// An inspection the host labels, then a mixed group that keeps the default labels, each between
@@ -4239,10 +4152,7 @@ fn chat_reply_script(question: &str) -> Vec<ChatStreamEvent> {
     let edits = ["change", "move", "edit"]
         .iter()
         .any(|word| asked.contains(word));
-    let mut script: Vec<E> = "Let me look through the trail notes. "
-        .split_inclusive(' ')
-        .map(|word| E::TextDelta(word.to_owned()))
-        .collect();
+    let mut script: Vec<E> = word_deltas("Let me look through the trail notes. ").collect();
     script.push(E::Status("Looking at the trail notes…".to_owned()));
     let mut kinds = vec![
         ("search_notes", ChatToolKind::Search),
@@ -4276,11 +4186,7 @@ fn chat_reply_script(question: &str) -> Vec<ChatStreamEvent> {
         "Here is what I found: the coastal path is about twelve kilometres a day, with \
         a café at each end. Start early to catch the low tide at the second cove."
     };
-    script.extend(
-        answer
-            .split_inclusive(' ')
-            .map(|word| E::TextDelta(word.to_owned())),
-    );
+    script.extend(word_deltas(answer));
     script.push(E::Finish);
     script
 }
@@ -4347,7 +4253,7 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
                 .conversation("trip")
                 .preset(ChatPreset::Assistant)
                 .tool_group_labels(&lab_tool_group_labels)
-                .now(CHAT_NOW)
+                .now(LAB_START)
                 .height(560.0)
                 .composer(true)
                 .placeholder("Ask the planner, or type / for a command")
@@ -4369,11 +4275,7 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
                 .composer_end_controls(|ui, controls| {
                     let _ = controls.model_picker(
                         ui,
-                        ChatModelPicker::new("lab-chat-assistant-picker", &models)
-                            .efforts(&efforts)
-                            .default_model("balanced")
-                            .effort_info(LAB_EFFORT_INFO)
-                            .more_models_info(LAB_MORE_MODELS_INFO),
+                        lab_picker("lab-chat-assistant-picker", &models, &efforts),
                     );
                 })
                 .show(ui);
@@ -4571,7 +4473,7 @@ fn mention_sample(ui: &mut Ui, mentions: &mut MentionSamples, participants: &[Ch
             } else {
                 "Marker batteries"
             })
-            .now(CHAT_NOW)
+            .now(LAB_START)
             .height(420.0)
             .composer(true)
             .enabled(!mentions.disabled)
@@ -4592,19 +4494,14 @@ fn mention_sample(ui: &mut Ui, mentions: &mut MentionSamples, participants: &[Ch
                 });
             }
             if let Some(message) = out.sent {
-                let tokens: Vec<String> = message
+                let tokens = message
                     .tokens
                     .iter()
-                    .map(|t| format!("{} {}..{}", t.id, t.range.start, t.range.end))
-                    .collect();
+                    .map(|t| format!("{} {}..{}", t.id, t.range.start, t.range.end));
                 mentions.outcomes.push(format!(
                     "sent \"{}\" with {}",
                     message.text,
-                    if tokens.is_empty() {
-                        "no tokens".to_owned()
-                    } else {
-                        tokens.join(", ")
-                    }
+                    listed(tokens, "no tokens")
                 ));
                 let mut mine = chat_message(
                     &format!("{}{}", conversation(index == 1), messages.len() + 1),

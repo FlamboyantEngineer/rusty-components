@@ -5,20 +5,18 @@
 use egui::Ui;
 use rusty_components::{
     AnsweredMark, AttachmentData, Button, Chat, ChatMessageData, ChatMessageMenuAction,
-    ChatModelPicker, ChatOutgoingMessage, ChatPart, ChatPreset, ChatQuestionData, ChatQuestionItem,
+    ChatOutgoingMessage, ChatPart, ChatPreset, ChatQuestionData, ChatQuestionItem,
     ChatQuestionOption, Checkbox, ComposerAction, ComposerMenuEvent, ComposerMenuItem,
     ComposerMenuSection, ComposerMessage, ComposerPaste, ComposerSelect, ComposerShortcuts,
     ComposerSuggestion, ComposerToggle, ComposerTrigger, Glyph, MessageToken, PasteAnswer,
     QuestionSelection, Size, Submission, TokenKind, TriggerAnswer,
 };
 
-use super::host::lab_time;
 use super::{
     ChatLab, LAB_NOW, PLANNER, READER, ana, assistant_people, cells, narrow, reader, text_message,
 };
 use crate::conversation_labs::{
-    LAB_EFFORT_INFO, LAB_MORE_MODELS_INFO, approval_options, chat_lab_models, lab_efforts,
-    sample_clipboard,
+    approval_options, chat_lab_models, lab_efforts, lab_picker, sample_clipboard,
 };
 use crate::section::{Later, caption, either, either_mut, section};
 
@@ -74,11 +72,7 @@ impl HostDemo {
             return Submission::Idle;
         }
         let Some(message) = self.waiting.take(ui) else {
-            return if self.waiting.is_waiting() {
-                Submission::Pending
-            } else {
-                Submission::Idle
-            };
+            return self.waiting.submission();
         };
         if self.refuse_next {
             self.refuse_next = false;
@@ -107,13 +101,12 @@ impl HostDemo {
         } else {
             "Noted."
         };
-        let mut reply = text_message(
+        let reply = text_message(
             &format!("host-reply-{}", self.sent),
             PLANNER,
             "2026-04-20T10:30:00",
             answer,
         );
-        reply.created_at = lab_time(ui.input(|input| input.time));
         self.messages.push(sent);
         self.messages.push(reply);
         self.files.clear();
@@ -403,14 +396,8 @@ pub(crate) fn host_controls(ui: &mut Ui, lab: &mut ChatLab) {
                             ComposerToggle::new("Ask about the selection", &mut selection)
                                 .glyph(Glyph::ChatBubbleLeft),
                         );
-                        let _ = controls.model_picker(
-                            ui,
-                            ChatModelPicker::new("lab-host-picker", &models)
-                                .efforts(&efforts)
-                                .default_model("balanced")
-                                .effort_info(LAB_EFFORT_INFO)
-                                .more_models_info(LAB_MORE_MODELS_INFO),
-                        );
+                        let _ = controls
+                            .model_picker(ui, lab_picker("lab-host-picker", &models, &efforts));
                     })
                     .show(ui)
             });
@@ -546,11 +533,7 @@ pub(crate) fn edit_and_reply(ui: &mut Ui, lab: &mut ChatLab) {
             message.text
         };
     }
-    let submission = if edit.waiting.is_waiting() {
-        Submission::Pending
-    } else {
-        Submission::Idle
-    };
+    let submission = edit.waiting.submission();
     section(
         ui,
         "Editing and replying",

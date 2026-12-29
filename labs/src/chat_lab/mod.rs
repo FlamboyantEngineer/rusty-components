@@ -25,14 +25,14 @@ use rusty_components::{
     ToolCallStatus, ToolGrouping,
 };
 
-use crate::section::caption;
+use crate::section::{at_width, caption};
 
 pub(crate) use display::{display, long_conversation, wide_content};
 pub(crate) use hosting::{
     answered_tabs, composer_hooks, draft_files, edit_and_reply, host_controls, menu_icons,
 };
 pub(crate) use live::{assistant_live, everything, typing_while_streaming};
-pub(crate) use look::look;
+pub(crate) use look::{look, look_pair};
 pub(crate) use native::native_embedded;
 pub(crate) use people::{between_two, chrome, group};
 pub(crate) use presets::{header, presets};
@@ -108,7 +108,39 @@ pub(crate) fn text_message(id: &str, author: &str, time: &str, text: &str) -> Ch
     )
 }
 
-/// A tool call part.
+/// The text of a message's text parts.
+pub(crate) fn written_text(message: &ChatMessageData) -> String {
+    let mut written = String::new();
+    for part in &message.parts {
+        if let ChatPart::Text(part) = part {
+            written.push_str(&part.text);
+        }
+    }
+    written
+}
+
+/// A tool call.
+pub(crate) fn tool_call(
+    id: &str,
+    name: &str,
+    label: Option<&str>,
+    target: Option<&str>,
+    kind: ChatToolKind,
+    status: ToolCallStatus,
+) -> ChatToolCallPart {
+    let mut call = ToolCallData::new(id, name);
+    call.label = label.map(str::to_owned);
+    call.target = target.map(str::to_owned);
+    call.kind = kind;
+    call.status = status;
+    ChatToolCallPart {
+        call,
+        grouping: ToolGrouping::Auto,
+        default_expanded: None,
+    }
+}
+
+/// [`tool_call`] as a part of a message.
 pub(crate) fn tool_part(
     id: &str,
     name: &str,
@@ -117,16 +149,7 @@ pub(crate) fn tool_part(
     kind: ChatToolKind,
     status: ToolCallStatus,
 ) -> ChatPart {
-    let mut call = ToolCallData::new(id, name);
-    call.label = label.map(str::to_owned);
-    call.target = target.map(str::to_owned);
-    call.kind = kind;
-    call.status = status;
-    ChatPart::ToolCall(ChatToolCallPart {
-        call,
-        grouping: ToolGrouping::Auto,
-        default_expanded: None,
-    })
+    ChatPart::ToolCall(tool_call(id, name, label, target, kind, status))
 }
 
 /// A reasoning part; a complete one took `duration_ms`.
@@ -169,7 +192,7 @@ pub(crate) fn cells<T>(
     crate::section::row_top(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 16.0;
         for (label, item) in items {
-            crate::section::block(ui, egui::vec2(width, 0.0), |ui| {
+            at_width(ui, width, |ui| {
                 caption(ui, &label);
                 cell(ui, item);
             });
@@ -180,7 +203,7 @@ pub(crate) fn cells<T>(
 /// `add` in a column `width` wide, or narrower when the page is.
 pub(crate) fn narrow<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
     let width = width.min(ui.available_width());
-    crate::section::block(ui, egui::vec2(width, 0.0), add)
+    at_width(ui, width, add)
 }
 
 /// The host's log under a demo: `label`, then what it received, or "none".

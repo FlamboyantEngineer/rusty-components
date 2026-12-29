@@ -152,13 +152,5 @@ fn picture([width, height]: [u32; 2], [sky, land, sun]: [[u8; 3]; 3]) -> Vec<u8>
             pixels.extend_from_slice(&[color[0], color[1], color[2], 255]);
         }
     }
-    let mut png = Vec::new();
-    image::ImageEncoder::write_image(
-        image::codecs::png::PngEncoder::new(&mut png),
-        &pixels,
-        width,
-        height,
-        image::ExtendedColorType::Rgba8,
-    )
-    .map_or_else(|_| Vec::new(), |()| png)
+    crate::file_labs::png(&pixels, width, height)
 }

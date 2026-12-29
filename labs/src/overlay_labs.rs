@@ -331,11 +331,10 @@ pub fn dialog(ui: &mut Ui, state: &mut OverlayState) {
         "Dialog",
         "A blocking dialog: header, body and an action bar. Control+Enter runs the primary action.",
         |ui| {
-            let names: Vec<(usize, &str)> = DialogSize::ALL
+            let names = DialogSize::ALL
                 .iter()
                 .enumerate()
-                .map(|(index, size)| (index, size.name()))
-                .collect();
+                .map(|(index, size)| (index, size.name()));
             let _ = ui.add(SegmentedChoice::new(&mut state.dialog_size, names).size(Size::Sm));
             ui.add_space(8.0);
             row(ui, |ui| {
@@ -539,18 +538,16 @@ pub fn drawer(ui: &mut Ui, state: &mut OverlayState) {
         "Drawer",
         "Slides in from an edge over a page it blocks. Drag it toward its edge to dismiss it.",
         |ui| {
-            let names: Vec<(usize, &str)> = sides
+            let names = sides
                 .iter()
                 .enumerate()
-                .map(|(index, side)| (index, side.name()))
-                .collect();
+                .map(|(index, side)| (index, side.name()));
             let _ = ui.add(SegmentedChoice::new(&mut state.drawer_side, names).size(Size::Sm));
             ui.add_space(6.0);
-            let extents: Vec<(usize, &str)> = DrawerSize::ALL
+            let extents = DrawerSize::ALL
                 .iter()
                 .enumerate()
-                .map(|(index, size)| (index, size.name()))
-                .collect();
+                .map(|(index, size)| (index, size.name()));
             let _ = ui.add(SegmentedChoice::new(&mut state.drawer_size, extents).size(Size::Sm));
             ui.add_space(8.0);
             if ui

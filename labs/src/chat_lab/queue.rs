@@ -12,7 +12,7 @@ use rusty_components::{
 };
 
 use super::agent::{ScriptedAgent, Step, pause, words};
-use super::{ChatLab, LAB_NOW, PLANNER, READER, assistant_people, narrow, queued};
+use super::{ChatLab, LAB_NOW, PLANNER, READER, assistant_people, narrow, queued, written_text};
 use crate::section::{Later, caption, cycled, either_mut, section};
 
 /// The keys of the Shortcuts and queue section (`presets`).
@@ -146,24 +146,13 @@ fn latest_text(messages: &[ChatMessageData]) -> (String, Vec<String>) {
     else {
         return (String::new(), Vec::new());
     };
-    let mut text = String::new();
     let mut files = Vec::new();
     for part in &latest.parts {
-        match part {
-            ChatPart::Text(part) => text.push_str(&part.text),
-            ChatPart::Files(part) => files.extend(part.attachments.iter().map(|f| f.name.clone())),
-            ChatPart::Reasoning(_)
-            | ChatPart::ToolCall(_)
-            | ChatPart::Question(_)
-            | ChatPart::Plan(_)
-            | ChatPart::Compaction(_)
-            | ChatPart::Sources(_)
-            | ChatPart::Code(_)
-            | ChatPart::Diff(_)
-            | ChatPart::Custom(_) => {}
+        if let ChatPart::Files(part) = part {
+            files.extend(part.attachments.iter().map(|f| f.name.clone()));
         }
     }
-    (text, files)
+    (written_text(latest), files)
 }
 
 /// Thinks for a moment, then echoes the reader's latest message slowly (`slowEcho`).
@@ -403,11 +392,7 @@ pub(crate) fn slow_host(ui: &mut Ui, lab: &mut ChatLab) {
                     .placeholder("Send, queue or steer…")
                     .show_send_options(true)
                     .progress_spinner(spinner)
-                    .submission(if state.deferred.is_waiting() {
-                        Submission::Pending
-                    } else {
-                        Submission::Idle
-                    })
+                    .submission(state.deferred.submission())
                     .show(ui)
             });
             if delay != Delay::Instant

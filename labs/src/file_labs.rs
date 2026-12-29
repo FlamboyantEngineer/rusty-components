@@ -12,7 +12,7 @@ use rusty_components::{
 
 use crate::{
     collection_labs::install_lab_images,
-    section::{caption, column, log, row_top_gap, section},
+    section::{caption, column, listed, log, row_top_gap, section},
 };
 
 const MB: u64 = 1024 * 1024;
@@ -170,21 +170,20 @@ fn chooser_batch(index: usize) -> Vec<OfferedFile> {
     }
 }
 
+/// Logs the files chosen, after `verb`, and how many were refused.
+fn log_files(ui: &Ui, name: &str, verb: &str, selected: &[OfferedFile], refused: usize) {
+    if !selected.is_empty() {
+        let names = listed(selected.iter().map(|file| &file.name), "");
+        log(ui, format!("{name}: {verb} {names}"));
+    }
+    if refused > 0 {
+        log(ui, format!("{name}: refused {refused} file(s)"));
+    }
+}
+
 fn report(ui: &Ui, name: &str, upload: &FileUploadResponse) {
-    if !upload.selected.is_empty() {
-        let names: Vec<&str> = upload
-            .selected
-            .iter()
-            .map(|file| file.name.as_str())
-            .collect();
-        log(ui, format!("{name}: selected {}", names.join(", ")));
-    }
-    if !upload.rejected.is_empty() {
-        log(
-            ui,
-            format!("{name}: refused {} file(s)", upload.rejected.len()),
-        );
-    }
+    let refused = upload.rejected.len();
+    log_files(ui, name, "selected", &upload.selected, refused);
     if let Some(removed) = &upload.removed {
         log(ui, format!("{name}: remove {removed}"));
     }
@@ -254,20 +253,8 @@ fn advance(ui: &Ui, uploads: &mut Vec<Running>, value: &mut Vec<FileFieldItem>, 
 }
 
 fn field_events(ui: &Ui, name: &str, response: &FileFieldResponse) {
-    if !response.selected.is_empty() {
-        let names: Vec<&str> = response
-            .selected
-            .iter()
-            .map(|file| file.name.as_str())
-            .collect();
-        log(ui, format!("{name}: uploading {}", names.join(", ")));
-    }
-    if !response.rejected.is_empty() {
-        log(
-            ui,
-            format!("{name}: refused {} file(s)", response.rejected.len()),
-        );
-    }
+    let refused = response.rejected.len();
+    log_files(ui, name, "uploading", &response.selected, refused);
     if response.field.committed.is_some() {
         log(ui, format!("{name}: committed"));
     }
@@ -580,10 +567,6 @@ fn sample_drawing() -> DrawnSignature {
 
 /// A transparent PNG of a dark signature-like curve, 320 by 90 pixels: the lab's stand-in for
 /// an image chosen from a file.
-#[expect(
-    clippy::expect_used,
-    reason = "encoding a drawn image in memory cannot fail"
-)]
 fn sample_png() -> Vec<u8> {
     let (width, height) = (320_u32, 90_u32);
     let mut pixels = image::RgbaImage::new(width, height);
@@ -599,17 +582,16 @@ fn sample_png() -> Vec<u8> {
             }
         }
     }
-    let mut bytes = Vec::new();
-    let encoder = image::codecs::png::PngEncoder::new(&mut bytes);
-    image::ImageEncoder::write_image(
-        encoder,
-        pixels.as_raw(),
-        width,
-        height,
-        image::ExtendedColorType::Rgba8,
-    )
-    .expect("encoding a drawn image in memory cannot fail");
-    bytes
+    png(&pixels, width, height)
+}
+
+/// `pixels` (RGBA) as a PNG file.
+pub(crate) fn png(pixels: &[u8], width: u32, height: u32) -> Vec<u8> {
+    let mut png = Vec::new();
+    let encoder = image::codecs::png::PngEncoder::new(&mut png);
+    let color = image::ExtendedColorType::Rgba8;
+    image::ImageEncoder::write_image(encoder, pixels, width, height, color)
+        .map_or_else(|_| Vec::new(), |()| png)
 }
 
 /// Signature pad: every mode with a sample image upload, a drawn signature against its saved

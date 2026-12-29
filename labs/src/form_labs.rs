@@ -24,7 +24,7 @@ use rusty_components::{
 };
 
 use crate::picker_labs::lab_now;
-use crate::section::{Later, caption, log, section};
+use crate::section::{Later, at_width, caption, log, section};
 
 /// The sample document: titled sections of plain paragraphs.
 const DOCUMENT: [(&str, &str); 4] = [
@@ -137,12 +137,7 @@ impl Default for FormState {
             selected: BTreeSet::new(),
             current: 0,
             open: true,
-            states: [
-                "fern".to_owned(),
-                "gravel".to_owned(),
-                String::new(),
-                "bed".to_owned(),
-            ],
+            states: ["fern", "gravel", "", "bed"].map(str::to_owned),
             sections: DOCUMENT
                 .iter()
                 .map(|(title, text)| ((*title).to_owned(), (*text).to_owned()))
@@ -154,19 +149,14 @@ impl Default for FormState {
             pane_open: true,
             long_query: "the".to_owned(),
             long_current: None,
-            state_queries: [
-                String::new(),
-                "soil".to_owned(),
-                "soil".to_owned(),
-                "soil".to_owned(),
-            ],
+            state_queries: ["", "soil", "soil", "soil"].map(str::to_owned),
             state_current: [None, None, None, None],
             name: String::new(),
             email: "sam@".to_owned(),
             plan: None,
             terms: Some(false),
             account: "ACC-0042".to_owned(),
-            live: [String::new(), "ab".to_owned()],
+            live: ["", "ab"].map(str::to_owned),
             contact: <[String; 3]>::default(),
             saving: Later::default(),
             layout: sample_layout(),
@@ -925,11 +915,6 @@ impl Default for PropertyLabState {
             wrong: [text("8"), text("-4"), text("abc"), text("8")],
         }
     }
-}
-
-/// Draws `content` in a column `width` pixels wide, as a panel in a side bar.
-fn at_width(ui: &mut Ui, width: f32, content: impl FnOnce(&mut Ui)) {
-    crate::section::block(ui, egui::vec2(width, 0.0), content);
 }
 
 /// A text input filling its property row.

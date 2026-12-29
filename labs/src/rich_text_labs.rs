@@ -7,7 +7,7 @@ use rusty_components::{
 };
 use serde_json::json;
 
-use crate::section::{caption, section};
+use crate::section::{reported, section};
 
 /// The rich text editor lab's documents and last events.
 #[derive(Debug)]
@@ -147,13 +147,7 @@ pub fn rich_text_editor(ui: &mut Ui, state: &mut RichTextState) {
                     .map_or(0, Vec::len);
                 state.event = Some(format!("Committed a document of {blocks} blocks"));
             }
-            caption(
-                ui,
-                state
-                    .event
-                    .as_deref()
-                    .unwrap_or("Edit, then leave the field."),
-            );
+            reported(ui, state.event.as_ref(), "Edit, then leave the field.");
         },
     );
     section(

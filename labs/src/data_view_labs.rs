@@ -20,11 +20,8 @@ use rusty_components::{
 };
 use rusty_theme::Weight;
 
-use crate::section::{Later, caption, cycled, log, section};
-
-fn day(text: &str) -> Date {
-    Date::parse(text).unwrap_or_else(|| Date::from_days(0))
-}
+use crate::chart_labs::date as day;
+use crate::section::{Later, block, caption, cycled, listed, log, section};
 
 /// The data view labs' state.
 #[derive(Debug, Default)]
@@ -176,23 +173,12 @@ pub fn timeline(ui: &mut Ui, state: &mut DataViewState) {
                     *item = change.next;
                 }
             }
-            let selected: Vec<&str> = state
+            let selected = state
                 .items
                 .iter()
                 .filter(|item| state.selection.contains(&item.id))
-                .map(|item| item.label.as_str())
-                .collect();
-            caption(
-                ui,
-                &format!(
-                    "Selected: {}.",
-                    if selected.is_empty() {
-                        "nothing".to_owned()
-                    } else {
-                        selected.join(", ")
-                    }
-                ),
-            );
+                .map(|item| &item.label);
+            caption(ui, &format!("Selected: {}.", listed(selected, "nothing")));
         },
     );
     section(
@@ -769,30 +755,22 @@ pub fn dashboard_grid(ui: &mut Ui, state: &mut DataViewState) {
                         let Some(layout) = layouts.next() else {
                             return;
                         };
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(width, 220.0),
-                            egui::Layout::top_down(egui::Align::Min),
-                            |ui| {
-                                ui.set_width(width);
-                                caption(ui, &format!("{mode}, {name}"));
-                                let _ = DashboardGrid::new(format!("{mode} {name} grid"), layout)
-                                    .columns(3)
-                                    .min_column_width(100.0)
-                                    .row_height(48.0)
-                                    .editing(mode == "editing")
-                                    .tile(|item| {
-                                        DashboardTile::new(format!(
-                                            "Tile {}",
-                                            item.id.to_uppercase()
-                                        ))
-                                    })
-                                    .show(ui, |ui, item| {
-                                        egui::Frame::new().inner_margin(8).show(ui, |ui| {
-                                            ui.label(format!("Tile {}", item.id.to_uppercase()));
-                                        });
+                        block(ui, egui::vec2(width, 220.0), |ui| {
+                            caption(ui, &format!("{mode}, {name}"));
+                            let _ = DashboardGrid::new(format!("{mode} {name} grid"), layout)
+                                .columns(3)
+                                .min_column_width(100.0)
+                                .row_height(48.0)
+                                .editing(mode == "editing")
+                                .tile(|item| {
+                                    DashboardTile::new(format!("Tile {}", item.id.to_uppercase()))
+                                })
+                                .show(ui, |ui, item| {
+                                    egui::Frame::new().inner_margin(8).show(ui, |ui| {
+                                        ui.label(format!("Tile {}", item.id.to_uppercase()));
                                     });
-                            },
-                        );
+                                });
+                        });
                         ui.add_space(24.0);
                     }
                 });
@@ -1327,18 +1305,8 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
             if let Some(key) = response.row_action {
                 log(ui, format!("opened {key}"));
             }
-            let selected: Vec<&str> = lab.selection.selected.iter().map(String::as_str).collect();
-            caption(
-                ui,
-                &format!(
-                    "Selected: {}.",
-                    if selected.is_empty() {
-                        "none".to_owned()
-                    } else {
-                        selected.join(", ")
-                    }
-                ),
-            );
+            let selected = listed(&lab.selection.selected, "none");
+            caption(ui, &format!("Selected: {selected}."));
         },
     );
     section(
@@ -1390,23 +1358,12 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
             if response.widths_changed {
                 log(ui, "resized".to_owned());
             }
-            let kept: Vec<String> = lab
+            let kept = lab
                 .widths
                 .widths
                 .iter()
-                .map(|(column, width)| format!("{column} {width}"))
-                .collect();
-            caption(
-                ui,
-                &format!(
-                    "Kept widths: {}.",
-                    if kept.is_empty() {
-                        "none".to_owned()
-                    } else {
-                        kept.join(", ")
-                    }
-                ),
-            );
+                .map(|(column, width)| format!("{column} {width}"));
+            caption(ui, &format!("Kept widths: {}.", listed(kept, "none")));
         },
     );
     section(
@@ -1623,7 +1580,7 @@ fn row_groups(ui: &mut Ui, lab: &mut TableLab) {
     );
 }
 
-/// The table's column layout section: pins, groups, the columns menu and moves.
+/// The table's reordering section: rows dragged to a new place.
 fn reordering(ui: &mut Ui, lab: &mut TableLab) {
     section(
         ui,
@@ -1684,8 +1641,8 @@ fn nested_rows(ui: &mut Ui, lab: &mut TableLab) {
             if response.expanded_changed {
                 log(ui, "expanded changed".to_owned());
             }
-            let expanded: Vec<&str> = lab.nested.expanded.iter().map(String::as_str).collect();
-            caption(ui, &format!("Expanded: {}.", expanded.join(", ")));
+            let expanded = listed(&lab.nested.expanded, "");
+            caption(ui, &format!("Expanded: {expanded}."));
         },
     );
 }
@@ -1724,16 +1681,11 @@ fn column_filters(ui: &mut Ui, lab: &mut TableLab) {
             if response.filter_changed {
                 log(ui, "filter changed".to_owned());
             }
-            let filtered: Vec<&str> = lab.filters.filters.keys().map(String::as_str).collect();
             caption(
                 ui,
                 &format!(
                     "Filtered columns: {}.",
-                    if filtered.is_empty() {
-                        "none".to_owned()
-                    } else {
-                        filtered.join(", ")
-                    }
+                    listed(lab.filters.filters.keys(), "none")
                 ),
             );
         },
@@ -1908,28 +1860,13 @@ fn column_layout(ui: &mut Ui, lab: &mut TableLab) {
             if response.layout_changed {
                 log(ui, "layout changed".to_owned());
             }
-            let order = lab.layout.layout.order.join(", ");
-            let hidden: Vec<&str> = lab
-                .layout
-                .layout
-                .hidden
-                .iter()
-                .map(String::as_str)
-                .collect();
+            let layout = &lab.layout.layout;
             caption(
                 ui,
                 &format!(
                     "Order: {}. Hidden: {}.",
-                    if order.is_empty() {
-                        "as declared"
-                    } else {
-                        order.as_str()
-                    },
-                    if hidden.is_empty() {
-                        "none".to_owned()
-                    } else {
-                        hidden.join(", ")
-                    }
+                    listed(&layout.order, "as declared"),
+                    listed(&layout.hidden, "none")
                 ),
             );
         },

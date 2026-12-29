@@ -10,6 +10,7 @@ use rusty_components::{
     Switch, Tone,
 };
 
+use crate::chart_labs::seconds;
 use crate::section::{cycled, row, section};
 
 /// What the signal samples keep between frames.
@@ -113,10 +114,6 @@ fn signals() -> Signals {
         clock,
         bits,
     }
-}
-
-fn seconds(value: f64) -> String {
-    format!("{value:.1} s")
 }
 
 fn state_style(segments: bool) -> StateStyle {

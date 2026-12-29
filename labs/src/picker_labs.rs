@@ -9,7 +9,7 @@ use rusty_components::{
     SelectField, Size, Switch, TimeZoneField, TreeNode, ValidationMode, ValueDisplay,
 };
 
-use crate::section::{Later, caption, log, row_top as row, section};
+use crate::section::{Later, caption, chosen, log, row_top as row, section, texts};
 
 /// A captioned column of `width` inside a row.
 fn column(ui: &mut Ui, width: f32, title: &str, content: impl FnOnce(&mut Ui)) {
@@ -55,140 +55,108 @@ pub struct PickerState {
 
 impl Default for PickerState {
     fn default() -> Self {
-        let mut singles: [Option<String>; 12] = Default::default();
-        singles[1] = Some("pear".to_owned());
-        singles[4] = Some("plum".to_owned());
-        singles[5] = Some("fig".to_owned());
         Self {
-            singles,
+            singles: chosen(["", "pear", "", "", "plum", "fig", "", "", "", "", "", ""]),
             multiples: [
-                vec!["apple".to_owned(), "kiwi".to_owned()],
-                vec!["tomato".to_owned(), "basil".to_owned(), "pepper".to_owned()],
-                vec!["fig".to_owned()],
+                texts(["apple", "kiwi"]),
+                texts(["tomato", "basil", "pepper"]),
+                texts(["fig"]),
             ],
             fruits: fruits(),
             field: None,
-            field_tags: vec!["plum".to_owned()],
+            field_tags: texts(["plum"]),
             open_on_focus: false,
-            selects: [
-                None,
-                Some("pear".to_owned()),
-                Some("basil".to_owned()),
-                None,
-                Some("fig".to_owned()),
-                Some("plum".to_owned()),
-                None,
-                None,
-            ],
+            selects: chosen(["", "pear", "basil", "", "fig", "plum", "", ""]),
             select_many: [
-                vec!["apple".to_owned(), "kiwi".to_owned()],
-                vec!["mint".to_owned(), "tomato".to_owned()],
-                vec!["cherry".to_owned()],
+                texts(["apple", "kiwi"]),
+                texts(["mint", "tomato"]),
+                texts(["cherry"]),
                 Vec::new(),
             ],
-            tree_one: [Some("oslo".to_owned()), Some("nordics".to_owned())],
-            relative: {
-                let mut values: [Option<String>; 10] = Default::default();
-                values[0] = Some("2026-03-06".to_owned());
-                values[1] = Some("2026-03-05T07:10".to_owned());
-                values[3] = Some("2026-03-27".to_owned());
-                values[6] = Some("2026-13-01".to_owned());
-                values[7] = Some("2026-03-02".to_owned());
-                values[8] = Some("2026-03-04".to_owned());
-                values[9] = Some("2026-03-12".to_owned());
-                values
-            },
-            colors: [
-                Some("#3366ff".to_owned()),
-                Some("#e11d48".to_owned()),
-                Some("#33669980".to_owned()),
-                None,
-                Some("rgb(16, 185, 129)".to_owned()),
-                Some("#f59e0b".to_owned()),
-                None,
-                Some("not a color".to_owned()),
-                Some("#7c3aed".to_owned()),
-                Some("#64748b".to_owned()),
-                Some("#0ea5e9".to_owned()),
-                None,
-            ],
+            tree_one: chosen(["oslo", "nordics"]),
+            relative: chosen([
+                "2026-03-06",
+                "2026-03-05T07:10",
+                "",
+                "2026-03-27",
+                "",
+                "",
+                "2026-13-01",
+                "2026-03-02",
+                "2026-03-04",
+                "2026-03-12",
+            ]),
+            colors: chosen([
+                "#3366ff",
+                "#e11d48",
+                "#33669980",
+                "",
+                "rgb(16, 185, 129)",
+                "#f59e0b",
+                "",
+                "not a color",
+                "#7c3aed",
+                "#64748b",
+                "#0ea5e9",
+                "",
+            ]),
             color_format: ColorFormat::Hex,
             paths: [
                 None,
-                Some(vec![
-                    "south".to_owned(),
-                    "coast".to_owned(),
-                    "harbour".to_owned(),
-                ]),
+                Some(texts(["south", "coast", "harbour"])),
                 None,
-                Some(vec!["north".to_owned(), "gone".to_owned()]),
-                Some(vec!["east".to_owned(), "plain".to_owned()]),
+                Some(texts(["north", "gone"])),
+                Some(texts(["east", "plain"])),
                 None,
             ],
             places: cascader_places(),
             loads: Vec::new(),
             failed_once: false,
-            owners: [
-                None,
-                Some("u4".to_owned()),
-                None,
-                Some("u2".to_owned()),
-                Some("u3".to_owned()),
-            ],
-            reviewers: vec!["u2".to_owned(), "g1".to_owned()],
+            owners: chosen(["", "u4", "", "u2", "u3"]),
+            reviewers: texts(["u2", "g1"]),
             people_answer: (String::new(), Vec::new()),
             people_asked: Later::default(),
-            zones: {
-                let mut zones: [Option<String>; 7] = Default::default();
-                zones[0] = Some("Europe/Paris".to_owned());
-                zones[2] = Some("US/Eastern".to_owned());
-                zones[3] = Some("Mars/Olympus_Mons".to_owned());
-                zones[5] = Some("Asia/Kathmandu".to_owned());
-                zones[6] = Some("Pacific/Auckland".to_owned());
-                zones
-            },
-            periods: {
-                let mut periods: [Option<String>; 9] = Default::default();
-                periods[0] = Some("2026-03".to_owned());
-                periods[1] = Some("2026".to_owned());
-                periods[2] = Some("2026-04".to_owned());
-                periods[5] = Some("2026-14".to_owned());
-                periods[6] = Some("2025-11".to_owned());
-                periods[7] = Some("2026-01".to_owned());
-                periods[8] = Some("2026-02".to_owned());
-                periods
-            },
+            zones: chosen([
+                "Europe/Paris",
+                "",
+                "US/Eastern",
+                "Mars/Olympus_Mons",
+                "",
+                "Asia/Kathmandu",
+                "Pacific/Auckland",
+            ]),
+            periods: chosen([
+                "2026-03", "2026", "2026-04", "", "", "2026-14", "2025-11", "2026-01", "2026-02",
+            ]),
             relative_ranges: [Some(DateRange::new("2026-02-27", "2026-03-05")), None],
-            date_sets: {
-                let mut sets: [Vec<String>; 8] = Default::default();
-                sets[0] = vec![
-                    "2026-03-20".to_owned(),
-                    "2026-03-09".to_owned(),
-                    "2026-03-09".to_owned(),
-                ];
-                sets[1] = vec!["2026-03-10".to_owned(), "2026-03-11".to_owned()];
-                sets[2] = vec!["2026-04-06".to_owned(), "2026-04-13".to_owned()];
-                sets[4] = vec!["2026-03-12".to_owned(), "next week".to_owned()];
-                sets[5] = vec!["2026-03-03".to_owned(), "2026-03-04".to_owned()];
-                sets[6] = vec!["2026-03-16".to_owned(), "2026-03-17".to_owned()];
-                sets
-            },
-            dates: {
-                let mut dates: [Option<String>; 14] = Default::default();
-                dates[1] = Some("09:30".to_owned());
-                dates[2] = Some("2026-03-12T14:45".to_owned());
-                dates[5] = Some("2026-03-02".to_owned());
-                dates[7] = Some("2026-02-30".to_owned());
-                dates[8] = Some("2026-03-20".to_owned());
-                dates[9] = Some("2026-03-20".to_owned());
-                dates[11] = Some("21:15:40".to_owned());
-                dates
-            },
-            ranges: [Some(DateRange::new("2026-03-09", "2026-03-13")), None],
-            tree_many: [
-                vec!["bergen".to_owned(), "oslo".to_owned(), "lyon".to_owned()],
-                vec!["norway".to_owned()],
+            date_sets: [
+                texts(["2026-03-20", "2026-03-09", "2026-03-09"]),
+                texts(["2026-03-10", "2026-03-11"]),
+                texts(["2026-04-06", "2026-04-13"]),
+                Vec::new(),
+                texts(["2026-03-12", "next week"]),
+                texts(["2026-03-03", "2026-03-04"]),
+                texts(["2026-03-16", "2026-03-17"]),
+                Vec::new(),
             ],
+            dates: chosen([
+                "",
+                "09:30",
+                "2026-03-12T14:45",
+                "",
+                "",
+                "2026-03-02",
+                "",
+                "2026-02-30",
+                "2026-03-20",
+                "2026-03-20",
+                "",
+                "21:15:40",
+                "",
+                "",
+            ]),
+            ranges: [Some(DateRange::new("2026-03-09", "2026-03-13")), None],
+            tree_many: [texts(["bergen", "oslo", "lyon"]), texts(["norway"])],
         }
     }
 }

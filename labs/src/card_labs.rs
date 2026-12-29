@@ -8,7 +8,7 @@ use rusty_components::{
     PresentationSteps, ProgressBar, ScrollRegion, SelectionMode, Size, Switch, Tone, Variant,
 };
 
-use crate::section::{log, row, section};
+use crate::section::{listed, log, row, section};
 
 /// What the card labs keep between frames.
 #[derive(Debug)]
@@ -234,8 +234,8 @@ pub fn card_grid(ui: &mut Ui, state: &mut CardState) {
                 log(ui, format!("card grid: opened {key}"));
             }
             if response.selection_changed {
-                let keys: Vec<&str> = state.picked.iter().map(String::as_str).collect();
-                log(ui, format!("card grid: selected {}", keys.join(", ")));
+                let keys = listed(&state.picked, "");
+                log(ui, format!("card grid: selected {keys}"));
             }
         },
     );

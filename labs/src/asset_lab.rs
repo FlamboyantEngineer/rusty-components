@@ -8,7 +8,7 @@ use rusty_components::{
 
 use crate::{
     collection_labs::install_lab_images,
-    section::{caption, section},
+    section::{at_width, caption, section},
 };
 
 /// How many assets a page holds.
@@ -183,37 +183,32 @@ pub fn asset_picker(ui: &mut Ui, state: &mut AssetState) {
                 ));
             });
             ui.add_space(12.0);
-            ui.allocate_ui_with_layout(
-                egui::vec2(560.0, 0.0),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    ui.set_width(560.0);
-                    let now = ui.input(|input| input.time);
-                    let loading_more = matches!(state.request, Some((Request::Page, _)));
-                    let response = AssetPicker::new("Insert an image")
-                        .results(&state.results)
-                        .state(state.state)
-                        .has_more(state.has_more())
-                        .loading_more(loading_more)
-                        .more_failed(state.more_failed)
-                        .search_key(state.folder.name())
-                        .cancellable(true)
-                        .show(ui);
-                    if let Some(query) = response.search {
-                        state.request = Some((Request::Search(query), now));
-                        state.state = AssetSearchState::Loading;
-                        state.more_failed = false;
-                    }
-                    if response.load_more && state.request.is_none() {
-                        state.request = Some((Request::Page, now));
-                        state.more_failed = false;
-                    }
-                    if let Some(item) = response.inserted {
-                        state.inserted = Some(item);
-                    }
-                    state.cancelled += usize::from(response.cancelled);
-                },
-            );
+            at_width(ui, 560.0, |ui| {
+                let now = ui.input(|input| input.time);
+                let loading_more = matches!(state.request, Some((Request::Page, _)));
+                let response = AssetPicker::new("Insert an image")
+                    .results(&state.results)
+                    .state(state.state)
+                    .has_more(state.has_more())
+                    .loading_more(loading_more)
+                    .more_failed(state.more_failed)
+                    .search_key(state.folder.name())
+                    .cancellable(true)
+                    .show(ui);
+                if let Some(query) = response.search {
+                    state.request = Some((Request::Search(query), now));
+                    state.state = AssetSearchState::Loading;
+                    state.more_failed = false;
+                }
+                if response.load_more && state.request.is_none() {
+                    state.request = Some((Request::Page, now));
+                    state.more_failed = false;
+                }
+                if let Some(item) = response.inserted {
+                    state.inserted = Some(item);
+                }
+                state.cancelled += usize::from(response.cancelled);
+            });
             let inserted = state.inserted.as_ref().map_or_else(
                 || "Nothing inserted yet".to_owned(),
                 |item| {
@@ -236,17 +231,12 @@ pub fn asset_picker(ui: &mut Ui, state: &mut AssetState) {
         "Nothing found",
         "A search that finds nothing says so in the grid's place.",
         |ui| {
-            ui.allocate_ui_with_layout(
-                egui::vec2(560.0, 0.0),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    ui.set_width(560.0);
-                    let _ = AssetPicker::new("Insert a diagram")
-                        .id_salt("empty")
-                        .results(&[])
-                        .show(ui);
-                },
-            );
+            at_width(ui, 560.0, |ui| {
+                let _ = AssetPicker::new("Insert a diagram")
+                    .id_salt("empty")
+                    .results(&[])
+                    .show(ui);
+            });
         },
     );
 }

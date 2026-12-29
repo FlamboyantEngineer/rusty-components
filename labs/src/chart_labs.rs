@@ -12,7 +12,7 @@ use rusty_components::{
     Switch, Tone, ViewResponse,
 };
 
-use crate::section::{caption, log, log_change, row, section};
+use crate::section::{caption, listed, log, log_change, row, section};
 
 /// What the chart samples keep between frames.
 #[derive(Debug, Default)]
@@ -51,11 +51,7 @@ fn report_view(ui: &Ui, chart: &str, response: &ViewResponse) {
 
 fn report(ui: &Ui, chart: &str, response: &ChartResponse) {
     if response.hidden_changed {
-        let hidden = if response.hidden.is_empty() {
-            "none".to_owned()
-        } else {
-            response.hidden.join(", ")
-        };
+        let hidden = listed(&response.hidden, "none");
         log(ui, format!("{chart}: hidden series: {hidden}"));
     }
     if response.view_changed {
@@ -478,7 +474,7 @@ pub fn sparkline(ui: &mut Ui) {
 }
 
 /// Seconds as the event and linked samples write them.
-fn seconds(value: f64) -> String {
+pub fn seconds(value: f64) -> String {
     format!("{value:.1} s")
 }
 

@@ -8,7 +8,7 @@ use rusty_components::{
     TagGroupSize, TagsInput, Tone, strings,
 };
 
-use crate::section::{Later, caption, column, log, row_top as row, section};
+use crate::section::{Later, caption, column, log, row_top as row, section, texts};
 
 /// What the editing samples keep between frames.
 #[derive(Debug)]
@@ -28,12 +28,13 @@ impl Default for EditingState {
         let tag = |key: &str, text: &str| Tag::new(key, text);
         Self {
             titles: [
-                "Quarterly plan".to_owned(),
-                String::new(),
-                "Saved after a moment".to_owned(),
-                "Fails to save".to_owned(),
-                "Locked title".to_owned(),
-            ],
+                "Quarterly plan",
+                "",
+                "Saved after a moment",
+                "Fails to save",
+                "Locked title",
+            ]
+            .map(str::to_owned),
             pending: [Later::default(), Later::default()],
             errors: [None, None],
             tags: vec![
@@ -53,11 +54,11 @@ impl Default for EditingState {
             selection: BTreeSet::from(["research".to_owned()]),
             single: BTreeSet::new(),
             labels: [
-                vec!["design".to_owned(), "draft".to_owned()],
+                texts(["design", "draft"]),
                 Vec::new(),
-                vec!["north".to_owned(), "south".to_owned(), "east".to_owned()],
-                vec!["one".to_owned(), "two".to_owned()],
-                vec!["locked".to_owned(), "values".to_owned()],
+                texts(["north", "south", "east"]),
+                texts(["one", "two"]),
+                texts(["locked", "values"]),
             ],
         }
     }

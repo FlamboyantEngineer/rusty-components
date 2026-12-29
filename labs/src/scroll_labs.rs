@@ -13,7 +13,7 @@ use rusty_components::{
     TreeNode, TreeState,
 };
 
-use crate::section::{caption, cycled, log, section};
+use crate::section::{caption, cycled, listed, log, section};
 
 /// What the scroll samples keep between frames.
 #[derive(Debug)]
@@ -730,18 +730,13 @@ fn rename_node(nodes: &mut [TreeNode], id: &str, name: &str) {
     }
 }
 
-/// Trees: files with actions, renaming and a filter; checkbox selection with propagation;
-/// children loaded on demand; marks and sections; a large virtualized tree.
 /// The expanded rows, for the lab's event log.
 fn expanded_list(state: &TreeState) -> String {
-    let ids: Vec<&str> = state.expanded.iter().map(String::as_str).collect();
-    if ids.is_empty() {
-        "none".to_owned()
-    } else {
-        ids.join(", ")
-    }
+    listed(&state.expanded, "none")
 }
 
+/// Trees: files with actions, renaming and a filter; checkbox selection with propagation;
+/// children loaded on demand; marks and sections; a large virtualized tree.
 pub fn tree(ui: &mut Ui, scroll: &mut ScrollState) {
     let state = &mut scroll.tree;
     section(
@@ -822,16 +817,7 @@ pub fn tree(ui: &mut Ui, scroll: &mut ScrollState) {
                 if response.selection_changed {
                     log(
                         ui,
-                        format!(
-                            "Selected: {}",
-                            state
-                                .checks
-                                .selected
-                                .iter()
-                                .cloned()
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        ),
+                        format!("Selected: {}", listed(&state.checks.selected, "")),
                     );
                 }
             });
