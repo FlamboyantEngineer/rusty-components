@@ -7,13 +7,13 @@
 //   node tools/showcase.mjs --out <file.html> [--labs button,select] [--flavors] [--title <text>]
 //                           [--note <text>] [--interact <script.mjs>]
 //
-// --interact names a module whose default export `async (page, lab, flavor) => void` runs before each
-// screenshot, to open a menu or hover a button; `flavor` is 'reference' or 'shadcn'. Its points are those of a page without the lab's
-// outline, which `--interact` hides, unless the module exports `outline = true`; its `height`
-// export is the window's height when `--height` gives none. A lab whose picture the script's input
-// does not change, or, among the labs of `--labs`, one it sends no input to, is named at the end,
-// and the run fails, as it does when a page reports an error or `--labs` names no lab. Screenshots
-// land in dist/shots/ too.
+// --interact names a module whose default export `async (page, lab, flavor) => void` runs before
+// each screenshot, to open a menu or hover a button; `flavor` is 'reference' or 'shadcn'. Its
+// points are those of a page without the lab's outline, which `--interact` hides, unless the
+// module exports `outline = true`; its `height` export is the window's height when `--height`
+// gives none. A lab whose picture the script's input does not change, or, among the labs of
+// `--labs`, one it sends no input to, is named at the end, and the run fails, as it does when a
+// page reports an error or `--labs` names no lab. Screenshots land in dist/shots/ too.
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';

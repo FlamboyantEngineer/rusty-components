@@ -38,7 +38,8 @@ A change to `Cargo.toml` or `Cargo.lock` also runs `cargo deny --locked check` a
 a change to `tools/anti-slop/` runs `python3 -B tools/anti-slop/test_check.py`.
 
 The lint batch runs Clippy with warnings denied for all workspace targets with every feature, then
-for the components with `full`, the defaults, no defaults, each feature that changes the source alone and the web's code (it needs
+for the components with `full`, the defaults, no defaults, each feature that changes the source
+alone and the web's code (it needs
 the `wasm32-unknown-unknown` target), then builds the API documentation. The default features are the text fonts only: a command on the
 components alone needs `--features full` to reach every widget.
 The verification batch tests the workspace with `full` and `persistence` and the components and
