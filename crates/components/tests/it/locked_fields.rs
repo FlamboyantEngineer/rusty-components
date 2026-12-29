@@ -19,14 +19,15 @@ use rusty_components::{RichTextDocument, RichTextEditor};
 #[cfg(feature = "canvas")]
 use rusty_components::{SignaturePad, SignatureValue};
 
-use super::support::Drive as _;
+use super::support::{Drive as _, page_of};
 
 /// A text control over `value`, disabled when the last argument says so; tells whether it
 /// reported a change or a commit.
 type Draw = fn(&mut Ui, &mut String, bool) -> bool;
 
 fn over(draw: Draw, own: bool, value: &str) -> Harness<'static, (String, bool)> {
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        (value.to_owned(), false),
         move |ui, (value, reported): &mut (String, bool)| {
             ui.scope(|ui| {
                 if !own {
@@ -35,7 +36,6 @@ fn over(draw: Draw, own: bool, value: &str) -> Harness<'static, (String, bool)> 
                 *reported |= draw(ui, value, own);
             });
         },
-        (value.to_owned(), false),
     );
     harness.run();
     harness
@@ -211,16 +211,13 @@ fn a_read_only_text_control_reports_no_change() {
 #[test]
 fn a_read_only_search_field_submits_nothing() {
     for (read_only, submitted) in [(false, true), (true, false)] {
-        let mut harness = Harness::new_ui_state(
-            move |ui, seen: &mut bool| {
-                *seen |= SearchField::new("Find", &mut "rye".to_owned())
-                    .read_only(read_only)
-                    .show(ui)
-                    .submitted
-                    .is_some();
-            },
-            false,
-        );
+        let mut harness = page_of(false, move |ui, seen: &mut bool| {
+            *seen |= SearchField::new("Find", &mut "rye".to_owned())
+                .read_only(read_only)
+                .show(ui)
+                .submitted
+                .is_some();
+        });
         harness.focus(Role::SearchInput, "Find").run();
         harness.press(Key::Enter).run();
         assert_eq!(*harness.state(), submitted, "read-only: {read_only}");
@@ -320,18 +317,7 @@ fn fields() -> Vec<(&'static str, Show)> {
 }
 
 fn record_of(show: Show) -> Harness<'static, Record> {
-    Harness::new_ui_state(
-        move |ui, record: &mut Record| {
-            ui.scope(|ui| {
-                if record.lock == Lock::Disabled {
-                    ui.disable();
-                }
-                let (changed, committed) = show(ui, record, record.lock == Lock::ReadOnly);
-                record.changed |= changed;
-                record.commits += usize::from(committed);
-            });
-            ui.add(Input::new(&mut String::new()).label("Other"));
-        },
+    page_of(
         Record {
             lock: Lock::Open,
             text: "a".to_owned(),
@@ -344,6 +330,17 @@ fn record_of(show: Show) -> Harness<'static, Record> {
             document: RichTextDocument::empty(),
             changed: false,
             commits: 0,
+        },
+        move |ui, record| {
+            ui.scope(|ui| {
+                if record.lock == Lock::Disabled {
+                    ui.disable();
+                }
+                let (changed, committed) = show(ui, record, record.lock == Lock::ReadOnly);
+                record.changed |= changed;
+                record.commits += usize::from(committed);
+            });
+            ui.add(Input::new(&mut String::new()).label("Other"));
         },
     )
 }

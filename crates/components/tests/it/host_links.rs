@@ -1,7 +1,8 @@
 //! One link policy for every widget that opens links (RC-LINK-2): the links the host follows
 //! itself are reported and never opened, the others open as before.
 
-use egui::{OutputCommand, accesskit::Role};
+use super::support::{opened_so_far, window_of};
+use egui::accesskit::Role;
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     Chat, ChatMessageData, ChatPart, ChatParticipant, ChatTextFormat, ChatTextPart, CommentAuthor,
@@ -24,35 +25,24 @@ impl Seen {
     fn record(&mut self, ui: &egui::Ui, clicked: Option<String>) {
         self.clicked.extend(clicked);
         self.followed.extend(host_link_followed(ui.ctx()));
-        self.opened.extend(ui.ctx().output(|output| {
-            output
-                .commands
-                .iter()
-                .filter_map(|command| match command {
-                    OutputCommand::OpenUrl(open) => Some(open.url.clone()),
-                    OutputCommand::CopyText(_)
-                    | OutputCommand::TextSelectionSettled(_)
-                    | OutputCommand::CopyImage(_) => None,
-                })
-                .collect::<Vec<_>>()
-        }));
+        self.opened
+            .extend(opened_so_far(ui).into_iter().map(|(url, _)| url));
     }
 }
 
 type Draw = fn(&mut egui::Ui) -> Option<String>;
 
 fn page(draw: Draw) -> Harness<'static, Seen> {
-    Harness::builder()
-        .with_size(egui::vec2(720.0, 640.0))
-        .build_ui_state(
-            move |ui, seen: &mut Seen| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                set_host_links(ui.ctx(), |url| url.starts_with("https://app.example/"));
-                let clicked = draw(ui);
-                seen.record(ui, clicked);
-            },
-            Seen::default(),
-        )
+    window_of(
+        egui::vec2(720.0, 640.0),
+        Seen::default(),
+        move |ui, seen| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            set_host_links(ui.ctx(), |url| url.starts_with("https://app.example/"));
+            let clicked = draw(ui);
+            seen.record(ui, clicked);
+        },
+    )
 }
 
 /// Follows the link named `label` and answers what the page saw.
@@ -180,16 +170,11 @@ fn message_reference_reports_host_links_and_opens_others() {
 // RC-LINK-2.2: without a policy every link opens.
 #[test]
 fn without_a_policy_every_link_opens() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(720.0, 200.0))
-        .build_ui_state(
-            |ui, seen: &mut Seen| {
-                rusty_components::clear_host_links(ui.ctx());
-                let clicked = Markdown::new("doc", SOURCE).show(ui).clicked_link;
-                seen.record(ui, clicked);
-            },
-            Seen::default(),
-        );
+    let mut harness = window_of(egui::vec2(720.0, 200.0), Seen::default(), |ui, seen| {
+        rusty_components::clear_host_links(ui.ctx());
+        let clicked = Markdown::new("doc", SOURCE).show(ui).clicked_link;
+        seen.record(ui, clicked);
+    });
     let plan = follow(&mut harness, "the plan");
     assert_eq!(plan.followed, Vec::<String>::new());
     assert_eq!(plan.opened, [PLAN]);

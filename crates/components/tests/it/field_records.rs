@@ -15,7 +15,7 @@ use rusty_components::{
 use serde_json::json;
 
 use super::drawing::painted_rects;
-use super::support::{Drive as _, fruits, now};
+use super::support::{Drive as _, fruits, now, page_of, window_of};
 use Act::{Key as KeyIn, Press};
 
 /// Two records of one value each, one of them shown, and what the field over them reported.
@@ -30,7 +30,13 @@ struct Records<T> {
 type Show<T> = fn(&mut Ui, &mut T) -> (bool, bool);
 
 fn records<T: Clone + 'static>(values: [T; 2], show: Show<T>) -> Harness<'static, Records<T>> {
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        Records {
+            values,
+            shown: 0,
+            commits: Vec::new(),
+            changes: 0,
+        },
         move |ui, records: &mut Records<T>| {
             for (at, name) in ["First", "Second"].into_iter().enumerate() {
                 if ui.add(Button::new(name)).clicked() {
@@ -43,12 +49,6 @@ fn records<T: Clone + 'static>(values: [T; 2], show: Show<T>) -> Harness<'static
             if committed {
                 records.commits.push(value.clone());
             }
-        },
-        Records {
-            values,
-            shown: 0,
-            commits: Vec::new(),
-            changes: 0,
         },
     );
     harness.run();
@@ -253,17 +253,16 @@ fn assert_a_change_marks_the_response<T: 'static>(
     acts: &[Act],
     show: Tells<T>,
 ) {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(800.0, 700.0))
-        .build_ui_state(
-            move |ui, (value, told): &mut (T, Vec<(bool, bool)>)| {
-                let tells = show(ui, value);
-                if tells != (false, false) {
-                    told.push(tells);
-                }
-            },
-            (value, Vec::new()),
-        );
+    let mut harness = window_of(
+        egui::vec2(800.0, 700.0),
+        (value, Vec::new()),
+        move |ui, (value, told): &mut (T, Vec<(bool, bool)>)| {
+            let tells = show(ui, value);
+            if tells != (false, false) {
+                told.push(tells);
+            }
+        },
+    );
     harness.run();
     for act in acts {
         match act {
@@ -504,7 +503,7 @@ fn select_and_combobox_fields_take_a_loaded_value_as_committed() {
         }),
     ];
     for (name, role, opener, draw) in draws {
-        let mut harness = Harness::new_ui_state(draw, None);
+        let mut harness = page_of(None, draw);
         harness.run();
         let edited = |harness: &Harness<'_, Option<String>>| {
             let dirty = rusty_theme::Theme::of_ctx(&harness.ctx)

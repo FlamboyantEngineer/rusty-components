@@ -17,7 +17,7 @@ use rusty_components::{
 };
 
 use super::menus::{PASSES, click, focus, press, sized};
-use super::support::{Drive as _, calendar_button, focused_label, wheel_event};
+use super::support::{Drive as _, calendar_button, focused_label, page_of, wheel_event};
 
 fn harness<S>(state: S, app: impl FnMut(&mut egui::Ui, &mut S) + 'static) -> Harness<'static, S> {
     sized(vec2(900.0, 700.0), state, app)
@@ -300,15 +300,12 @@ fn pass_at<S>(harness: &mut Harness<'_, S>, time: f64) {
 fn a_toast_added_after_a_pause_lives_its_whole_time() {
     let queue = ToastQueue::new();
     let shown_queue = queue.clone();
-    let mut harness = Harness::new_ui_state(
-        move |ui, add: &mut Option<&'static str>| {
-            if let Some(title) = add.take() {
-                shown_queue.add(ToastContent::new(title), ToastOptions::default());
-            }
-            ToastRegion::new(&shown_queue).show(ui.ctx());
-        },
-        None,
-    );
+    let mut harness = page_of(None, move |ui, add: &mut Option<&'static str>| {
+        if let Some(title) = add.take() {
+            shown_queue.add(ToastContent::new(title), ToastOptions::default());
+        }
+        ToastRegion::new(&shown_queue).show(ui.ctx());
+    });
     pass_at(&mut harness, 1.0);
     *harness.state_mut() = Some("Saved");
     pass_at(&mut harness, 61.0);
@@ -527,48 +524,55 @@ fn reachable<S>(harness: &Harness<'_, S>, label: &str) -> bool {
 /// The overlays that block the page.
 const MODAL: [&str; 6] = ["dialog", "confirm", "drawer", "popover", "tour", "palette"];
 
-/// Draws the modal overlay `kind`, named "Host", over a page with a button that counts its clicks.
-fn modal(ui: &mut egui::Ui, kind: &str, open: &mut bool, clicks: &mut u32) {
-    if ui.add(Button::new("Behind")).clicked() {
-        *clicks += 1;
-    }
-    let ctx = ui.ctx().clone();
+/// Draws the overlay `kind`, named "Host", with one button in it.
+fn host_overlay(
+    ctx: &egui::Context,
+    kind: &str,
+    open: &mut bool,
+    trigger: Option<&egui::Response>,
+) {
     let inside = |ui: &mut egui::Ui| {
         ui.add(Button::new("Inside"));
     };
     match kind {
         "dialog" => {
-            Dialog::new("host")
-                .title("Host")
-                .show(&ctx, open, |ui, _| inside(ui));
+            let dialog = Dialog::new("host").title("Host");
+            dialog.show(ctx, open, |ui, _| inside(ui));
         }
         "confirm" => {
-            ConfirmDialog::new("host", "Host")
-                .content(inside)
-                .show(&ctx, open);
+            let dialog = ConfirmDialog::new("host", "Host");
+            dialog.content(inside).show(ctx, open);
         }
         "drawer" => {
-            Drawer::new("host")
-                .title("Host")
-                .show(&ctx, open, |ui, _| inside(ui));
-        }
-        "popover" => {
-            let anchor = Rect::from_min_size(Pos2::new(300.0, 100.0), vec2(60.0, 30.0));
-            Popover::new("host")
-                .title("Host")
-                .show_open(&ctx, open, None, anchor, |ui, _| inside(ui));
+            let drawer = Drawer::new("host").title("Host");
+            drawer.show(ctx, open, |ui, _| inside(ui));
         }
         "tour" => {
             let steps = [TourStep::new("Host", "Inside")];
-            Tour::new("host", &steps).show(&ctx, open, &mut 0);
+            Tour::new("host", &steps).show(ctx, open, &mut 0);
+        }
+        "palette" => {
+            let commands = [Command::new("inside", "Inside").into()];
+            let palette = CommandPalette::new("host", &commands);
+            palette.label("Host").show(ctx, open);
         }
         _ => {
-            let commands = [Command::new("inside", "Inside").into()];
-            CommandPalette::new("host", &commands)
-                .label("Host")
-                .show(&ctx, open);
+            let anchor = Rect::from_min_size(Pos2::new(300.0, 100.0), vec2(60.0, 30.0));
+            let anchor = trigger.map_or(anchor, |trigger| trigger.rect);
+            let popover = Popover::new("host")
+                .title("Host")
+                .non_modal(kind != "popover");
+            popover.show_open(ctx, open, trigger, anchor, |ui, _| inside(ui));
         }
     }
+}
+
+/// Draws the modal overlay `kind` over a page with a button that counts its clicks.
+fn modal(ui: &mut egui::Ui, kind: &str, open: &mut bool, clicks: &mut u32) {
+    if ui.add(Button::new("Behind")).clicked() {
+        *clicks += 1;
+    }
+    host_overlay(ui.ctx(), kind, open, None);
 }
 
 // RC-OVERLAY-3.4: a modal overlay is one named modal dialog that holds its content, and the page
@@ -623,36 +627,10 @@ fn header_actions_are_placed_on_the_first_frame() {
 fn opener(ui: &mut egui::Ui, kind: &str, open: &mut bool) {
     ui.add(Button::new("Before"));
     let trigger = ui.add(Button::new("Pick"));
-    let ctx = ui.ctx().clone();
     if trigger.clicked() && !kind.contains("popover") {
         *open = true;
     }
-    let inside = |ui: &mut egui::Ui| {
-        ui.add(Button::new("Inside"));
-    };
-    match kind {
-        "dialog" => {
-            Dialog::new("host")
-                .title("Host")
-                .show(&ctx, open, |ui, _| inside(ui));
-        }
-        "confirm" => {
-            ConfirmDialog::new("host", "Host")
-                .content(inside)
-                .show(&ctx, open);
-        }
-        "drawer" => {
-            Drawer::new("host")
-                .title("Host")
-                .show(&ctx, open, |ui, _| inside(ui));
-        }
-        _ => {
-            Popover::new("host")
-                .title("Host")
-                .non_modal(kind != "popover")
-                .show_open(&ctx, open, Some(&trigger), trigger.rect, |ui, _| inside(ui));
-        }
-    }
+    host_overlay(ui.ctx(), kind, open, Some(&trigger));
     ui.add(Button::new("After"));
 }
 
@@ -2119,17 +2097,22 @@ fn a_dialog_without_controls_keeps_the_keyboard() {
     assert!(!*harness.state(), "Escape still closes it");
 }
 
-// RC-HOVER-CARD-1.4: Tab goes from a name whose card is open to the next control of the page.
-#[test]
-fn tab_passes_an_open_hover_card_by() {
-    let mut harness = harness((), |ui, ()| {
+/// A name whose card, opened at once, holds what `card` draws, then a button.
+fn ada(card: fn(&mut egui::Ui) -> egui::Response) -> Harness<'static, ()> {
+    harness((), move |ui, ()| {
         let trigger = ui.add(Button::new("Ada"));
         let _ = rusty_components::HoverCard::new("c")
             .delay(0)
             .label("Ada Lovelace")
-            .show(&trigger, |ui| ui.label("About Ada"));
+            .show(&trigger, card);
         ui.add(Button::new("Next"));
-    });
+    })
+}
+
+// RC-HOVER-CARD-1.4: Tab goes from a name whose card is open to the next control of the page.
+#[test]
+fn tab_passes_an_open_hover_card_by() {
+    let mut harness = ada(|ui| ui.label("About Ada"));
     press(&mut harness, Key::Tab);
     assert!(shown(&harness, "About Ada"), "the card is open");
     assert_eq!(focused_label(&harness).as_deref(), Some("Ada"));
@@ -2298,14 +2281,7 @@ fn control_enter_in_an_editor_runs_no_action() {
 // RC-HOVER-CARD-1.1: Tab from the trigger moves into the open card, through its controls.
 #[test]
 fn tab_from_the_trigger_moves_into_an_open_hover_card() {
-    let mut harness = harness((), |ui, ()| {
-        let trigger = ui.add(Button::new("Ada"));
-        let _ = rusty_components::HoverCard::new("c")
-            .delay(0)
-            .label("Ada Lovelace")
-            .show(&trigger, |ui| ui.add(Button::new("Write to Ada")));
-        ui.add(Button::new("Next"));
-    });
+    let mut harness = ada(|ui| ui.add(Button::new("Write to Ada")));
     press(&mut harness, Key::Tab);
     assert!(shown(&harness, "Write to Ada"), "the card is open");
     assert_eq!(focused_label(&harness).as_deref(), Some("Ada"));

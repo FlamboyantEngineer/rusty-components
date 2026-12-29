@@ -1,15 +1,16 @@
 //! Motion: the sliding tab bar and segmented thumb ease between their places over the theme's
 //! duration, and jump under reduced motion (specs/MOTION.md).
 
-use egui::{Color32, Rect, Role, Shape, epaint::ClippedShape};
+use egui::{Color32, Rect, Role, Ui, epaint::ClippedShape};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     Button, Checkbox, ProgressBar, SegmentedChoice, Skeleton, Spinner, Switch, Tabs,
 };
 use rusty_theme::Theme;
 
-use super::drawing::painted_rects;
-use super::support::Drive as _;
+use super::drawing::{painted_rects, paths, rects, texts};
+use super::overlay_drawing::alpha_of;
+use super::support::{Drive as _, page_of, window};
 
 /// Every filled rectangle drawn this frame, in `color`.
 fn filled_rects(shapes: &[ClippedShape], color: Color32) -> Vec<Rect> {
@@ -20,24 +21,24 @@ fn filled_rects(shapes: &[ClippedShape], color: Color32) -> Vec<Rect> {
         .collect()
 }
 
-fn tabs_harness(reduced: bool) -> Harness<'static, usize> {
-    let mut harness = Harness::builder().with_step_dt(0.05).build_ui_state(
-        |ui, current: &mut usize| {
-            ui.add(Tabs::new(
-                current,
-                [(0, "Overview"), (1, "Activity"), (2, "Settings")],
-            ));
-        },
-        0,
-    );
-    set_motion(&harness, !reduced);
+/// A page stepped by 0.05 s with motion on, after its first two frames.
+fn moving<S>(state: S, draw: impl FnMut(&mut Ui, &mut S) + 'static) -> Harness<'static, S> {
+    let mut harness = Harness::builder()
+        .with_step_dt(0.05)
+        .build_ui_state(draw, state);
+    set_motion(&harness, true);
     harness.step();
     harness
 }
 
+fn tabs(ui: &mut Ui, current: &mut usize) {
+    let labels = [(0, "Overview"), (1, "Activity"), (2, "Settings")];
+    ui.add(Tabs::new(current, labels));
+}
+
 /// `egui_kittest` turns motion off (`animation_time` 0, as reduced motion asks); the theme's
 /// `animation_time` turns it back on.
-fn set_motion<S>(harness: &Harness<'_, S>, on: bool) {
+pub(super) fn set_motion<S>(harness: &Harness<'_, S>, on: bool) {
     let time = if on {
         Theme::of_ctx(&harness.ctx).tokens.duration_fast
     } else {
@@ -48,11 +49,6 @@ fn set_motion<S>(harness: &Harness<'_, S>, on: bool) {
         .all_styles_mut(|style| style.animation_time = time);
 }
 
-/// The accent bar under the selected tab.
-fn tab_bar(harness: &Harness<'_, usize>) -> Rect {
-    tab_bar_of(harness)
-}
-
 fn tab_rect(harness: &Harness<'_, usize>, label: &str) -> Rect {
     harness.rect_of(Role::Tab, label)
 }
@@ -61,7 +57,7 @@ fn tab_rect(harness: &Harness<'_, usize>, label: &str) -> Rect {
 // `--ref-duration`, easing its position and width.
 #[test]
 fn tab_bar_slides_to_the_selected_tab() {
-    let mut harness = tabs_harness(false);
+    let mut harness = moving(0, tabs);
     let from = tab_rect(&harness, "Overview");
     let to = tab_rect(&harness, "Settings");
     assert_eq!(tab_bar(&harness).x_range(), from.x_range());
@@ -88,7 +84,8 @@ fn tab_bar_slides_to_the_selected_tab() {
 // RC-MOTION-1.3: under reduced motion the bar jumps to the selected tab.
 #[test]
 fn tab_bar_jumps_under_reduced_motion() {
-    let mut harness = tabs_harness(true);
+    let mut harness = moving(0, tabs);
+    set_motion(&harness, false);
     harness.click(Role::Tab, "Activity").step();
     harness.step();
     let to = tab_rect(&harness, "Activity");
@@ -98,17 +95,12 @@ fn tab_bar_jumps_under_reduced_motion() {
 // RC-SEGMENTED-1.6: one thumb slides from the segment selected before to the new one.
 #[test]
 fn segmented_thumb_slides_between_segments() {
-    let mut harness = Harness::builder().with_step_dt(0.05).build_ui_state(
-        |ui, current: &mut usize| {
-            ui.add(SegmentedChoice::new(
-                current,
-                [(0, "Day"), (1, "Week"), (2, "Month")],
-            ));
-        },
-        0,
-    );
-    set_motion(&harness, true);
-    harness.step();
+    let mut harness = moving(0, |ui, current: &mut usize| {
+        ui.add(SegmentedChoice::new(
+            current,
+            [(0, "Day"), (1, "Week"), (2, "Month")],
+        ));
+    });
     let selected = Theme::of_ctx(&harness.ctx).selected();
     let thumb = |harness: &Harness<'_, usize>| {
         let thumbs = filled_rects(&harness.output().shapes, selected);
@@ -133,19 +125,14 @@ fn segmented_thumb_slides_between_segments() {
 // with its segment at once; it does not ease after the new layout.
 #[test]
 fn segmented_thumb_follows_a_resize_at_once() {
-    let mut harness = Harness::builder().with_step_dt(0.05).build_ui_state(
-        |ui, (width, current): &mut (f32, usize)| {
-            ui.allocate_ui(egui::vec2(*width, 40.0), |ui| {
-                ui.add(SegmentedChoice::new(
-                    current,
-                    [(0, "Day"), (1, "Week"), (2, "Month")],
-                ));
-            });
-        },
-        (300.0, 1),
-    );
-    set_motion(&harness, true);
-    harness.step();
+    let mut harness = moving((300.0, 1), |ui, (width, current): &mut (f32, usize)| {
+        ui.allocate_ui(egui::vec2(*width, 40.0), |ui| {
+            ui.add(SegmentedChoice::new(
+                current,
+                [(0, "Day"), (1, "Week"), (2, "Month")],
+            ));
+        });
+    });
     harness.step();
     let selected = Theme::of_ctx(&harness.ctx).selected();
     let thumb = |harness: &Harness<'_, (f32, usize)>| {
@@ -166,18 +153,13 @@ fn segmented_thumb_follows_a_resize_at_once() {
 // RC-BANNER-1.5, RC-MOTION-1.5: a banner that appears fades in, then draws at full strength.
 #[test]
 fn banner_fades_in_as_it_appears() {
-    let mut harness = Harness::builder().with_step_dt(0.05).build_ui_state(
-        |ui, shown: &mut bool| {
-            if *shown {
-                let _ = rusty_components::Banner::new("saved")
-                    .title("Changes saved")
-                    .show(ui);
-            }
-        },
-        false,
-    );
-    set_motion(&harness, true);
-    harness.step();
+    let mut harness = moving(false, |ui, shown: &mut bool| {
+        if *shown {
+            let _ = rusty_components::Banner::new("saved")
+                .title("Changes saved")
+                .show(ui);
+        }
+    });
     let surface = Theme::of_ctx(&harness.ctx).surface();
     harness.state_mut().clone_from(&true);
     harness.step();
@@ -192,18 +174,13 @@ fn banner_fades_in_as_it_appears() {
 // RC-PROGRESS-2.3: a new value eases the fill's width.
 #[test]
 fn progress_fill_eases_to_a_new_value() {
-    let mut harness = Harness::builder().with_step_dt(0.05).build_ui_state(
-        |ui, value: &mut f32| {
-            ui.add(
-                rusty_components::ProgressBar::new(*value)
-                    .label("Upload")
-                    .width(200.0),
-            );
-        },
-        0.0,
-    );
-    set_motion(&harness, true);
-    harness.step();
+    let mut harness = moving(0.0, |ui, value: &mut f32| {
+        ui.add(
+            rusty_components::ProgressBar::new(*value)
+                .label("Upload")
+                .width(200.0),
+        );
+    });
     let accent = Theme::of_ctx(&harness.ctx).accent();
     *harness.state_mut() = 0.5;
     harness.step();
@@ -239,25 +216,23 @@ fn indeterminate_fill_rests_under_reduced_motion() {
 // segmented thumb with their lists at once; they do not trail behind.
 #[test]
 fn sliding_parts_move_with_their_parent_at_once() {
-    let mut harness = Harness::builder().with_step_dt(0.05).build_ui_state(
+    let mut harness = moving(
+        (0.0, 0, 0),
         |ui, (top, tab, segment): &mut (f32, usize, usize)| {
             ui.add_space(*top);
             ui.add(Tabs::new(tab, [(0, "Overview"), (1, "Activity")]));
             ui.add(SegmentedChoice::new(segment, [(0, "Day"), (1, "Week")]));
         },
-        (0.0, 0, 0),
     );
-    set_motion(&harness, true);
-    harness.step();
     harness.step();
     let theme = Theme::of_ctx(&harness.ctx);
     let thumb_color = theme.selected();
     let thumbs_before = filled_rects(&harness.output().shapes, thumb_color);
-    let bar_before = tab_bar_of(&harness);
+    let bar_before = tab_bar(&harness);
 
     harness.state_mut().0 = 40.0;
     harness.step();
-    let bar_after = tab_bar_of(&harness);
+    let bar_after = tab_bar(&harness);
     assert!(
         (bar_after.min.y - bar_before.min.y - 40.0).abs() < 0.01,
         "the bar moved with the list: {bar_before:?} -> {bar_after:?}"
@@ -275,7 +250,7 @@ fn sliding_parts_move_with_their_parent_at_once() {
 
 /// The accent bar under the selected tab (1 px: the 2 px CSS bar shows its top pixel above the
 /// list's border, RC-TABS-1.1), in any harness.
-fn tab_bar_of<S>(harness: &Harness<'_, S>) -> Rect {
+fn tab_bar<S>(harness: &Harness<'_, S>) -> Rect {
     let accent = Theme::of_ctx(&harness.ctx).accent();
     let bars: Vec<Rect> = filled_rects(&harness.output().shapes, accent)
         .into_iter()
@@ -351,16 +326,14 @@ fn loops_out_of_view_let_the_application_rest() {
     ];
     for &(name, draw) in loops {
         for (space, rests) in [(4000.0, true), (0.0, false)] {
-            let mut harness = Harness::builder()
-                .with_size(egui::vec2(400.0, 300.0))
-                .build_ui(move |ui| {
-                    egui::ScrollArea::vertical()
-                        .auto_shrink(false)
-                        .show(ui, |ui| {
-                            ui.add_space(space);
-                            draw(ui);
-                        });
-                });
+            let mut harness = window(egui::vec2(400.0, 300.0), move |ui| {
+                egui::ScrollArea::vertical()
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
+                        ui.add_space(space);
+                        draw(ui);
+                    });
+            });
             set_motion(&harness, true);
             harness.run_steps(30);
             let delay = harness.output().viewport_output[&egui::ViewportId::ROOT].repaint_delay;
@@ -377,18 +350,15 @@ fn loops_out_of_view_let_the_application_rest() {
 // leave nothing behind.
 #[test]
 fn transitions_of_parts_gone_leave_nothing_behind() {
-    let mut harness = Harness::new_ui_state(
-        |ui, page: &mut usize| {
-            for row in 0..4 {
-                ui.push_id((*page, row), |ui| {
-                    let _open = ui.add(Button::new("Open"));
-                    let _ = ui.add(Checkbox::new(&mut true, "Keep"));
-                    let _ = ui.add(Switch::new(&mut true, "Wrap"));
-                });
-            }
-        },
-        0_usize,
-    );
+    let mut harness = page_of(0_usize, |ui, page: &mut usize| {
+        for row in 0..4 {
+            ui.push_id((*page, row), |ui| {
+                let _open = ui.add(Button::new("Open"));
+                let _ = ui.add(Checkbox::new(&mut true, "Keep"));
+                let _ = ui.add(Switch::new(&mut true, "Wrap"));
+            });
+        }
+    });
     let kept = |harness: &mut Harness<'_, usize>, pages: usize| {
         for _ in 0..pages {
             *harness.state_mut() += 1;
@@ -404,17 +374,8 @@ fn transitions_of_parts_gone_leave_nothing_behind() {
 
 /// The lines the frame painted, with their points.
 fn widgets_painted_lines<S>(harness: &Harness<'_, S>) -> Vec<Vec<egui::Pos2>> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Path(path) = &clipped.shape {
-                Some(path.points.clone())
-            } else {
-                None
-            }
-        })
+    paths(&harness.output().shapes)
+        .map(|path| path.points.clone())
         .collect()
 }
 
@@ -452,22 +413,6 @@ fn spinner_arc_turns_unless_still() {
     assert_ne!(before, widgets_painted_lines(&harness), "the arc moved");
 }
 
-/// The last filled rectangle the frame painted: a bar's fill.
-fn last_fill<S>(harness: &Harness<'_, S>) -> Option<egui::Rect> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape {
-                Some(rect.rect)
-            } else {
-                None
-            }
-        })
-        .next_back()
-}
-
 // RC-PROGRESS-2.2: an indeterminate bar slides a fill of 40% of the track across it.
 #[test]
 fn indeterminate_bar_slides_its_fill() {
@@ -479,7 +424,7 @@ fn indeterminate_bar_slides_its_fill() {
     let mut widest = 0.0_f32;
     for _ in 0..40 {
         harness.step();
-        if let Some(fill) = last_fill(&harness) {
+        if let Some(fill) = rects(&harness.output().shapes).last().map(|bar| bar.rect) {
             assert!(fill.width() <= 80.0 + 0.01, "{fill:?}");
             widest = widest.max(fill.width());
             lefts.push(fill.left());
@@ -519,19 +464,7 @@ fn tour_spotlight_glides_between_targets() {
         );
     harness.run_steps(4);
     set_motion(&harness, true);
-    let ink = Theme::of_ctx(&harness.ctx).accent_ink();
-    let ring = |harness: &Harness<'_, usize>| {
-        harness.output().shapes.iter().find_map(|clipped| {
-            if let Shape::Rect(rect) = &clipped.shape
-                && (rect.stroke.width - 4.0).abs() < f32::EPSILON
-                && rect.stroke.color == ink
-            {
-                Some(rect.rect)
-            } else {
-                None
-            }
-        })
-    };
+    let ring = super::overlays::spotlight_ring;
     assert_eq!(ring(&harness), Some(first.expand(2.0)));
     *harness.state_mut() = 1;
     harness.step();
@@ -566,15 +499,11 @@ fn loading_cover_fades_in() {
     let theme = Theme::of_ctx(&harness.ctx);
     let full = theme.canvas().gamma_multiply(theme.tokens.tint_solid);
     let cover_alpha = |harness: &Harness<'_, bool>| {
-        let mut alphas = Vec::new();
-        for clipped in &harness.output().shapes {
-            for rect in filled_rects_where(&clipped.shape, &|rect| {
-                rect.rect.width() > 300.0 && rect.fill.a() > 0 && rect.fill.a() <= full.a()
-            }) {
-                alphas.push(rect.fill.a());
-            }
-        }
-        alphas.into_iter().max()
+        rects(&harness.output().shapes)
+            .filter(|rect| rect.rect.width() > 300.0)
+            .map(|rect| rect.fill.a())
+            .filter(|alpha| (1..=full.a()).contains(alpha))
+            .max()
     };
     *harness.state_mut() = true;
     harness.step();
@@ -602,25 +531,6 @@ fn loading_cover_fades_in() {
     assert_eq!(cover_alpha(&harness), None);
 }
 
-/// The filled rectangles in `shape`, nested ones included, that `keep` keeps.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "egui's shapes: only the named ones hold rectangles, and epaint adds more"
-)]
-fn filled_rects_where(
-    shape: &Shape,
-    keep: &dyn Fn(&egui::epaint::RectShape) -> bool,
-) -> Vec<egui::epaint::RectShape> {
-    match shape {
-        Shape::Vec(shapes) => shapes
-            .iter()
-            .flat_map(|shape| filled_rects_where(shape, keep))
-            .collect(),
-        Shape::Rect(rect) if keep(rect) => vec![rect.clone()],
-        _ => Vec::new(),
-    }
-}
-
 // RC-SAVE-STATUS-1.5: each new phase fades in over the theme's duration, easing out.
 #[test]
 fn save_status_fades_each_new_phase_in() {
@@ -638,20 +548,7 @@ fn save_status_fades_each_new_phase_in() {
     let alphas: Vec<u8> = (0..=steps + 1)
         .map(|_| {
             harness.step();
-            harness
-                .output()
-                .shapes
-                .iter()
-                .find_map(|clipped| {
-                    if let Shape::Text(text) = &clipped.shape
-                        && text.galley.text() == "Not saved"
-                    {
-                        text.galley.job.sections.first().map(|s| s.format.color.a())
-                    } else {
-                        None
-                    }
-                })
-                .unwrap_or(0)
+            alpha_of(&harness, "Not saved").unwrap_or(0)
         })
         .collect();
     assert!(
@@ -680,16 +577,9 @@ fn skeleton_alpha_at(ctx: &egui::Context, time: f64, animated: bool) -> u8 {
         ui.add(Skeleton::new().animated(animated));
     });
     output.textures_delta.clear();
-    output
-        .shapes
-        .iter()
-        .find_map(|clipped| {
-            if let Shape::Rect(rect) = &clipped.shape {
-                Some(rect.fill.a())
-            } else {
-                None
-            }
-        })
+    rects(&output.shapes)
+        .next()
+        .map(|rect| rect.fill.a())
         .unwrap_or_default()
 }
 
@@ -844,18 +734,7 @@ fn an_open_popover_outlasts_another_windows_frames() {
 
 /// How opaque the text `words` is painted, or `None` where it is not.
 fn opacity_of(shapes: &[ClippedShape], words: &str) -> Option<f32> {
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "egui's shapes: only the named ones hold text, and epaint adds more"
-    )]
-    fn walk(shape: &Shape, words: &str) -> Option<f32> {
-        match shape {
-            Shape::Text(text) if text.galley.text() == words => Some(text.opacity_factor),
-            Shape::Vec(shapes) => shapes.iter().find_map(|shape| walk(shape, words)),
-            _ => None,
-        }
-    }
-    shapes
-        .iter()
-        .find_map(|clipped| walk(&clipped.shape, words))
+    texts(shapes)
+        .find(|text| text.galley.text() == words)
+        .map(|text| text.opacity_factor)
 }

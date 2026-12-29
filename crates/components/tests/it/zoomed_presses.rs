@@ -9,7 +9,7 @@ use rusty_components::{
     NumberField, PeriodField, PickerOption, Popover, RelativeDateField, SelectField,
 };
 
-use super::support::{Drive as _, primary};
+use super::support::{Drive as _, primary, window_of};
 
 fn to_screen() -> TSTransform {
     TSTransform::new(vec2(400.0, 75.0), 1.5)
@@ -19,19 +19,14 @@ fn scene<S: 'static>(
     state: S,
     mut draw: impl FnMut(&mut Ui, &mut S) + 'static,
 ) -> Harness<'static, S> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 700.0))
-        .build_ui_state(
-            move |ui, state: &mut S| {
-                let mut shown = to_screen().inverse() * ui.max_rect();
-                Scene::new()
-                    .zoom_range(0.1..=4.0)
-                    .sense(Sense::hover())
-                    .max_inner_size(vec2(320.0, 380.0))
-                    .show(ui, &mut shown, |ui| draw(ui, state));
-            },
-            state,
-        );
+    let mut harness = window_of(vec2(900.0, 700.0), state, move |ui, state: &mut S| {
+        let mut shown = to_screen().inverse() * ui.max_rect();
+        Scene::new()
+            .zoom_range(0.1..=4.0)
+            .sense(Sense::hover())
+            .max_inner_size(vec2(320.0, 380.0))
+            .show(ui, &mut shown, |ui| draw(ui, state));
+    });
     harness.run_steps(10);
     harness
 }

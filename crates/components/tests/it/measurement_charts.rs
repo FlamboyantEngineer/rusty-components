@@ -11,7 +11,8 @@ use rusty_components::{
 };
 
 use super::charts::expect_borders_inside_clip;
-use super::support::{Drive as _, focused_label};
+use super::drawing::texts;
+use super::support::{Drive as _, focused_label, window, window_of};
 
 #[derive(Default)]
 struct View {
@@ -36,9 +37,7 @@ fn events(ui: &mut egui::Ui, view: &mut View) {
 }
 
 fn event_harness() -> Harness<'static, View> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(640.0, 260.0))
-        .build_ui_state(events, View::default());
+    let mut harness = window_of(vec2(640.0, 260.0), View::default(), events);
     harness.run();
     harness
 }
@@ -130,9 +129,7 @@ fn capture(ui: &mut egui::Ui, seen: &mut Linked) {
 }
 
 fn linked_harness() -> Harness<'static, Linked> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(720.0, 900.0))
-        .build_ui_state(capture, Linked::default());
+    let mut harness = window_of(vec2(720.0, 900.0), Linked::default(), capture);
     harness.run();
     harness
 }
@@ -148,37 +145,26 @@ fn cursor(harness: &Harness<'_, Linked>, id: &str) -> Option<f64> {
 
 // RC-CHART-15.2: a cursor's name stands at the top of its line, lower where a point's label is.
 #[test]
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only the named variants act here, and egui adds more"
-)]
 fn a_cursors_name_keeps_clear_of_a_points_label() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(720.0, 500.0))
-        .build_ui(|ui| {
-            let samples = (0..=10).map(|i| (f64::from(i), f64::from(i % 5)));
-            let _ = LinkedLineChart::new("labels", "Capture")
-                .channel(
-                    LinkedChannel::new("v", "Voltage", samples)
-                        .y_range(0.0, 4.0)
-                        .point("p", "Overshoot", 0.5, 3.8),
-                )
-                .default_cursors(vec![ChartCursor::new("A", 1.0), ChartCursor::new("B", 8.0)])
-                .show(ui);
-        });
+    let mut harness = window(vec2(720.0, 500.0), |ui| {
+        let samples = (0..=10).map(|i| (f64::from(i), f64::from(i % 5)));
+        let _ = LinkedLineChart::new("labels", "Capture")
+            .channel(
+                LinkedChannel::new("v", "Voltage", samples)
+                    .y_range(0.0, 4.0)
+                    .point("p", "Overshoot", 0.5, 3.8),
+            )
+            .default_cursors(vec![ChartCursor::new("A", 1.0), ChartCursor::new("B", 8.0)])
+            .show(ui);
+    });
     harness.run();
     let painted = |label: &str| {
-        harness
-            .output()
-            .shapes
-            .iter()
-            .find_map(|clipped| match &clipped.shape {
-                egui::Shape::Text(text) if text.galley.job.text == label => {
-                    Some(egui::Rect::from_min_size(text.pos, text.galley.size()))
-                }
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("missing {label}"))
+        texts(&harness.output().shapes)
+            .find(|text| text.galley.job.text == label)
+            .map_or_else(
+                || panic!("missing {label}"),
+                |text| egui::Rect::from_min_size(text.pos, text.galley.size()),
+            )
     };
     let (point, a, b) = (painted("Overshoot"), painted("A"), painted("B"));
     assert!(!point.intersects(a), "{a:?} covers {point:?}");
@@ -273,23 +259,22 @@ fn plot_menu_inserts_and_places_cursors() {
 // not in order of start or holds an event that is not drawn.
 #[test]
 fn an_events_active_index_is_the_hosts() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(640.0, 260.0))
-        .build_ui_state(
-            |ui, active: &mut Option<(String, usize)>| {
-                *active = EventChart::new("events", "Test run")
-                    .events([
-                        ChartEvent::point("late", "Late", 5.0),
-                        ChartEvent::interval("bad", "Reversed", 6.0, 4.0),
-                        ChartEvent::point("early", "Early", 1.0),
-                    ])
-                    .show(ui)
-                    .chart
-                    .active
-                    .map(|value| (value.series, value.index));
-            },
-            None,
-        );
+    let mut harness = window_of(
+        vec2(640.0, 260.0),
+        None,
+        |ui, active: &mut Option<(String, usize)>| {
+            *active = EventChart::new("events", "Test run")
+                .events([
+                    ChartEvent::point("late", "Late", 5.0),
+                    ChartEvent::interval("bad", "Reversed", 6.0, 4.0),
+                    ChartEvent::point("early", "Early", 1.0),
+                ])
+                .show(ui)
+                .chart
+                .active
+                .map(|value| (value.series, value.index));
+        },
+    );
     harness.run();
     harness.focus(Role::Image, "Early, 1").run();
     assert_eq!(*harness.state(), Some(("early".to_owned(), 2)));

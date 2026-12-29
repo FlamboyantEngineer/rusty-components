@@ -7,7 +7,7 @@ use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{CommentAuthor, CommentFormat, CommentText, CommentThread, ThreadComment};
 
 use super::chat_math::{reads, refuse};
-use super::support::Drive as _;
+use super::support::{Drive as _, window};
 
 /// How a harness draws the comment text.
 #[derive(Clone, Copy)]
@@ -22,16 +22,14 @@ const MARKDOWN: Reading = Reading {
 };
 
 fn harness(text: &'static str, reading: Reading) -> Harness<'static> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(480.0, 320.0))
-        .build_ui(move |ui| {
-            ui.add(
-                CommentText::new(text)
-                    .format(reading.format)
-                    .math(reading.math)
-                    .id_salt("comment"),
-            );
-        });
+    let mut harness = window(egui::vec2(480.0, 320.0), move |ui| {
+        ui.add(
+            CommentText::new(text)
+                .format(reading.format)
+                .math(reading.math)
+                .id_salt("comment"),
+        );
+    });
     harness.run();
     harness
 }
@@ -97,17 +95,15 @@ fn thread_uses_its_renderer() {
     ];
     let typeset = |renderer: bool| {
         let comments = comments.clone();
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(480.0, 400.0))
-            .build_ui(move |ui| {
-                let thread = CommentThread::new("thread", &comments).width(440.0);
-                let thread = if renderer {
-                    thread.math_renderer(&refuse)
-                } else {
-                    thread
-                };
-                let _ = thread.show(ui);
-            });
+        let mut harness = window(egui::vec2(480.0, 400.0), move |ui| {
+            let thread = CommentThread::new("thread", &comments).width(440.0);
+            let thread = if renderer {
+                thread.math_renderer(&refuse)
+            } else {
+                thread
+            };
+            let _ = thread.show(ui);
+        });
         harness.run();
         harness.shows(Role::Math, "x^2")
     };

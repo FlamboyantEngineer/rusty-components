@@ -12,7 +12,8 @@ use rusty_components::{
     ThreadActivity, ThreadComment,
 };
 
-use super::support::{Drive as _, focused_label};
+use super::drawing::{fill_around, rects, segments, texts};
+use super::support::{Drive as _, focused_label, window, window_of};
 
 /// A host that applies every reported change at once.
 struct Host {
@@ -51,48 +52,43 @@ impl Default for Host {
 }
 
 fn harness(host: Host) -> Harness<'static, Host> {
-    Harness::builder()
-        .with_size(egui::vec2(600.0, 900.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                let mut thread = CommentThread::new("thread", &host.comments)
-                    .quote("the second step")
-                    .resolvable(true)
-                    .resolved(host.resolved)
-                    .activity(&host.activity)
-                    .closable(host.closable)
-                    .now(1_765_800_000.0)
-                    .reply(ReplyOptions::default())
-                    .width(480.0);
-                if let Some(count) = host.visible_replies {
-                    thread = thread.visible_replies(count);
-                }
-                let out = thread.show(ui);
-                if let Some(text) = out.replied {
-                    host.replies.push(text.clone());
-                    let id = format!("r{}", host.comments.len());
-                    host.comments.push(comment(&id, "Ana Lopez", &text));
-                }
-                if let Some(resolved) = out.resolve {
-                    host.resolved = resolved;
-                }
-                if let Some((id, text)) = out.edited
-                    && let Some(found) = host.comments.iter_mut().find(|c| c.id == id)
-                {
-                    found.text = text;
-                    found.edited = true;
-                }
-                if let Some(id) = out.deleted {
-                    host.comments.retain(|c| c.id != id);
-                }
-                if out.closed {
-                    host.closed += 1;
-                }
-                host.cancelled.extend(out.cancel_activity);
-                host.retried.extend(out.retry_activity);
-            },
-            host,
-        )
+    window_of(egui::vec2(600.0, 900.0), host, |ui, host: &mut Host| {
+        let mut thread = CommentThread::new("thread", &host.comments)
+            .quote("the second step")
+            .resolvable(true)
+            .resolved(host.resolved)
+            .activity(&host.activity)
+            .closable(host.closable)
+            .now(1_765_800_000.0)
+            .reply(ReplyOptions::default())
+            .width(480.0);
+        if let Some(count) = host.visible_replies {
+            thread = thread.visible_replies(count);
+        }
+        let out = thread.show(ui);
+        if let Some(text) = out.replied {
+            host.replies.push(text.clone());
+            let id = format!("r{}", host.comments.len());
+            host.comments.push(comment(&id, "Ana Lopez", &text));
+        }
+        if let Some(resolved) = out.resolve {
+            host.resolved = resolved;
+        }
+        if let Some((id, text)) = out.edited
+            && let Some(found) = host.comments.iter_mut().find(|c| c.id == id)
+        {
+            found.text = text;
+            found.edited = true;
+        }
+        if let Some(id) = out.deleted {
+            host.comments.retain(|c| c.id != id);
+        }
+        if out.closed {
+            host.closed += 1;
+        }
+        host.cancelled.extend(out.cancel_activity);
+        host.retried.extend(out.retry_activity);
+    })
 }
 
 fn articles(harness: &Harness<'_, impl Sized>) -> usize {
@@ -220,20 +216,19 @@ fn height_of(harness: &Harness<'_, bool>, label: &str) -> f32 {
 }
 
 fn folding_harness(expanded: bool) -> Harness<'static, bool> {
-    Harness::builder()
-        .with_size(egui::vec2(600.0, 600.0))
-        .build_ui_state(
-            |ui, expanded: &mut bool| {
-                let comments = [comment("1", "Ben Okafor", "Done.")];
-                let _ = CommentThread::new("folding", &comments)
-                    .quote(LONG_TITLE)
-                    .collapsible(true)
-                    .expanded(expanded)
-                    .width(320.0)
-                    .show(ui);
-            },
-            expanded,
-        )
+    window_of(
+        egui::vec2(600.0, 600.0),
+        expanded,
+        |ui, expanded: &mut bool| {
+            let comments = [comment("1", "Ben Okafor", "Done.")];
+            let _ = CommentThread::new("folding", &comments)
+                .quote(LONG_TITLE)
+                .collapsible(true)
+                .expanded(expanded)
+                .width(320.0)
+                .show(ui);
+        },
+    )
 }
 
 // RC-COMMENT-THREAD-1.20: folded, a long title keeps to one line; expanded, it wraps.
@@ -262,31 +257,26 @@ struct Cards {
 // press; one without a card stays plain.
 #[test]
 fn mention_chip_opens_its_card() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 600.0))
-        .build_ui_state(
-            |ui, cards: &mut Cards| {
-                let comments = [comment(
-                    "1",
-                    "Ben Okafor",
-                    "Ask @[Ana Lopez](1) and @[Bakers](bakers) today",
-                )];
-                let _ = CommentThread::new("cards", &comments)
-                    .mention_card(|ui, mention| {
-                        cards.asked.push(mention.name.clone());
-                        if mention.name != "Ana Lopez" {
-                            return false;
-                        }
-                        if let Some(ui) = ui {
-                            ui.label("Designer");
-                        }
-                        true
-                    })
-                    .width(480.0)
-                    .show(ui);
-            },
-            Cards::default(),
-        );
+    let mut harness = window_of(egui::vec2(600.0, 600.0), Cards::default(), |ui, cards| {
+        let comments = [comment(
+            "1",
+            "Ben Okafor",
+            "Ask @[Ana Lopez](1) and @[Bakers](bakers) today",
+        )];
+        let _ = CommentThread::new("cards", &comments)
+            .mention_card(|ui, mention| {
+                cards.asked.push(mention.name.clone());
+                if mention.name != "Ana Lopez" {
+                    return false;
+                }
+                if let Some(ui) = ui {
+                    ui.label("Designer");
+                }
+                true
+            })
+            .width(480.0)
+            .show(ui);
+    });
     harness.run();
     assert!(harness.state().asked.contains(&"Bakers".to_owned()));
     assert!(!harness.shows(Role::Button, "Bakers"));
@@ -298,22 +288,21 @@ fn mention_chip_opens_its_card() {
 // draws none.
 #[test]
 fn host_composer_replaces_the_reply_box() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 600.0))
-        .build_ui_state(
-            |ui, resolved: &mut bool| {
-                let comments = [comment("1", "Ben Okafor", "Move the bake time?")];
-                let _ = CommentThread::new("composer", &comments)
-                    .resolved(*resolved)
-                    .reply(ReplyOptions::default())
-                    .composer(|ui| {
-                        let _host_composer = ui.button("Host composer");
-                    })
-                    .width(480.0)
-                    .show(ui);
-            },
-            false,
-        );
+    let mut harness = window_of(
+        egui::vec2(600.0, 600.0),
+        false,
+        |ui, resolved: &mut bool| {
+            let comments = [comment("1", "Ben Okafor", "Move the bake time?")];
+            let _ = CommentThread::new("composer", &comments)
+                .resolved(*resolved)
+                .reply(ReplyOptions::default())
+                .composer(|ui| {
+                    let _host_composer = ui.button("Host composer");
+                })
+                .width(480.0)
+                .show(ui);
+        },
+    );
     harness.run();
     harness.get_by_role_and_label(Role::Button, "Host composer");
     assert!(!harness.shows(Role::MultilineTextInput, "Reply"));
@@ -327,21 +316,20 @@ fn host_composer_replaces_the_reply_box() {
 #[test]
 fn tab_walks_through_a_collapsible_thread() {
     let comments = [comment("1", "Ben Okafor", "Move the bake time?")];
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 600.0))
-        .build_ui_state(
-            move |ui, open: &mut bool| {
-                let _before = ui.button("before");
-                CommentThread::new("thread", &comments)
-                    .label("Section names")
-                    .quote("the second step")
-                    .collapsible(true)
-                    .expanded(open)
-                    .show(ui);
-                let _after = ui.button("after");
-            },
-            true,
-        );
+    let mut harness = window_of(
+        egui::vec2(600.0, 600.0),
+        true,
+        move |ui, open: &mut bool| {
+            let _before = ui.button("before");
+            CommentThread::new("thread", &comments)
+                .label("Section names")
+                .quote("the second step")
+                .collapsible(true)
+                .expanded(open)
+                .show(ui);
+            let _after = ui.button("after");
+        },
+    );
     harness.run();
     let mut stops = Vec::new();
     for _ in 0..3 {
@@ -438,21 +426,20 @@ type Build = for<'a> fn(CommentThread<'a>) -> CommentThread<'a>;
 
 /// A thread of `comments` with `build` setting its options.
 fn built(comments: Vec<ThreadComment>, build: Build) -> Harness<'static, Reported> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 900.0))
-        .build_ui_state(
-            move |ui, reported: &mut Reported| {
-                let thread = CommentThread::new("thread", &comments)
-                    .resolvable(true)
-                    .now(1_765_800_000.0)
-                    .reply(ReplyOptions::default())
-                    .width(480.0);
-                let out = build(thread).show(ui);
-                reported.actions.extend(out.action);
-                reported.resolve.extend(out.resolve);
-            },
-            Reported::default(),
-        );
+    let mut harness = window_of(
+        egui::vec2(600.0, 900.0),
+        Reported::default(),
+        move |ui, reported| {
+            let thread = CommentThread::new("thread", &comments)
+                .resolvable(true)
+                .now(1_765_800_000.0)
+                .reply(ReplyOptions::default())
+                .width(480.0);
+            let out = build(thread).show(ui);
+            reported.actions.extend(out.action);
+            reported.resolve.extend(out.resolve);
+        },
+    );
     harness.run();
     harness
 }
@@ -647,52 +634,27 @@ fn body_and_reactions_draw_for_each_comment() {
     harness.get_by_label("Reactions of 2");
 }
 
-/// The smallest filled rectangle painted around `at`.
-fn field_frame<S>(harness: &Harness<'_, S>, at: egui::Pos2) -> egui::Rect {
-    fn walk(shape: &egui::Shape, at: egui::Pos2, found: &mut Vec<egui::Rect>) {
-        if let egui::Shape::Vec(shapes) = shape {
-            for shape in shapes {
-                walk(shape, at, found);
-            }
-        } else if let egui::Shape::Rect(rect) = shape
-            && rect.fill.a() > 0
-            && rect.rect.contains(at)
-        {
-            found.push(rect.rect);
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in &harness.output().shapes {
-        walk(&clipped.shape, at, &mut found);
-    }
-    found
-        .into_iter()
-        .min_by(|a, b| a.area().total_cmp(&b.area()))
-        .unwrap_or(egui::Rect::NOTHING)
-}
-
 /// A thread of `comments` drawn on its own, `highlighted` tinting one of them.
 fn plain_thread(
     comments: Vec<ThreadComment>,
     highlighted: Option<&'static str>,
     height: f32,
 ) -> Harness<'static, Option<&'static str>> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, height))
-        .build_ui_state(
-            move |ui, highlighted: &mut Option<&'static str>| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    let _ = CommentThread::new("thread", &comments)
-                        .now(1_765_800_000.0)
-                        .reply(ReplyOptions::default())
-                        .highlighted(*highlighted)
-                        .width(480.0)
-                        .show(ui);
-                });
-            },
-            highlighted,
-        );
+    let mut harness = window_of(
+        egui::vec2(600.0, height),
+        highlighted,
+        move |ui, highlighted: &mut Option<&'static str>| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                let _ = CommentThread::new("thread", &comments)
+                    .now(1_765_800_000.0)
+                    .reply(ReplyOptions::default())
+                    .highlighted(*highlighted)
+                    .width(480.0)
+                    .show(ui);
+            });
+        },
+    );
     harness.run_steps(3);
     harness
 }
@@ -710,19 +672,9 @@ fn a_highlighted_comment_is_tinted_and_scrolled_to() {
     let mut harness = plain_thread(many_comments(), None, 300.0);
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let tints = |harness: &Harness<'_, Option<&'static str>>| {
-        harness
-            .output()
-            .shapes
-            .iter()
-            .filter_map(|clipped| {
-                if let egui::Shape::Rect(rect) = &clipped.shape
-                    && rect.fill == theme.tokens.highlight.color()
-                {
-                    Some(rect.clone())
-                } else {
-                    None
-                }
-            })
+        rects(&harness.output().shapes)
+            .filter(|rect| rect.fill == theme.tokens.highlight.color())
+            .cloned()
             .collect::<Vec<_>>()
     };
     assert_eq!(tints(&harness).len(), 0);
@@ -760,19 +712,15 @@ fn the_reply_box_sits_under_a_border() {
     );
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let reply = harness.rect_of(Role::MultilineTextInput, "Reply");
-    let line = harness.output().shapes.iter().find_map(|clipped| {
-        if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
-            && *stroke == egui::Stroke::new(1.0, theme.border())
-            && (points[0].y - points[1].y).abs() < 0.01
-            && points[0].y < reply.top()
-        {
-            Some(points[0].y)
-        } else {
-            None
-        }
-    });
+    let line = segments(&harness.output().shapes)
+        .find(|(points, stroke)| {
+            **stroke == egui::Stroke::new(1.0, theme.border())
+                && (points[0].y - points[1].y).abs() < 0.01
+                && points[0].y < reply.top()
+        })
+        .map(|(points, _)| points[0].y);
     let line = line.expect("a border line over the reply box");
-    let frame = field_frame(&harness, reply.center());
+    let frame = fill_around(&harness, reply.center()).expect("a field").0;
     assert!(
         (frame.top() - line - 8.0).abs() <= 1.0,
         "8 px between the line and the composer: {line} {frame:?}"
@@ -787,20 +735,18 @@ fn a_comment_shows_its_author_time_and_edit() {
         comment("1", "Ben Okafor", "Move the bake time?").edited(true),
         ThreadComment::new("2", CommentAuthor::new("Ana Lopez"), "Done."),
     ];
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 600.0))
-        .build_ui(move |ui| {
-            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-            let _ = CommentThread::new("thread", &comments)
-                .now(1_765_800_000.0)
-                .reactions(|ui, comment| {
-                    if comment.id == "1" {
-                        ui.label("Reaction row");
-                    }
-                })
-                .width(480.0)
-                .show(ui);
-        });
+    let mut harness = window(egui::vec2(600.0, 600.0), move |ui| {
+        rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        let _ = CommentThread::new("thread", &comments)
+            .now(1_765_800_000.0)
+            .reactions(|ui, comment| {
+                if comment.id == "1" {
+                    ui.label("Reaction row");
+                }
+            })
+            .width(480.0)
+            .show(ui);
+    });
     harness.run_steps(3);
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let name = crate::drawing::painted_text(&harness, "Ben Okafor");
@@ -837,27 +783,26 @@ fn a_comment_shows_its_author_time_and_edit() {
 #[test]
 fn the_reply_box_mentions_people() {
     let comments = vec![comment("1", "Ben Okafor", "Move the bake time?")];
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 600.0))
-        .build_ui_state(
-            move |ui, replies: &mut Vec<String>| {
-                let mut search = |query: &str| {
-                    rusty_components::MentionSearch::Ready(
-                        [rusty_components::MentionCandidate::new("1", "Ana Lopez")]
-                            .into_iter()
-                            .filter(|c| c.name.to_lowercase().starts_with(&query.to_lowercase()))
-                            .collect(),
-                    )
-                };
-                let out = CommentThread::new("thread", &comments)
-                    .reply(ReplyOptions::default())
-                    .mentions(&mut search)
-                    .width(480.0)
-                    .show(ui);
-                replies.extend(out.replied);
-            },
-            Vec::new(),
-        );
+    let mut harness = window_of(
+        egui::vec2(600.0, 600.0),
+        Vec::new(),
+        move |ui, replies: &mut Vec<String>| {
+            let mut search = |query: &str| {
+                rusty_components::MentionSearch::Ready(
+                    [rusty_components::MentionCandidate::new("1", "Ana Lopez")]
+                        .into_iter()
+                        .filter(|c| c.name.to_lowercase().starts_with(&query.to_lowercase()))
+                        .collect(),
+                )
+            };
+            let out = CommentThread::new("thread", &comments)
+                .reply(ReplyOptions::default())
+                .mentions(&mut search)
+                .width(480.0)
+                .show(ui);
+            replies.extend(out.replied);
+        },
+    );
     harness.run();
     harness.focus(Role::MultilineTextInput, "Reply").run();
     harness
@@ -880,33 +825,21 @@ fn the_reply_box_mentions_people() {
 #[cfg(any(feature = "color-emoji", feature = "system-emoji"))]
 fn emoji_in_comments_draw_in_color() {
     let comments = vec![comment("1", "Ben Okafor", "Looks good \u{1F44D}")];
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 600.0))
-        .build_ui(move |ui| {
-            let _ = CommentThread::new("thread", &comments)
-                .reply(ReplyOptions::default())
-                .width(480.0)
-                .show(ui);
-        });
+    let mut harness = window(egui::vec2(600.0, 600.0), move |ui| {
+        let _ = CommentThread::new("thread", &comments)
+            .reply(ReplyOptions::default())
+            .width(480.0)
+            .show(ui);
+    });
     harness.run_steps(3);
-    let colored: Vec<bool> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Text(text) = &clipped.shape
-                && text.galley.text().contains('\u{1F44D}')
-            {
-                Some(
-                    text.galley
-                        .rows
-                        .iter()
-                        .flat_map(|row| row.glyphs.iter())
-                        .any(|glyph| glyph.is_color),
-                )
-            } else {
-                None
-            }
+    let colored: Vec<bool> = texts(&harness.output().shapes)
+        .filter(|text| text.galley.text().contains('\u{1F44D}'))
+        .map(|text| {
+            text.galley
+                .rows
+                .iter()
+                .flat_map(|row| row.glyphs.iter())
+                .any(|glyph| glyph.is_color)
         })
         .collect();
     assert_eq!(colored, [true], "the comment's thumb is a color glyph");
@@ -932,30 +865,29 @@ fn every_reply_shows_when_the_limit_is_the_largest() {
 #[test]
 fn a_reaction_is_recorded_on_its_own_comment() {
     let comments = two_comments();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 900.0))
-        .build_ui_state(
-            move |ui, presses: &mut Vec<String>| {
-                let mut pressed = Vec::new();
-                let _ = CommentThread::new("thread", &comments)
-                    .now(1_765_800_000.0)
-                    .reactions(|ui, comment| {
-                        let id = ui.scope_id().with("like");
-                        let (_, rect) = ui.allocate_space(egui::vec2(60.0, 20.0));
-                        let like = ui.interact(rect, id, egui::Sense::click());
-                        let label = format!("Like {}", comment.id);
-                        like.widget_info(|| {
-                            egui::WidgetInfo::labeled(Role::Button, true, label.as_str())
-                        });
-                        if like.clicked() {
-                            pressed.push(comment.id.clone());
-                        }
-                    })
-                    .show(ui);
-                presses.extend(pressed);
-            },
-            Vec::new(),
-        );
+    let mut harness = window_of(
+        egui::vec2(600.0, 900.0),
+        Vec::new(),
+        move |ui, presses: &mut Vec<String>| {
+            let mut pressed = Vec::new();
+            let _ = CommentThread::new("thread", &comments)
+                .now(1_765_800_000.0)
+                .reactions(|ui, comment| {
+                    let id = ui.scope_id().with("like");
+                    let (_, rect) = ui.allocate_space(egui::vec2(60.0, 20.0));
+                    let like = ui.interact(rect, id, egui::Sense::click());
+                    let label = format!("Like {}", comment.id);
+                    like.widget_info(|| {
+                        egui::WidgetInfo::labeled(Role::Button, true, label.as_str())
+                    });
+                    if like.clicked() {
+                        pressed.push(comment.id.clone());
+                    }
+                })
+                .show(ui);
+            presses.extend(pressed);
+        },
+    );
     harness.run();
     harness.click(Role::Button, "Like 1").run();
     harness.click(Role::Button, "Like 2").run();
@@ -970,30 +902,29 @@ struct Rights {
 }
 
 fn rights_harness() -> Harness<'static, Rights> {
-    Harness::builder()
-        .with_size(egui::vec2(600.0, 900.0))
-        .build_ui_state(
-            |ui, rights: &mut Rights| {
-                let allowed = !rights.refused;
-                let comments = [
-                    comment("1", "Ben Okafor", "Move the bake time?"),
-                    comment("2", "Ana Lopez", "Yes, moving it.").editable(allowed, allowed),
-                ];
-                ui.button("Before").clicked();
-                let out = CommentThread::new("thread", &comments)
-                    .now(1_765_800_000.0)
-                    .read_only(rights.read_only)
-                    .reply(ReplyOptions::default())
-                    .show(ui);
-                rights.changes.extend(out.edited.map(|(id, _)| id));
-                rights.changes.extend(out.deleted);
-            },
-            Rights {
-                read_only: false,
-                refused: false,
-                changes: Vec::new(),
-            },
-        )
+    window_of(
+        egui::vec2(600.0, 900.0),
+        Rights {
+            read_only: false,
+            refused: false,
+            changes: Vec::new(),
+        },
+        |ui, rights| {
+            let allowed = !rights.refused;
+            let comments = [
+                comment("1", "Ben Okafor", "Move the bake time?"),
+                comment("2", "Ana Lopez", "Yes, moving it.").editable(allowed, allowed),
+            ];
+            ui.button("Before").clicked();
+            let out = CommentThread::new("thread", &comments)
+                .now(1_765_800_000.0)
+                .read_only(rights.read_only)
+                .reply(ReplyOptions::default())
+                .show(ui);
+            rights.changes.extend(out.edited.map(|(id, _)| id));
+            rights.changes.extend(out.deleted);
+        },
+    )
 }
 
 // RC-COMMENT-THREAD-2.6: an editor and a delete confirmation go with the right to them, and the
@@ -1075,17 +1006,15 @@ fn a_threads_parts_draw_in_their_own_ink() {
 // RC-COMMENT-THREAD-1.11: the Resolved chip without its word is round, the check in its middle.
 #[test]
 fn a_resolved_check_is_round() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 600.0))
-        .build_ui(|ui| {
-            let comments = [comment("1", "Ben Okafor", "Move the bake time?")];
-            let _ = CommentThread::new("round", &comments)
-                .resolvable(true)
-                .resolved(true)
-                .status_icon_only(true)
-                .width(480.0)
-                .show(ui);
-        });
+    let mut harness = window(egui::vec2(600.0, 600.0), |ui| {
+        let comments = [comment("1", "Ben Okafor", "Move the bake time?")];
+        let _ = CommentThread::new("round", &comments)
+            .resolvable(true)
+            .resolved(true)
+            .status_icon_only(true)
+            .width(480.0)
+            .show(ui);
+    });
     harness.run();
     let chip = harness.rect_of(Role::Image, "Resolved");
     assert_eq!(chip.size(), egui::vec2(18.0, 18.0));
@@ -1103,20 +1032,18 @@ fn a_resolved_check_is_round() {
 // RC-COMMENT-THREAD-3.4, RC-FOCUS-1.1: a mention with a card shows that it has the focus.
 #[test]
 fn a_focused_mention_chip_draws_a_ring() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 600.0))
-        .build_ui(|ui| {
-            let comments = [comment("1", "Ben Okafor", "Ask @[Ana Lopez](1) today")];
-            let _ = CommentThread::new("ring", &comments)
-                .mention_card(|ui, _| {
-                    if let Some(ui) = ui {
-                        ui.label("Designer");
-                    }
-                    true
-                })
-                .width(480.0)
-                .show(ui);
-        });
+    let mut harness = window(egui::vec2(600.0, 600.0), |ui| {
+        let comments = [comment("1", "Ben Okafor", "Ask @[Ana Lopez](1) today")];
+        let _ = CommentThread::new("ring", &comments)
+            .mention_card(|ui, _| {
+                if let Some(ui) = ui {
+                    ui.label("Designer");
+                }
+                true
+            })
+            .width(480.0)
+            .show(ui);
+    });
     harness.run();
     for _ in 0..12 {
         if harness.has_focus(Role::Button, "Ana Lopez") {
@@ -1184,22 +1111,20 @@ fn the_status_icon_has_a_tooltip() {
 #[test]
 fn a_comment_editor_mentions_people() {
     let comments = vec![comment("1", "Ben Okafor", "Move the bake time?").editable(true, false)];
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 600.0))
-        .build_ui(move |ui| {
-            let mut search = |query: &str| {
-                rusty_components::MentionSearch::Ready(
-                    [rusty_components::MentionCandidate::new("1", "Ana Lopez")]
-                        .into_iter()
-                        .filter(|c| c.name.to_lowercase().starts_with(&query.to_lowercase()))
-                        .collect(),
-                )
-            };
-            let _ = CommentThread::new("thread", &comments)
-                .mentions(&mut search)
-                .width(480.0)
-                .show(ui);
-        });
+    let mut harness = window(egui::vec2(600.0, 600.0), move |ui| {
+        let mut search = |query: &str| {
+            rusty_components::MentionSearch::Ready(
+                [rusty_components::MentionCandidate::new("1", "Ana Lopez")]
+                    .into_iter()
+                    .filter(|c| c.name.to_lowercase().starts_with(&query.to_lowercase()))
+                    .collect(),
+            )
+        };
+        let _ = CommentThread::new("thread", &comments)
+            .mentions(&mut search)
+            .width(480.0)
+            .show(ui);
+    });
     harness.run();
     harness.click(Role::Button, "Comment actions").run();
     harness.click_label("Edit").run();

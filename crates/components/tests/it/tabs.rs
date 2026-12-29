@@ -4,7 +4,7 @@ use egui::{Event, Key, Modifiers, Pos2, Role, pos2};
 use egui_kittest::Harness;
 use rusty_components::{DropPosition, TabMove, TabRemoval, TabRemovalKind, Tabs};
 
-use super::support::{Drive as _, press_at, wheel_event};
+use super::support::{Drive as _, page_of, press_at, wheel_event, window_of};
 
 struct Strip {
     tabs: Vec<&'static str>,
@@ -34,44 +34,39 @@ impl Strip {
 
 /// Shows the strip and applies what it reports, as an owner does.
 fn harness(strip: Strip) -> Harness<'static, Strip> {
-    Harness::builder()
-        .with_size(egui::vec2(640.0, 320.0))
-        .build_ui_state(
-            |ui, strip: &mut Strip| {
-                let tabs: Vec<_> = strip.tabs.iter().map(|tab| (*tab, *tab)).collect();
-                let extra = &mut strip.extra;
-                let out = Tabs::new(&mut strip.current, tabs)
-                    .reorder(strip.reorder)
-                    .closable(strip.closable)
-                    .pinned(strip.pinned.clone())
-                    .menu(|menu, _| {
-                        if menu.item("Pin").clicked() {
-                            *extra += 1;
-                        }
-                    })
-                    .show(ui);
-                if let Some(tab_move) = out.moved {
-                    let from = strip.tabs.iter().position(|t| *t == tab_move.key).unwrap();
-                    let tab = strip.tabs.remove(from);
-                    let target = strip
-                        .tabs
-                        .iter()
-                        .position(|t| *t == tab_move.target)
-                        .unwrap();
-                    let at = match tab_move.position {
-                        DropPosition::Before => target,
-                        DropPosition::After => target + 1,
-                    };
-                    strip.tabs.insert(at, tab);
-                    strip.moves.push(tab_move);
+    window_of(egui::vec2(640.0, 320.0), strip, |ui, strip: &mut Strip| {
+        let tabs: Vec<_> = strip.tabs.iter().map(|tab| (*tab, *tab)).collect();
+        let extra = &mut strip.extra;
+        let out = Tabs::new(&mut strip.current, tabs)
+            .reorder(strip.reorder)
+            .closable(strip.closable)
+            .pinned(strip.pinned.clone())
+            .menu(|menu, _| {
+                if menu.item("Pin").clicked() {
+                    *extra += 1;
                 }
-                if let Some(removal) = out.removal {
-                    strip.tabs.retain(|tab| !removal.keys.contains(tab));
-                    strip.removals.push(removal);
-                }
-            },
-            strip,
-        )
+            })
+            .show(ui);
+        if let Some(tab_move) = out.moved {
+            let from = strip.tabs.iter().position(|t| *t == tab_move.key).unwrap();
+            let tab = strip.tabs.remove(from);
+            let target = strip
+                .tabs
+                .iter()
+                .position(|t| *t == tab_move.target)
+                .unwrap();
+            let at = match tab_move.position {
+                DropPosition::Before => target,
+                DropPosition::After => target + 1,
+            };
+            strip.tabs.insert(at, tab);
+            strip.moves.push(tab_move);
+        }
+        if let Some(removal) = out.removal {
+            strip.tabs.retain(|tab| !removal.keys.contains(tab));
+            strip.removals.push(removal);
+        }
+    })
 }
 
 fn move_to(harness: &mut Harness<'_, Strip>, at: Pos2) {
@@ -269,17 +264,12 @@ fn menu_moves_a_tab() {
 // RC-TABS-1.4: tabs that do not fit scroll, and the selected tab comes into view.
 #[test]
 fn overflowing_tabs_reveal_the_selected_tab() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(260.0, 120.0))
-        .build_ui_state(
-            |ui, current: &mut usize| {
-                let _ = ui.add(Tabs::new(
-                    current,
-                    (0..8).map(|index| (index, format!("Section {index}"))),
-                ));
-            },
-            0,
-        );
+    let mut harness = window_of(egui::vec2(260.0, 120.0), 0, |ui, current: &mut usize| {
+        let _ = ui.add(Tabs::new(
+            current,
+            (0..8).map(|index| (index, format!("Section {index}"))),
+        ));
+    });
     harness.run();
     assert!(harness.rect_of(Role::Tab, "Section 7").left() > 260.0);
     harness.focus(Role::Tab, "Section 0").run();
@@ -292,17 +282,12 @@ fn overflowing_tabs_reveal_the_selected_tab() {
 // RC-TABS-1.4: the vertical wheel over an overflowing strip scrolls it sideways.
 #[test]
 fn vertical_wheel_scrolls_overflowing_tabs() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(260.0, 120.0))
-        .build_ui_state(
-            |ui, current: &mut usize| {
-                let _ = ui.add(Tabs::new(
-                    current,
-                    (0..8).map(|index| (index, format!("Section {index}"))),
-                ));
-            },
-            0,
-        );
+    let mut harness = window_of(egui::vec2(260.0, 120.0), 0, |ui, current: &mut usize| {
+        let _ = ui.add(Tabs::new(
+            current,
+            (0..8).map(|index| (index, format!("Section {index}"))),
+        ));
+    });
     harness.run();
     let before = harness.rect_of(Role::Tab, "Section 3");
     harness.event(Event::PointerMoved(pos2(130.0, before.center().y)));
@@ -321,20 +306,19 @@ fn vertical_wheel_scrolls_overflowing_tabs() {
 
 /// Tabs (`count` of them) at the top of a page that scrolls down.
 fn page_with_tabs(count: usize) -> Harness<'static, usize> {
-    Harness::builder()
-        .with_size(egui::vec2(260.0, 200.0))
-        .build_ui_state(
-            move |ui, current: &mut usize| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    let _ = ui.add(Tabs::new(
-                        current,
-                        (0..count).map(|index| (index, format!("Section {index}"))),
-                    ));
-                    ui.add_space(800.0);
-                });
-            },
-            0,
-        )
+    window_of(
+        egui::vec2(260.0, 200.0),
+        0,
+        move |ui, current: &mut usize| {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                let _ = ui.add(Tabs::new(
+                    current,
+                    (0..count).map(|index| (index, format!("Section {index}"))),
+                ));
+                ui.add_space(800.0);
+            });
+        },
+    )
 }
 
 fn wheel_down(harness: &mut Harness<'_, usize>, at: Pos2, turns: usize) {
@@ -374,20 +358,19 @@ fn fitting_tabs_leave_the_wheel_to_the_page() {
 // RC-TABS-1.8: a disabled tab refuses presses, and the arrows wrap past it.
 #[test]
 fn disabled_tabs_are_skipped_and_refused() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(640.0, 120.0))
-        .build_ui_state(
-            |ui, current: &mut &'static str| {
-                Tabs::new(
-                    current,
-                    [("Notes", "Notes"), ("Drafts", "Drafts"), ("Ideas", "Ideas")],
-                )
-                .disabled(vec![false, true, false])
-                .counts(vec![3, 0, 120])
-                .show(ui);
-            },
-            "Notes",
-        );
+    let mut harness = window_of(
+        egui::vec2(640.0, 120.0),
+        "Notes",
+        |ui, current: &mut &'static str| {
+            Tabs::new(
+                current,
+                [("Notes", "Notes"), ("Drafts", "Drafts"), ("Ideas", "Ideas")],
+            )
+            .disabled(vec![false, true, false])
+            .counts(vec![3, 0, 120])
+            .show(ui);
+        },
+    );
     harness.run();
     harness.click(Role::Tab, "Drafts").run();
     assert_eq!(*harness.state(), "Notes");
@@ -403,15 +386,12 @@ fn disabled_tabs_are_skipped_and_refused() {
 // RC-TABS-1.7: a count is written with its thousands grouped, also in its largest.
 #[test]
 fn counts_group_their_thousands() {
-    let mut harness = Harness::new_ui_state(
-        |ui, current: &mut &'static str| {
-            Tabs::new(current, [("new", "New"), ("old", "Old")])
-                .counts(vec![1_234, 12_345])
-                .count_max(9_999)
-                .show(ui);
-        },
-        "new",
-    );
+    let mut harness = page_of("new", |ui, current: &mut &'static str| {
+        Tabs::new(current, [("new", "New"), ("old", "Old")])
+            .counts(vec![1_234, 12_345])
+            .count_max(9_999)
+            .show(ui);
+    });
     harness.run();
     for count in ["1,234", "9,999+"] {
         super::drawing::assert_painted(&harness, count);

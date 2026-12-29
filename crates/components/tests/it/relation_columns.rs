@@ -7,7 +7,7 @@ use rusty_components::{
     resolve_relation_columns,
 };
 
-use super::support::{Drive as _, names_of};
+use super::support::{Drive as _, names_of, window_of};
 
 const LINKS: [(&str, &str); 6] = [
     ("a", "b"),
@@ -41,16 +41,11 @@ struct Lab {
 
 fn harness() -> Harness<'static, Lab> {
     let start = item("b");
-    Harness::builder()
-        .with_size(egui::vec2(1400.0, 600.0))
-        .build_ui_state(
-            move |ui, lab: &mut Lab| {
-                let response =
-                    RelationColumns::new("walk", "Links", &start).show(ui, &mut lab.path, related);
-                lab.actions.extend(response.action);
-            },
-            Lab::default(),
-        )
+    window_of(egui::vec2(1400.0, 600.0), Lab::default(), move |ui, lab| {
+        let response =
+            RelationColumns::new("walk", "Links", &start).show(ui, &mut lab.path, related);
+        lab.actions.extend(response.action);
+    })
 }
 
 fn columns(harness: &Harness<'_, Lab>) -> Vec<String> {
@@ -175,27 +170,23 @@ fn counts_are_asked_for_the_rows_drawn() {
     let start = item("start");
     let asked = std::rc::Rc::new(std::cell::Cell::new(0));
     let count = std::rc::Rc::clone(&asked);
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(1400.0, 600.0))
-        .build_ui_state(
-            move |ui, path: &mut RelationPath| {
-                let _ = RelationColumns::new("walk", "Links", &start).show(
-                    ui,
-                    path,
-                    |of, direction| {
-                        count.set(count.get() + 1);
-                        if direction == RelationDirection::Upstream {
-                            Vec::new()
-                        } else if of.id == "start" {
-                            (0..50).map(|n| item(&format!("row {n}"))).collect()
-                        } else {
-                            vec![item("end")]
-                        }
-                    },
-                );
-            },
-            RelationPath::default(),
-        );
+    let mut harness = window_of(
+        egui::vec2(1400.0, 600.0),
+        RelationPath::default(),
+        move |ui, path| {
+            let _ =
+                RelationColumns::new("walk", "Links", &start).show(ui, path, |of, direction| {
+                    count.set(count.get() + 1);
+                    if direction == RelationDirection::Upstream {
+                        Vec::new()
+                    } else if of.id == "start" {
+                        (0..50).map(|n| item(&format!("row {n}"))).collect()
+                    } else {
+                        vec![item("end")]
+                    }
+                });
+        },
+    );
     harness.run();
     harness.get_by_role_and_label(Role::Row, "ROW 0, 1 downstream");
     asked.set(0);
@@ -206,25 +197,21 @@ fn counts_are_asked_for_the_rows_drawn() {
 /// The height of the first row and how many rows are drawn of a column of `count` items.
 fn drawn_rows(count: usize) -> (f32, usize) {
     let start = item("start");
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(1400.0, 600.0))
-        .build_ui_state(
-            move |ui, path: &mut RelationPath| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let _ = RelationColumns::new("walk", "Links", &start).show(
-                    ui,
-                    path,
-                    |of, direction| {
-                        if direction == RelationDirection::Downstream && of.id == "start" {
-                            (0..count).map(|n| item(&format!("row {n}"))).collect()
-                        } else {
-                            Vec::new()
-                        }
-                    },
-                );
-            },
-            RelationPath::default(),
-        );
+    let mut harness = window_of(
+        egui::vec2(1400.0, 600.0),
+        RelationPath::default(),
+        move |ui, path| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let _ =
+                RelationColumns::new("walk", "Links", &start).show(ui, path, |of, direction| {
+                    if direction == RelationDirection::Downstream && of.id == "start" {
+                        (0..count).map(|n| item(&format!("row {n}"))).collect()
+                    } else {
+                        Vec::new()
+                    }
+                });
+        },
+    );
     harness.run();
     let first = harness.get_by_role_and_label(Role::Row, "ROW 0, 0 downstream");
     let height = first.rect().height();

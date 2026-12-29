@@ -1,8 +1,10 @@
 //! What the overlays draw: tooltip, menu, hover card and popover panels and arrows, dialog
 //! padding and scrolling, toasts, and the fades they open with.
 
-use crate::drawing::{assert_draws_glyph, outline, painted_text, painted_texts};
-use egui::{Color32, Event, Pos2, Rect, Role, Shape, vec2};
+use super::drawing::{
+    assert_draws_glyph, outline, painted_text, painted_texts, paths, rects, segments,
+};
+use egui::{Color32, Event, Pos2, Rect, Role, vec2};
 use egui_kittest::Harness;
 use rusty_components::{
     Button, Dialog, DialogAction, Drawer, DropdownMenu, Glyph, HoverCard, Popover, ToastContent,
@@ -10,6 +12,7 @@ use rusty_components::{
 };
 use rusty_theme::{Theme, Weight};
 
+use super::motion::set_motion;
 use super::support::Drive as _;
 
 fn sized<S>(state: S, app: impl FnMut(&mut egui::Ui, &mut S) + 'static) -> Harness<'static, S> {
@@ -26,23 +29,10 @@ fn frames_filled(
     shapes: &[egui::epaint::ClippedShape],
     fill: Color32,
 ) -> Vec<(Rect, egui::Stroke)> {
-    fn walk(shape: &Shape, fill: Color32, found: &mut Vec<(Rect, egui::Stroke)>) {
-        if let Shape::Vec(shapes) = shape {
-            for shape in shapes {
-                walk(shape, fill, found);
-            }
-        } else if let Shape::Rect(frame) = shape
-            && frame.fill == fill
-            && frame.blur_width <= 0.0
-        {
-            found.push((frame.rect, frame.stroke));
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in shapes {
-        walk(&clipped.shape, fill, &mut found);
-    }
-    found
+    rects(shapes)
+        .filter(|frame| frame.fill == fill && frame.blur_width <= 0.0)
+        .map(|frame| (frame.rect, frame.stroke))
+        .collect()
 }
 
 /// The largest raised panel painted, and its stroke.
@@ -177,19 +167,9 @@ fn hover_cards_are_narrow_padded_panels() {
 
 /// The lines painted in `color` meeting at a point: an arrow's two edges.
 fn arrow_tip<S>(harness: &Harness<'_, S>, color: Color32) -> Option<(Pos2, [Pos2; 2])> {
-    let edges: Vec<[Pos2; 2]> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let Shape::LineSegment { points, stroke } = &clipped.shape
-                && stroke.color == color
-            {
-                Some(*points)
-            } else {
-                None
-            }
-        })
+    let edges: Vec<[Pos2; 2]> = segments(&harness.output().shapes)
+        .filter(|(_, stroke)| stroke.color == color)
+        .map(|(points, _)| *points)
         .collect();
     edges.windows(2).find_map(|pair| {
         let [[a, tip], [tip_again, b]] = [pair[0], pair[1]];
@@ -261,13 +241,8 @@ fn popover_arrows_point_at_the_trigger_clear_of_corners() {
         a.x >= panel.left() + theme.tokens.radius_lg - 0.5,
         "clear of the corner"
     );
-    let filled = harness.output().shapes.iter().any(|clipped| {
-        if let Shape::Path(path) = &clipped.shape {
-            path.fill == theme.raised() && path.points.contains(&tip)
-        } else {
-            false
-        }
-    });
+    let filled = paths(&harness.output().shapes)
+        .any(|path| path.fill == theme.raised() && path.points.contains(&tip));
     assert!(filled, "the arrow takes the panel's fill");
 }
 
@@ -348,17 +323,11 @@ fn dialogs_pad_their_header_body_and_footer() {
         "{panel:?} {send:?}"
     );
     let border = theme.border();
-    let rule = harness.output().shapes.iter().find_map(|clipped| {
-        if let Shape::LineSegment { points, stroke } = &clipped.shape
-            && stroke.color == border
-            && near(points[0].y, points[1].y)
-            && points[0].y > note.bottom()
-        {
-            Some(points[0].y)
-        } else {
-            None
-        }
-    });
+    let rule = segments(&harness.output().shapes)
+        .find(|(points, stroke)| {
+            stroke.color == border && near(points[0].y, points[1].y) && points[0].y > note.bottom()
+        })
+        .map(|(points, _)| points[0].y);
     assert!(
         rule.is_some_and(|y| near(send.top() - y, 12.0)),
         "a border 12 px over the actions: {rule:?} {send:?}"
@@ -392,19 +361,11 @@ fn tall_dialog_bodies_scroll_between_header_and_footer() {
 }
 
 /// The alpha of the painted `text`, if it is painted.
-fn alpha_of<S>(harness: &Harness<'_, S>, text: &str) -> Option<u8> {
+pub(super) fn alpha_of<S>(harness: &Harness<'_, S>, text: &str) -> Option<u8> {
     painted_texts(harness)
         .into_iter()
         .find(|painted| painted.text == text)
         .map(|painted| painted.color.a())
-}
-
-/// Turns motion back on: the theme's durations.
-fn with_motion<S>(harness: &Harness<'_, S>) {
-    let fast = Theme::of_ctx(&harness.ctx).tokens.duration_fast;
-    harness
-        .ctx
-        .all_styles_mut(|style| style.animation_time = fast);
 }
 
 // RC-OVERLAY-1.3: an opening popover and dialog fade in over the fast duration.
@@ -431,7 +392,7 @@ fn opening_overlays_fade_in() {
             },
             false,
         );
-    with_motion(&harness);
+    set_motion(&harness, true);
     harness.run_steps(2);
     for (open, text) in [(true, "Filter results"), (false, "Invite people")] {
         if open {
@@ -542,7 +503,7 @@ fn toasts_draw_a_tinted_card() {
 fn toasts_fade_in_from_below_and_out() {
     let queue = ToastQueue::new();
     let mut harness = toast_harness(&queue);
-    with_motion(&harness);
+    set_motion(&harness, true);
     let theme = Theme::of_ctx(&harness.ctx);
     let key = queue.add(ToastContent::new("Saved"), ToastOptions::default());
     let mut seen: Vec<(u8, f32)> = Vec::new();
@@ -596,19 +557,9 @@ fn drawers_pad_their_header_body_and_footer() {
     let theme = Theme::of_ctx(&harness.ctx);
     let (panel, _) = raised_panel(&harness);
     let border = theme.border();
-    let lines: Vec<[Pos2; 2]> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let Shape::LineSegment { points, stroke } = &clipped.shape
-                && stroke.color == border
-            {
-                Some(*points)
-            } else {
-                None
-            }
-        })
+    let lines: Vec<[Pos2; 2]> = segments(&harness.output().shapes)
+        .filter(|(_, stroke)| stroke.color == border)
+        .map(|(points, _)| *points)
         .collect();
     assert!(
         lines
@@ -672,15 +623,11 @@ fn a_dialog_header_keeps_the_height_of_its_actions() {
         .into_iter()
         .filter(|rect| rect.fill == theme.border())
         .map(|rect| rect.rect)
-        .chain(shapes.iter().filter_map(|clipped| {
-            if let Shape::LineSegment { points, stroke } = &clipped.shape
-                && stroke.color == theme.border()
-            {
-                Some(Rect::from_two_pos(points[0], points[1]))
-            } else {
-                None
-            }
-        }))
+        .chain(
+            segments(shapes)
+                .filter(|(_, stroke)| stroke.color == theme.border())
+                .map(|(points, _)| Rect::from_two_pos(points[0], points[1])),
+        )
         .filter(|line| between.contains(&line.center().x) && line.width() < 2.0)
         .collect();
     assert_eq!(lines.len(), 1, "{lines:?} between {share:?} and {print:?}");

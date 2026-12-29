@@ -11,7 +11,8 @@ use rusty_components::{
     SequenceMenuTarget, StateMachineSequence, StateMachineState, StateMachineTransition, Tone,
 };
 
-use super::support::{Drive as _, right_click};
+use super::drawing::rects;
+use super::support::{Drive as _, right_click, window, window_of};
 
 struct Owner {
     states: Vec<StateMachineState>,
@@ -52,51 +53,46 @@ fn owner() -> Owner {
 }
 
 fn sequence(owner: Owner) -> Harness<'static, Owner> {
-    Harness::builder()
-        .with_size(vec2(800.0, 300.0))
-        .build_ui_state(
-            |ui, owner: &mut Owner| {
-                let kept = owner.selected.clone();
-                let mut sequence = StateMachineSequence::new(&owner.states, &owner.transitions)
-                    .label("Flow")
-                    .current(Some("review"))
-                    .default_selection("ready")
-                    .state_hint(|state| (state.id == "ready").then(|| String::from("Checked.")))
-                    .empty("Flow states", Some("Add states to begin."));
-                if owner.owned {
-                    sequence = sequence
-                        .selection(&mut owner.selected)
-                        .transition_selection(&mut owner.selected_transition);
-                }
-                let response = sequence.show(ui);
-                if response.selection_changed {
-                    owner.log.push(format!("select {:?}", owner.selected));
-                    if owner.declines {
-                        owner.selected = kept;
-                    }
-                }
-                if response.transition_selection_changed {
-                    owner
-                        .log
-                        .push(format!("select transition {:?}", owner.selected_transition));
-                }
-                if let Some(key) = response.state_action {
-                    owner.log.push(format!("activate {key}"));
-                }
-                if let Some(key) = response.transition_action {
-                    owner.log.push(format!("activate transition {key}"));
-                }
-                if let Some(menu) = response.context_menu {
-                    let target = match menu.target {
-                        SequenceMenuTarget::State(key) => key,
-                        SequenceMenuTarget::Transition(key) => format!("transition {key}"),
-                        SequenceMenuTarget::Background => String::from("background"),
-                    };
-                    owner.log.push(format!("menu {target} {}", menu.keyboard));
-                }
-            },
-            owner,
-        )
+    window_of(vec2(800.0, 300.0), owner, |ui, owner: &mut Owner| {
+        let kept = owner.selected.clone();
+        let mut sequence = StateMachineSequence::new(&owner.states, &owner.transitions)
+            .label("Flow")
+            .current(Some("review"))
+            .default_selection("ready")
+            .state_hint(|state| (state.id == "ready").then(|| String::from("Checked.")))
+            .empty("Flow states", Some("Add states to begin."));
+        if owner.owned {
+            sequence = sequence
+                .selection(&mut owner.selected)
+                .transition_selection(&mut owner.selected_transition);
+        }
+        let response = sequence.show(ui);
+        if response.selection_changed {
+            owner.log.push(format!("select {:?}", owner.selected));
+            if owner.declines {
+                owner.selected = kept;
+            }
+        }
+        if response.transition_selection_changed {
+            owner
+                .log
+                .push(format!("select transition {:?}", owner.selected_transition));
+        }
+        if let Some(key) = response.state_action {
+            owner.log.push(format!("activate {key}"));
+        }
+        if let Some(key) = response.transition_action {
+            owner.log.push(format!("activate transition {key}"));
+        }
+        if let Some(menu) = response.context_menu {
+            let target = match menu.target {
+                SequenceMenuTarget::State(key) => key,
+                SequenceMenuTarget::Transition(key) => format!("transition {key}"),
+                SequenceMenuTarget::Background => String::from("background"),
+            };
+            owner.log.push(format!("menu {target} {}", menu.keyboard));
+        }
+    })
 }
 
 fn toggled(harness: &Harness<'_, Owner>, label: &str) -> bool {
@@ -436,22 +432,17 @@ fn rc_state_machine_view_4_4_marks_the_selected_and_the_outgoing_labels() {
         harness.run();
         let theme = rusty_components::Theme::of_ctx(&harness.ctx);
         let place = harness.rect_of(Role::Button, "submit").center();
-        let shapes = harness.output().shapes.iter();
-        let marks = shapes.filter_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape
-                && rect.stroke.width > 0.0
-                && rect.rect.contains(place)
-                && rect.rect.height() < 40.0
-            {
-                Some((
+        let marks = rects(&harness.output().shapes).filter(|rect| {
+            rect.stroke.width > 0.0 && rect.rect.contains(place) && rect.rect.height() < 40.0
+        });
+        marks
+            .map(|rect| {
+                (
                     rect.fill == theme.selected(),
                     rect.stroke.color == theme.accent(),
-                ))
-            } else {
-                None
-            }
-        });
-        marks.collect::<Vec<_>>()
+                )
+            })
+            .collect::<Vec<_>>()
     };
     assert_eq!(label(None, None), [(false, false)]);
     assert_eq!(label(None, Some("submit")), [(true, false)]);
@@ -514,17 +505,15 @@ fn rc_state_machine_view_5_4_the_context_menu_key_asks_for_nothing_else() {
 fn a_pass_asks_for_each_adornment_once() {
     let asked = std::cell::Cell::new(0);
     let owner = owner();
-    let mut harness = Harness::builder()
-        .with_size(vec2(800.0, 300.0))
-        .build_ui(|ui| {
-            let _ = StateMachineSequence::new(&owner.states, &owner.transitions)
-                .label("Flow")
-                .adornment(|_| {
-                    asked.set(asked.get() + 1);
-                    Some(rusty_components::Glyph::Check)
-                })
-                .show(ui);
-        });
+    let mut harness = window(vec2(800.0, 300.0), |ui| {
+        let _ = StateMachineSequence::new(&owner.states, &owner.transitions)
+            .label("Flow")
+            .adornment(|_| {
+                asked.set(asked.get() + 1);
+                Some(rusty_components::Glyph::Check)
+            })
+            .show(ui);
+    });
     harness.run();
     asked.set(0);
     harness.step();

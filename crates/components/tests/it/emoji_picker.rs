@@ -15,7 +15,7 @@ use rusty_components::{
     to_emoji_selection, to_hexcode,
 };
 
-use super::support::{Drive as _, drawn_at_every_width, names_of};
+use super::support::{Drive as _, drawn_at_every_width, names_of, window};
 
 const SAMPLE: &str = "smileys\n\
 😀||grinning face|grinning,grinning_face|happy,smile|1\n\
@@ -435,11 +435,9 @@ fn font_art_is_always_available() {
 // modifiers, so the tone choice is hidden; only emoji drawn as one glyph are offered.
 #[test]
 fn monochrome_leaves_out_undrawable_emoji_and_tones() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(360.0, 420.0))
-        .build_ui(|ui| {
-            let _ = EmojiPicker::new("mono").art(EmojiArt::Font).show(ui);
-        });
+    let mut harness = window(egui::vec2(360.0, 420.0), |ui| {
+        let _ = EmojiPicker::new("mono").art(EmojiArt::Font).show(ui);
+    });
     harness.run();
     assert_eq!(harness.query_all_by_role(Role::RadioGroup).count(), 0);
     harness.click(Role::Tab, "People & Body").run();
@@ -480,11 +478,9 @@ fn popover_opens_searches_and_closes_on_choice() {
 // RC-EMOJI-PICKER-3.2: `auto_focus` focuses the search field when the picker first shows.
 #[test]
 fn auto_focus_focuses_the_search() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(360.0, 420.0))
-        .build_ui(|ui| {
-            let _ = EmojiPicker::new("focus").auto_focus(true).show(ui);
-        });
+    let mut harness = window(egui::vec2(360.0, 420.0), |ui| {
+        let _ = EmojiPicker::new("focus").auto_focus(true).show(ui);
+    });
     harness.run();
     assert!(harness.has_focus(Role::SearchInput, "Search emoji"));
 }

@@ -7,6 +7,7 @@ use rusty_components::{
 };
 
 use super::right_to_left::{Show, widgets};
+use super::support::window;
 
 /// Every named part and text of the last frame and where it stands.
 fn places<S>(harness: &Harness<'_, S>) -> Vec<(String, Rect)> {
@@ -69,9 +70,7 @@ pub(super) fn assert_stands_from_here<S>(name: &str, harness: &mut Harness<'_, S
 }
 
 fn page(show: Show) -> Harness<'static> {
-    Harness::builder()
-        .with_size(vec2(1000.0, 700.0))
-        .build_ui(show)
+    window(vec2(1000.0, 700.0), show)
 }
 
 // RC-LAYOUT-4.1

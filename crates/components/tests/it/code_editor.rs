@@ -10,8 +10,10 @@ use rusty_components::{
     CodeDiagnostic, CodeEditor, Completion, CompletionAnswer, CompletionRequest, Input,
 };
 
-use super::drawing::painted_rects;
-use super::support::{Drive as _, names_of, primary, type_letters, wheel_event};
+use super::drawing::{painted_rects, paths, rects, texts};
+use super::support::{
+    Drive as _, names_of, page_of, primary, type_letters, wheel_event, window, window_of,
+};
 
 #[derive(Default)]
 struct Source {
@@ -26,8 +28,12 @@ fn harness(
     text: &str,
     build: impl Fn(CodeEditor<'_>) -> CodeEditor<'_> + 'static,
 ) -> Harness<'static, Source> {
-    Harness::new_ui_state(
-        move |ui, source: &mut Source| {
+    page_of(
+        Source {
+            text: text.to_owned(),
+            ..Source::default()
+        },
+        move |ui, source| {
             let response = build(CodeEditor::new(&mut source.text).label("Source")).show(ui);
             if response.changed {
                 source.changes += 1;
@@ -35,10 +41,6 @@ fn harness(
             source.submitted.extend(response.submitted);
             source.selection = response.selection;
             ui.add(Input::new(&mut source.other).label("Other"));
-        },
-        Source {
-            text: text.to_owned(),
-            ..Source::default()
         },
     )
 }
@@ -628,21 +630,10 @@ fn a_source_range_inside_a_character_takes_it_whole() {
 }
 
 /// The laid-out source holding `text`, as drawn in the last frame.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only the named variants act here, and egui adds more"
-)]
 fn drawn(harness: &Harness<'_, Source>, text: &str) -> std::sync::Arc<egui::Galley> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(shape) if shape.galley.text().contains(text) => {
-                Some(shape.galley.clone())
-            }
-            _ => None,
-        })
+    texts(&harness.output().shapes)
+        .find(|shape| shape.galley.text().contains(text))
+        .map(|shape| shape.galley.clone())
         .expect("the source is drawn")
 }
 
@@ -801,20 +792,11 @@ fn the_grip_resizes_the_height() {
 
 /// The numbers the gutter painted, with their heights on screen.
 fn gutter_numbers(harness: &Harness<'_, Source>) -> Vec<(String, f32)> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Text(text) = &clipped.shape
-                && text.galley.text().chars().all(|c| c.is_ascii_digit())
-                && !text.galley.text().is_empty()
-            {
-                Some((text.galley.text().to_owned(), text.pos.y))
-            } else {
-                None
-            }
+    texts(&harness.output().shapes)
+        .filter(|text| {
+            text.galley.text().chars().all(|c| c.is_ascii_digit()) && !text.galley.text().is_empty()
         })
+        .map(|text| (text.galley.text().to_owned(), text.pos.y))
         .collect()
 }
 
@@ -897,19 +879,9 @@ fn long_source(lines: usize, diagnostics: &'static [CodeDiagnostic]) -> Harness<
 /// The source's galley as drawn, and where.
 fn source_galley(harness: &Harness<'_, Source>) -> (std::sync::Arc<egui::Galley>, egui::Pos2) {
     let text = harness.state().text.clone();
-    harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| {
-            if let egui::Shape::Text(shape) = &clipped.shape
-                && shape.galley.text() == text
-            {
-                Some((shape.galley.clone(), shape.pos))
-            } else {
-                None
-            }
-        })
+    texts(&harness.output().shapes)
+        .find(|shape| shape.galley.text() == text)
+        .map(|shape| (shape.galley.clone(), shape.pos))
         .expect("the source draws")
 }
 
@@ -1007,20 +979,9 @@ fn scroll_marks_place_each_problem() {
     let mut harness = long_source(100, diagnostics);
     let tokens = rusty_theme::Theme::of_ctx(&harness.ctx).tokens;
     let marks = |color: egui::Color32| {
-        harness
-            .output()
-            .shapes
-            .iter()
-            .filter_map(|clipped| {
-                if let egui::Shape::Rect(rect) = &clipped.shape
-                    && rect.fill == color
-                    && rect.rect.width() <= 6.0
-                {
-                    Some(rect.rect)
-                } else {
-                    None
-                }
-            })
+        rects(&harness.output().shapes)
+            .filter(|rect| rect.fill == color && rect.rect.width() <= 6.0)
+            .map(|rect| rect.rect)
             .collect::<Vec<_>>()
     };
     let [error] = marks(tokens.danger.color())[..] else {
@@ -1125,19 +1086,18 @@ fn listed(harness: &Harness<'_, Source>) -> egui::Rect {
 }
 
 fn low_editor(flip: bool) -> Harness<'static, Source> {
-    Harness::builder()
-        .with_size(egui::vec2(640.0, 400.0))
-        .build_ui_state(
-            move |ui, source: &mut Source| {
-                ui.add_space(300.0);
-                let _ = CodeEditor::new(&mut source.text)
-                    .label("Source")
-                    .completions(vocabulary())
-                    .flip_completions(flip)
-                    .show(ui);
-            },
-            Source::default(),
-        )
+    window_of(
+        egui::vec2(640.0, 400.0),
+        Source::default(),
+        move |ui, source| {
+            ui.add_space(300.0);
+            let _ = CodeEditor::new(&mut source.text)
+                .label("Source")
+                .completions(vocabulary())
+                .flip_completions(flip)
+                .show(ui);
+        },
+    )
 }
 
 // RC-CODE-EDITOR-4.5: the list opens below the caret's line and follows the caret as the reader
@@ -1309,26 +1269,15 @@ fn a_wave_under_a_long_line_is_drawn_where_it_shows() {
     let points = |length: usize| {
         let mut text = "x".repeat(length);
         let marks = [rusty_components::CodeDiagnostic::error(1, "bad")];
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(500.0, 300.0))
-            .build_ui(move |ui| {
-                let _ = rusty_components::CodeEditor::new(&mut text)
-                    .label("Source")
-                    .diagnostics(&marks)
-                    .show(ui);
-            });
+        let mut harness = window(egui::vec2(500.0, 300.0), move |ui| {
+            let _ = rusty_components::CodeEditor::new(&mut text)
+                .label("Source")
+                .diagnostics(&marks)
+                .show(ui);
+        });
         harness.run();
-        harness
-            .output()
-            .shapes
-            .iter()
-            .filter_map(|clipped| {
-                if let egui::Shape::Path(path) = &clipped.shape {
-                    Some(path.points.len())
-                } else {
-                    None
-                }
-            })
+        paths(&harness.output().shapes)
+            .map(|path| path.points.len())
             .max()
             .unwrap_or(0)
     };
@@ -1375,18 +1324,17 @@ fn a_line_number_stops_at_the_largest() {
 
 /// An editor resized both ways in a room as wide as the second value.
 fn both_ways(room: f32) -> Harness<'static, (String, f32)> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(900.0, 700.0))
-        .build_ui_state(
-            |ui, (text, room): &mut (String, f32)| {
-                ui.set_max_width(*room);
-                let _ = CodeEditor::new(text)
-                    .label("Source")
-                    .resize(rusty_components::CodeResize::Both)
-                    .show(ui);
-            },
-            ("let a = 1;".to_owned(), room),
-        );
+    let mut harness = window_of(
+        egui::vec2(900.0, 700.0),
+        ("let a = 1;".to_owned(), room),
+        |ui, (text, room): &mut (String, f32)| {
+            ui.set_max_width(*room);
+            let _ = CodeEditor::new(text)
+                .label("Source")
+                .resize(rusty_components::CodeResize::Both)
+                .show(ui);
+        },
+    );
     harness.run();
     harness
 }

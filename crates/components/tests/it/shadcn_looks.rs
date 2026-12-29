@@ -12,7 +12,7 @@ use rusty_components::{
 use rusty_theme::{Flavor, Theme, Weight};
 
 use super::{
-    drawing::{circles_in, frame_over, painted_rects, painted_text, points_in, rings_in},
+    drawing::{circles_in, frame_over, painted_rects, painted_text, points_in, rings_in, segments},
     support::Drive as _,
     widget_drawing::contrast,
 };
@@ -333,10 +333,7 @@ fn segments_follow_their_stylesheet() {
                 .collect();
             assert_eq!(thumbs.len(), 1, "{what}: {drawn:?}");
             assert_eq!(thumbs[0].fill, theme.selected(), "{what}");
-            let lines = shapes
-                .iter()
-                .filter(|clipped| matches!(clipped.shape, egui::Shape::LineSegment { .. }));
-            assert_eq!(lines.count(), 0, "{what}");
+            assert_eq!(segments(shapes).count(), 0, "{what}");
             let label = painted_text(&harness, "All");
             assert!(
                 (label.rect.left() - all.left() - padding).abs() < 0.6,

@@ -22,7 +22,7 @@ use rusty_components::{
     ToolCallStatus, is_awaiting_reader,
 };
 
-use super::support::Drive as _;
+use super::support::{Drive as _, window, window_of};
 
 /// 2026-03-02 10:05 UTC, in milliseconds.
 const START: i64 = 1_772_445_900_000;
@@ -99,18 +99,12 @@ fn text_of(message: &ChatMessageData) -> String {
     message
         .parts
         .iter()
-        .filter_map(|part| match part {
-            ChatPart::Text(text) => Some(text.text.as_str()),
-            ChatPart::Reasoning(_)
-            | ChatPart::ToolCall(_)
-            | ChatPart::Question(_)
-            | ChatPart::Plan(_)
-            | ChatPart::Compaction(_)
-            | ChatPart::Sources(_)
-            | ChatPart::Files(_)
-            | ChatPart::Code(_)
-            | ChatPart::Diff(_)
-            | ChatPart::Custom(_) => None,
+        .filter_map(|part| {
+            if let ChatPart::Text(text) = part {
+                Some(text.text.as_str())
+            } else {
+                None
+            }
         })
         .collect::<Vec<_>>()
         .join("|")
@@ -159,19 +153,14 @@ fn call_status(message: &ChatMessageData, id: &str) -> ToolCallStatus {
     message
         .parts
         .iter()
-        .find_map(|part| match part {
-            ChatPart::ToolCall(tool) if tool.call.id == id => Some(tool.call.status),
-            ChatPart::Text(_)
-            | ChatPart::Reasoning(_)
-            | ChatPart::ToolCall(_)
-            | ChatPart::Question(_)
-            | ChatPart::Plan(_)
-            | ChatPart::Compaction(_)
-            | ChatPart::Sources(_)
-            | ChatPart::Files(_)
-            | ChatPart::Code(_)
-            | ChatPart::Diff(_)
-            | ChatPart::Custom(_) => None,
+        .find_map(|part| {
+            if let ChatPart::ToolCall(tool) = part
+                && tool.call.id == id
+            {
+                Some(tool.call.status)
+            } else {
+                None
+            }
         })
         .expect("the call")
 }
@@ -737,18 +726,12 @@ fn rc_chat_controller_1_7_timing_from_the_first_event() {
             duration_ms: None,
         }],
     );
-    let duration = f.last().parts.iter().find_map(|part| match part {
-        ChatPart::ToolCall(tool) => tool.call.duration_ms,
-        ChatPart::Text(_)
-        | ChatPart::Reasoning(_)
-        | ChatPart::Question(_)
-        | ChatPart::Plan(_)
-        | ChatPart::Compaction(_)
-        | ChatPart::Sources(_)
-        | ChatPart::Files(_)
-        | ChatPart::Code(_)
-        | ChatPart::Diff(_)
-        | ChatPart::Custom(_) => None,
+    let duration = f.last().parts.iter().find_map(|part| {
+        if let ChatPart::ToolCall(tool) = part {
+            tool.call.duration_ms
+        } else {
+            None
+        }
     });
     assert_eq!(duration, Some(1500));
 }
@@ -1129,31 +1112,30 @@ struct Host {
 }
 
 fn harness() -> Harness<'static, Host> {
-    Harness::builder()
-        .with_size(egui::vec2(720.0, 640.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let people = participants();
-                let controller = &mut host.fixture.controller;
-                controller.poll(ui.ctx());
-                let mut chat = controller
-                    .chat("assistant", &people)
-                    .preset(ChatPreset::Assistant)
-                    .placeholder("Write a message");
-                if !host.unnamed {
-                    chat = chat.conversation("trip");
-                }
-                let response = chat.show(ui);
-                controller.apply(&response);
-                host.response = Some(response);
-            },
-            Host {
-                fixture: Fixture::new(),
-                unnamed: false,
-                response: None,
-            },
-        )
+    window_of(
+        egui::vec2(720.0, 640.0),
+        Host {
+            fixture: Fixture::new(),
+            unnamed: false,
+            response: None,
+        },
+        |ui, host| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let people = participants();
+            let controller = &mut host.fixture.controller;
+            controller.poll(ui.ctx());
+            let mut chat = controller
+                .chat("assistant", &people)
+                .preset(ChatPreset::Assistant)
+                .placeholder("Write a message");
+            if !host.unnamed {
+                chat = chat.conversation("trip");
+            }
+            let response = chat.show(ui);
+            controller.apply(&response);
+            host.response = Some(response);
+        },
+    )
 }
 
 #[test]
@@ -1477,12 +1459,10 @@ fn rc_chat_1_2_a_draft_ends_with_its_session() {
 fn rc_chat_controller_3_4_the_chat_takes_the_clock() {
     let mut f = Fixture::new();
     f.send("Plan a walk");
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 500.0))
-        .build_ui(|ui| {
-            let people = [ChatParticipant::new("me", "Sam Rivera")];
-            let _ = f.controller.chat("chat", &people).show(ui);
-        });
+    let mut harness = window(egui::vec2(600.0, 500.0), |ui| {
+        let people = [ChatParticipant::new("me", "Sam Rivera")];
+        let _ = f.controller.chat("chat", &people).show(ui);
+    });
     harness.run_steps(3);
     harness.get_by_label("Today");
 }

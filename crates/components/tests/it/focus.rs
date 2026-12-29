@@ -14,7 +14,10 @@ use rusty_components::{
     TreeNode, TreeState,
 };
 
-use super::support::{Drive as _, wheel_event};
+use super::drawing::rects;
+#[cfg(feature = "conversation")]
+use super::support::key_event;
+use super::support::{Drive as _, page_of, wheel_event, window, window_of};
 
 fn focused(harness: &Harness<'_, impl Sized>) -> Option<(String, Rect)> {
     harness
@@ -28,21 +31,20 @@ fn focused(harness: &Harness<'_, impl Sized>) -> Option<(String, Rect)> {
 // RC-FOCUS-1.3: Tab through a dialog taller than the window keeps the focused field on screen.
 #[test]
 fn a_dialog_scrolls_to_the_field_that_takes_focus() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 400.0))
-        .build_ui_state(
-            |ui, values: &mut Vec<String>| {
-                let mut open = true;
-                Dialog::new("d")
-                    .title("Record")
-                    .show(ui.ctx(), &mut open, |ui, _| {
-                        for (index, value) in values.iter_mut().enumerate() {
-                            TextField::new(format!("f{index}"), value).show(ui);
-                        }
-                    });
-            },
-            vec![String::new(); 14],
-        );
+    let mut harness = window_of(
+        vec2(600.0, 400.0),
+        vec![String::new(); 14],
+        |ui, values: &mut Vec<String>| {
+            let mut open = true;
+            Dialog::new("d")
+                .title("Record")
+                .show(ui.ctx(), &mut open, |ui, _| {
+                    for (index, value) in values.iter_mut().enumerate() {
+                        TextField::new(format!("f{index}"), value).show(ui);
+                    }
+                });
+        },
+    );
     harness.run();
     let mut seen = Vec::new();
     for _ in 0..16 {
@@ -63,31 +65,30 @@ fn a_dialog_scrolls_to_the_field_that_takes_focus() {
 // RC-FOCUS-1.3: the same in a scroll region, in both directions, for each kind of control.
 #[test]
 fn a_scroll_region_scrolls_to_what_takes_focus() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(400.0, 300.0))
-        .build_ui_state(
-            |ui, (text, search, pin, number): &mut (String, String, String, _)| {
-                ScrollRegion::new("Page").max_height(280.0).show(ui, |ui| {
-                    for index in 0..9 {
-                        ui.add(Button::new(format!("b{index}")));
-                    }
-                    TextField::new("Text", text).show(ui);
-                    for index in 10..19 {
-                        ui.add(Button::new(format!("b{index}")));
-                    }
-                    SearchField::new("Search", search).show(ui);
-                    for index in 20..29 {
-                        ui.add(Button::new(format!("b{index}")));
-                    }
-                    PinInput::new("Pin", pin, 4).show(ui);
-                    for index in 30..39 {
-                        ui.add(Button::new(format!("b{index}")));
-                    }
-                    NumberField::new("Number", number).show(ui);
-                });
-            },
-            (String::new(), String::new(), String::new(), None),
-        );
+    let mut harness = window_of(
+        vec2(400.0, 300.0),
+        (String::new(), String::new(), String::new(), None),
+        |ui, (text, search, pin, number): &mut (String, String, String, _)| {
+            ScrollRegion::new("Page").max_height(280.0).show(ui, |ui| {
+                for index in 0..9 {
+                    ui.add(Button::new(format!("b{index}")));
+                }
+                TextField::new("Text", text).show(ui);
+                for index in 10..19 {
+                    ui.add(Button::new(format!("b{index}")));
+                }
+                SearchField::new("Search", search).show(ui);
+                for index in 20..29 {
+                    ui.add(Button::new(format!("b{index}")));
+                }
+                PinInput::new("Pin", pin, 4).show(ui);
+                for index in 30..39 {
+                    ui.add(Button::new(format!("b{index}")));
+                }
+                NumberField::new("Number", number).show(ui);
+            });
+        },
+    );
     harness.run();
     let mut count = 0;
     for (modifiers, steps) in [(Modifiers::NONE, 44), (Modifiers::SHIFT, 40)] {
@@ -119,15 +120,13 @@ fn a_page_scrolls_to_the_link_that_takes_focus() {
          - an item\n- [three](https://example.com/3)\n\n{filler}\
          [four](https://example.com/4)"
     );
-    let mut harness = Harness::builder()
-        .with_size(vec2(400.0, 300.0))
-        .build_ui(move |ui| {
-            egui::ScrollArea::vertical()
-                .max_height(280.0)
-                .show(ui, |ui| {
-                    let _ = rusty_components::Markdown::new("page", &text).show(ui);
-                });
-        });
+    let mut harness = window(vec2(400.0, 300.0), move |ui| {
+        egui::ScrollArea::vertical()
+            .max_height(280.0)
+            .show(ui, |ui| {
+                let _ = rusty_components::Markdown::new("page", &text).show(ui);
+            });
+    });
     harness.run();
     let mut seen = Vec::new();
     for modifiers in [Modifiers::NONE, Modifiers::SHIFT] {
@@ -156,38 +155,37 @@ fn a_page_scrolls_to_the_link_that_takes_focus() {
 /// A page whose last field, far below the edge, takes focus as it is first drawn. The state is
 /// whether it is drawn and how often it still asks for focus.
 fn page_with_a_focused_end(asks_after: bool) -> Harness<'static, (bool, u8)> {
-    Harness::builder()
-        .with_size(vec2(400.0, 300.0))
-        .build_ui_state(
-            move |ui, (drawn, asks): &mut (bool, u8)| {
-                egui::ScrollArea::vertical()
-                    .max_height(280.0)
-                    .show(ui, |ui| {
-                        if ui.add(Button::new("Add")).clicked() {
-                            *drawn = true;
-                        }
-                        ui.add_space(900.0);
-                        if !*drawn {
-                            return;
-                        }
-                        let id = egui::Id::unique("end");
-                        // More than once: a clicked button takes focus back as its click ends.
-                        let ask = *asks > 0;
-                        *asks = asks.saturating_sub(1);
-                        if ask && !asks_after {
-                            ui.memory_mut(|memory| memory.request_focus(id));
-                        }
-                        rusty_components::MessageComposer::new("end-composer")
-                            .label("End")
-                            .input_id(id)
-                            .show(ui);
-                        if ask && asks_after {
-                            ui.memory_mut(|memory| memory.request_focus(id));
-                        }
-                    });
-            },
-            (false, 3),
-        )
+    window_of(
+        vec2(400.0, 300.0),
+        (false, 3),
+        move |ui, (drawn, asks): &mut (bool, u8)| {
+            egui::ScrollArea::vertical()
+                .max_height(280.0)
+                .show(ui, |ui| {
+                    if ui.add(Button::new("Add")).clicked() {
+                        *drawn = true;
+                    }
+                    ui.add_space(900.0);
+                    if !*drawn {
+                        return;
+                    }
+                    let id = egui::Id::unique("end");
+                    // More than once: a clicked button takes focus back as its click ends.
+                    let ask = *asks > 0;
+                    *asks = asks.saturating_sub(1);
+                    if ask && !asks_after {
+                        ui.memory_mut(|memory| memory.request_focus(id));
+                    }
+                    rusty_components::MessageComposer::new("end-composer")
+                        .label("End")
+                        .input_id(id)
+                        .show(ui);
+                    if ask && asks_after {
+                        ui.memory_mut(|memory| memory.request_focus(id));
+                    }
+                });
+        },
+    )
 }
 
 // RC-FOCUS-1.3: a field that takes focus by itself as the page opens leaves the page at its top,
@@ -230,20 +228,15 @@ fn a_field_added_by_a_press_scrolls_into_view() {
 // RC-FOCUS-1.3: a press focuses a control that is partly out of view without moving it.
 #[test]
 fn a_press_does_not_move_the_control_it_focuses() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(400.0, 300.0))
-        .build_ui_state(
-            |ui, text: &mut String| {
-                egui::ScrollArea::vertical()
-                    .max_height(100.0)
-                    .show(ui, |ui| {
-                        ui.add_space(55.0);
-                        TextField::new("Text", text).show(ui);
-                        ui.add_space(200.0);
-                    });
-            },
-            String::new(),
-        );
+    let mut harness = window_of(vec2(400.0, 300.0), String::new(), |ui, text| {
+        egui::ScrollArea::vertical()
+            .max_height(100.0)
+            .show(ui, |ui| {
+                ui.add_space(55.0);
+                TextField::new("Text", text).show(ui);
+                ui.add_space(200.0);
+            });
+    });
     harness.run();
     let before = harness.rect_of(Role::TextInput, "Text");
     let at = egui::pos2(before.center().x, before.top() + 4.0);
@@ -262,25 +255,24 @@ fn a_press_does_not_move_the_control_it_focuses() {
 
 /// A toolbar of every kind of control between two buttons.
 fn toolbar() -> Harness<'static, (String, i32)> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 200.0))
-        .build_ui_state(
-            |ui, (text, side): &mut (String, i32)| {
-                ui.add(Button::new("before"));
-                ToolbarRow::new("tools").label("Tools").show(ui, |row| {
-                    row.leading(|ui| {
-                        ui.add(Button::new("Undo"));
-                        ui.add(Button::new("Redo"));
-                        ui.add(Input::new(text).label("Name").width(80.0));
-                        ui.add(SegmentedChoice::new(side, [(0, "Left"), (1, "Right")]));
-                        ui.add(Button::new("Print"));
-                    });
-                    row.trailing(|ui| ui.add(Button::new("Share")));
+    let mut harness = window_of(
+        vec2(900.0, 200.0),
+        ("ab".to_owned(), 0),
+        |ui, (text, side): &mut (String, i32)| {
+            ui.add(Button::new("before"));
+            ToolbarRow::new("tools").label("Tools").show(ui, |row| {
+                row.leading(|ui| {
+                    ui.add(Button::new("Undo"));
+                    ui.add(Button::new("Redo"));
+                    ui.add(Input::new(text).label("Name").width(80.0));
+                    ui.add(SegmentedChoice::new(side, [(0, "Left"), (1, "Right")]));
+                    ui.add(Button::new("Print"));
                 });
-                ui.add(Button::new("after"));
-            },
-            ("ab".to_owned(), 0),
-        );
+                row.trailing(|ui| ui.add(Button::new("Share")));
+            });
+            ui.add(Button::new("after"));
+        },
+    );
     harness.run();
     harness
 }
@@ -324,10 +316,8 @@ fn a_toolbar_shows_the_ring_of_the_control_with_focus() {
     let ring = |harness: &Harness<'_, (String, i32)>, name: &str| {
         let around = harness.rect_of_label(name).expand(6.0);
         let color = Theme::of_ctx(&harness.ctx).focus();
-        harness.output().shapes.iter().any(|shape| {
-            matches!(&shape.shape, egui::Shape::Rect(rect)
-                if rect.stroke.color == color && around.contains_rect(rect.rect))
-        })
+        rects(&harness.output().shapes)
+            .any(|rect| rect.stroke.color == color && around.contains_rect(rect.rect))
     };
     walk(&mut harness, &[TAB, TAB, RIGHT]);
     assert!(ring(&harness, "Redo"));
@@ -361,18 +351,16 @@ fn a_toolbar_leaves_the_arrows_to_controls_that_use_them() {
 // RC-FOCUS-1.6: Tab goes round the page from a toolbar at its end, either way.
 #[test]
 fn tab_goes_round_from_a_toolbar_at_the_edge_of_the_page() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(400.0, 200.0))
-        .build_ui(|ui| {
-            for name in ["first", "last"] {
-                ToolbarRow::new(name).show(ui, |row| {
-                    row.leading(|ui| {
-                        ui.add(Button::new(format!("{name} a")));
-                        ui.add(Button::new(format!("{name} b")));
-                    });
+    let mut harness = window(vec2(400.0, 200.0), |ui| {
+        for name in ["first", "last"] {
+            ToolbarRow::new(name).show(ui, |row| {
+                row.leading(|ui| {
+                    ui.add(Button::new(format!("{name} a")));
+                    ui.add(Button::new(format!("{name} b")));
                 });
-            }
-        });
+            });
+        }
+    });
     harness.run();
     assert_eq!(
         walk(&mut harness, &[TAB, TAB, TAB, BACK, BACK]),
@@ -398,17 +386,15 @@ fn assert_keeps_focus(
     role: Role,
     keys: &[Key],
 ) {
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 700.0))
-        .build_ui(move |ui| {
-            ui.add(Button::new("above"));
-            ui.horizontal(|ui| {
-                ui.add(Button::new("left"));
-                ui.allocate_ui(vec2(500.0, 300.0), |ui| ui.vertical(&show));
-                ui.add(Button::new("right"));
-            });
-            ui.add(Button::new("below"));
+    let mut harness = window(vec2(900.0, 700.0), move |ui| {
+        ui.add(Button::new("above"));
+        ui.horizontal(|ui| {
+            ui.add(Button::new("left"));
+            ui.allocate_ui(vec2(500.0, 300.0), |ui| ui.vertical(&show));
+            ui.add(Button::new("right"));
         });
+        ui.add(Button::new("below"));
+    });
     harness.run();
     scroller(&harness, name, role).focus();
     harness.run();
@@ -520,15 +506,12 @@ fn focus_rings_take_their_place() {
             }
         }
     }
-    let mut tabs = Harness::new_ui_state(
-        |ui, current: &mut usize| {
-            ui.add(rusty_components::Tabs::new(
-                current,
-                [(0, "Overview"), (1, "Activity")],
-            ));
-        },
-        0,
-    );
+    let mut tabs = page_of(0, |ui, current: &mut usize| {
+        ui.add(rusty_components::Tabs::new(
+            current,
+            [(0, "Overview"), (1, "Activity")],
+        ));
+    });
     tabs.run();
     let tab = tabbed_to(&mut tabs, "Overview");
     let focus = Theme::of_ctx(&tabs.ctx).focus();
@@ -537,12 +520,9 @@ fn focus_rings_take_their_place() {
         [(tab, 2.0)],
         "inside the tab"
     );
-    let mut check = Harness::new_ui_state(
-        |ui, on: &mut bool| {
-            ui.add(rusty_components::Checkbox::new(on, "Remember me"));
-        },
-        false,
-    );
+    let mut check = page_of(false, |ui, on: &mut bool| {
+        ui.add(rusty_components::Checkbox::new(on, "Remember me"));
+    });
     check.run();
     let row = tabbed_to(&mut check, "Remember me");
     let theme = Theme::of_ctx(&check.ctx);
@@ -577,17 +557,15 @@ fn focused_place(harness: &Harness<'_>) -> Option<(String, Rect)> {
 /// Shows `widget` below the edge of a page 60 points high, moves focus into it with Tab and on
 /// with `keys`, and checks that the page shows what has focus each time.
 fn assert_page_follows(name: &str, widget: impl Fn(&mut egui::Ui) + 'static, keys: &[Key]) {
-    let mut harness = Harness::builder()
-        .with_size(vec2(400.0, 300.0))
-        .build_ui(move |ui| {
-            egui::ScrollArea::vertical()
-                .max_height(60.0)
-                .show(ui, |ui| {
-                    ui.add(Button::new("above"));
-                    ui.add_space(120.0);
-                    widget(ui);
-                });
-        });
+    let mut harness = window(vec2(400.0, 300.0), move |ui| {
+        egui::ScrollArea::vertical()
+            .max_height(60.0)
+            .show(ui, |ui| {
+                ui.add(Button::new("above"));
+                ui.add_space(120.0);
+                widget(ui);
+            });
+    });
     harness.run();
     harness.focus_label("above").run();
     let mut seen = Vec::new();
@@ -677,16 +655,14 @@ fn a_page_scrolls_to_what_takes_focus_in_a_widget_that_scrolls() {
 // RC-FOCUS-1.3: Down from the emoji search shows the emoji it reaches, and so do the arrows.
 #[test]
 fn a_page_scrolls_to_the_emoji_that_takes_focus() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(500.0, 500.0))
-        .build_ui(|ui| {
-            egui::ScrollArea::vertical()
-                .max_height(60.0)
-                .show(ui, |ui| {
-                    ui.add_space(120.0);
-                    let _ = rusty_components::EmojiPicker::new("emoji").show(ui);
-                });
-        });
+    let mut harness = window(vec2(500.0, 500.0), |ui| {
+        egui::ScrollArea::vertical()
+            .max_height(60.0)
+            .show(ui, |ui| {
+                ui.add_space(120.0);
+                let _ = rusty_components::EmojiPicker::new("emoji").show(ui);
+            });
+    });
     harness.run();
     harness.get_by_role(Role::SearchInput).focus();
     harness.run();
@@ -707,20 +683,18 @@ fn a_page_scrolls_to_the_emoji_that_takes_focus() {
 // RC-FOCUS-1.3: a widget that scrolls, after the control that took focus, leaves the page alone.
 #[test]
 fn a_list_after_the_focused_control_does_not_move_the_page() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(400.0, 300.0))
-        .build_ui(|ui| {
-            egui::ScrollArea::vertical()
-                .max_height(100.0)
-                .show(ui, |ui| {
-                    for index in 0..8 {
-                        ui.add(Button::new(format!("b{index}")));
-                    }
-                    let _ = rusty_components::ScrollRegion::new("After")
-                        .max_height(60.0)
-                        .show(ui, |ui| ui.add_space(300.0));
-                });
-        });
+    let mut harness = window(vec2(400.0, 300.0), |ui| {
+        egui::ScrollArea::vertical()
+            .max_height(100.0)
+            .show(ui, |ui| {
+                for index in 0..8 {
+                    ui.add(Button::new(format!("b{index}")));
+                }
+                let _ = rusty_components::ScrollRegion::new("After")
+                    .max_height(60.0)
+                    .show(ui, |ui| ui.add_space(300.0));
+            });
+    });
     harness.run();
     for index in 0..8 {
         harness.press(Key::Tab).run();
@@ -737,26 +711,16 @@ fn a_list_after_the_focused_control_does_not_move_the_page() {
 fn rings<S>(harness: &Harness<'_, S>) -> Vec<Rect> {
     let color = Theme::of_ctx(&harness.ctx).focus();
     let shapes = &harness.output().shapes;
-    shapes
-        .iter()
-        .filter_map(|shape| {
-            if let egui::Shape::Rect(rect) = &shape.shape
-                && rect.stroke.color == color
-            {
-                Some(rect.rect)
-            } else {
-                None
-            }
-        })
+    rects(shapes)
+        .filter(|rect| rect.stroke.color == color)
+        .map(|rect| rect.rect)
         .collect()
 }
 
 /// Checks that Tab, then each of `keys`, leaves one ring, at the control with focus, and that a
 /// press on that control takes it away.
 fn assert_rings_follow(name: &str, keys: &[Key], show: impl FnMut(&mut egui::Ui) + 'static) {
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 400.0))
-        .build_ui(show);
+    let mut harness = window(vec2(600.0, 400.0), show);
     harness.run();
     assert_eq!(rings(&harness), [], "{name} before a key");
     let mut last = Rect::NOTHING;
@@ -885,18 +849,13 @@ fn assert_a_click_keeps_focus(
     next: &str,
     mut show: impl FnMut(&mut egui::Ui) + 'static,
 ) {
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 400.0))
-        .build_ui_state(
-            move |ui, read: &mut usize| {
-                let focused = ui.memory(egui::Memory::focused);
-                *read += usize::from(focused.and_then(|id| ui.ctx().read_response(id)).is_some());
-                ui.add(Button::new("Before"));
-                show(ui);
-                ui.add(Button::new("After"));
-            },
-            0,
-        );
+    let mut harness = window_of(vec2(600.0, 400.0), 0, move |ui, read: &mut usize| {
+        let focused = ui.memory(egui::Memory::focused);
+        *read += usize::from(focused.and_then(|id| ui.ctx().read_response(id)).is_some());
+        ui.add(Button::new("Before"));
+        show(ui);
+        ui.add(Button::new("After"));
+    });
     harness.run();
     // The focus stands in the group already, or on nothing.
     for tabs in [0, 2] {
@@ -961,13 +920,10 @@ fn a_click_in_a_group_leaves_the_focus_on_what_was_clicked() {
 // RC-FOCUS-1.9: a plain button and a checkbox of its own take no focus from a click.
 #[test]
 fn a_click_on_a_plain_button_takes_no_focus() {
-    let mut harness = Harness::new_ui_state(
-        |ui, ticked: &mut bool| {
-            ui.add(Button::new("Save"));
-            ui.add(rusty_components::Checkbox::new(ticked, "Done"));
-        },
-        false,
-    );
+    let mut harness = page_of(false, |ui, ticked: &mut bool| {
+        ui.add(Button::new("Save"));
+        ui.add(rusty_components::Checkbox::new(ticked, "Done"));
+    });
     harness.run();
     for name in ["Save", "Done"] {
         harness.click_label(name).run();
@@ -1001,9 +957,11 @@ fn a_gap_parts_the_ring_from_a_filled_button() {
 /// one arrives.
 fn check_focus_stays_in_its_item(what: &str, show: fn(&mut egui::Ui, &[String])) {
     let items: Vec<String> = (0..6).map(|item| format!("k{item}")).collect();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(900.0, 700.0))
-        .build_ui_state(move |ui, items: &mut Vec<String>| show(ui, items), items);
+    let mut harness = window_of(
+        egui::vec2(900.0, 700.0),
+        items,
+        move |ui, items: &mut Vec<String>| show(ui, items),
+    );
     harness.run();
     harness.focus(Role::Button, "Act k3").run();
     harness.state_mut().remove(0);
@@ -1092,15 +1050,10 @@ fn assert_alt_is_left_to_the_page(
     key: Key,
     mut show: impl FnMut(&mut egui::Ui) + 'static,
 ) {
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 400.0))
-        .build_ui_state(
-            move |ui, left: &mut usize| {
-                show(ui);
-                *left += usize::from(ui.input(|input| input.key_pressed(key)));
-            },
-            0,
-        );
+    let mut harness = window_of(vec2(600.0, 400.0), 0, move |ui, left: &mut usize| {
+        show(ui);
+        *left += usize::from(ui.input(|input| input.key_pressed(key)));
+    });
     harness.run();
     for _ in 0..tabs {
         harness.press(Key::Tab).run();
@@ -1184,21 +1137,16 @@ struct Five {
 }
 
 fn five(draw: fn(&mut egui::Ui, &[&'static str])) -> Harness<'static, Five> {
-    Harness::builder()
-        .with_size(vec2(700.0, 700.0))
-        .build_ui_state(
-            |ui, five: &mut Five| {
-                let names = ["Alpha", "Bravo", "Charlie", "Delta", "Echo"];
-                let left: Vec<_> = names
-                    .into_iter()
-                    .filter(|name| five.gone != Some(name))
-                    .collect();
-                ui.add(Button::new("Before"));
-                ui.allocate_ui(vec2(600.0, 500.0), |ui| (five.draw)(ui, &left));
-                ui.add(Button::new("After"));
-            },
-            Five { gone: None, draw },
-        )
+    window_of(vec2(700.0, 700.0), Five { gone: None, draw }, |ui, five| {
+        let names = ["Alpha", "Bravo", "Charlie", "Delta", "Echo"];
+        let left: Vec<_> = names
+            .into_iter()
+            .filter(|name| five.gone != Some(name))
+            .collect();
+        ui.add(Button::new("Before"));
+        ui.allocate_ui(vec2(600.0, 500.0), |ui| (five.draw)(ui, &left));
+        ui.add(Button::new("After"));
+    })
 }
 
 /// A collection's name, its items' role, their names' prefix and what draws the items given.
@@ -1325,38 +1273,32 @@ fn a_removed_item_leaves_the_focus_of_others_alone() {
 #[test]
 fn a_chat_deleted_in_its_menu_hands_its_focus_on() {
     use rusty_components::{ChatConversation, ChatList, MenuItem};
-    let mut harness = Harness::builder()
-        .with_size(vec2(360.0, 500.0))
-        .build_ui_state(
-            |ui, names: &mut Vec<&'static str>| {
-                let chats: Vec<_> = names
-                    .iter()
-                    .map(|name| ChatConversation::new(*name, *name))
-                    .collect();
-                let mut deleted = None;
-                ui.allocate_ui(vec2(300.0, 300.0), |ui| {
-                    let _ = ChatList::new("chats", &chats)
-                        .context_menu(|menu, chat| {
-                            if menu.add(MenuItem::new("Delete")).clicked() {
-                                deleted = Some(chat.id.clone());
-                            }
-                        })
-                        .show(ui);
-                });
-                names.retain(|name| deleted.as_deref() != Some(name));
-                ui.add(Button::new("After"));
-            },
-            vec!["Alpha", "Bravo", "Charlie"],
-        );
+    let mut harness = window_of(
+        vec2(360.0, 500.0),
+        vec!["Alpha", "Bravo", "Charlie"],
+        |ui, names: &mut Vec<&'static str>| {
+            let chats: Vec<_> = names
+                .iter()
+                .map(|name| ChatConversation::new(*name, *name))
+                .collect();
+            let mut deleted = None;
+            ui.allocate_ui(vec2(300.0, 300.0), |ui| {
+                let _ = ChatList::new("chats", &chats)
+                    .context_menu(|menu, chat| {
+                        if menu.add(MenuItem::new("Delete")).clicked() {
+                            deleted = Some(chat.id.clone());
+                        }
+                    })
+                    .show(ui);
+            });
+            names.retain(|name| deleted.as_deref() != Some(name));
+            ui.add(Button::new("After"));
+        },
+    );
     harness.run_steps(3);
     assert_takes_focus(&mut harness, Role::Row, "Bravo");
-    harness.input_mut().events.push(egui::Event::Key {
-        key: Key::F10,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: Modifiers::SHIFT,
-    });
+    let open_menu = key_event(Key::F10, Modifiers::SHIFT);
+    harness.input_mut().events.push(open_menu);
     harness.run_steps(6);
     harness.click(Role::MenuItem, "Delete").run_steps(8);
     assert_eq!(*harness.state(), ["Alpha", "Charlie"]);
@@ -1372,21 +1314,18 @@ fn a_chat_deleted_in_its_menu_hands_its_focus_on() {
 fn going_back_a_step_keeps_the_place() {
     use rusty_components::{Step, Steps};
     for vertical in [false, true] {
-        let mut harness = Harness::new_ui_state(
-            move |ui, current: &mut String| {
-                let _before = ui.button("Before");
-                let names = ["One", "Two", "Three"];
-                let steps = Steps::new(names.map(|name| Step::new(name, name)))
-                    .current(current.clone())
-                    .pressable(true)
-                    .vertical(vertical);
-                if let Some(step) = steps.show(ui).action {
-                    *current = step;
-                }
-                let _after = ui.button("After");
-            },
-            "Three".to_owned(),
-        );
+        let mut harness = page_of("Three".to_owned(), move |ui, current: &mut String| {
+            let _before = ui.button("Before");
+            let names = ["One", "Two", "Three"];
+            let steps = Steps::new(names.map(|name| Step::new(name, name)))
+                .current(current.clone())
+                .pressable(true)
+                .vertical(vertical);
+            if let Some(step) = steps.show(ui).action {
+                *current = step;
+            }
+            let _after = ui.button("After");
+        });
         harness.run();
         harness.focus(Role::Button, "Two Completed").run();
         harness.press(Key::Enter).run();
@@ -1414,18 +1353,17 @@ fn a_walk_from_a_leaf_keeps_the_focus() {
             .map(|id| RelationItem::new(id, id))
             .collect()
     };
-    let mut harness = Harness::builder()
-        .with_size(vec2(1400.0, 500.0))
-        .build_ui_state(
-            move |ui, (start, path): &mut (RelationItem, RelationPath)| {
-                let shown = RelationColumns::new("walk", "Links", start).show(ui, path, next);
-                if let Some(id) = shown.action {
-                    *start = RelationItem::new(id.clone(), id);
-                    *path = RelationPath::default();
-                }
-            },
-            (RelationItem::new("goal", "goal"), RelationPath::default()),
-        );
+    let mut harness = window_of(
+        vec2(1400.0, 500.0),
+        (RelationItem::new("goal", "goal"), RelationPath::default()),
+        move |ui, (start, path): &mut (RelationItem, RelationPath)| {
+            let shown = RelationColumns::new("walk", "Links", start).show(ui, path, next);
+            if let Some(id) = shown.action {
+                *start = RelationItem::new(id.clone(), id);
+                *path = RelationPath::default();
+            }
+        },
+    );
     harness.run();
     harness.focus(Role::Row, "need, 0 upstream").run();
     harness.press(Key::Enter).run();
@@ -1453,18 +1391,16 @@ fn a_page_scrolls_to_a_state_that_takes_focus() {
         StateMachineState::new("done", "Done"),
     ];
     let transitions = [StateMachineTransition::new("go", "draft", "done").label("go")];
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 400.0))
-        .build_ui(move |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                ui.add(Button::new("before"));
-                ui.add_space(900.0);
-                let _ = StateMachineSequence::new(&states, &transitions)
-                    .label("Flow")
-                    .show(ui);
-                ui.add_space(900.0);
-            });
+    let mut harness = window(vec2(600.0, 400.0), move |ui| {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            ui.add(Button::new("before"));
+            ui.add_space(900.0);
+            let _ = StateMachineSequence::new(&states, &transitions)
+                .label("Flow")
+                .show(ui);
+            ui.add_space(900.0);
         });
+    });
     harness.run();
     harness.press(Key::Tab).run();
     for _ in 0..2 {
@@ -1482,13 +1418,10 @@ fn a_page_scrolls_to_a_state_that_takes_focus() {
 // mark, when the keyboard focuses them.
 #[test]
 fn radios_and_switches_draw_the_outline_too() {
-    let mut harness = Harness::new_ui_state(
-        |ui, (choice, on): &mut (u8, bool)| {
-            ui.add(rusty_components::Radio::new(choice, 0, "Weekly"));
-            ui.add(rusty_components::Switch::new(on, "Reminders"));
-        },
-        (0, false),
-    );
+    let mut harness = page_of((0, false), |ui, (choice, on): &mut (u8, bool)| {
+        ui.add(rusty_components::Radio::new(choice, 0, "Weekly"));
+        ui.add(rusty_components::Switch::new(on, "Reminders"));
+    });
     harness.run();
     let focus = Theme::of_ctx(&harness.ctx).focus();
     for name in ["Weekly", "Reminders"] {

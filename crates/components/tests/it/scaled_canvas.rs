@@ -8,6 +8,7 @@ use egui::{
 };
 use egui_kittest::{Harness, kittest::Queryable as _};
 
+use super::drawing::rects;
 use super::support::DroppedPath;
 
 /// Where the layer lies: half as large again, moved right and down.
@@ -169,9 +170,8 @@ fn a_scaled_table_row_lights_up_under_the_pointer() {
     drop(named);
     let fills = |harness: &Harness<'_, TableState>| {
         let hover = rusty_components::Theme::of_ctx(&harness.ctx).hover();
-        let shapes = harness.output().shapes.iter();
-        shapes
-            .filter(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == hover))
+        rects(&harness.output().shapes)
+            .filter(|rect| rect.fill == hover)
             .count()
     };
     let before = fills(&harness);

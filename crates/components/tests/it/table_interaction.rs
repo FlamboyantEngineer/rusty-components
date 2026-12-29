@@ -12,7 +12,9 @@ use rusty_components::{
 };
 
 use super::fingers::{swipe, tap};
-use super::support::{Drive as _, calendar_button, primary};
+use super::support::{
+    Drive as _, assert_edge_scrolls_the_page, calendar_button, primary, window_of,
+};
 
 #[derive(Clone)]
 struct Item {
@@ -834,19 +836,18 @@ fn a_disabled_table_closes_its_column_filter() {
         TableColumn::new("color", "Color", |row: &Item| row.color.into())
             .filter(ColumnFilter::Text),
     ];
-    let mut harness = Harness::builder()
-        .with_size(vec2(600.0, 500.0))
-        .build_ui_state(
-            move |ui, (enabled, drawn, state): &mut (bool, bool, TableState)| {
-                if *drawn {
-                    ui.add_enabled_ui(*enabled, |ui| {
-                        let _ = Table::new("Items", &rows, &columns, |row| row.id.to_owned())
-                            .show(ui, state);
-                    });
-                }
-            },
-            (true, true, TableState::default()),
-        );
+    let mut harness = window_of(
+        vec2(600.0, 500.0),
+        (true, true, TableState::default()),
+        move |ui, (enabled, drawn, state): &mut (bool, bool, TableState)| {
+            if *drawn {
+                ui.add_enabled_ui(*enabled, |ui| {
+                    let _ = Table::new("Items", &rows, &columns, |row| row.id.to_owned())
+                        .show(ui, state);
+                });
+            }
+        },
+    );
     harness.run();
     let open = |harness: &mut Harness<'_, (bool, bool, TableState)>| {
         harness.click(Role::Button, "Filter Color").run_steps(20);
@@ -884,36 +885,11 @@ fn a_row_held_at_the_edge_scrolls_the_page_around_the_table() {
     let columns = [TableColumn::new("name", "Name", |row: &String| {
         row.as_str().into()
     })];
-    let mut harness = Harness::builder()
-        .with_size(vec2(400.0, 300.0))
-        .build_ui_state(
-            move |ui, offset: &mut f32| {
-                *offset = egui::ScrollArea::vertical()
-                    .max_height(200.0)
-                    .show(ui, |ui| {
-                        ui.set_max_height(3000.0);
-                        let _ = Table::new("Items", &rows, &columns, String::clone)
-                            .reorder(Some(DragTrigger::Row))
-                            .show(ui, &mut TableState::default());
-                    })
-                    .state
-                    .clamped_offset()
-                    .y;
-            },
-            0.0,
-        );
-    harness.run();
-    let from = harness.rect_of(Role::RowHeader, "row 1").center();
-    harness.event(Event::PointerMoved(from));
-    harness.step();
-    harness.event(primary(from, true));
-    harness.step();
-    let edge = pos2(from.x, 204.0);
-    harness.event(Event::PointerMoved(edge));
-    harness.run_steps(120);
-    assert!(*harness.state() > 100.0, "scrolled {}", harness.state());
-    harness.event(primary(edge, false));
-    harness.run();
+    assert_edge_scrolls_the_page((Role::RowHeader, "row 1"), move |ui| {
+        let _ = Table::new("Items", &rows, &columns, String::clone)
+            .reorder(Some(DragTrigger::Row))
+            .show(ui, &mut TableState::default());
+    });
 }
 
 #[test]

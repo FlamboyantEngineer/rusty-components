@@ -4,21 +4,16 @@
 use std::collections::BTreeSet;
 
 use egui::Ui;
-use egui_kittest::{
-    Harness,
-    kittest::{NodeT as _, Queryable as _},
-};
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use rusty_components::{Tree, TreeNode, TreeState};
 
-use super::support::TestImages;
+use super::support::{TestImages, window};
 
 const BAD: [f32; 4] = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -20.0];
 
 /// Every named node `show` draws, and where.
 fn drawn(show: impl FnMut(&mut Ui)) -> Vec<(String, String)> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 500.0))
-        .build_ui(show);
+    let mut harness = window(egui::vec2(600.0, 500.0), show);
     for _ in 0..4 {
         harness.step();
     }

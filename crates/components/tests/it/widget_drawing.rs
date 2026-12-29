@@ -3,9 +3,9 @@
 
 use crate::drawing::{
     assert_draws_glyph, assert_draws_turned_glyph, circles_in, frame_over, outline, painted_text,
-    painted_texts,
+    painted_texts, paths, segments,
 };
-use egui::{Color32, Rect, Role, Shape};
+use egui::{Color32, Rect, Role};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     Badge, BadgeVariant, Button, DropdownMenu, Glyph, Link, Separator, Size, Tone, Underline,
@@ -13,7 +13,7 @@ use rusty_components::{
 };
 use rusty_theme::{Flavor, Theme, Weight};
 
-use super::support::Drive as _;
+use super::support::{Drive as _, opened_links, page_of};
 
 /// A button's frame fill, border and label color.
 type Look = (Color32, Color32, Color32);
@@ -342,38 +342,28 @@ fn count_badges_centre_a_grouped_count() {
 
 /// The lines painted (the underline and glyph strokes) in `color`.
 fn lines_in(harness: &Harness<'_>, color: Color32) -> usize {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter(|clipped| {
-            if let Shape::LineSegment { stroke, .. } = &clipped.shape {
-                stroke.color == color
-            } else if let Shape::Path(path) = &clipped.shape {
-                path.stroke.color == egui::epaint::ColorMode::Solid(color)
-            } else {
-                false
-            }
-        })
-        .count()
+    let shapes = &harness.output().shapes;
+    let lines = segments(shapes).filter(|(_, stroke)| stroke.color == color);
+    let solid = egui::epaint::ColorMode::Solid(color);
+    lines.count()
+        + paths(shapes)
+            .filter(|path| path.stroke.color == solid)
+            .count()
 }
 
 // RC-LINK-1.1: a link is accent-ink text (secondary: the text color) that reports clicks and opens
 // its URL in the same tab.
 #[test]
 fn links_report_clicks_and_open_their_url() {
-    let mut harness = Harness::new_ui_state(
-        |ui, clicks: &mut u32| {
-            if ui
-                .add(Link::new("Read the guide").url("https://example.com/guide"))
-                .clicked()
-            {
-                *clicks += 1;
-            }
-            let _quiet = ui.add(Link::new("Quiet").secondary(true));
-        },
-        0,
-    );
+    let mut harness = page_of(0, |ui, clicks: &mut u32| {
+        if ui
+            .add(Link::new("Read the guide").url("https://example.com/guide"))
+            .clicked()
+        {
+            *clicks += 1;
+        }
+        let _quiet = ui.add(Link::new("Quiet").secondary(true));
+    });
     harness.run();
     let theme = Theme::of_ctx(&harness.ctx);
     assert_eq!(
@@ -382,18 +372,12 @@ fn links_report_clicks_and_open_their_url() {
     );
     assert_eq!(painted_text(&harness, "Quiet").color, theme.text());
     harness.click(Role::Link, "Read the guide").step();
-    let opened = harness
-        .output()
-        .platform_output
-        .commands
-        .iter()
-        .any(|command| {
-            *command
-                == egui::OutputCommand::OpenUrl(egui::OpenUrl::same_tab(
-                    "https://example.com/guide",
-                ))
-        });
-    assert!(opened, "the URL opens in the same tab");
+    let opened = opened_links(&harness);
+    assert_eq!(
+        opened,
+        [("https://example.com/guide".to_owned(), false)],
+        "in the same tab"
+    );
     harness.run();
     assert_eq!(*harness.state(), 1);
 }
@@ -483,35 +467,21 @@ fn links_underline_weigh_and_mark_as_asked() {
 // muted label centred in a horizontal rule.
 #[test]
 fn separators_rule_the_width_with_a_centred_label() {
-    let mut harness = Harness::new_ui_state(
-        |ui, width: &mut Rect| {
-            *width = ui.available_rect_before_wrap();
-            let _plain = ui.add(Separator::horizontal());
-            let _labelled = ui.add(Separator::horizontal().label("or"));
-            ui.horizontal(|ui| {
-                let _vertical = ui.add(Separator::vertical());
-            });
-        },
-        Rect::NOTHING,
-    );
+    let mut harness = page_of(Rect::NOTHING, |ui, width: &mut Rect| {
+        *width = ui.available_rect_before_wrap();
+        let _plain = ui.add(Separator::horizontal());
+        let _labelled = ui.add(Separator::horizontal().label("or"));
+        ui.horizontal(|ui| {
+            let _vertical = ui.add(Separator::vertical());
+        });
+    });
     harness.run();
     let theme = Theme::of_ctx(&harness.ctx);
     let border = theme.border();
     let area = *harness.state();
-    let rules: Vec<(egui::Pos2, egui::Pos2)> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let Shape::LineSegment { points, stroke } = &clipped.shape
-                && stroke.color == border
-                && (stroke.width - 1.0).abs() < 0.01
-            {
-                Some((points[0], points[1]))
-            } else {
-                None
-            }
-        })
+    let rules: Vec<(egui::Pos2, egui::Pos2)> = segments(&harness.output().shapes)
+        .filter(|(_, stroke)| stroke.color == border && (stroke.width - 1.0).abs() < 0.01)
+        .map(|(points, _)| (points[0], points[1]))
         .collect();
     let [whole, left, right, vertical] = rules.as_slice() else {
         panic!("four rules: {rules:?}");
@@ -725,21 +695,18 @@ fn icon_buttons_of_an_attached_strip_are_edged() {
 // `spacing` says.
 #[test]
 fn separators_keep_their_space() {
-    let mut harness = Harness::new_ui_state(
-        |ui, sizes: &mut Vec<egui::Vec2>| {
-            *sizes = [
-                Separator::horizontal(),
-                Separator::horizontal().spacing(3.0),
-            ]
-            .map(|rule| ui.add(rule).rect.size())
-            .to_vec();
-            ui.horizontal(|ui| {
-                sizes.push(ui.add(Separator::vertical()).rect.size());
-                sizes.push(ui.add(Separator::vertical().spacing(3.0)).rect.size());
-            });
-        },
-        Vec::new(),
-    );
+    let mut harness = page_of(Vec::new(), |ui, sizes: &mut Vec<egui::Vec2>| {
+        *sizes = [
+            Separator::horizontal(),
+            Separator::horizontal().spacing(3.0),
+        ]
+        .map(|rule| ui.add(rule).rect.size())
+        .to_vec();
+        ui.horizontal(|ui| {
+            sizes.push(ui.add(Separator::vertical()).rect.size());
+            sizes.push(ui.add(Separator::vertical().spacing(3.0)).rect.size());
+        });
+    });
     harness.run();
     let sizes = harness.state();
     assert_eq!([sizes[0].y, sizes[1].y], [25.0, 7.0]);

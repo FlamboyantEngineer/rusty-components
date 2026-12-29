@@ -14,7 +14,7 @@ use rusty_components::{
 };
 
 use super::drawing::dash_ends_in;
-use super::support::Drive as _;
+use super::support::{Drive as _, page_of, window_of};
 
 /// A three-step wizard: a required name, an optional step and a review step.
 struct WizardHost {
@@ -51,37 +51,34 @@ impl Default for WizardHost {
 }
 
 fn wizard(host: WizardHost) -> Harness<'static, WizardHost> {
-    Harness::new_ui_state(
-        |ui, host: &mut WizardHost| {
-            let steps = host.steps.clone();
-            let check = host.check.clone();
-            let finish = host.finish.clone();
-            let mut checks = 0;
-            let name = &mut host.name;
-            let response = Wizard::new("setup", &steps)
-                .current(&mut host.current)
-                .cancellable(true)
-                .validate(|step, first| {
-                    checks += u32::from(first);
-                    if step.id == "account" {
-                        check.clone()
-                    } else {
-                        WizardCheck::Pass
-                    }
-                })
-                .on_finish(|_| finish.clone())
-                .show(ui, |ui, step| {
-                    if step.id == "account" {
-                        let _ = TextField::new("Name", name).required(true).show(ui);
-                    }
-                });
-            host.checks += checks;
-            host.finished += u32::from(response.finished);
-            host.cancelled += u32::from(response.cancelled);
-            host.aborted += u32::from(response.aborted);
-        },
-        host,
-    )
+    page_of(host, |ui, host: &mut WizardHost| {
+        let steps = host.steps.clone();
+        let check = host.check.clone();
+        let finish = host.finish.clone();
+        let mut checks = 0;
+        let name = &mut host.name;
+        let response = Wizard::new("setup", &steps)
+            .current(&mut host.current)
+            .cancellable(true)
+            .validate(|step, first| {
+                checks += u32::from(first);
+                if step.id == "account" {
+                    check.clone()
+                } else {
+                    WizardCheck::Pass
+                }
+            })
+            .on_finish(|_| finish.clone())
+            .show(ui, |ui, step| {
+                if step.id == "account" {
+                    let _ = TextField::new("Name", name).required(true).show(ui);
+                }
+            });
+        host.checks += checks;
+        host.finished += u32::from(response.finished);
+        host.cancelled += u32::from(response.cancelled);
+        host.aborted += u32::from(response.aborted);
+    })
 }
 
 fn press(harness: &mut Harness<'_, impl Sized>, label: &str) {
@@ -264,20 +261,17 @@ impl Default for SurveyHost {
 }
 
 fn survey(host: SurveyHost) -> Harness<'static, SurveyHost> {
-    Harness::new_ui_state(
-        |ui, host: &mut SurveyHost| {
-            let response = Questionnaire::new("survey", &host.questions, &mut host.answers)
-                .stepping(host.stepping)
-                .read_only(host.read_only)
-                .current(&mut host.current)
-                .label("Survey")
-                .show(ui);
-            if response.submitted.is_some() {
-                host.submitted = response.submitted;
-            }
-        },
-        host,
-    )
+    page_of(host, |ui, host: &mut SurveyHost| {
+        let response = Questionnaire::new("survey", &host.questions, &mut host.answers)
+            .stepping(host.stepping)
+            .read_only(host.read_only)
+            .current(&mut host.current)
+            .label("Survey")
+            .show(ui);
+        if response.submitted.is_some() {
+            host.submitted = response.submitted;
+        }
+    })
 }
 
 // RC-QUESTIONNAIRE-1.2, RC-QUESTIONNAIRE-2.2: Next stops at a required question without an
@@ -431,8 +425,12 @@ fn a_step_the_host_holds_back_takes_no_focus_later() {
         answers: Answers,
         note: String,
     }
-    let mut harness = Harness::new_ui_state(
-        |ui, state: &mut State| {
+    let mut harness = page_of(
+        State {
+            hold: true,
+            ..State::default()
+        },
+        |ui, state| {
             let questions = [
                 Question::input("a", "First"),
                 Question::input("b", "Second"),
@@ -454,10 +452,6 @@ fn a_step_the_host_holds_back_takes_no_focus_later() {
                 state.step = "one".to_owned();
             }
             let _ = TextField::new("Note", &mut state.note).show(ui);
-        },
-        State {
-            hold: true,
-            ..State::default()
         },
     );
     for nth in 0..2 {
@@ -481,20 +475,17 @@ fn a_step_the_host_holds_back_takes_no_focus_later() {
 // step comes back.
 #[test]
 fn a_step_that_comes_back_does_not_take_over() {
-    let mut harness = Harness::new_ui_state(
-        |ui, without: &mut bool| {
-            let mut steps = vec![
-                WizardStep::new("a", "Contact"),
-                WizardStep::new("b", "Extras"),
-                WizardStep::new("c", "Review"),
-            ];
-            if *without {
-                steps.remove(1);
-            }
-            let _ = Wizard::new("setup", &steps).show(ui, |_, _| ());
-        },
-        false,
-    );
+    let mut harness = page_of(false, |ui, without: &mut bool| {
+        let mut steps = vec![
+            WizardStep::new("a", "Contact"),
+            WizardStep::new("b", "Extras"),
+            WizardStep::new("c", "Review"),
+        ];
+        if *without {
+            steps.remove(1);
+        }
+        let _ = Wizard::new("setup", &steps).show(ui, |_, _| ());
+    });
     press(&mut harness, "Next");
     harness.get_by_role_and_label(Role::Heading, "Extras");
     *harness.state_mut() = true;
@@ -533,7 +524,8 @@ fn enter_in_a_composition_stays_in_the_answer() {
 // RC-WIZARD-2.8: a wizard started over shows its first step without errors.
 #[test]
 fn a_wizard_started_over_shows_no_errors() {
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        (String::new(), false),
         |ui, (name, again): &mut (String, bool)| {
             let steps = [WizardStep::new("one", "One"), WizardStep::new("two", "Two")];
             let wizard = Wizard::new("wizard", &steps).show(ui, |ui, step| {
@@ -546,7 +538,6 @@ fn a_wizard_started_over_shows_no_errors() {
                 Wizard::reset(ui.ctx(), wizard.id);
             }
         },
-        (String::new(), false),
     );
     press(&mut harness, "Next");
     let invalid = |harness: &Harness<'_, (String, bool)>| {
@@ -622,18 +613,17 @@ fn wizard_parts(vertical: bool) -> (egui::Rect, egui::Rect) {
         WizardStep::new("account", "Account"),
         WizardStep::new("review", "Review"),
     ];
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(800.0, 500.0))
-        .build_ui_state(
-            move |ui, panel: &mut egui::Rect| {
-                let _ = Wizard::new("setup", &steps)
-                    .vertical(vertical)
-                    .show(ui, |ui, _| {
-                        *panel = ui.label("Body").rect;
-                    });
-            },
-            egui::Rect::NOTHING,
-        );
+    let mut harness = window_of(
+        egui::vec2(800.0, 500.0),
+        egui::Rect::NOTHING,
+        move |ui, panel: &mut egui::Rect| {
+            let _ = Wizard::new("setup", &steps)
+                .vertical(vertical)
+                .show(ui, |ui, _| {
+                    *panel = ui.label("Body").rect;
+                });
+        },
+    );
     harness.run();
     let list = harness
         .get_all_by_role(Role::ListItem)
@@ -762,16 +752,15 @@ fn pending_step<T: 'static>(
     draw: impl Fn(&mut egui::Ui, &mut T) + 'static,
 ) -> Harness<'static, (WizardCheck, T)> {
     let steps = [WizardStep::new("only", "Only")];
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(700.0, 900.0))
-        .build_ui_state(
-            move |ui, (check, value): &mut (WizardCheck, T)| {
-                let _ = Wizard::new("pending", &steps)
-                    .validate(|_, _| check.clone())
-                    .show(ui, |ui, _| draw(ui, value));
-            },
-            (WizardCheck::Pending, value),
-        );
+    let mut harness = window_of(
+        egui::vec2(700.0, 900.0),
+        (WizardCheck::Pending, value),
+        move |ui, (check, value): &mut (WizardCheck, T)| {
+            let _ = Wizard::new("pending", &steps)
+                .validate(|_, _| check.clone())
+                .show(ui, |ui, _| draw(ui, value));
+        },
+    );
     harness.run_steps(3);
     harness
 }

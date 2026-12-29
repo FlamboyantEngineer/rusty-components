@@ -17,7 +17,8 @@ use rusty_components::{
     ImageUploadStatus, pending_image_source, serialize_comment_image,
 };
 
-use super::support::{Drive as _, DroppedPath, TestImages};
+use super::drawing::{rects, texts};
+use super::support::{Drive as _, DroppedPath, TestImages, window, window_of};
 
 fn install(ctx: &Context) {
     let id = egui::Id::unique("comment-image-test-loader");
@@ -53,32 +54,27 @@ struct Host {
 }
 
 fn harness(host: Host) -> Harness<'static, Host> {
-    Harness::builder()
-        .with_size(egui::vec2(600.0, 700.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                install(ui.ctx());
-                let shown = CommentComposer::new("composer")
-                    .label("Reply")
-                    .width(480.0)
-                    .images(&resolve)
-                    .uploads(&host.uploads)
-                    .insert_images(std::mem::take(&mut host.insert))
-                    .show(ui);
-                if shown.images.add_image {
-                    host.add_pressed += 1;
-                }
-                host.retried.extend(shown.images.retried);
-                host.stopped.extend(shown.images.dropped_uploads);
-                host.dropped
-                    .extend(shown.images.dropped.into_iter().map(|d| d.id));
-                if shown.submitted.is_some() {
-                    host.submitted = shown.submitted;
-                }
-                host.draft = shown.draft;
-            },
-            host,
-        )
+    window_of(egui::vec2(600.0, 700.0), host, |ui, host: &mut Host| {
+        install(ui.ctx());
+        let shown = CommentComposer::new("composer")
+            .label("Reply")
+            .width(480.0)
+            .images(&resolve)
+            .uploads(&host.uploads)
+            .insert_images(std::mem::take(&mut host.insert))
+            .show(ui);
+        if shown.images.add_image {
+            host.add_pressed += 1;
+        }
+        host.retried.extend(shown.images.retried);
+        host.stopped.extend(shown.images.dropped_uploads);
+        host.dropped
+            .extend(shown.images.dropped.into_iter().map(|d| d.id));
+        if shown.submitted.is_some() {
+            host.submitted = shown.submitted;
+        }
+        host.draft = shown.draft;
+    })
 }
 
 fn submit_enabled(harness: &Harness<'_, Host>) -> bool {
@@ -129,21 +125,16 @@ fn failed_uploads_offer_retry() {
         uploads: vec![ImageUpload::new("u2").status(ImageUploadStatus::Failed)],
         ..Host::default()
     };
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 700.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                install(ui.ctx());
-                let shown = CommentComposer::new("failed")
-                    .label("Reply")
-                    .default_value(host.draft.clone())
-                    .images(&resolve)
-                    .uploads(&host.uploads)
-                    .show(ui);
-                host.retried.extend(shown.images.retried);
-            },
-            host,
-        );
+    let mut harness = window_of(egui::vec2(600.0, 700.0), host, |ui, host: &mut Host| {
+        install(ui.ctx());
+        let shown = CommentComposer::new("failed")
+            .label("Reply")
+            .default_value(host.draft.clone())
+            .images(&resolve)
+            .uploads(&host.uploads)
+            .show(ui);
+        host.retried.extend(shown.images.retried);
+    });
     harness.run();
     harness.get_by_label_contains("could not be uploaded");
     harness.click_label("Retry").run();
@@ -199,17 +190,15 @@ fn dropped_images_go_in() {
 
 /// Shows `text` with images.
 fn text_harness(text: String, format: CommentFormat) -> Harness<'static> {
-    Harness::builder()
-        .with_size(egui::vec2(600.0, 800.0))
-        .build_ui(move |ui| {
-            install(ui.ctx());
-            ui.add(
-                CommentText::new(&text)
-                    .format(format)
-                    .images(&resolve)
-                    .id_salt("text"),
-            );
-        })
+    window(egui::vec2(600.0, 800.0), move |ui| {
+        install(ui.ctx());
+        ui.add(
+            CommentText::new(&text)
+                .format(format)
+                .images(&resolve)
+                .id_salt("text"),
+        );
+    })
 }
 
 // RC-COMMENT-THREAD-3.6: each image that loads is a button named by its alt text that opens the
@@ -383,12 +372,12 @@ fn rc_comment_composer_3_5_unresolved_sources_show_their_alt_text() {
     // The draft's text shows the resolved picture inline, and its row a thumbnail; the
     // unresolved one's row shows none.
     let row = crate::drawing::painted_text(&harness, "Web picture").rect;
-    let in_row = harness
-        .output()
-        .shapes
-        .iter()
-        .filter(|clipped| matches!(&clipped.shape, egui::Shape::Rect(rect)
-            if rect.brush.is_some() && rect.rect.center().y > row.top() - 16.0 && rect.rect.center().y < row.bottom() + 16.0))
+    let in_row = rects(&harness.output().shapes)
+        .filter(|rect| {
+            rect.brush.is_some()
+                && rect.rect.center().y > row.top() - 16.0
+                && rect.rect.center().y < row.bottom() + 16.0
+        })
         .count();
     assert_eq!(in_row, 0, "the unresolved image loads nothing");
     assert_eq!(
@@ -427,21 +416,19 @@ fn markup_harness(
     text: &'static str,
     policy: rusty_components::MarkupImagePolicy,
 ) -> Harness<'static> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 400.0))
-        .build_ui(move |ui| {
-            let id = egui::Id::unique("comment-image-web-pictures");
-            if ui.ctx().data(|d| d.get_temp::<bool>(id)).is_none() {
-                ui.ctx().add_image_loader(Arc::new(WebPictures));
-                ui.ctx().data_mut(|d| d.insert_temp(id, true));
-            }
-            ui.add(
-                CommentText::new(text)
-                    .format(CommentFormat::Markdown)
-                    .markup_images(policy)
-                    .id_salt("markup"),
-            );
-        });
+    let mut harness = window(egui::vec2(600.0, 400.0), move |ui| {
+        let id = egui::Id::unique("comment-image-web-pictures");
+        if ui.ctx().data(|d| d.get_temp::<bool>(id)).is_none() {
+            ui.ctx().add_image_loader(Arc::new(WebPictures));
+            ui.ctx().data_mut(|d| d.insert_temp(id, true));
+        }
+        ui.add(
+            CommentText::new(text)
+                .format(CommentFormat::Markdown)
+                .markup_images(policy)
+                .id_salt("markup"),
+        );
+    });
     harness.run_steps(4);
     harness
 }
@@ -468,12 +455,9 @@ fn rc_comment_thread_3_2_mentions_are_chips() {
     });
     harness.run_steps(2);
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let chip = harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(shape) => shape
+    let chip = texts(&harness.output().shapes)
+        .find_map(|shape| {
+            shape
                 .galley
                 .job
                 .sections
@@ -486,20 +470,7 @@ fn rc_comment_thread_3_2_mentions_are_chips() {
                         .get(section.byte_range.start.0..section.byte_range.end.0)
                         == Some("Ana Lopez")
                 })
-                .map(|section| section.format.clone()),
-            egui::Shape::Noop
-            | egui::Shape::Vec(_)
-            | egui::Shape::Circle(_)
-            | egui::Shape::Ellipse(_)
-            | egui::Shape::LineSegment { .. }
-            | egui::Shape::Path(_)
-            | egui::Shape::Band(_)
-            | egui::Shape::Rect(_)
-            | egui::Shape::Clear(_)
-            | egui::Shape::Mesh(_)
-            | egui::Shape::QuadraticBezier(_)
-            | egui::Shape::CubicBezier(_)
-            | egui::Shape::Callback(_) => None,
+                .map(|section| section.format.clone())
         })
         .expect("the name is painted");
     assert_eq!(
@@ -524,11 +495,8 @@ fn rc_comment_thread_3_2_mentions_are_chips() {
 
 /// How many pictures the last frame painted: rectangles filled from a texture.
 fn pictures<S>(harness: &Harness<'_, S>) -> usize {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter(|clipped| matches!(&clipped.shape, egui::Shape::Rect(rect) if rect.brush.is_some()))
+    rects(&harness.output().shapes)
+        .filter(|rect| rect.brush.is_some())
         .count()
 }
 

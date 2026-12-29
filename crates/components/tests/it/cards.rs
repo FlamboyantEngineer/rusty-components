@@ -9,11 +9,12 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Button, Card, CardGrid, CardGridItem, Presentation, PresentationStep, PresentationSteps,
-    SelectionMode,
+    Button, Card, CardDensity, CardGrid, CardGridItem, CardVariant, Presentation, PresentationStep,
+    PresentationSteps, SelectionMode, Size,
 };
 
-use super::support::{Drive as _, focused_label, primary};
+use super::drawing::rects;
+use super::support::{Drive as _, focused_label, page_of, primary, window, window_of};
 
 // RC-CARD-1.1, RC-CARD-1.2, RC-CARD-1.3: a card is a region named by its title, a heading, with
 // its description, actions, body and footer.
@@ -47,21 +48,18 @@ fn a_card_is_a_region_named_by_its_title() {
 // that no inner control takes runs the action.
 #[test]
 fn a_press_on_an_action_card_activates_it() {
-    let mut harness = Harness::new_ui_state(
-        |ui, presses: &mut usize| {
-            let response = Card::new("open")
-                .title("Catalogue")
-                .action()
-                .actions(|ui| {
-                    ui.add(Button::new("Inner"));
-                })
-                .show(ui, |ui| {
-                    ui.label("Body text");
-                });
-            *presses += usize::from(response.activated);
-        },
-        0,
-    );
+    let mut harness = page_of(0, |ui, presses: &mut usize| {
+        let response = Card::new("open")
+            .title("Catalogue")
+            .action()
+            .actions(|ui| {
+                ui.add(Button::new("Inner"));
+            })
+            .show(ui, |ui| {
+                ui.label("Body text");
+            });
+        *presses += usize::from(response.activated);
+    });
     harness.click(Role::Button, "Catalogue").run();
     assert_eq!(*harness.state(), 1);
     // A pointer press on plain text in the body reaches the card.
@@ -81,24 +79,21 @@ fn a_press_on_an_action_card_activates_it() {
 // summary; a controlled card reports the request and follows its owner.
 #[test]
 fn the_toggle_collapses_the_card() {
-    let mut harness = Harness::new_ui_state(
-        |ui, expanded: &mut bool| {
-            let response = Card::new("harvest")
-                .title("Harvest")
-                .collapsible(true)
-                .expanded(*expanded)
-                .summary(|ui| {
-                    ui.label("Forty percent");
-                })
-                .show(ui, |ui| {
-                    ui.label("Body text");
-                });
-            if let Some(state) = response.expand_requested {
-                *expanded = state;
-            }
-        },
-        true,
-    );
+    let mut harness = page_of(true, |ui, expanded: &mut bool| {
+        let response = Card::new("harvest")
+            .title("Harvest")
+            .collapsible(true)
+            .expanded(*expanded)
+            .summary(|ui| {
+                ui.label("Forty percent");
+            })
+            .show(ui, |ui| {
+                ui.label("Body text");
+            });
+        if let Some(state) = response.expand_requested {
+            *expanded = state;
+        }
+    });
     let toggle = harness.get_by_role_and_label(Role::Button, "Details Harvest");
     assert_eq!(toggle.accesskit_node().data().is_expanded(), Some(true));
     assert!(!harness.shows_label("Forty percent"));
@@ -121,36 +116,30 @@ fn a_loading_card_hides_its_body() {
             });
     });
     assert!(!harness.shows_label("Body text"));
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Region, "Weather")
-            .accesskit_node()
-            .is_busy()
-    );
+    assert!(harness.is_busy(Role::Region, "Weather"));
 }
 
 // RC-CARD-7.1, RC-CARD-7.2: below its compact breakpoint the card moves its description behind
 // More, which reveals it.
 #[test]
 fn a_narrow_card_moves_regions_behind_more() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(240.0, 400.0))
-        .build_ui_state(
-            |ui, presentation: &mut Option<Presentation>| {
-                let response = Card::new("adaptive")
-                    .title("Orchard row")
-                    .description("Twelve trees")
-                    .presentation_steps(PresentationSteps {
-                        compact: Some(PresentationStep::width(360.0)),
-                        minimal: None,
-                    })
-                    .show(ui, |ui| {
-                        ui.label("Body text");
-                    });
-                *presentation = Some(response.presentation);
-            },
-            None,
-        );
+    let mut harness = window_of(
+        egui::vec2(240.0, 400.0),
+        None,
+        |ui, presentation: &mut Option<Presentation>| {
+            let response = Card::new("adaptive")
+                .title("Orchard row")
+                .description("Twelve trees")
+                .presentation_steps(PresentationSteps {
+                    compact: Some(PresentationStep::width(360.0)),
+                    minimal: None,
+                })
+                .show(ui, |ui| {
+                    ui.label("Body text");
+                });
+            *presentation = Some(response.presentation);
+        },
+    );
     harness.run();
     assert_eq!(*harness.state(), Some(Presentation::Compact));
     assert!(!harness.shows_label("Twelve trees"));
@@ -184,13 +173,17 @@ fn bed_grid(ui: &mut egui::Ui, grid: &mut Grid) {
     grid.actions.extend(response.action);
 }
 
+/// The four beds, two to a row.
+fn beds() -> Harness<'static, Grid> {
+    let mut harness = window_of(egui::vec2(340.0, 400.0), Grid::default(), bed_grid);
+    harness.run();
+    harness
+}
+
 // RC-CARD-5.1: the arrow keys move between cards in two dimensions.
 #[test]
 fn arrows_move_through_the_grid() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(340.0, 400.0))
-        .build_ui_state(bed_grid, Grid::default());
-    harness.run();
+    let mut harness = beds();
     harness.focus(Role::Row, "North").run();
     harness.press(Key::ArrowRight).run();
     assert_eq!(focused_label(&harness).as_deref(), Some("South"));
@@ -203,10 +196,7 @@ fn arrows_move_through_the_grid() {
 // RC-CARD-5.1: Up in the first row has no card above and stays.
 #[test]
 fn up_in_the_first_row_stays() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(340.0, 400.0))
-        .build_ui_state(bed_grid, Grid::default());
-    harness.run();
+    let mut harness = beds();
     harness.focus(Role::Row, "South").run();
     harness.press(Key::ArrowUp).run();
     assert_eq!(focused_label(&harness).as_deref(), Some("South"));
@@ -215,10 +205,7 @@ fn up_in_the_first_row_stays() {
 // RC-CARD-5.1: a typed letter moves to the next card whose text starts with it.
 #[test]
 fn typed_letters_move_through_the_grid() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(340.0, 400.0))
-        .build_ui_state(bed_grid, Grid::default());
-    harness.run();
+    let mut harness = beds();
     harness.focus(Role::Row, "North").run();
     harness.type_in(Role::Row, "North", "w").run();
     assert_eq!(focused_label(&harness).as_deref(), Some("West"));
@@ -228,7 +215,7 @@ fn typed_letters_move_through_the_grid() {
 // and then presses select.
 #[test]
 fn cards_open_until_some_are_selected() {
-    let mut harness = Harness::new_ui_state(bed_grid, Grid::default());
+    let mut harness = page_of(Grid::default(), bed_grid);
     harness.run();
     harness.click(Role::Heading, "north").run();
     assert_eq!(harness.state().actions, vec!["north".to_owned()]);
@@ -241,76 +228,35 @@ fn cards_open_until_some_are_selected() {
         .map(String::as_str)
         .collect();
     assert_eq!(selected, ["east", "south"]);
-    assert_eq!(
-        harness
-            .get_by_role_and_label(Role::Row, "South")
-            .accesskit_node()
-            .is_selected(),
-        Some(true)
-    );
+    assert_eq!(harness.is_selected(Role::Row, "South"), Some(true));
 }
 
 /// The card's frame as painted: the 1 px stroked rect in the raised or surface fill.
 fn card_frame<S>(harness: &Harness<'_, S>) -> Option<egui::epaint::RectShape> {
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let tinted = theme.tint(theme.accent(), theme.tokens.tint);
-    harness.output().shapes.iter().find_map(|clipped| {
-        if let egui::Shape::Rect(rect) = &clipped.shape
-            && [theme.raised(), theme.surface(), tinted].contains(&rect.fill)
-            && (rect.stroke.width - 1.0).abs() < f32::EPSILON
-        {
-            Some(rect.clone())
-        } else {
-            None
-        }
-    })
+    rects(&harness.output().shapes)
+        .find(|rect| {
+            [theme.raised(), theme.surface(), tinted].contains(&rect.fill)
+                && (rect.stroke.width - 1.0).abs() < f32::EPSILON
+        })
+        .cloned()
 }
 
 /// A card built by `build` with a body that records where its `Ui` starts, after `passes`.
 fn built_card(build: fn(Card<'_>) -> Card<'_>) -> Harness<'static, egui::Pos2> {
-    let mut harness = Harness::new_ui_state(
-        move |ui, body: &mut egui::Pos2| {
-            build(Card::new("card")).show(ui, |ui| {
-                *body = ui.max_rect().min;
-                ui.label("Body text");
-            });
-        },
-        egui::Pos2::ZERO,
-    );
+    let mut harness = page_of(egui::Pos2::ZERO, move |ui, body: &mut egui::Pos2| {
+        build(Card::new("card")).show(ui, |ui| {
+            *body = ui.max_rect().min;
+            ui.label("Body text");
+        });
+    });
     harness.run();
     harness
 }
 
 fn as_is(card: Card<'_>) -> Card<'_> {
     card
-}
-
-fn panel(card: Card<'_>) -> Card<'_> {
-    card.variant(rusty_components::CardVariant::Panel)
-}
-
-fn selected(card: Card<'_>) -> Card<'_> {
-    card.selected(true)
-}
-
-fn interactive_flush(card: Card<'_>) -> Card<'_> {
-    card.interactive(true).flush(true)
-}
-
-fn comfortable(card: Card<'_>) -> Card<'_> {
-    card.density(rusty_components::CardDensity::Comfortable)
-}
-
-fn compact(card: Card<'_>) -> Card<'_> {
-    card.density(rusty_components::CardDensity::Compact)
-}
-
-fn tight(card: Card<'_>) -> Card<'_> {
-    card.density(rusty_components::CardDensity::Tight)
-}
-
-fn small(card: Card<'_>) -> Card<'_> {
-    card.size(rusty_components::Size::Sm)
 }
 
 // RC-CARD-2.1: a card draws on the raised surface, a panel card on the muted one.
@@ -322,7 +268,7 @@ fn panel_cards_draw_on_the_muted_surface() {
         card_frame(&harness).map(|frame| frame.fill),
         Some(theme.raised())
     );
-    let harness = built_card(panel);
+    let harness = built_card(|card| card.variant(CardVariant::Panel));
     assert_eq!(
         card_frame(&harness).map(|frame| frame.fill),
         Some(theme.surface())
@@ -332,7 +278,7 @@ fn panel_cards_draw_on_the_muted_surface() {
 // RC-CARD-2.3: a selected card fills with the accent tint and keeps its border.
 #[test]
 fn selected_cards_fill_with_the_accent_tint() {
-    let harness = built_card(selected);
+    let harness = built_card(|card| card.selected(true));
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     assert_eq!(
         card_frame(&harness).map(|frame| (frame.fill, frame.stroke.color)),
@@ -347,7 +293,7 @@ fn selected_cards_fill_with_the_accent_tint() {
 // square corners.
 #[test]
 fn interactive_cards_strengthen_their_border_on_hover() {
-    let mut harness = built_card(interactive_flush);
+    let mut harness = built_card(|card| card.interactive(true).flush(true));
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let frame = card_frame(&harness);
     assert_eq!(
@@ -388,32 +334,41 @@ fn densities_and_sizes_inset_the_body() {
         );
     };
     near(body_inset(as_is), 16.0, 12.0);
-    near(body_inset(small), 12.0, 8.0);
-    near(body_inset(comfortable), 10.0, 10.0);
-    near(body_inset(compact), 8.0, 8.0);
-    near(body_inset(tight), 6.0, 4.0);
+    near(body_inset(|card| card.size(Size::Sm)), 12.0, 8.0);
+    near(
+        body_inset(|card| card.density(CardDensity::Comfortable)),
+        10.0,
+        10.0,
+    );
+    near(
+        body_inset(|card| card.density(CardDensity::Compact)),
+        8.0,
+        8.0,
+    );
+    near(
+        body_inset(|card| card.density(CardDensity::Tight)),
+        6.0,
+        4.0,
+    );
 }
 
 // RC-CARD-4.1: media draws first, edge to edge across the card's interior padding.
 #[test]
 fn media_spans_the_card_edge_to_edge() {
     type Seen = (Option<egui::Rect>, Option<egui::Rect>);
-    let mut harness = Harness::new_ui_state(
-        |ui, seen: &mut Seen| {
-            Card::new("card")
-                .title("Orchard row")
-                .density(rusty_components::CardDensity::Comfortable)
-                .media(|ui| {
-                    seen.0 = Some(ui.max_rect());
-                    ui.label("Media");
-                })
-                .show(ui, |ui| {
-                    seen.1 = Some(ui.max_rect());
-                    ui.label("Body text");
-                });
-        },
-        (None, None),
-    );
+    let mut harness = page_of((None, None), |ui, seen: &mut Seen| {
+        Card::new("card")
+            .title("Orchard row")
+            .density(CardDensity::Comfortable)
+            .media(|ui| {
+                seen.0 = Some(ui.max_rect());
+                ui.label("Media");
+            })
+            .show(ui, |ui| {
+                seen.1 = Some(ui.max_rect());
+                ui.label("Body text");
+            });
+    });
     harness.run();
     let frame = card_frame(&harness).map_or(egui::Rect::NOTHING, |frame| frame.rect);
     let (media, body) = *harness.state();
@@ -470,10 +425,9 @@ fn full_header(ui: &mut egui::Ui, selection: &mut BTreeSet<String>, compact: boo
 // actions follow on their own line.
 #[test]
 fn the_header_row_keeps_its_order() {
-    let mut harness = Harness::new_ui_state(
-        |ui, selection: &mut BTreeSet<String>| full_header(ui, selection, false),
-        BTreeSet::new(),
-    );
+    let mut harness = page_of(BTreeSet::new(), |ui, selection: &mut BTreeSet<String>| {
+        full_header(ui, selection, false);
+    });
     harness.run();
     let rect = |role: Role, label: &str| harness.rect_of(role, label);
     let row = [
@@ -494,10 +448,9 @@ fn the_header_row_keeps_its_order() {
     }
     let water = rect(Role::Button, "Water");
     assert!(water.top() >= row[2].bottom(), "actions on their own line");
-    let mut compact = Harness::new_ui_state(
-        |ui, selection: &mut BTreeSet<String>| full_header(ui, selection, true),
-        BTreeSet::new(),
-    );
+    let mut compact = page_of(BTreeSet::new(), |ui, selection: &mut BTreeSet<String>| {
+        full_header(ui, selection, true);
+    });
     compact.run();
     let toggle = compact.rect_of(Role::Button, "Details North bed");
     let more = compact.rect_of(Role::Button, "Show more North bed");
@@ -532,7 +485,7 @@ fn the_toggle_chevron_turns_while_expanded() {
         crate::drawing::assert_draws_turned_glyph(
             &crate::drawing::outline(&inside, theme.text()),
             (rusty_components::Glyph::ChevronDown, turns),
-            rusty_components::Size::Sm.icon_size(theme.tokens),
+            Size::Sm.icon_size(theme.tokens),
             theme.text(),
             if expanded { "expanded" } else { "collapsed" },
         );
@@ -543,29 +496,28 @@ fn the_toggle_chevron_turns_while_expanded() {
 // back and forth; a presentation changes back only 8 points past its breakpoint, and closes More.
 #[test]
 fn a_card_with_more_open_keeps_its_presentation() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(700.0, 500.0))
-        .build_ui_state(
-            |ui, (width, height, seen): &mut (f32, f32, Vec<Presentation>)| {
-                ui.set_max_width(*width);
-                let response = Card::new("orchard")
-                    .title("Orchard")
-                    .description("Twelve trees")
-                    .actions(|ui| {
-                        let _button = ui.button("Prune");
-                    })
-                    .presentation_steps(PresentationSteps {
-                        compact: Some(PresentationStep {
-                            width: Some(300.0),
-                            height: Some(*height),
-                        }),
-                        minimal: None,
-                    })
-                    .show(ui, |ui| ui.add_space(40.0));
-                seen.push(response.presentation);
-            },
-            (500.0, 0.0, Vec::new()),
-        );
+    let mut harness = window_of(
+        egui::vec2(700.0, 500.0),
+        (500.0, 0.0, Vec::new()),
+        |ui, (width, height, seen): &mut (f32, f32, Vec<Presentation>)| {
+            ui.set_max_width(*width);
+            let response = Card::new("orchard")
+                .title("Orchard")
+                .description("Twelve trees")
+                .actions(|ui| {
+                    let _button = ui.button("Prune");
+                })
+                .presentation_steps(PresentationSteps {
+                    compact: Some(PresentationStep {
+                        width: Some(300.0),
+                        height: Some(*height),
+                    }),
+                    minimal: None,
+                })
+                .show(ui, |ui| ui.add_space(40.0));
+            seen.push(response.presentation);
+        },
+    );
     harness.run_steps(4);
     assert_eq!(harness.state().2.last(), Some(&Presentation::Full));
     // A breakpoint just above the full card's height.
@@ -604,9 +556,7 @@ fn a_card_with_more_open_keeps_its_presentation() {
 #[test]
 fn a_title_and_a_footer_take_no_more_than_their_lines() {
     let height = |draw: fn(&mut egui::Ui)| {
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(400.0, 300.0))
-            .build_ui(draw);
+        let mut harness = window(egui::vec2(400.0, 300.0), draw);
         harness.run_steps(3);
         harness.rect_of(Role::Region, "Orchard").height()
     };
@@ -616,7 +566,7 @@ fn a_title_and_a_footer_take_no_more_than_their_lines() {
     let small = height(|ui| {
         Card::new("orchard")
             .title("Orchard")
-            .size(rusty_components::Size::Sm)
+            .size(Size::Sm)
             .show(ui, |_| {});
     });
     // The title's line of 1.4 times its size, not the 28 px of a row of controls.
@@ -661,23 +611,21 @@ fn a_card_that_holds_its_state_starts_collapsed() {
 // its abbreviation in place of the title.
 #[test]
 fn a_minimal_card_shows_its_abbreviation() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(240.0, 400.0))
-        .build_ui(|ui| {
-            Card::new("minimal")
-                .title("Orchard row")
-                .abbreviation("OR")
-                .summary(|ui| {
-                    ui.label("Twelve trees");
-                })
-                .presentation_steps(PresentationSteps {
-                    compact: None,
-                    minimal: Some(PresentationStep::width(360.0)),
-                })
-                .show(ui, |ui| {
-                    ui.label("Body text");
-                });
-        });
+    let mut harness = window(egui::vec2(240.0, 400.0), |ui| {
+        Card::new("minimal")
+            .title("Orchard row")
+            .abbreviation("OR")
+            .summary(|ui| {
+                ui.label("Twelve trees");
+            })
+            .presentation_steps(PresentationSteps {
+                compact: None,
+                minimal: Some(PresentationStep::width(360.0)),
+            })
+            .show(ui, |ui| {
+                ui.label("Body text");
+            });
+    });
     harness.run();
     let painted: Vec<String> = crate::drawing::painted_texts(&harness)
         .into_iter()
@@ -704,38 +652,37 @@ struct Many {
 }
 
 fn many(count: usize, virtualized: Option<bool>) -> Harness<'static, Many> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(340.0, 400.0))
-        .build_ui_state(
-            |ui, state: &mut Many| {
-                state.drawn = 0;
-                let items: Vec<CardGridItem> = (0..state.count)
-                    .map(|n| CardGridItem::new(format!("c{n}"), format!("Card {n}")))
-                    .collect();
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    let _ = CardGrid::new("many")
-                        .label("Many")
-                        .min_item_width(150.0)
-                        .virtualized(state.virtualized)
-                        .show(ui, &items, &mut BTreeSet::new(), |ui, item, _| {
-                            state.drawn += 1;
-                            // Rows differ in height.
-                            let lines = if item.key().ends_with('7') { 4 } else { 1 };
-                            Card::new(item.key()).title(item.key()).show(ui, |ui| {
-                                for _ in 0..lines {
-                                    ui.label("Line");
-                                }
-                                let _ = ui.add(Button::new(format!("Open {}", item.key())));
-                            });
+    let mut harness = window_of(
+        egui::vec2(340.0, 400.0),
+        Many {
+            count,
+            virtualized,
+            drawn: 0,
+        },
+        |ui, state| {
+            state.drawn = 0;
+            let items: Vec<CardGridItem> = (0..state.count)
+                .map(|n| CardGridItem::new(format!("c{n}"), format!("Card {n}")))
+                .collect();
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                let _ = CardGrid::new("many")
+                    .label("Many")
+                    .min_item_width(150.0)
+                    .virtualized(state.virtualized)
+                    .show(ui, &items, &mut BTreeSet::new(), |ui, item, _| {
+                        state.drawn += 1;
+                        // Rows differ in height.
+                        let lines = if item.key().ends_with('7') { 4 } else { 1 };
+                        Card::new(item.key()).title(item.key()).show(ui, |ui| {
+                            for _ in 0..lines {
+                                ui.label("Line");
+                            }
+                            let _ = ui.add(Button::new(format!("Open {}", item.key())));
                         });
-                });
-            },
-            Many {
-                count,
-                virtualized,
-                drawn: 0,
-            },
-        );
+                    });
+            });
+        },
+    );
     harness.run();
     harness.step();
     harness
@@ -748,7 +695,7 @@ fn a_long_grid_draws_the_rows_near_the_view() {
         (100, None, 100..=100),
         (101, None, 2..=20),
         (1000, None, 2..=20),
-        (1000, Some(false), 1000..=1000),
+        (120, Some(false), 120..=120),
         (40, Some(true), 2..=20),
     ];
     for (count, virtualized, expected) in cases {

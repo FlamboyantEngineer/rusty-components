@@ -10,7 +10,7 @@ use rusty_components::{
 };
 
 use super::chat::text;
-use super::support::Drive as _;
+use super::support::{Drive as _, window};
 
 /// How the parts draw.
 #[derive(Clone, Copy, Default)]
@@ -25,15 +25,13 @@ pub(super) fn refuse(_: &str, _: MathDisplay) -> MathTypeset {
 }
 
 fn harness(parts: Vec<ChatPart>, options: Options) -> Harness<'static> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(640.0, 600.0))
-        .build_ui(move |ui| {
-            let mut view = ChatParts::new("m1", &parts).math(!options.math_off);
-            if options.refuses {
-                view = view.math_renderer(&refuse);
-            }
-            let _ = view.show(ui);
-        });
+    let mut harness = window(egui::vec2(640.0, 600.0), move |ui| {
+        let mut view = ChatParts::new("m1", &parts).math(!options.math_off);
+        if options.refuses {
+            view = view.math_renderer(&refuse);
+        }
+        let _ = view.show(ui);
+    });
     harness.run_steps(3);
     harness
 }

@@ -12,7 +12,7 @@ use rusty_components::{
     ReasoningFormat, ReasoningStatus, StatusLineActivity, StepsAction, strings,
 };
 
-use super::support::Drive as _;
+use super::support::{Drive as _, window_of};
 
 struct Activity {
     status: ReasoningStatus,
@@ -50,41 +50,40 @@ const ACTIONS: [StepsAction; 2] = [
 ];
 
 fn harness(state: Activity) -> Harness<'static, Activity> {
-    Harness::builder()
-        .with_size(egui::vec2(600.0, 900.0))
-        .build_ui_state(
-            |ui, state: &mut Activity| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                ChatReasoning::new("r", "Compare the two routes.")
-                    .status(state.status)
-                    .title(Some("Checking opening hours"))
-                    .duration_ms(Some(4_200))
-                    .format(ReasoningFormat::Plain)
-                    .expanded(&mut state.choice)
-                    .show(ui);
-                ChatSteps::new("s")
-                    .running(state.running)
-                    .actions(&ACTIONS)
-                    .show(ui, |ui| {
-                        ui.label("Read the timetable");
-                    });
-                ChatSteps::new("t")
-                    .duration_ms(Some(12_400))
-                    .show(ui, |ui| {
-                        ui.label("Quiet step");
-                    });
-                ChatPlan::new("p", &state.plan).title(Some("Trip")).show(ui);
-                ChatStatusLine::new("l")
-                    .text(state.line)
-                    .activity(if state.writing {
-                        StatusLineActivity::Writing
-                    } else {
-                        StatusLineActivity::Thinking
-                    })
-                    .show(ui);
-            },
-            state,
-        )
+    window_of(
+        egui::vec2(600.0, 900.0),
+        state,
+        |ui, state: &mut Activity| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            ChatReasoning::new("r", "Compare the two routes.")
+                .status(state.status)
+                .title(Some("Checking opening hours"))
+                .duration_ms(Some(4_200))
+                .format(ReasoningFormat::Plain)
+                .expanded(&mut state.choice)
+                .show(ui);
+            ChatSteps::new("s")
+                .running(state.running)
+                .actions(&ACTIONS)
+                .show(ui, |ui| {
+                    ui.label("Read the timetable");
+                });
+            ChatSteps::new("t")
+                .duration_ms(Some(12_400))
+                .show(ui, |ui| {
+                    ui.label("Quiet step");
+                });
+            ChatPlan::new("p", &state.plan).title(Some("Trip")).show(ui);
+            ChatStatusLine::new("l")
+                .text(state.line)
+                .activity(if state.writing {
+                    StatusLineActivity::Writing
+                } else {
+                    StatusLineActivity::Thinking
+                })
+                .show(ui);
+        },
+    )
 }
 
 // RC-CHAT-ACTIVITY-1.2, RC-CHAT-ACTIVITY-1.3: streaming reasoning is open, labelled by its title
@@ -248,22 +247,21 @@ fn reasoning(
     text: &'static str,
     format: Option<ReasoningFormat>,
 ) -> Harness<'static, Option<bool>> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 300.0))
-        .build_ui_state(
-            move |ui, choice: &mut Option<bool>| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let mut reasoning = ChatReasoning::new("alone", text)
-                    .status(ReasoningStatus::Streaming)
-                    .title(Some("Weighing it"))
-                    .expanded(choice);
-                if let Some(format) = format {
-                    reasoning = reasoning.format(format);
-                }
-                let _ = reasoning.show(ui);
-            },
-            None,
-        );
+    let mut harness = window_of(
+        egui::vec2(600.0, 300.0),
+        None,
+        move |ui, choice: &mut Option<bool>| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let mut reasoning = ChatReasoning::new("alone", text)
+                .status(ReasoningStatus::Streaming)
+                .title(Some("Weighing it"))
+                .expanded(choice);
+            if let Some(format) = format {
+                reasoning = reasoning.format(format);
+            }
+            let _ = reasoning.show(ui);
+        },
+    );
     harness.run_steps(3);
     harness
 }
@@ -353,32 +351,31 @@ fn rc_chat_activity_2_4_the_readers_choice_over_steps() {
         choice: Option<bool>,
         toggled: Vec<bool>,
     }
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 400.0))
-        .build_ui_state(
-            |ui, run: &mut Run| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let out = ChatSteps::new("held")
-                    .running(run.running)
-                    .duration_ms(Some(3_000))
-                    .expanded(&mut run.choice)
-                    .show(ui, |ui| {
-                        ui.label("Held step");
-                    });
-                run.toggled.extend(out.toggled);
-                let _ = ChatSteps::new("closed")
-                    .duration_ms(Some(5_000))
-                    .default_expanded(true)
-                    .show(ui, |ui| {
-                        ui.label("Opened step");
-                    });
-            },
-            Run {
-                running: true,
-                choice: None,
-                toggled: Vec::new(),
-            },
-        );
+    let mut harness = window_of(
+        egui::vec2(600.0, 400.0),
+        Run {
+            running: true,
+            choice: None,
+            toggled: Vec::new(),
+        },
+        |ui, run| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let out = ChatSteps::new("held")
+                .running(run.running)
+                .duration_ms(Some(3_000))
+                .expanded(&mut run.choice)
+                .show(ui, |ui| {
+                    ui.label("Held step");
+                });
+            run.toggled.extend(out.toggled);
+            let _ = ChatSteps::new("closed")
+                .duration_ms(Some(5_000))
+                .default_expanded(true)
+                .show(ui, |ui| {
+                    ui.label("Opened step");
+                });
+        },
+    );
     harness.run_steps(3);
     harness.get_by_label("Opened step");
     harness.get_by_label("Held step");

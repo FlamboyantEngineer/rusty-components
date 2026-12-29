@@ -12,8 +12,8 @@ use rusty_components::{
     ValidationMode, ValidationStatus, Validity,
 };
 
-use super::drawing::painted_rects;
-use super::support::{Drive as _, primary};
+use super::drawing::{painted_rects, texts};
+use super::support::{Drive as _, page_of, primary, window, window_of};
 
 #[derive(Default)]
 struct Form {
@@ -30,8 +30,12 @@ fn field_harness(
     value: &str,
     build: impl Fn(TextField<'_>) -> TextField<'_> + 'static,
 ) -> Harness<'static, Form> {
-    Harness::new_ui_state(
-        move |ui, form: &mut Form| {
+    page_of(
+        Form {
+            value: value.to_owned(),
+            ..Form::default()
+        },
+        move |ui, form| {
             let edit = build(TextField::new("Host", &mut form.value)).show(ui);
             if let Some(value) = edit.committed {
                 form.commits.push(value);
@@ -43,10 +47,6 @@ fn field_harness(
             form.message = edit.validation.message;
             form.dirty = edit.dirty;
             let _ = TextField::new("Other", &mut form.other).show(ui);
-        },
-        Form {
-            value: value.to_owned(),
-            ..Form::default()
         },
     )
 }
@@ -136,8 +136,12 @@ fn escape_reverts_and_keeps_focus() {
 // caller passes the new one.
 #[test]
 fn a_controlled_committed_value_stays_until_the_caller_passes_it() {
-    let mut harness = Harness::new_ui_state(
-        |ui, form: &mut Form| {
+    let mut harness = page_of(
+        Form {
+            value: "saved".to_owned(),
+            ..Form::default()
+        },
+        |ui, form| {
             let edit = TextField::new("Host", &mut form.value)
                 .committed("saved")
                 .show(ui);
@@ -145,10 +149,6 @@ fn a_controlled_committed_value_stays_until_the_caller_passes_it() {
             if let Some(value) = edit.committed {
                 form.commits.push(value);
             }
-        },
-        Form {
-            value: "saved".to_owned(),
-            ..Form::default()
         },
     );
     type_into(&mut harness, "Host", "!");
@@ -275,16 +275,13 @@ struct Secret {
 }
 
 fn secret_harness() -> Harness<'static, Secret> {
-    Harness::new_ui_state(
-        |ui, secret: &mut Secret| {
-            let edit = TextField::new("Access key", &mut secret.value)
-                .kind(TextFieldType::Password)
-                .allows_reveal(true)
-                .show(ui);
-            secret.last = format!("{edit:?}");
-        },
-        Secret::default(),
-    )
+    page_of(Secret::default(), |ui, secret| {
+        let edit = TextField::new("Access key", &mut secret.value)
+            .kind(TextFieldType::Password)
+            .allows_reveal(true)
+            .show(ui);
+        secret.last = format!("{edit:?}");
+    })
 }
 
 fn tree_mentions(harness: &Harness<'_, Secret>, text: &str) -> bool {
@@ -367,13 +364,10 @@ fn two_fields_keep_their_own_values() {
 // RC-INPUT-1.1: the plain input edits its value and is named by its label.
 #[test]
 fn input_edits_its_value() {
-    let mut harness = Harness::new_ui_state(
-        |ui, value: &mut String| {
-            let _ = ui.add(Input::new(value).label("Search").placeholder("Find…"));
-            let _go = ui.add(Button::new("Go"));
-        },
-        String::new(),
-    );
+    let mut harness = page_of(String::new(), |ui, value| {
+        let _ = ui.add(Input::new(value).label("Search").placeholder("Find…"));
+        let _go = ui.add(Button::new("Go"));
+    });
     harness.focus(Role::TextInput, "Search").run();
     harness.type_in(Role::TextInput, "Search", "query").run();
     assert_eq!(harness.state(), "query");
@@ -396,7 +390,8 @@ fn validation_order() {
 // button named "Help for <label>" carries it instead and the control's description leaves it out.
 #[test]
 fn field_help_is_inline_unless_a_button_shows_it() {
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        [String::new(), String::new()],
         |ui, values: &mut [String; 2]| {
             let [inline, button] = values;
             let _ = TextField::new("Street", inline)
@@ -409,7 +404,6 @@ fn field_help_is_inline_unless_a_button_shows_it() {
                 .help_button(true)
                 .show(ui);
         },
-        [String::new(), String::new()],
     );
     harness.run();
     let street = harness.get_by_role_and_label(Role::TextInput, "Street");
@@ -434,19 +428,16 @@ fn field_help_is_inline_unless_a_button_shows_it() {
 // RC-FIELD-1.8: the label line is `line-height: 1.5` of the label's type, as in the document.
 #[test]
 fn field_label_takes_a_css_line() {
-    let mut harness = Harness::new_ui_state(
-        |ui, line: &mut f32| {
-            let theme = rusty_theme::Theme::of(ui);
-            *line = theme.line_height(
-                theme
-                    .control_font(rusty_theme::Size::Md, rusty_theme::Weight::Medium)
-                    .size,
-            );
-            let mut value = String::new();
-            let _ = TextField::new("Name", &mut value).show(ui);
-        },
-        0.0,
-    );
+    let mut harness = page_of(0.0, |ui, line: &mut f32| {
+        let theme = rusty_theme::Theme::of(ui);
+        *line = theme.line_height(
+            theme
+                .control_font(rusty_theme::Size::Md, rusty_theme::Weight::Medium)
+                .size,
+        );
+        let mut value = String::new();
+        let _ = TextField::new("Name", &mut value).show(ui);
+    });
     harness.run();
     let line = *harness.state();
     let label = harness.rect_of(Role::Label, "Name");
@@ -455,25 +446,13 @@ fn field_label_takes_a_css_line() {
 
 /// Where each run of `text` puts its first glyph's baseline.
 fn baselines(harness: &Harness<'_>, text: &str) -> Vec<f32> {
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "an egui enum: only the named variants act here, and egui adds more"
-    )]
-    fn walk(shape: &egui::Shape, text: &str, found: &mut Vec<f32>) {
-        match shape {
-            egui::Shape::Text(run) if run.galley.job.text == text => {
-                let row = &run.galley.rows[0];
-                found.push(run.pos.y + row.pos.y + row.glyphs[0].pos.y);
-            }
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, text, found)),
-            _ => {}
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in &harness.output().shapes {
-        walk(&clipped.shape, text, &mut found);
-    }
-    found
+    texts(&harness.output().shapes)
+        .filter(|run| run.galley.job.text == text)
+        .map(|run| {
+            let row = &run.galley.rows[0];
+            run.pos.y + row.pos.y + row.glyphs[0].pos.y
+        })
+        .collect()
 }
 
 /// A field of the placeholder test: it shows its placeholder, or the same text typed.
@@ -527,18 +506,13 @@ fn typed_text_sits_on_the_placeholders_line() {
         };
         let baseline = |typed: bool| {
             let mut installed = false;
-            let mut harness = Harness::builder()
-                .with_size([400.0, 200.0])
-                .build_ui(move |ui| {
-                    if !installed {
-                        rusty_components::theme::install(
-                            ui.ctx(),
-                            rusty_components::Flavor::Reference,
-                        );
-                        installed = true;
-                    }
-                    show(ui, text, typed);
-                });
+            let mut harness = window(egui::vec2(400.0, 200.0), move |ui| {
+                if !installed {
+                    rusty_components::theme::install(ui.ctx(), rusty_components::Flavor::Reference);
+                    installed = true;
+                }
+                show(ui, text, typed);
+            });
             harness.run();
             baselines(&harness, text)
         };
@@ -566,15 +540,12 @@ fn value_of(text: &str, typed: bool) -> String {
 // do.
 #[test]
 fn counts_group_their_thousands() {
-    let mut harness = Harness::new_ui_state(
-        |ui, text: &mut String| {
-            TextField::new("Note", text)
-                .show_count(true)
-                .max_length(5000)
-                .show(ui);
-        },
-        "a".repeat(1234),
-    );
+    let mut harness = page_of("a".repeat(1234), |ui, text: &mut String| {
+        TextField::new("Note", text)
+            .show_count(true)
+            .max_length(5000)
+            .show(ui);
+    });
     harness.run();
     harness.get_by_label_contains("1,234/5,000");
     assert_eq!(
@@ -602,8 +573,12 @@ struct Records {
 type RecordField = fn(&mut egui::Ui, &mut String) -> (Option<String>, bool);
 
 fn records_harness(texts: [&str; 2], field: RecordField) -> Harness<'static, Records> {
-    Harness::new_ui_state(
-        move |ui, records: &mut Records| {
+    page_of(
+        Records {
+            texts: texts.map(str::to_owned),
+            ..Records::default()
+        },
+        move |ui, records| {
             for (at, name) in ["First", "Second"].into_iter().enumerate() {
                 if ui.add(Button::new(name)).clicked() {
                     records.shown = at;
@@ -612,10 +587,6 @@ fn records_harness(texts: [&str; 2], field: RecordField) -> Harness<'static, Rec
             let (committed, dirty) = field(ui, &mut records.texts[records.shown]);
             records.commits.extend(committed);
             records.dirty = dirty;
-        },
-        Records {
-            texts: texts.map(str::to_owned),
-            ..Records::default()
         },
     )
 }
@@ -746,12 +717,9 @@ fn url_fields_read_links_as_the_standard_does() {
 
 /// Growth of egui's memory for each new page of one field, over `pages` pages of ever new ids.
 fn growth(mut field: impl FnMut(&mut egui::Ui) + 'static) -> usize {
-    let mut harness = Harness::new_ui_state(
-        move |ui, page: &mut usize| {
-            ui.push_id(*page, |ui| field(ui));
-        },
-        0_usize,
-    );
+    let mut harness = page_of(0_usize, move |ui, page: &mut usize| {
+        ui.push_id(*page, |ui| field(ui));
+    });
     let mut kept = |pages: usize| {
         for _ in 0..pages {
             *harness.state_mut() += 1;
@@ -824,8 +792,14 @@ fn a_field_out_of_view_keeps_an_unread_draft_and_its_message() {
         text: String,
         message: Option<String>,
     }
-    let mut harness = Harness::new_ui_state(
-        |ui, page: &mut Page| {
+    let mut harness = page_of(
+        Page {
+            shown: true,
+            number: None,
+            text: "a".to_owned(),
+            message: None,
+        },
+        |ui, page| {
             if page.shown {
                 let _ = NumberField::new("Count", &mut page.number).show(ui);
                 let edit = TextField::new("Name", &mut page.text)
@@ -833,12 +807,6 @@ fn a_field_out_of_view_keeps_an_unread_draft_and_its_message() {
                     .show(ui);
                 page.message = edit.validation.message;
             }
-        },
-        Page {
-            shown: true,
-            number: None,
-            text: "a".to_owned(),
-            message: None,
         },
     );
     harness.run();
@@ -878,9 +846,7 @@ fn the_field_names_and_describes_its_control() {
         control.accesskit_node().description().as_deref(),
         Some("Where the server runs. A value is required.")
     );
-    let asterisk = harness.output().shapes.iter().any(|clipped| {
-        matches!(&clipped.shape, egui::epaint::Shape::Text(text) if text.galley.text().trim() == "*")
-    });
+    let asterisk = texts(&harness.output().shapes).any(|text| text.galley.text().trim() == "*");
     assert!(asterisk, "the label is followed by an asterisk");
     type_into(&mut harness, "Host", "db1");
     harness.press(Key::Tab).run();
@@ -896,7 +862,8 @@ fn the_field_names_and_describes_its_control() {
 // never share one: typing into the first leaves the second as it was.
 #[test]
 fn fields_keep_their_own_drafts() {
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        [String::new(), String::new(), String::new(), String::new()],
         |ui, values: &mut [String; 4]| {
             let [street, town, first, second] = values;
             let _ = TextField::new("Street", street).show(ui);
@@ -904,7 +871,6 @@ fn fields_keep_their_own_drafts() {
             let _ = TextField::new("Name", first).id_salt("first").show(ui);
             let _ = TextField::new("Name", second).id_salt("second").show(ui);
         },
-        [String::new(), String::new(), String::new(), String::new()],
     );
     harness.run();
     harness.focus(Role::TextInput, "Street").run();
@@ -950,30 +916,27 @@ fn multiline_fields_size_by_their_rows() {
         /// Each field's whole height, label included.
         heights: [f32; 4],
     }
-    let mut harness = Harness::new_ui_state(
-        |ui, page: &mut Page| {
-            let [one, default, short, three] = &mut page.values;
-            let heights = [
-                ui.scope(|ui| TextField::new("One", one).show(ui)),
-                ui.scope(|ui| TextField::new("Default", default).multiline(true).show(ui)),
-                ui.scope(|ui| {
-                    TextField::new("Short", short)
-                        .multiline(true)
-                        .rows(1, Some(3))
-                        .show(ui)
-                }),
-                ui.scope(|ui| {
-                    TextField::new("Three", three)
-                        .multiline(true)
-                        .rows(3, Some(3))
-                        .show(ui)
-                }),
-            ]
-            .map(|shown| shown.response.rect.height());
-            page.heights = heights;
-        },
-        Page::default(),
-    );
+    let mut harness = page_of(Page::default(), |ui, page| {
+        let [one, default, short, three] = &mut page.values;
+        let heights = [
+            ui.scope(|ui| TextField::new("One", one).show(ui)),
+            ui.scope(|ui| TextField::new("Default", default).multiline(true).show(ui)),
+            ui.scope(|ui| {
+                TextField::new("Short", short)
+                    .multiline(true)
+                    .rows(1, Some(3))
+                    .show(ui)
+            }),
+            ui.scope(|ui| {
+                TextField::new("Three", three)
+                    .multiline(true)
+                    .rows(3, Some(3))
+                    .show(ui)
+            }),
+        ]
+        .map(|shown| shown.response.rect.height());
+        page.heights = heights;
+    });
     harness.run();
     let text =
         |harness: &Harness<'_, Page>, role, label: &str| harness.rect_of(role, label).height();
@@ -1021,42 +984,24 @@ struct Parts {
 
 /// Where `text` is painted, by its galley's rectangle.
 fn painted_at<S>(harness: &Harness<'_, S>, text: &str) -> Option<egui::Rect> {
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "an egui enum: only the named variants act here, and egui adds more"
-    )]
-    fn walk(shape: &egui::Shape, text: &str) -> Option<egui::Rect> {
-        match shape {
-            egui::Shape::Text(run) if run.galley.job.text == text => {
-                Some(run.galley.rect.translate(run.pos.to_vec2()))
-            }
-            egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| walk(shape, text)),
-            _ => None,
-        }
-    }
-    harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| walk(&clipped.shape, text))
+    texts(&harness.output().shapes)
+        .find(|run| run.galley.job.text == text)
+        .map(|run| run.galley.rect.translate(run.pos.to_vec2()))
 }
 
 fn laid_out(layout: rusty_components::LabelLayout) -> Parts {
-    let mut harness = Harness::new_ui_state(
-        move |ui, field: &mut egui::Rect| {
-            let mut value = "Rye".to_owned();
-            *field = ui
-                .scope(|ui| {
-                    let _ = TextField::new("Name", &mut value)
-                        .label_layout(layout)
-                        .description("As on the card.")
-                        .show(ui);
-                })
-                .response
-                .rect;
-        },
-        egui::Rect::NOTHING,
-    );
+    let mut harness = page_of(egui::Rect::NOTHING, move |ui, field: &mut egui::Rect| {
+        let mut value = "Rye".to_owned();
+        *field = ui
+            .scope(|ui| {
+                let _ = TextField::new("Name", &mut value)
+                    .label_layout(layout)
+                    .description("As on the card.")
+                    .show(ui);
+            })
+            .response
+            .rect;
+    });
     harness.run();
     Parts {
         label: harness
@@ -1126,22 +1071,19 @@ fn label_layouts_place_the_label() {
 
 /// How tall a field stands, with or without a message.
 fn field_height(density: rusty_components::Density, message: Option<&'static str>) -> f32 {
-    let mut harness = Harness::new_ui_state(
-        move |ui, height: &mut f32| {
-            let mut value = String::new();
-            *height = ui
-                .scope(|ui| {
-                    let _ = TextField::new("Name", &mut value)
-                        .density(density)
-                        .error(message)
-                        .show(ui);
-                })
-                .response
-                .rect
-                .height();
-        },
-        0.0,
-    );
+    let mut harness = page_of(0.0, move |ui, height: &mut f32| {
+        let mut value = String::new();
+        *height = ui
+            .scope(|ui| {
+                let _ = TextField::new("Name", &mut value)
+                    .density(density)
+                    .error(message)
+                    .show(ui);
+            })
+            .response
+            .rect
+            .height();
+    });
     harness.run();
     *harness.state()
 }
@@ -1162,26 +1104,21 @@ fn density_keeps_or_takes_the_message_line() {
 #[test]
 fn fields_are_280_wide_within_their_space() {
     let widths = [(None, 600.0), (None, 200.0), (Some(350.0), 600.0)].map(|(width, room)| {
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(room, 200.0))
-            .build_ui_state(
-                move |ui, drawn: &mut f32| {
-                    let mut value = String::new();
-                    *drawn = ui
-                        .scope(|ui| {
-                            let field = TextField::new("Name", &mut value);
-                            let _ = match width {
-                                Some(width) => field.width(width),
-                                None => field,
-                            }
-                            .show(ui);
-                        })
-                        .response
-                        .rect
-                        .width();
-                },
-                0.0,
-            );
+        let mut harness = window_of(egui::vec2(room, 200.0), 0.0, move |ui, drawn: &mut f32| {
+            let mut value = String::new();
+            *drawn = ui
+                .scope(|ui| {
+                    let field = TextField::new("Name", &mut value);
+                    let _ = match width {
+                        Some(width) => field.width(width),
+                        None => field,
+                    }
+                    .show(ui);
+                })
+                .response
+                .rect
+                .width();
+        });
         harness.run();
         (*harness.state(), harness.ctx.content_rect().width())
     });
@@ -1311,21 +1248,20 @@ fn adornments_padding_and_the_frame() {
 // leaves it.
 #[test]
 fn a_press_in_a_zoomed_field_keeps_its_focus() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(600.0, 400.0))
-        .build_ui_state(
-            |ui, (text, rect): &mut (String, egui::Rect)| {
-                egui::Scene::new()
-                    .zoom_range(0.1..=4.0)
-                    .show(ui, rect, |ui| {
-                        let _ = TextField::new("Name", text).show(ui);
-                    });
-            },
-            (
-                "alpha".to_owned(),
-                egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(300.0, 200.0)),
-            ),
-        );
+    let mut harness = window_of(
+        egui::vec2(600.0, 400.0),
+        (
+            "alpha".to_owned(),
+            egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(300.0, 200.0)),
+        ),
+        |ui, (text, rect): &mut (String, egui::Rect)| {
+            egui::Scene::new()
+                .zoom_range(0.1..=4.0)
+                .show(ui, rect, |ui| {
+                    let _ = TextField::new("Name", text).show(ui);
+                });
+        },
+    );
     harness.run();
     let name = |harness: &Harness<'_, (String, egui::Rect)>| {
         let field = harness.get_by_role_and_label(Role::TextInput, "Name");
@@ -1357,7 +1293,8 @@ fn a_press_in_a_zoomed_field_keeps_its_focus() {
 // its value changes stays quiet.
 #[test]
 fn a_key_that_edits_nothing_is_no_change() {
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        (String::new(), 0, false),
         |ui, (value, changes, invalid): &mut (String, usize, bool)| {
             let shown = TextField::new("Host", value)
                 .required(true)
@@ -1366,7 +1303,6 @@ fn a_key_that_edits_nothing_is_no_change() {
             *changes += usize::from(shown.changed || shown.response.changed());
             *invalid = shown.validation.is_invalid();
         },
-        (String::new(), 0, false),
     );
     harness.run();
     harness.focus(Role::TextInput, "Host").run();
@@ -1461,63 +1397,62 @@ fn dense_height(
     (density, message): (rusty_components::Density, Option<&'static str>),
 ) -> f32 {
     use rusty_components::{Combobox, ComboboxField, DateTimeField, PeoplePicker, SelectField};
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(500.0, 300.0))
-        .build_ui_state(
-            move |ui, height: &mut f32| {
-                rusty_theme::install(ui.ctx(), flavor);
-                let top = ui.cursor().top();
-                let (mut text, mut number) = (String::new(), None);
-                let (mut choice, mut date) = (None, None);
-                match kind {
-                    "text" => drop(
-                        TextField::new("Name", &mut text)
-                            .size(size)
-                            .density(density)
-                            .error(message)
-                            .show(ui),
-                    ),
-                    "number" => drop(
-                        NumberField::new("Name", &mut number)
-                            .size(size)
-                            .density(density)
-                            .error(message)
-                            .show(ui),
-                    ),
-                    "select" => drop(
-                        SelectField::single("Name", &mut choice)
-                            .size(size)
-                            .density(density)
-                            .error(message)
-                            .show(ui),
-                    ),
-                    "combobox" => drop(
-                        ComboboxField::new("Name", Combobox::single("name", &mut choice))
-                            .size(size)
-                            .density(density)
-                            .error(message)
-                            .show(ui),
-                    ),
-                    "people" => drop(
-                        PeoplePicker::single("Name", &mut choice)
-                            .size(size)
-                            .density(density)
-                            .error(message)
-                            .show(ui),
-                    ),
-                    _ => {
-                        let field = if kind == "time" {
-                            DateTimeField::time("Name", &mut date)
-                        } else {
-                            DateTimeField::date("Name", &mut date)
-                        };
-                        drop(field.size(size).density(density).error(message).show(ui));
-                    }
+    let mut harness = window_of(
+        egui::vec2(500.0, 300.0),
+        0.0,
+        move |ui, height: &mut f32| {
+            rusty_theme::install(ui.ctx(), flavor);
+            let top = ui.cursor().top();
+            let (mut text, mut number) = (String::new(), None);
+            let (mut choice, mut date) = (None, None);
+            match kind {
+                "text" => drop(
+                    TextField::new("Name", &mut text)
+                        .size(size)
+                        .density(density)
+                        .error(message)
+                        .show(ui),
+                ),
+                "number" => drop(
+                    NumberField::new("Name", &mut number)
+                        .size(size)
+                        .density(density)
+                        .error(message)
+                        .show(ui),
+                ),
+                "select" => drop(
+                    SelectField::single("Name", &mut choice)
+                        .size(size)
+                        .density(density)
+                        .error(message)
+                        .show(ui),
+                ),
+                "combobox" => drop(
+                    ComboboxField::new("Name", Combobox::single("name", &mut choice))
+                        .size(size)
+                        .density(density)
+                        .error(message)
+                        .show(ui),
+                ),
+                "people" => drop(
+                    PeoplePicker::single("Name", &mut choice)
+                        .size(size)
+                        .density(density)
+                        .error(message)
+                        .show(ui),
+                ),
+                _ => {
+                    let field = if kind == "time" {
+                        DateTimeField::time("Name", &mut date)
+                    } else {
+                        DateTimeField::date("Name", &mut date)
+                    };
+                    drop(field.size(size).density(density).error(message).show(ui));
                 }
-                *height = ui.cursor().top() - top;
-            },
-            0.0,
-        );
+            }
+            *height = ui.cursor().top() - top;
+        },
+    );
     harness.run();
     *harness.state()
 }

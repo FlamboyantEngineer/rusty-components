@@ -6,6 +6,8 @@ use egui_kittest::Harness;
 use rusty_components::{Button, Choice, ChoiceGroup, Heading, Section};
 use rusty_theme::{Flavor, Theme, install, install_fonts, set_flavor, weights_installed};
 
+use super::support::window;
+
 // RC-THEME-3.1: `set_fonts` after the theme takes the weight families away; medium and strong text
 // draws with the proportional family until the theme's fonts are installed again. The harness
 // panics on a character without a glyph. Without the `geist` feature there are no weight families.
@@ -52,16 +54,14 @@ fn a_change_of_look_keeps_reduced_motion() {
 #[test]
 fn every_text_of_more_lines_keeps_the_line_height() {
     const NOTE: &str = "Bring gloves and a rake, and leave the gate as you found it";
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(220.0, 600.0))
-        .build_ui(|ui| {
-            Section::new("Tools")
-                .description(NOTE)
-                .show(ui, |_| {}, |_| {});
-            ChoiceGroup::new("Day", &mut None)
-                .choices([Choice::new(1, "Monday").description(NOTE)])
-                .show(ui);
-        });
+    let mut harness = window(egui::vec2(220.0, 600.0), |ui| {
+        Section::new("Tools")
+            .description(NOTE)
+            .show(ui, |_| {}, |_| {});
+        ChoiceGroup::new("Day", &mut None)
+            .choices([Choice::new(1, "Monday").description(NOTE)])
+            .show(ui);
+    });
     install(&harness.ctx, Flavor::Reference);
     harness.run();
     let theme = Theme::of_ctx(&harness.ctx);

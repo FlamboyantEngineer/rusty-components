@@ -12,7 +12,7 @@ use rusty_components::{
 
 use super::assistive::{ask, reach};
 use super::drawing::painted_texts;
-use super::support::{Drive as _, Seen, calendar_button, focused_label, now};
+use super::support::{Drive as _, Seen, calendar_button, focused_label, now, page_of};
 
 #[derive(Default)]
 struct State {
@@ -32,15 +32,12 @@ fn single(
     make: fn(&mut Option<String>) -> DateTimeField<'_>,
     build: impl Fn(DateTimeField<'_>) -> DateTimeField<'_> + 'static,
 ) -> Harness<'static, State> {
-    Harness::new_ui_state(
-        move |ui, state: &mut State| {
-            let response = build(make(&mut state.value).now(now())).show(ui);
-            record(state, &response);
-            // Something else to move focus to.
-            let _elsewhere = ui.button("Elsewhere");
-        },
-        State::default(),
-    )
+    page_of(State::default(), move |ui, state| {
+        let response = build(make(&mut state.value).now(now())).show(ui);
+        record(state, &response);
+        // Something else to move focus to.
+        let _elsewhere = ui.button("Elsewhere");
+    })
 }
 
 fn date(value: &mut Option<String>) -> DateTimeField<'_> {
@@ -275,15 +272,12 @@ fn unreadable_values() {
 // RC-DATE-TIME-FIELD-4.3: a range picks its first and last day in the calendar.
 #[test]
 fn a_range_picks_two_days() {
-    let mut harness = Harness::new_ui_state(
-        |ui, state: &mut State| {
-            let response = DateTimeField::date_range("Trip", &mut state.range)
-                .now(now())
-                .show(ui);
-            record(state, &response);
-        },
-        State::default(),
-    );
+    let mut harness = page_of(State::default(), |ui, state| {
+        let response = DateTimeField::date_range("Trip", &mut state.range)
+            .now(now())
+            .show(ui);
+        record(state, &response);
+    });
     assert!(harness.shows_label("Month, Start date, Trip"));
     calendar_button(&harness).click();
     harness.run();
@@ -506,15 +500,15 @@ fn trip(
     value: Option<DateRange>,
     build: impl Fn(DateTimeField<'_>) -> DateTimeField<'_> + 'static,
 ) -> Harness<'static, State> {
-    Harness::new_ui_state(
-        move |ui, state: &mut State| {
-            let field = DateTimeField::date_range("Trip", &mut state.range).now(now());
-            let response = build(field).show(ui);
-            record(state, &response);
-        },
+    page_of(
         State {
             range: value,
             ..State::default()
+        },
+        move |ui, state| {
+            let field = DateTimeField::date_range("Trip", &mut state.range).now(now());
+            let response = build(field).show(ui);
+            record(state, &response);
         },
     )
 }
@@ -727,11 +721,7 @@ fn a_step_drops_the_digits_typed_before_it() {
 // changes between 12 and 24 hours, so an edit keeps the half of the day.
 #[test]
 fn a_changed_hour_cycle_keeps_the_time() {
-    let mut harness = Harness::new_ui_state(
-        |ui, (state, cycle): &mut (State, HourCycle)| {
-            let response = time(&mut state.value).hour_cycle(*cycle).show(ui);
-            record(state, &response);
-        },
+    let mut harness = page_of(
         (
             State {
                 value: Some("21:05".to_owned()),
@@ -739,6 +729,10 @@ fn a_changed_hour_cycle_keeps_the_time() {
             },
             HourCycle::H12,
         ),
+        |ui, (state, cycle): &mut (State, HourCycle)| {
+            let response = time(&mut state.value).hour_cycle(*cycle).show(ui);
+            record(state, &response);
+        },
     );
     harness.run();
     let segment = |harness: &Harness<'_, (State, HourCycle)>, name: &str| {
@@ -777,15 +771,12 @@ fn chosen_days<S>(harness: &Harness<'_, S>) -> Vec<String> {
 // pointed at, or the one the keys moved to, is marked.
 #[test]
 fn the_days_of_a_range_being_chosen_are_marked() {
-    let mut harness = Harness::new_ui_state(
-        |ui, state: &mut State| {
-            let response = DateTimeField::date_range("Trip", &mut state.range)
-                .now(now())
-                .show(ui);
-            record(state, &response);
-        },
-        State::default(),
-    );
+    let mut harness = page_of(State::default(), |ui, state| {
+        let response = DateTimeField::date_range("Trip", &mut state.range)
+            .now(now())
+            .show(ui);
+        record(state, &response);
+    });
     open_calendar(&mut harness);
     harness.click(Role::Button, "Monday, March 9, 2026").run();
     assert_eq!(chosen_days(&harness), ["9"]);

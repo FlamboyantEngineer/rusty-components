@@ -13,7 +13,7 @@ use rusty_components::{
 use serde_json::{Value, json};
 
 use super::rich_text_editor::{focus, press, type_text};
-use super::support::{Drive as _, drag};
+use super::support::{Drive as _, drag, window_of};
 
 struct Page {
     doc: RichTextDocument,
@@ -28,29 +28,22 @@ fn harness_with(content: Value, grip: bool) -> Harness<'static, Page> {
     let mut root = json!({ "type": "doc" });
     root["content"] = content;
     let doc = RichTextDocument::from_json(root).expect("the schema reads it");
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(800.0, 600.0))
-        .build_ui_state(
-            |ui, page: &mut Page| {
-                let grip = page.grip;
-                RichTextEditor::new("Notes", &mut page.doc)
-                    .toolbar(|ui, editor| {
-                        FormatToolbar::new().show_with(ui, editor, |ui, editor| {
-                            InsertMenuButton::new().show(ui, editor);
-                        });
-                    })
-                    .chrome(move |ui, editor| {
-                        InsertMenu::new().show(ui, editor);
-                        BlockHandle::new().grip(grip).show(ui, editor);
-                        let selected = !editor.is_selection_empty();
-                        ui.data_mut(|data| {
-                            data.insert_temp(egui::Id::unique("selected"), selected)
-                        });
-                    })
-                    .show(ui);
-            },
-            Page { doc, grip },
-        );
+    let mut harness = window_of(egui::vec2(800.0, 600.0), Page { doc, grip }, |ui, page| {
+        let grip = page.grip;
+        RichTextEditor::new("Notes", &mut page.doc)
+            .toolbar(|ui, editor| {
+                FormatToolbar::new().show_with(ui, editor, |ui, editor| {
+                    InsertMenuButton::new().show(ui, editor);
+                });
+            })
+            .chrome(move |ui, editor| {
+                InsertMenu::new().show(ui, editor);
+                BlockHandle::new().grip(grip).show(ui, editor);
+                let selected = !editor.is_selection_empty();
+                ui.data_mut(|data| data.insert_temp(egui::Id::unique("selected"), selected));
+            })
+            .show(ui);
+    });
     harness.run();
     harness
 }

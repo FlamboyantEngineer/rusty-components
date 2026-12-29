@@ -13,7 +13,8 @@ use rusty_components::{
     SearchField, SearchLabelLayout, Size, Textarea, ValidationStatus, rating_pick,
 };
 
-use super::support::{Drive as _, names_of, primary};
+use super::drawing::{paths, rects, segments};
+use super::support::{Drive as _, names_of, page_of, primary};
 
 fn focus_and_type<S>(harness: &mut Harness<'_, S>, role: Role, label: &str, text: &str) {
     harness.focus(role, label).run();
@@ -23,12 +24,9 @@ fn focus_and_type<S>(harness: &mut Harness<'_, S>, role: Role, label: &str, text
 // RC-TEXTAREA-1.1: the textarea is named by its label and Enter inserts a line break.
 #[test]
 fn textarea_takes_line_breaks() {
-    let mut harness = Harness::new_ui_state(
-        |ui, text: &mut String| {
-            ui.add(Textarea::new(text).label("Notes"));
-        },
-        String::new(),
-    );
+    let mut harness = page_of(String::new(), |ui, text| {
+        ui.add(Textarea::new(text).label("Notes"));
+    });
     focus_and_type(&mut harness, Role::MultilineTextInput, "Notes", "one");
     harness.press(Key::Enter).run();
     harness
@@ -41,18 +39,15 @@ fn textarea_takes_line_breaks() {
 // text focuses it.
 #[test]
 fn input_group_addon_text_focuses_the_input() {
-    let mut harness = Harness::new_ui_state(
-        |ui, text: &mut String| {
-            ui.add(
-                InputGroup::input(text)
-                    .label("Amount")
-                    .addon(AddonAlign::InlineStart, |ui| {
-                        ui.add(InputGroupText::new("Price"));
-                    }),
-            );
-        },
-        String::new(),
-    );
+    let mut harness = page_of(String::new(), |ui, text| {
+        ui.add(
+            InputGroup::input(text)
+                .label("Amount")
+                .addon(AddonAlign::InlineStart, |ui| {
+                    ui.add(InputGroupText::new("Price"));
+                }),
+        );
+    });
     harness.run();
     harness.click_label("Price").run();
     harness.run();
@@ -70,8 +65,12 @@ struct Inline {
 }
 
 fn inline_harness(value: &str) -> Harness<'static, Inline> {
-    Harness::new_ui_state(
-        |ui, state: &mut Inline| {
+    page_of(
+        Inline {
+            value: value.to_owned(),
+            ..Inline::default()
+        },
+        |ui, state| {
             let edit = InlineTextField::new("Caption", &state.value).show(ui);
             if let Some(text) = edit.committed {
                 // The host stores the text trimmed.
@@ -83,10 +82,6 @@ fn inline_harness(value: &str) -> Harness<'static, Inline> {
             }
             state.dirty = edit.dirty;
             ui.add(Textarea::new(&mut String::new()).label("Other"));
-        },
-        Inline {
-            value: value.to_owned(),
-            ..Inline::default()
         },
     )
 }
@@ -140,8 +135,12 @@ struct Search {
 }
 
 fn search_harness(query: &str) -> Harness<'static, Search> {
-    Harness::new_ui_state(
-        |ui, state: &mut Search| {
+    page_of(
+        Search {
+            query: query.to_owned(),
+            ..Search::default()
+        },
+        |ui, state| {
             let search = SearchField::new("Search files", &mut state.query)
                 .validate(|query| {
                     if query == "?" {
@@ -158,10 +157,6 @@ fn search_harness(query: &str) -> Harness<'static, Search> {
                 state.cleared += 1;
             }
             state.status = search.validation.status;
-        },
-        Search {
-            query: query.to_owned(),
-            ..Search::default()
         },
     )
 }
@@ -204,13 +199,13 @@ type BuildSearch = fn(SearchField<'_>) -> SearchField<'_>;
 
 /// A search field holding `query`, built by `build`, and the space it took.
 fn built_search(query: &str, build: BuildSearch) -> Harness<'static, (String, egui::Rect)> {
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        (query.to_owned(), egui::Rect::NOTHING),
         move |ui, (query, taken): &mut (String, egui::Rect)| {
             let top = ui.cursor().min;
             let _search = build(SearchField::new("Search files", query)).show(ui);
             *taken = egui::Rect::from_min_max(top, ui.min_rect().max);
         },
-        (query.to_owned(), egui::Rect::NOTHING),
     );
     harness.run();
     harness
@@ -312,18 +307,18 @@ fn boolean_harness(
     value: Option<bool>,
     build: impl Fn(BooleanField<'_>) -> BooleanField<'_> + 'static,
 ) -> Harness<'static, Boolean> {
-    Harness::new_ui_state(
-        move |ui, state: &mut Boolean| {
+    page_of(
+        Boolean {
+            value,
+            ..Boolean::default()
+        },
+        move |ui, state| {
             let edit = build(BooleanField::new("Notify", &mut state.value)).show(ui);
             if let Some(value) = edit.committed {
                 state.commits.push(value);
             }
             state.status = edit.validation.status;
             state.dirty = edit.dirty;
-        },
-        Boolean {
-            value,
-            ..Boolean::default()
         },
     )
 }
@@ -357,24 +352,18 @@ fn pressed_rings<S>(harness: &mut Harness<'_, S>) -> usize {
     harness.event(primary(at, true));
     harness.run_steps(2);
     let focus = rusty_components::Theme::of_ctx(&harness.ctx).focus();
-    let is_ring = |shape: &egui::Shape| {
-        matches!(shape, egui::Shape::Rect(rect)
-            if rect.stroke == egui::Stroke::new(2.0, focus) && rect.rect.contains(at))
-    };
-    let shapes = &harness.output().shapes;
-    shapes.iter().filter(|clip| is_ring(&clip.shape)).count()
+    rects(&harness.output().shapes)
+        .filter(|rect| rect.stroke == egui::Stroke::new(2.0, focus) && rect.rect.contains(at))
+        .count()
 }
 
 // RC-SWITCH-1.1, RC-BOOLEAN-FIELD-1.2: a boolean field's switch is the bare switch: both draw the
 // ring inside the track while pressed; a read-only one draws none.
 #[test]
 fn a_pressed_switch_draws_its_ring_alone_and_in_a_field() {
-    let mut bare = Harness::new_ui_state(
-        |ui, on: &mut bool| {
-            ui.add(rusty_components::Switch::new(on, "Notify"));
-        },
-        false,
-    );
+    let mut bare = page_of(false, |ui, on: &mut bool| {
+        ui.add(rusty_components::Switch::new(on, "Notify"));
+    });
     assert_eq!(pressed_rings(&mut bare), 1);
     let mut field = boolean_harness(Some(false), |field| field.variant(BooleanVariant::Switch));
     assert_eq!(pressed_rings(&mut field), 1);
@@ -438,8 +427,12 @@ fn plans_harness(
     value: Option<&'static str>,
     build: impl for<'a> Fn(ChoiceGroup<'a, &'static str>) -> ChoiceGroup<'a, &'static str> + 'static,
 ) -> Harness<'static, Plans> {
-    Harness::new_ui_state(
-        move |ui, state: &mut Plans| {
+    page_of(
+        Plans {
+            value,
+            ..Plans::default()
+        },
+        move |ui, state| {
             let group = build(
                 ChoiceGroup::new("Plan", &mut state.value)
                     .choice(Choice::new("basic", "Basic"))
@@ -451,10 +444,6 @@ fn plans_harness(
                 state.commits.push(value);
             }
             state.status = group.validation.status;
-        },
-        Plans {
-            value,
-            ..Plans::default()
         },
     )
 }
@@ -506,17 +495,14 @@ fn choice_group_required_and_read_only() {
 // disabled one as it is.
 #[test]
 fn multi_choice_select_all() {
-    let mut harness = Harness::new_ui_state(
-        |ui, value: &mut Vec<&'static str>| {
-            let _ = MultiChoiceGroup::new("Toppings", value)
-                .select_all("All toppings")
-                .choice(Choice::new("olives", "Olives"))
-                .choice(Choice::new("onions", "Onions"))
-                .choice(Choice::new("anchovies", "Anchovies").disabled(true))
-                .show(ui);
-        },
-        vec!["anchovies"],
-    );
+    let mut harness = page_of(vec!["anchovies"], |ui, value: &mut Vec<&'static str>| {
+        let _ = MultiChoiceGroup::new("Toppings", value)
+            .select_all("All toppings")
+            .choice(Choice::new("olives", "Olives"))
+            .choice(Choice::new("onions", "Onions"))
+            .choice(Choice::new("anchovies", "Anchovies").disabled(true))
+            .show(ui);
+    });
     harness.click(Role::CheckBox, "All toppings").run();
     assert_eq!(harness.state(), &vec!["anchovies", "olives", "onions"]);
     harness.click(Role::CheckBox, "All toppings").run();
@@ -538,14 +524,11 @@ fn rating_reads_values_as_picks() {
 // RC-RATING-FIELD-2.2: each radio is named `n out of max`; a press picks, the arrows step.
 #[test]
 fn rating_field_picks_by_press_and_arrows() {
-    let mut harness = Harness::new_ui_state(
-        |ui, value: &mut Option<f64>| {
-            let _ = RatingField::new("Stars", value)
-                .step(RatingStep::Half)
-                .show(ui);
-        },
-        None,
-    );
+    let mut harness = page_of(None, |ui, value: &mut Option<f64>| {
+        let _ = RatingField::new("Stars", value)
+            .step(RatingStep::Half)
+            .show(ui);
+    });
     harness.click(Role::RadioButton, "3 out of 5").run();
     assert_eq!(*harness.state(), Some(3.0));
     harness.press(Key::ArrowRight).run();
@@ -569,7 +552,8 @@ fn rating_is_one_image_named_by_its_score() {
 // replaces it, and restoring puts the committed average back.
 #[test]
 fn rating_field_keeps_a_stored_average_until_a_pick() {
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        (Some(4.3), Some(12.0), 0),
         |ui, state: &mut (Option<f64>, Option<f64>, u32)| {
             let first = RatingField::new("Score", &mut state.0)
                 .committed(Some(4.3))
@@ -581,7 +565,6 @@ fn rating_field_keeps_a_stored_average_until_a_pick() {
             state.2 += u32::from(first.changed || second.changed);
             assert!(!second.dirty);
         },
-        (Some(4.3), Some(12.0), 0),
     );
     harness.run();
     assert_eq!(*harness.state(), (Some(4.3), Some(12.0), 0));
@@ -612,7 +595,8 @@ fn a_blank_value_label_keeps_the_score() {
 // drawn before the field acts on the text typed; leaving then commits nothing more.
 #[test]
 fn a_button_above_an_inline_field_reads_the_typed_text() {
-    let mut harness = Harness::new_ui_state(
+    let mut harness = page_of(
+        ("lake".to_owned(), Vec::new(), 0),
         |ui, (value, saved, commits): &mut (String, Vec<String>, u32)| {
             if ui.add(rusty_components::Button::new("Save")).clicked() {
                 saved.push(value.clone());
@@ -622,7 +606,6 @@ fn a_button_above_an_inline_field_reads_the_typed_text() {
                 *commits += 1;
             }
         },
-        ("lake".to_owned(), Vec::new(), 0),
     );
     focus_and_type(&mut harness, Role::TextInput, "Caption", "s");
     harness.click(Role::Button, "Save").run();
@@ -711,19 +694,16 @@ fn multi_choice_toggles_commit_and_required_needs_one() {
         commits: Vec<Vec<&'static str>>,
         status: ValidationStatus,
     }
-    let mut harness = Harness::new_ui_state(
-        |ui, days: &mut Days| {
-            let group = MultiChoiceGroup::new("Days", &mut days.value)
-                .required(true)
-                .choice(Choice::new("mon", "Monday"))
-                .choice(Choice::new("tue", "Tuesday"))
-                .choice(Choice::new("sun", "Sunday").disabled(true))
-                .show(ui);
-            days.commits.extend(group.committed);
-            days.status = group.validation.status;
-        },
-        Days::default(),
-    );
+    let mut harness = page_of(Days::default(), |ui, days| {
+        let group = MultiChoiceGroup::new("Days", &mut days.value)
+            .required(true)
+            .choice(Choice::new("mon", "Monday"))
+            .choice(Choice::new("tue", "Tuesday"))
+            .choice(Choice::new("sun", "Sunday").disabled(true))
+            .show(ui);
+        days.commits.extend(group.committed);
+        days.status = group.validation.status;
+    });
     harness.run();
     assert_eq!(harness.state().status, ValidationStatus::Invalid);
     harness.click(Role::CheckBox, "Tuesday").run();
@@ -746,16 +726,16 @@ fn rated(
     value: Option<f64>,
     build: impl for<'a> Fn(RatingField<'a>) -> RatingField<'a> + 'static,
 ) -> Harness<'static, Rated> {
-    Harness::new_ui_state(
-        move |ui, rated: &mut Rated| {
+    page_of(
+        Rated {
+            value,
+            ..Rated::default()
+        },
+        move |ui, rated| {
             let field = build(RatingField::new("Score", &mut rated.value)).show(ui);
             rated.commits.extend(field.committed);
             rated.status = field.validation.status;
             rated.dirty = field.dirty;
-        },
-        Rated {
-            value,
-            ..Rated::default()
         },
     )
 }
@@ -837,17 +817,14 @@ fn rating_field_required_dirty_and_restored() {
 // 16, 20 or 24 px, 2 px apart.
 #[test]
 fn rating_bounds_and_sizes() {
-    let mut harness = Harness::new_ui_state(
-        |ui, widths: &mut Vec<f32>| {
-            widths.clear();
-            ui.add(Rating::new(Some(9.0)));
-            ui.add(Rating::new(Some(-2.0)).max_value(4.0));
-            for size in [Size::Sm, Size::Md, Size::Lg] {
-                widths.push(ui.add(Rating::new(Some(3.0)).size(size)).rect.width());
-            }
-        },
-        Vec::new(),
-    );
+    let mut harness = page_of(Vec::new(), |ui, widths: &mut Vec<f32>| {
+        widths.clear();
+        ui.add(Rating::new(Some(9.0)));
+        ui.add(Rating::new(Some(-2.0)).max_value(4.0));
+        for size in [Size::Sm, Size::Md, Size::Lg] {
+            widths.push(ui.add(Rating::new(Some(3.0)).size(size)).rect.width());
+        }
+    });
     harness.run();
     harness.get_by_role_and_label(Role::Image, "5 out of 5");
     harness.get_by_role_and_label(Role::Image, "0 out of 4");
@@ -864,15 +841,12 @@ fn drawing<S>(harness: &Harness<'_, S>) -> String {
 #[test]
 fn rating_field_previews_on_hover() {
     let field = |read_only: bool| {
-        let mut harness = Harness::new_ui_state(
-            move |ui, value: &mut Option<f64>| {
-                let _ = RatingField::new("Stars", value)
-                    .read_only(read_only)
-                    .show(ui);
-                ui.label("Elsewhere");
-            },
-            Some(1.0),
-        );
+        let mut harness = page_of(Some(1.0), move |ui, value: &mut Option<f64>| {
+            let _ = RatingField::new("Stars", value)
+                .read_only(read_only)
+                .show(ui);
+            ui.label("Elsewhere");
+        });
         harness.run();
         harness
     };
@@ -910,22 +884,19 @@ struct KeysAfter {
 }
 
 fn keys_after(read_only: bool) -> Harness<'static, KeysAfter> {
-    let mut harness = Harness::new_ui_state(
-        move |ui, seen: &mut KeysAfter| {
-            let edit = InlineTextField::new("Caption", "lake")
-                .read_only(read_only)
-                .show(ui);
-            seen.commits.extend(edit.committed);
-            seen.cancels += u32::from(edit.cancelled);
-            if ui.input(|input| input.key_pressed(Key::Enter)) {
-                seen.enters += 1;
-            }
-            if ui.input(|input| input.key_pressed(Key::Escape)) {
-                seen.escapes += 1;
-            }
-        },
-        KeysAfter::default(),
-    );
+    let mut harness = page_of(KeysAfter::default(), move |ui, seen| {
+        let edit = InlineTextField::new("Caption", "lake")
+            .read_only(read_only)
+            .show(ui);
+        seen.commits.extend(edit.committed);
+        seen.cancels += u32::from(edit.cancelled);
+        if ui.input(|input| input.key_pressed(Key::Enter)) {
+            seen.enters += 1;
+        }
+        if ui.input(|input| input.key_pressed(Key::Escape)) {
+            seen.escapes += 1;
+        }
+    });
     harness.run();
     harness
 }
@@ -1137,22 +1108,10 @@ fn rating_glyphs_fill_their_share_over_the_empty_outline() {
 
 /// The stroked rectangles painted in the last frame, inside shape lists too: box and stroke.
 fn stroked_rects<S>(harness: &Harness<'_, S>) -> Vec<(egui::Rect, egui::Stroke)> {
-    fn walk(shape: &egui::Shape, found: &mut Vec<(egui::Rect, egui::Stroke)>) {
-        if let egui::Shape::Rect(rect) = shape
-            && rect.stroke.width > 0.0
-        {
-            found.push((rect.rect, rect.stroke));
-        } else if let egui::Shape::Vec(shapes) = shape {
-            for shape in shapes {
-                walk(shape, found);
-            }
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in &harness.output().shapes {
-        walk(&clipped.shape, &mut found);
-    }
-    found
+    rects(&harness.output().shapes)
+        .filter(|rect| rect.stroke.width > 0.0)
+        .map(|rect| (rect.rect, rect.stroke))
+        .collect()
 }
 
 // RC-INLINE-TEXT-FIELD-1.1: a borderless one-line text box that draws a border on hover, the
@@ -1304,26 +1263,13 @@ fn read_only_marks_are_dashed() {
 
 /// The ends of the dashes one pass of `draw` painted.
 fn dash_ends(draw: impl FnMut(&mut egui::Ui) + 'static) -> Vec<egui::Pos2> {
-    fn walk(shape: &egui::Shape, ends: &mut Vec<egui::Pos2>) {
-        if let egui::Shape::Vec(shapes) = shape {
-            for shape in shapes {
-                walk(shape, ends);
-            }
-        } else if let egui::Shape::LineSegment { points, .. } = shape {
-            ends.extend(points);
-        } else if let egui::Shape::Path(path) = shape
-            && is_dash(path)
-        {
-            ends.extend(&path.points);
-        }
-    }
     let mut harness = Harness::new_ui(draw);
     harness.run();
-    let mut ends = Vec::new();
-    for clipped in &harness.output().shapes {
-        walk(&clipped.shape, &mut ends);
-    }
-    ends
+    let lines = segments(&harness.output().shapes).flat_map(|(ends, _)| *ends);
+    let dashes = paths(&harness.output().shapes).filter(|path| is_dash(path));
+    lines
+        .chain(dashes.flat_map(|path| path.points.clone()))
+        .collect()
 }
 
 /// Asserts that dashes ending at `ends` run along a frame whose corners have `radius`.
@@ -1413,17 +1359,14 @@ fn a_disabled_choice_dims_its_ring() {
 #[test]
 fn escape_in_an_unchanged_inline_field_closes_its_dialog() {
     for (typed, open) in [("!", true), ("", false)] {
-        let mut harness = Harness::new_ui_state(
-            |ui, (open, cancels): &mut (bool, u32)| {
-                let _ = Dialog::new("rename")
-                    .title("Rename")
-                    .show(ui.ctx(), open, |ui, _| {
-                        let edit = InlineTextField::new("Caption", "lake").show(ui);
-                        *cancels += u32::from(edit.cancelled);
-                    });
-            },
-            (true, 0),
-        );
+        let mut harness = page_of((true, 0), |ui, (open, cancels): &mut (bool, u32)| {
+            let _ = Dialog::new("rename")
+                .title("Rename")
+                .show(ui.ctx(), open, |ui, _| {
+                    let edit = InlineTextField::new("Caption", "lake").show(ui);
+                    *cancels += u32::from(edit.cancelled);
+                });
+        });
         harness.run();
         let field = harness.get_by_role_and_label(Role::TextInput, "Caption");
         field.focus();
@@ -1439,27 +1382,24 @@ fn escape_in_an_unchanged_inline_field_closes_its_dialog() {
 // RC-FIELD-1.1: the group of a disabled field says that it is disabled, as its controls do.
 #[test]
 fn a_disabled_fields_group_says_so() {
-    let mut harness = Harness::new_ui_state(
-        |ui, enabled: &mut bool| {
-            let enabled = *enabled;
-            let choices = || [Choice::new(1, "One"), Choice::new(2, "Two")];
-            ChoiceGroup::new("Plan", &mut None)
-                .choices(choices())
-                .enabled(enabled)
-                .show(ui);
-            MultiChoiceGroup::new("Extras", &mut Vec::new())
-                .choices(choices())
-                .enabled(enabled)
-                .show(ui);
-            RatingField::new("Score", &mut None)
-                .enabled(enabled)
-                .show(ui);
-            rusty_components::PinInput::new("Code", &mut String::new(), 4)
-                .enabled(enabled)
-                .show(ui);
-        },
-        true,
-    );
+    let mut harness = page_of(true, |ui, enabled: &mut bool| {
+        let enabled = *enabled;
+        let choices = || [Choice::new(1, "One"), Choice::new(2, "Two")];
+        ChoiceGroup::new("Plan", &mut None)
+            .choices(choices())
+            .enabled(enabled)
+            .show(ui);
+        MultiChoiceGroup::new("Extras", &mut Vec::new())
+            .choices(choices())
+            .enabled(enabled)
+            .show(ui);
+        RatingField::new("Score", &mut None)
+            .enabled(enabled)
+            .show(ui);
+        rusty_components::PinInput::new("Code", &mut String::new(), 4)
+            .enabled(enabled)
+            .show(ui);
+    });
     for enabled in [true, false] {
         *harness.state_mut() = enabled;
         harness.run();
@@ -1516,12 +1456,9 @@ fn no_answers_a_required_field_that_offers_both() {
 #[test]
 fn an_arrow_past_the_end_picks_the_focused_rating() {
     let picked = |max: f64, key: Key| {
-        let mut harness = Harness::new_ui_state(
-            move |ui, value: &mut Option<f64>| {
-                let _ = RatingField::new("Stars", value).max_value(max).show(ui);
-            },
-            None,
-        );
+        let mut harness = page_of(None, move |ui, value: &mut Option<f64>| {
+            let _ = RatingField::new("Stars", value).max_value(max).show(ui);
+        });
         harness.press(Key::Tab).run();
         harness.press(key).run();
         *harness.state()

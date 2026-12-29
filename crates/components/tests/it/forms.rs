@@ -13,7 +13,7 @@ use rusty_components::{
     Button, FindBar, FindOption, ReplaceMode, SearchPane, SearchResult, SearchStatus,
 };
 
-use super::support::{Drive as _, names_of};
+use super::support::{Drive as _, names_of, page_of, window, window_of};
 
 /// A host of one find bar over `count` matches.
 #[derive(Default)]
@@ -38,39 +38,36 @@ struct BarHost {
 }
 
 fn bar_harness(host: BarHost) -> Harness<'static, BarHost> {
-    Harness::new_ui_state(
-        |ui, host: &mut BarHost| {
-            let mut replacement = host.replacement.take();
-            let mut bar = FindBar::new(&mut host.query)
-                .matches(host.count, host.current)
-                .pending(host.pending)
-                .closable(host.closable)
-                .replace_disabled(host.replace_disabled);
-            if !host.options.is_empty() {
-                bar = bar.options(&host.options, &mut host.selected);
+    page_of(host, |ui, host: &mut BarHost| {
+        let mut replacement = host.replacement.take();
+        let mut bar = FindBar::new(&mut host.query)
+            .matches(host.count, host.current)
+            .pending(host.pending)
+            .closable(host.closable)
+            .replace_disabled(host.replace_disabled);
+        if !host.options.is_empty() {
+            bar = bar.options(&host.options, &mut host.selected);
+        }
+        if let Some(text) = replacement.as_mut() {
+            bar = bar.replacement(text);
+        }
+        let bar = bar
+            .focus_query(std::mem::take(&mut host.focus_query))
+            .focus_replacement(std::mem::take(&mut host.focus_replacement))
+            .show(ui);
+        host.replacement = replacement;
+        if bar.next {
+            host.nexts += 1;
+            if host.empty_after_next {
+                host.count = Some(0);
             }
-            if let Some(text) = replacement.as_mut() {
-                bar = bar.replacement(text);
-            }
-            let bar = bar
-                .focus_query(std::mem::take(&mut host.focus_query))
-                .focus_replacement(std::mem::take(&mut host.focus_replacement))
-                .show(ui);
-            host.replacement = replacement;
-            if bar.next {
-                host.nexts += 1;
-                if host.empty_after_next {
-                    host.count = Some(0);
-                }
-            }
-            host.previouses += u32::from(bar.previous);
-            host.closes += u32::from(bar.close);
-            host.replaced.extend(bar.replace);
-            host.replaced_all.extend(bar.replace_all);
-            ui.add(Button::new("Elsewhere"));
-        },
-        host,
-    )
+        }
+        host.previouses += u32::from(bar.previous);
+        host.closes += u32::from(bar.close);
+        host.replaced.extend(bar.replace);
+        host.replaced_all.extend(bar.replace_all);
+        ui.add(Button::new("Elsewhere"));
+    })
 }
 
 fn focus_find(harness: &mut Harness<'_, BarHost>) {
@@ -268,30 +265,25 @@ impl PaneHost {
 }
 
 fn pane_harness(host: PaneHost) -> Harness<'static, PaneHost> {
-    Harness::builder()
-        .with_size(egui::vec2(520.0, 700.0))
-        .build_ui_state(
-            |ui, host: &mut PaneHost| {
-                let results = host.results();
-                let pane = SearchPane::new(&mut host.query, &results, &mut host.current)
-                    .status(host.status)
-                    .replace(host.mode, &mut host.replacement)
-                    .closable(host.closable)
-                    .max_mounted(host.max_mounted)
-                    .show(ui);
-                host.revealed.extend(pane.current_changed);
-                host.closes += u32::from(pane.close);
-                if let Some((replacement, key)) = pane.replace
-                    && let Some((paragraph, at)) = key.split_once('-')
-                {
-                    let paragraph: usize = paragraph.parse().unwrap_or_default();
-                    let at: usize = at.parse().unwrap_or_default();
-                    let end = at + host.query.len();
-                    host.texts[paragraph].replace_range(at..end, &replacement);
-                }
-            },
-            host,
-        )
+    window_of(egui::vec2(520.0, 700.0), host, |ui, host: &mut PaneHost| {
+        let results = host.results();
+        let pane = SearchPane::new(&mut host.query, &results, &mut host.current)
+            .status(host.status)
+            .replace(host.mode, &mut host.replacement)
+            .closable(host.closable)
+            .max_mounted(host.max_mounted)
+            .show(ui);
+        host.revealed.extend(pane.current_changed);
+        host.closes += u32::from(pane.close);
+        if let Some((replacement, key)) = pane.replace
+            && let Some((paragraph, at)) = key.split_once('-')
+        {
+            let paragraph: usize = paragraph.parse().unwrap_or_default();
+            let at: usize = at.parse().unwrap_or_default();
+            let end = at + host.query.len();
+            host.texts[paragraph].replace_range(at..end, &replacement);
+        }
+    })
 }
 
 // RC-SEARCH-PANE-1.1, 3.1, 3.2: the results are options of the "Search results" list box, named
@@ -465,14 +457,12 @@ fn search_pane_keeps_the_row_with_focus_in_view() {
     let results: Vec<SearchResult> = (0..150)
         .map(|at| SearchResult::new(format!("r{at}"), format!("bed {at}"), 0..3))
         .collect();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(400.0, 600.0))
-        .build_ui(move |ui| {
-            let mut query = "bed".to_owned();
-            let _ = SearchPane::new(&mut query, &results, &mut None)
-                .max_height(300.0)
-                .show(ui);
-        });
+    let mut harness = window(egui::vec2(400.0, 600.0), move |ui| {
+        let mut query = "bed".to_owned();
+        let _ = SearchPane::new(&mut query, &results, &mut None)
+            .max_height(300.0)
+            .show(ui);
+    });
     harness.run();
     let row = |harness: &Harness<'_>, at: usize| {
         let name = format!("bed {at}");
@@ -505,20 +495,19 @@ fn search_pane_keeps_the_row_with_focus_in_view() {
 }
 
 fn pane_of_width(width: f32) -> Harness<'static, PaneHost> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(width, 700.0))
-        .build_ui_state(
-            |ui, host: &mut PaneHost| {
-                let results = host.results();
-                let _ = SearchPane::new(&mut host.query, &results, &mut host.current)
-                    .replace(host.mode, &mut host.replacement)
-                    .show(ui);
-            },
-            PaneHost {
-                mode: ReplaceMode::Shown,
-                ..PaneHost::default()
-            },
-        );
+    let mut harness = window_of(
+        egui::vec2(width, 700.0),
+        PaneHost {
+            mode: ReplaceMode::Shown,
+            ..PaneHost::default()
+        },
+        |ui, host| {
+            let results = host.results();
+            let _ = SearchPane::new(&mut host.query, &results, &mut host.current)
+                .replace(host.mode, &mut host.replacement)
+                .show(ui);
+        },
+    );
     harness.run_steps(3);
     harness
 }
@@ -575,15 +564,13 @@ fn the_find_box_wants_128_px_beside_its_buttons() {
             .map(|n| SearchResult::new(n.to_string(), "bed", 0..3))
             .collect();
         let mut state = ("bed".to_owned(), Some("2221".to_owned()), BTreeSet::new());
-        let mut pane = Harness::builder()
-            .with_size(egui::vec2(width, 400.0))
-            .build_ui(move |ui| {
-                let _ = SearchPane::new(&mut state.0, &results, &mut state.1)
-                    .options(&options, &mut state.2)
-                    .closable(true)
-                    .max_mounted(5)
-                    .show(ui);
-            });
+        let mut pane = window(egui::vec2(width, 400.0), move |ui| {
+            let _ = SearchPane::new(&mut state.0, &results, &mut state.1)
+                .options(&options, &mut state.2)
+                .closable(true)
+                .max_mounted(5)
+                .show(ui);
+        });
         pane.run_steps(3);
         let find = pane.rect_of(Role::SearchInput, "Find");
         let last = pane.rect_of(Role::Button, "Close");

@@ -8,7 +8,8 @@ use egui_kittest::{
 };
 use rusty_components::{Button, DropdownMenu, MenuItem, Menubar, Select, context_menu};
 
-use super::support::{Drive as _, focused_label, primary};
+use super::drawing::{fills_in, segments, texts};
+use super::support::{Drive as _, focused_label, primary, window_of};
 
 /// Passes a menu takes to open, close or settle at most.
 pub(super) const PASSES: usize = 20;
@@ -22,9 +23,7 @@ pub(super) fn sized<S>(
     state: S,
     app: impl FnMut(&mut egui::Ui, &mut S) + 'static,
 ) -> Harness<'static, S> {
-    let mut harness = Harness::builder()
-        .with_size(size)
-        .build_ui_state(app, state);
+    let mut harness = window_of(size, state, app);
     harness.run_steps(PASSES);
     harness
 }
@@ -409,9 +408,7 @@ fn arrows_move_between_the_menus_of_a_bar() {
 
 /// Whether the frame drew `text` as one piece.
 fn drew<S>(harness: &Harness<'_, S>, text: &str) -> bool {
-    harness.output().shapes.iter().any(
-        |shape| matches!(&shape.shape, egui::Shape::Text(drawn) if drawn.galley.text() == text),
-    )
+    texts(&harness.output().shapes).any(|drawn| drawn.galley.text() == text)
 }
 
 // RC-MENU-2.2, RC-SHORTCUT-1.2: a row's shortcut reads as the platform writes it.
@@ -487,21 +484,9 @@ fn a_menubar_is_one_tab_stop() {
 }
 
 /// The rows of a menu of four painted lit, by their height on the screen.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only the named variants act here, and egui adds more"
-)]
 fn lit<S>(harness: &Harness<'_, S>) -> Vec<String> {
     let hover = rusty_components::Theme::of_ctx(&harness.ctx).hover();
-    let filled: Vec<Rect> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|shape| match &shape.shape {
-            egui::Shape::Rect(rect) if rect.fill == hover => Some(rect.rect),
-            _ => None,
-        })
-        .collect();
+    let filled = fills_in(harness, hover);
     (0..4)
         .map(|index| format!("Row {index}"))
         .filter(|label| filled.contains(&row(harness, label)))
@@ -821,22 +806,6 @@ fn sized_menu(size: rusty_components::Size) -> impl FnMut(&mut egui::Ui, &mut Ve
     }
 }
 
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only rectangles wash rows, and egui adds more"
-)]
-fn washes<S>(harness: &Harness<'_, S>, color: egui::Color32) -> Vec<Rect> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| match &clipped.shape {
-            egui::Shape::Rect(rect) if rect.fill == color => Some(rect.rect),
-            _ => None,
-        })
-        .collect()
-}
-
 // RC-MENU-2.1: a row is as tall as a control of the menu's size, with 8 px side padding (6 at sm,
 // 10 at lg), washed with the hover color while hovered and the pressed color while pressed.
 #[test]
@@ -860,7 +829,7 @@ fn rc_menu_2_1_rows_take_the_menus_size_and_wash_under_the_pointer() {
             harness.hover_at(one.center());
             harness.run_steps(PASSES);
             assert!(
-                washes(&harness, theme.hover())
+                fills_in(&harness, theme.hover())
                     .iter()
                     .any(|wash| wash.contains_rect(one.shrink(1.0))),
                 "hovered"
@@ -868,7 +837,7 @@ fn rc_menu_2_1_rows_take_the_menus_size_and_wash_under_the_pointer() {
             harness.event(primary(one.center(), true));
             harness.run_steps(2);
             assert!(
-                washes(&harness, theme.pressed())
+                fills_in(&harness, theme.pressed())
                     .iter()
                     .any(|wash| wash.contains_rect(one.shrink(1.0))),
                 "pressed"
@@ -891,21 +860,13 @@ fn rc_menu_2_3_headers_and_separators() {
         theme.font(theme.tokens.font_size_xs, rusty_theme::Weight::Strong)
     );
     let one = row(&harness, "One");
-    let line = harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| {
-            if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
-                && stroke.color == theme.border()
+    let line = segments(&harness.output().shapes)
+        .find(|(points, stroke)| {
+            stroke.color == theme.border()
                 && points[0].y > one.bottom()
                 && points[0].y < header.rect.top()
-            {
-                Some(points[0].y)
-            } else {
-                None
-            }
         })
+        .map(|(points, _)| points[0].y)
         .expect("a separator between the rows");
     // `.ui-menu { gap: 1px }` between items, then `.ui-menu-separator { margin: 4px 0 }`, then
     // the middle of the 1 px line.
@@ -1082,7 +1043,7 @@ fn rc_menu_5_1_hovering_another_title_switches_menus() {
         "small: {file:?}"
     );
     assert_eq!(
-        washes(&harness, theme.surface())
+        fills_in(&harness, theme.surface())
             .iter()
             .filter(|wash| wash.contains_rect(file.shrink(1.0)))
             .count(),

@@ -6,7 +6,7 @@ use rusty_components::{
     DropPosition, Orientation, SplitTabs, SplitTabsDrop, SplitTabsMove, SplitTabsNode,
 };
 
-use super::support::{Drive as _, drag, focused_label, primary};
+use super::support::{Drive as _, drag, focused_label, primary, window_of};
 
 type Layout = SplitTabsNode<&'static str>;
 
@@ -39,28 +39,27 @@ struct Surface {
 }
 
 fn harness(layout: Layout) -> Harness<'static, Surface> {
-    Harness::builder()
-        .with_size(egui::vec2(800.0, 400.0))
-        .build_ui_state(
-            |ui, surface: &mut Surface| {
-                let out = SplitTabs::new("test", &mut surface.layout)
-                    .label("Notes")
-                    .closable(true)
-                    .empty("Nothing here")
-                    .show(
-                        ui,
-                        |tab| (*tab).into(),
-                        |ui, tab| {
-                            ui.label(format!("Panel {tab}"));
-                        },
-                    );
-                surface.removed.extend(out.removed);
-            },
-            Surface {
-                layout,
-                removed: Vec::new(),
-            },
-        )
+    window_of(
+        egui::vec2(800.0, 400.0),
+        Surface {
+            layout,
+            removed: Vec::new(),
+        },
+        |ui, surface| {
+            let out = SplitTabs::new("test", &mut surface.layout)
+                .label("Notes")
+                .closable(true)
+                .empty("Nothing here")
+                .show(
+                    ui,
+                    |tab| (*tab).into(),
+                    |ui, tab| {
+                        ui.label(format!("Panel {tab}"));
+                    },
+                );
+            surface.removed.extend(out.removed);
+        },
+    )
 }
 
 fn tab_rect(harness: &Harness<'_, Surface>, tab: &str) -> Rect {

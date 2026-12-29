@@ -8,7 +8,8 @@ use egui_kittest::{
 
 use rusty_components::{CloseReason, Command, CommandEntry, CommandPalette, Input};
 
-use super::support::{Drive as _, names_of, primary, wheel_event};
+use super::drawing::marks_in;
+use super::support::{Drive as _, names_of, primary, wheel_event, window_of};
 
 struct Host {
     notes: String,
@@ -45,24 +46,23 @@ fn entries() -> Vec<CommandEntry> {
 }
 
 fn harness() -> Harness<'static, Host> {
-    Harness::builder()
-        .with_size(egui::vec2(800.0, 600.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                ui.add(Input::new(&mut host.notes).label("Notes").id_salt("notes"));
-                let response =
-                    CommandPalette::new("commands", &host.entries).show(ui.ctx(), &mut host.open);
-                host.actions.extend(response.action);
-                host.closed.extend(response.closed);
-            },
-            Host {
-                notes: String::new(),
-                entries: entries(),
-                open: false,
-                actions: Vec::new(),
-                closed: Vec::new(),
-            },
-        )
+    window_of(
+        egui::vec2(800.0, 600.0),
+        Host {
+            notes: String::new(),
+            entries: entries(),
+            open: false,
+            actions: Vec::new(),
+            closed: Vec::new(),
+        },
+        |ui, host| {
+            ui.add(Input::new(&mut host.notes).label("Notes").id_salt("notes"));
+            let response =
+                CommandPalette::new("commands", &host.entries).show(ui.ctx(), &mut host.open);
+            host.actions.extend(response.action);
+            host.closed.extend(response.closed);
+        },
+    )
 }
 
 fn open_from_notes(harness: &mut Harness<'_, Host>) {
@@ -206,14 +206,13 @@ fn typing_shows_the_highlighted_match() {
     let entries: Vec<CommandEntry> = (0..41)
         .map(|index| Command::new(format!("c{index}"), format!("Command {index}")).into())
         .collect();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(700.0, 500.0))
-        .build_ui_state(
-            move |ui, open: &mut bool| {
-                CommandPalette::new("commands", &entries).show(ui.ctx(), open);
-            },
-            true,
-        );
+    let mut harness = window_of(
+        egui::vec2(700.0, 500.0),
+        true,
+        move |ui, open: &mut bool| {
+            CommandPalette::new("commands", &entries).show(ui.ctx(), open);
+        },
+    );
     harness.run_steps(20);
     harness.press(Key::ArrowUp).run_steps(20);
     let window = harness.ctx.content_rect();
@@ -251,20 +250,19 @@ fn configured(
     build: for<'a> fn(CommandPalette<'a>) -> CommandPalette<'a>,
 ) -> Harness<'static, Configured> {
     let entries = entries();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(800.0, 600.0))
-        .build_ui_state(
-            move |ui, host: &mut Configured| {
-                ui.add(Input::new(&mut host.notes).label("Notes").id_salt("notes"));
-                if ui.button("Count").clicked() {
-                    host.presses += 1;
-                }
-                let response =
-                    build(CommandPalette::new("commands", &entries)).show(ui.ctx(), &mut host.open);
-                host.queries.push(response.query);
-            },
-            Configured::default(),
-        );
+    let mut harness = window_of(
+        egui::vec2(800.0, 600.0),
+        Configured::default(),
+        move |ui, host| {
+            ui.add(Input::new(&mut host.notes).label("Notes").id_salt("notes"));
+            if ui.button("Count").clicked() {
+                host.presses += 1;
+            }
+            let response =
+                build(CommandPalette::new("commands", &entries)).show(ui.ctx(), &mut host.open);
+            host.queries.push(response.query);
+        },
+    );
     harness.run();
     harness.focus_label("Notes").run();
     harness.press_with(Modifiers::COMMAND, Key::K).run();
@@ -367,40 +365,6 @@ fn loading_shows_a_spinner_and_reports_the_query() {
     assert!(!harness.shows_label("No results"));
 }
 
-/// The parts of `label`'s painted text drawn on a mark, with the mark's color.
-fn marked(harness: &Harness<'_, Host>, label: &str) -> Vec<(String, egui::Color32)> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Text(text) = &clipped.shape
-                && text.galley.text() == label
-            {
-                Some(text.galley.clone())
-            } else {
-                None
-            }
-        })
-        .flat_map(|galley| {
-            let text = galley.text().to_owned();
-            galley
-                .job
-                .sections
-                .iter()
-                .filter(|section| section.format.background != egui::Color32::TRANSPARENT)
-                .map(|section| {
-                    let range = section.byte_range.start.0..section.byte_range.end.0;
-                    (
-                        text.get(range).unwrap_or_default().to_owned(),
-                        section.format.background,
-                    )
-                })
-                .collect::<Vec<_>>()
-        })
-        .collect()
-}
-
 // RC-COMMAND-PALETTE-2.4: each label marks the typed words with the text match marks.
 #[test]
 fn labels_mark_the_typed_words() {
@@ -410,7 +374,7 @@ fn labels_mark_the_typed_words() {
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     assert_eq!(names_of(&harness, Role::MenuItem), ["Open file"]);
-    let marks = marked(&harness, "Open file");
+    let marks = marks_in(&harness, "Open file");
     let first = marks.iter().find(|(text, _)| text == "fi").map(|m| m.1);
     let second = marks.iter().find(|(text, _)| text == "Op").map(|m| m.1);
     assert_eq!(first, Some(theme.selected()), "{marks:?}");
@@ -419,7 +383,7 @@ fn labels_mark_the_typed_words() {
         "{marks:?}"
     );
     assert_eq!(
-        marked(&harness, "Zoom in"),
+        marks_in(&harness, "Zoom in"),
         Vec::new(),
         "not listed, not marked"
     );
@@ -545,7 +509,7 @@ fn labels_mark_words_that_differ_by_an_accent() {
     harness.event(egui::Event::Text("öpen".to_owned()));
     harness.run();
     assert_eq!(names_of(&harness, Role::MenuItem), ["Open file"]);
-    let marks = marked(&harness, "Open file");
+    let marks = marks_in(&harness, "Open file");
     let texts: Vec<&str> = marks.iter().map(|(text, _)| text.as_str()).collect();
     assert_eq!(texts, ["Open"]);
 }

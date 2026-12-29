@@ -12,7 +12,8 @@ use rusty_components::{
     ChatPreset, Glyph, Tone,
 };
 
-use super::support::{Drive as _, primary};
+use super::drawing::circles;
+use super::support::{Drive as _, primary, window, window_of};
 
 #[derive(Default)]
 struct Host {
@@ -54,25 +55,24 @@ fn efforts() -> Vec<ChatEffortOption> {
 fn harness(host: Host) -> Harness<'static, Host> {
     let models = models();
     let efforts = efforts();
-    Harness::builder()
-        .with_size(egui::vec2(600.0, 600.0))
-        .build_ui_state(
-            move |ui, host: &mut Host| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                ui.add_space(400.0);
-                let out = ChatModelPicker::new("picker", &models)
-                    .efforts(&efforts)
-                    .default_model("balanced")
-                    .model(host.controlled.as_deref())
-                    .enabled(host.enabled)
-                    .compact(host.compact)
-                    .show(ui);
-                host.models.extend(out.model_changed);
-                host.efforts.extend(out.effort_changed);
-                host.shown = (out.model, out.effort);
-            },
-            host,
-        )
+    window_of(
+        egui::vec2(600.0, 600.0),
+        host,
+        move |ui, host: &mut Host| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            ui.add_space(400.0);
+            let out = ChatModelPicker::new("picker", &models)
+                .efforts(&efforts)
+                .default_model("balanced")
+                .model(host.controlled.as_deref())
+                .enabled(host.enabled)
+                .compact(host.compact)
+                .show(ui);
+            host.models.extend(out.model_changed);
+            host.efforts.extend(out.effort_changed);
+            host.shown = (out.model, out.effort);
+        },
+    )
 }
 
 fn open(harness: &mut Harness<'_, Host>, name: &str) {
@@ -224,31 +224,30 @@ fn ladder() -> Vec<ChatEffortOption> {
 fn grouped(setup: Grouped) -> Harness<'static, Grouped> {
     let models = grouped_models();
     let efforts = ladder();
-    Harness::builder()
-        .with_size(egui::vec2(700.0, 700.0))
-        .build_ui_state(
-            move |ui, host: &mut Grouped| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                ui.add_space(450.0);
-                let mut picker = ChatModelPicker::new("grouped", &models)
-                    .efforts(&efforts)
-                    .default_model(host.model.unwrap_or("balanced"))
-                    .order(&host.order)
-                    .models_info("Pick per message.")
-                    .effort_info("More effort takes longer.")
-                    .more_models_info("Older models.");
-                if let Some(style) = host.style {
-                    picker = picker.menu_style(style);
-                }
-                if host.slider {
-                    picker = picker.effort_display(ChatEffortDisplay::Slider);
-                }
-                let out = picker.show(ui);
-                host.models.extend(out.model_changed);
-                host.efforts.extend(out.effort_changed);
-            },
-            setup,
-        )
+    window_of(
+        egui::vec2(700.0, 700.0),
+        setup,
+        move |ui, host: &mut Grouped| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            ui.add_space(450.0);
+            let mut picker = ChatModelPicker::new("grouped", &models)
+                .efforts(&efforts)
+                .default_model(host.model.unwrap_or("balanced"))
+                .order(&host.order)
+                .models_info("Pick per message.")
+                .effort_info("More effort takes longer.")
+                .more_models_info("Older models.");
+            if let Some(style) = host.style {
+                picker = picker.menu_style(style);
+            }
+            if host.slider {
+                picker = picker.effort_display(ChatEffortDisplay::Slider);
+            }
+            let out = picker.show(ui);
+            host.models.extend(out.model_changed);
+            host.efforts.extend(out.effort_changed);
+        },
+    )
 }
 
 fn top(harness: &Harness<'_, Grouped>, role: Role, label: &str) -> f32 {
@@ -409,25 +408,23 @@ fn assistant_chat_defaults_to_submenus() {
     for (preset, submenus) in [(ChatPreset::Assistant, true), (ChatPreset::None, false)] {
         let models = grouped_models();
         let efforts = ladder();
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(720.0, 640.0))
-            .build_ui(move |ui| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let participants = vec![
-                    ChatParticipant::new("me", "Sam Rivera"),
-                    ChatParticipant::assistant("bot", "Planner"),
-                ];
-                let _ = Chat::new("chat", &[], &participants, "me")
-                    .preset(preset)
-                    .composer(true)
-                    .composer_end_controls(|ui, controls| {
-                        let _ = controls.model_picker(
-                            ui,
-                            ChatModelPicker::new("chat-picker", &models).efforts(&efforts),
-                        );
-                    })
-                    .show(ui);
-            });
+        let mut harness = window(egui::vec2(720.0, 640.0), move |ui| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let participants = vec![
+                ChatParticipant::new("me", "Sam Rivera"),
+                ChatParticipant::assistant("bot", "Planner"),
+            ];
+            let _ = Chat::new("chat", &[], &participants, "me")
+                .preset(preset)
+                .composer(true)
+                .composer_end_controls(|ui, controls| {
+                    let _ = controls.model_picker(
+                        ui,
+                        ChatModelPicker::new("chat-picker", &models).efforts(&efforts),
+                    );
+                })
+                .show(ui);
+        });
         harness.run_steps(2);
         harness
             .click(egui::accesskit::Role::Button, "Model: Swift, Low effort")
@@ -505,23 +502,9 @@ fn sparkle_fill_floats_unless_still() {
 
 /// How many step dots (the slider's 2px circles) the last frame painted.
 fn step_dots(harness: &Harness<'_, Vec<String>>) -> usize {
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "an egui enum: only the named variants act here, and egui adds more"
-    )]
-    fn count(shape: &egui::Shape) -> usize {
-        match shape {
-            egui::Shape::Vec(shapes) => shapes.iter().map(count).sum(),
-            egui::Shape::Circle(circle) if (circle.radius - 2.0).abs() < f32::EPSILON => 1,
-            _ => 0,
-        }
-    }
-    harness
-        .output()
-        .shapes
-        .iter()
-        .map(|clipped| count(&clipped.shape))
-        .sum()
+    circles(&harness.output().shapes)
+        .filter(|dot| (dot.radius - 2.0).abs() < f32::EPSILON)
+        .count()
 }
 
 /// RC-CHAT-MODEL-PICKER-5.5: the host's steps, as many as it lists with its names in its order,
@@ -556,24 +539,9 @@ fn any_steps_take_any_fill_and_sparkles_hide_dots() {
 
 /// The x of the slider thumb's centre in the last frame (its 12px-radius circle).
 fn thumb_x(harness: &Harness<'_, Vec<String>>) -> f32 {
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "an egui enum: only the named variants act here, and egui adds more"
-    )]
-    fn find(shape: &egui::Shape) -> Option<f32> {
-        match shape {
-            egui::Shape::Vec(shapes) => shapes.iter().find_map(find),
-            egui::Shape::Circle(circle) if (circle.radius - 12.0).abs() < f32::EPSILON => {
-                Some(circle.center.x)
-            }
-            _ => None,
-        }
-    }
-    harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| find(&clipped.shape))
+    circles(&harness.output().shapes)
+        .find(|dot| (dot.radius - 12.0).abs() < f32::EPSILON)
+        .map(|dot| dot.center.x)
         .expect("the slider draws its thumb")
 }
 
@@ -639,22 +607,21 @@ fn a_persist_key_is_shared_between_pickers() {
     ] {
         let models = models();
         let efforts = efforts();
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(600.0, 600.0))
-            .build_ui_state(
-                move |ui, place: &mut &'static str| {
-                    rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                    ui.add_space(400.0);
-                    let mut picker = ChatModelPicker::new(*place, &models)
-                        .efforts(&efforts)
-                        .default_model("balanced");
-                    if let Some(key) = key {
-                        picker = picker.persist_key(key);
-                    }
-                    let _ = ui.push_id(*place, |ui| picker.show(ui));
-                },
-                "one",
-            );
+        let mut harness = window_of(
+            egui::vec2(600.0, 600.0),
+            "one",
+            move |ui, place: &mut &'static str| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                ui.add_space(400.0);
+                let mut picker = ChatModelPicker::new(*place, &models)
+                    .efforts(&efforts)
+                    .default_model("balanced");
+                if let Some(key) = key {
+                    picker = picker.persist_key(key);
+                }
+                let _ = ui.push_id(*place, |ui| picker.show(ui));
+            },
+        );
         harness.run_steps(2);
         harness
             .click(Role::Button, "Model: Balanced, Medium effort")
@@ -744,14 +711,12 @@ fn models_take_the_efforts_they_name() {
     assert_eq!(efforts_shown(&harness), Vec::<String>::new());
 
     // A picker without efforts gives no model one.
-    let mut bare = Harness::builder()
-        .with_size(egui::vec2(600.0, 600.0))
-        .build_ui(|ui| {
-            ui.add_space(400.0);
-            let _ = ChatModelPicker::new("bare", &models())
-                .default_model("deep")
-                .show(ui);
-        });
+    let mut bare = window(egui::vec2(600.0, 600.0), |ui| {
+        ui.add_space(400.0);
+        let _ = ChatModelPicker::new("bare", &models())
+            .default_model("deep")
+            .show(ui);
+    });
     bare.run_steps(2);
     bare.click(Role::Button, "Model: Deep").run_steps(3);
     assert!(!bare.shows_label("Effort"));

@@ -1,6 +1,8 @@
 //! References where hosts put them: in Markdown table cells and in comments, and text selected
 //! across their chips (RC-MARKDOWN-2.19, RC-MARKDOWN-2.20, RC-COMMENT-THREAD-3.9).
 
+use super::drawing::texts;
+use super::support::{copied_texts, window, window_of};
 use egui::{Event, OutputCommand, PointerButton, accesskit::Role, pos2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
@@ -56,16 +58,15 @@ impl Seen {
 type Draw = fn(&mut egui::Ui) -> Option<String>;
 
 fn page(draw: Draw) -> Harness<'static, Seen> {
-    Harness::builder()
-        .with_size(egui::vec2(720.0, 400.0))
-        .build_ui_state(
-            move |ui, seen: &mut Seen| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let clicked = draw(ui);
-                seen.record(ui, clicked);
-            },
-            Seen::default(),
-        )
+    window_of(
+        egui::vec2(720.0, 400.0),
+        Seen::default(),
+        move |ui, seen| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let clicked = draw(ui);
+            seen.record(ui, clicked);
+        },
+    )
 }
 
 /// Follows the chip's icon link: the widget reports its relative address and opens nothing.
@@ -182,18 +183,7 @@ fn a_selection_across_a_chip_copies_the_whole_text() {
     harness.event(Event::Copy);
     harness.step();
     // The selection copies at the end of the pass, after the widgets drew.
-    let copied: Vec<String> = harness
-        .output()
-        .platform_output
-        .commands
-        .iter()
-        .filter_map(|command| match command {
-            OutputCommand::CopyText(text) => Some(text.clone()),
-            OutputCommand::OpenUrl(_)
-            | OutputCommand::TextSelectionSettled(_)
-            | OutputCommand::CopyImage(_) => None,
-        })
-        .collect();
+    let copied = copied_texts(&harness);
     assert_eq!(copied.len(), 1, "{copied:?}");
     // The chip copies as it reads, its label and name; its padding is no-break space.
     let copied: String = copied
@@ -233,50 +223,44 @@ fn a_record_trigger_sends_references_the_transcript_resolves() {
         ComposerTrigger, TriggerAnswer,
     };
     const NOW: &str = "2026-03-02T10:00:00Z";
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(720.0, 640.0))
-        .build_ui_state(
-            |ui, trip: &mut Trip| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let participants = [
-                    ChatParticipant::new("me", "Sam Rivera"),
-                    ChatParticipant::new("ana", "Ana Lopez"),
-                ];
-                let places = ComposerTrigger::new("places", '%', |query| {
-                    let query = query.to_lowercase();
-                    TriggerAnswer::Ready(
-                        [("ribeira", "Ribeira"), ("bonfim", "Bonfim")]
-                            .into_iter()
-                            .filter(|(_, label)| label.to_lowercase().contains(&query))
-                            .map(|(id, label)| ComposerSuggestion::new(id, label))
-                            .collect(),
-                    )
-                })
-                .label("Neighbourhoods")
-                .inserts_references(true);
-                let resolve: &dyn Fn(
-                    &MessageReferenceData,
-                ) -> Option<MessageReferencePresentation> = &place;
-                let out = Chat::new("chat", &trip.messages, &participants, "me")
-                    .now(1_772_445_600.0)
-                    .composer(true)
-                    .composer_trigger(places)
-                    .references(resolve)
-                    .show(ui);
-                if let Some(sent) = out.sent {
-                    let part = ChatPart::Text(ChatTextPart {
-                        text: sent.text.clone(),
-                        tokens: sent.tokens.clone(),
-                        ..ChatTextPart::default()
-                    });
-                    let id = format!("m{}", trip.messages.len());
-                    trip.messages
-                        .push(ChatMessageData::new(id, Some("me"), NOW, vec![part]));
-                    trip.sent.push(sent);
-                }
-            },
-            Trip::default(),
-        );
+    let mut harness = window_of(egui::vec2(720.0, 640.0), Trip::default(), |ui, trip| {
+        rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        let participants = [
+            ChatParticipant::new("me", "Sam Rivera"),
+            ChatParticipant::new("ana", "Ana Lopez"),
+        ];
+        let places = ComposerTrigger::new("places", '%', |query| {
+            let query = query.to_lowercase();
+            TriggerAnswer::Ready(
+                [("ribeira", "Ribeira"), ("bonfim", "Bonfim")]
+                    .into_iter()
+                    .filter(|(_, label)| label.to_lowercase().contains(&query))
+                    .map(|(id, label)| ComposerSuggestion::new(id, label))
+                    .collect(),
+            )
+        })
+        .label("Neighbourhoods")
+        .inserts_references(true);
+        let resolve: &dyn Fn(&MessageReferenceData) -> Option<MessageReferencePresentation> =
+            &place;
+        let out = Chat::new("chat", &trip.messages, &participants, "me")
+            .now(1_772_445_600.0)
+            .composer(true)
+            .composer_trigger(places)
+            .references(resolve)
+            .show(ui);
+        if let Some(sent) = out.sent {
+            let part = ChatPart::Text(ChatTextPart {
+                text: sent.text.clone(),
+                tokens: sent.tokens.clone(),
+                ..ChatTextPart::default()
+            });
+            let id = format!("m{}", trip.messages.len());
+            trip.messages
+                .push(ChatMessageData::new(id, Some("me"), NOW, vec![part]));
+            trip.sent.push(sent);
+        }
+    });
     harness.run_steps(3);
     harness
         .get_by_role_and_label(Role::MultilineTextInput, "Message")
@@ -316,15 +300,13 @@ fn linked_table(rows: usize) -> Harness<'static> {
     let mut lines = vec!["| Name | Note |".to_owned(), "| --- | --- |".to_owned()];
     lines.extend((0..rows).map(|row| format!("| [row {row}](#r{row}) | plain |")));
     let text = lines.join("\n");
-    Harness::builder()
-        .with_size(egui::vec2(400.0, 300.0))
-        .build_ui(move |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                ui.add(rusty_components::Button::new("Start"));
-                Markdown::new("table", &text).show(ui);
-                ui.add(rusty_components::Button::new("End"));
-            });
-        })
+    window(egui::vec2(400.0, 300.0), move |ui| {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            ui.add(rusty_components::Button::new("Start"));
+            Markdown::new("table", &text).show(ui);
+            ui.add(rusty_components::Button::new("End"));
+        });
+    })
 }
 
 // RC-PROSE-TABLE-1.6: Tab goes through the links of a table's rows out of view, and Shift+Tab
@@ -361,37 +343,32 @@ fn tab_reaches_the_links_of_a_table_out_of_view() {
 #[test]
 fn a_chip_named_later_stays_in_its_cell() {
     let text = "| Item | Record |\n| --- | --- |\n| Soft bolts | NOTE-4 |\n| Nuts | none |\n";
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(260.0, 300.0))
-        .build_ui_state(
-            move |ui, loaded: &mut bool| {
-                let resolve = |_: &MessageReferenceData| {
-                    loaded.then(|| MessageReferencePresentation {
-                        name: Some("for the spring trip to the coast".into()),
-                        ..MessageReferencePresentation::default()
-                    })
-                };
-                Markdown::new("doc", text)
-                    .tokens(&note(text))
-                    .references(&resolve)
-                    .show(ui);
-            },
-            false,
-        );
+    let mut harness = window_of(
+        egui::vec2(260.0, 300.0),
+        false,
+        move |ui, loaded: &mut bool| {
+            let resolve = |_: &MessageReferenceData| {
+                loaded.then(|| MessageReferencePresentation {
+                    name: Some("for the spring trip to the coast".into()),
+                    ..MessageReferencePresentation::default()
+                })
+            };
+            Markdown::new("doc", text)
+                .tokens(&note(text))
+                .references(&resolve)
+                .show(ui);
+        },
+    );
     harness.run_steps(3);
     *harness.state_mut() = true;
     harness.run_steps(5);
     let cell = harness.get_by_role_and_label(Role::Cell, "NOTE-4").rect();
-    let chip = harness.output().shapes.iter().find_map(|clipped| {
-        if let egui::Shape::Text(shape) = &clipped.shape {
-            shape
-                .galley
-                .text()
-                .contains("spring trip")
-                .then(|| shape.galley.rect.translate(shape.pos.to_vec2()))
-        } else {
-            None
-        }
+    let chip = texts(&harness.output().shapes).find_map(|shape| {
+        shape
+            .galley
+            .text()
+            .contains("spring trip")
+            .then(|| shape.galley.rect.translate(shape.pos.to_vec2()))
     });
     let chip = chip.unwrap_or_else(|| panic!("the chip has no name"));
     assert!(cell.contains_rect(chip), "{chip:?} leaves {cell:?}");
@@ -399,20 +376,18 @@ fn a_chip_named_later_stays_in_its_cell() {
 
 /// What a comment `text` with `tokens` paints, its spaces and the chips' padding as one space.
 fn painted_comment(text: &'static str, tokens: Vec<MessageToken>, images: bool) -> String {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(720.0, 400.0))
-        .build_ui(move |ui| {
-            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-            let resolve = |_: &str| None;
-            let mut comment = CommentText::new(text)
-                .format(CommentFormat::Markdown)
-                .tokens(&tokens)
-                .references(RESOLVE);
-            if images {
-                comment = comment.images(&resolve);
-            }
-            comment.show(ui);
-        });
+    let mut harness = window(egui::vec2(720.0, 400.0), move |ui| {
+        rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        let resolve = |_: &str| None;
+        let mut comment = CommentText::new(text)
+            .format(CommentFormat::Markdown)
+            .tokens(&tokens)
+            .references(RESOLVE);
+        if images {
+            comment = comment.images(&resolve);
+        }
+        comment.show(ui);
+    });
     harness.run_steps(3);
     let painted: Vec<String> = crate::drawing::painted_texts(&harness)
         .into_iter()

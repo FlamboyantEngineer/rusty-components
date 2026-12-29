@@ -13,7 +13,7 @@ use rusty_components::{
     ChatFeedback, ChatFeedbackRating, ChatMessageActions, ChatMessageActionsResponse, Submission,
 };
 
-use super::support::{Drive as _, button_event};
+use super::support::{Drive as _, button_event, page_of, window_of};
 
 #[derive(Default)]
 struct Host {
@@ -52,43 +52,38 @@ fn record(host: &mut Host, out: ChatMessageActionsResponse) {
 }
 
 fn harness(host: Host) -> Harness<'static, Host> {
-    Harness::builder()
-        .with_size(egui::vec2(700.0, 600.0))
-        .build_ui_state(
-            |ui, host: &mut Host| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let mut actions = ChatMessageActions::new("m1")
-                    .copy_text("Proof the dough overnight.")
-                    .ratings(!host.no_ratings)
-                    .reply(true)
-                    .react(host.react)
-                    .quick_emoji(["\u{1F44D}", "\u{1F389}"])
-                    .edit(true)
-                    .delete(true)
-                    .delete_request(host.delete_request);
-                if let Some(reasons) = &host.reasons {
-                    actions = actions.feedback_reasons(reasons.iter().copied());
-                }
-                if host.controlled {
-                    actions = actions.feedback(host.rating);
-                }
-                let mut out = if host.menu {
-                    actions.bar(ui)
-                } else {
-                    actions.show(ui)
-                };
-                ui.add_space(40.0);
-                let target = ui.add(
-                    egui::Label::new("A message to act on")
-                        .sense(egui::Sense::click() | egui::Sense::FOCUSABLE),
-                );
-                if host.menu {
-                    out.merge(actions.menu(&target));
-                }
-                record(host, out);
-            },
-            host,
-        )
+    window_of(egui::vec2(700.0, 600.0), host, |ui, host: &mut Host| {
+        rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        let mut actions = ChatMessageActions::new("m1")
+            .copy_text("Proof the dough overnight.")
+            .ratings(!host.no_ratings)
+            .reply(true)
+            .react(host.react)
+            .quick_emoji(["\u{1F44D}", "\u{1F389}"])
+            .edit(true)
+            .delete(true)
+            .delete_request(host.delete_request);
+        if let Some(reasons) = &host.reasons {
+            actions = actions.feedback_reasons(reasons.iter().copied());
+        }
+        if host.controlled {
+            actions = actions.feedback(host.rating);
+        }
+        let mut out = if host.menu {
+            actions.bar(ui)
+        } else {
+            actions.show(ui)
+        };
+        ui.add_space(40.0);
+        let target = ui.add(
+            egui::Label::new("A message to act on")
+                .sense(egui::Sense::click() | egui::Sense::FOCUSABLE),
+        );
+        if host.menu {
+            out.merge(actions.menu(&target));
+        }
+        record(host, out);
+    })
 }
 
 /// RC-CHAT-MESSAGE-ACTIONS-1.1, RC-CHAT-MESSAGE-ACTIONS-2.1, RC-CHAT-MESSAGE-ACTIONS-2.3
@@ -327,17 +322,14 @@ fn context_menu_shares_the_bar_state() {
 // conversation that is only read costs nothing once it is closed.
 #[test]
 fn messages_only_read_leave_no_state() {
-    let mut harness = Harness::new_ui_state(
-        |ui, conversation: &mut usize| {
-            for message in 0..5 {
-                ChatMessageActions::new((*conversation, message))
-                    .copy_text("Proof the dough overnight.")
-                    .reply(true)
-                    .show(ui);
-            }
-        },
-        0_usize,
-    );
+    let mut harness = page_of(0_usize, |ui, conversation: &mut usize| {
+        for message in 0..5 {
+            ChatMessageActions::new((*conversation, message))
+                .copy_text("Proof the dough overnight.")
+                .reply(true)
+                .show(ui);
+        }
+    });
     let mut kept = |conversations: usize| {
         for _ in 0..conversations {
             *harness.state_mut() += 1;
@@ -406,28 +398,23 @@ fn overlay_buttons_report_their_dialog_and_close_with_their_command() {
 /// shown while one of its overlays is open, and the response's `open` says the same.
 #[test]
 fn an_open_overlay_holds_the_bar_in_a_message() {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(700.0, 500.0))
-        .build_ui_state(
-            |ui, open: &mut bool| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                ui.add_space(80.0);
-                let actions = ChatMessageActions::new("m1")
-                    .ratings(true)
-                    .feedback_reasons(["Accurate", "Too long"]);
-                let held = actions.is_open(ui.ctx());
-                let mut shown = None;
-                let _ = rusty_components::ChatMessage::new("m1")
-                    .origin(rusty_components::ChatOrigin::Received)
-                    .actions_held(held)
-                    .actions(|ui| shown = Some(actions.show(ui)))
-                    .show_text(ui, "Proof the dough overnight.");
-                *open = shown.is_some_and(|out| out.open);
-                ui.add_space(200.0);
-                ui.label("Elsewhere");
-            },
-            false,
-        );
+    let mut harness = window_of(egui::vec2(700.0, 500.0), false, |ui, open: &mut bool| {
+        rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        ui.add_space(80.0);
+        let actions = ChatMessageActions::new("m1")
+            .ratings(true)
+            .feedback_reasons(["Accurate", "Too long"]);
+        let held = actions.is_open(ui.ctx());
+        let mut shown = None;
+        let _ = rusty_components::ChatMessage::new("m1")
+            .origin(rusty_components::ChatOrigin::Received)
+            .actions_held(held)
+            .actions(|ui| shown = Some(actions.show(ui)))
+            .show_text(ui, "Proof the dough overnight.");
+        *open = shown.is_some_and(|out| out.open);
+        ui.add_space(200.0);
+        ui.label("Elsewhere");
+    });
     harness.run_steps(4);
     harness.get_by_label("Proof the dough overnight.").hover();
     harness.run_steps(4);

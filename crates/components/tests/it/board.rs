@@ -12,7 +12,8 @@ use rusty_components::{
     apply_board_move, apply_column_move,
 };
 
-use super::support::{Drive as _, drag, primary, wheel_event};
+use super::drawing::{flat, rects};
+use super::support::{Drive as _, drag, primary, wheel_event, window, window_of};
 
 #[derive(Clone, Debug, PartialEq)]
 struct Card {
@@ -64,61 +65,56 @@ fn desk() -> Desk {
 }
 
 fn board(desk: Desk) -> Harness<'static, Desk> {
-    Harness::builder()
-        .with_size(egui::vec2(1100.0, 800.0))
-        .build_ui_state(
-            |ui, desk: &mut Desk| {
-                let lanes = [
-                    BoardLane::new("home", "Home"),
-                    BoardLane::new("work", "Work"),
-                ];
-                let mut board = Board::new(
-                    "Chores",
-                    &desk.columns,
-                    &desk.cards,
-                    |card: &Card| card.id.to_owned(),
-                    |card: &Card| card.column.clone(),
-                )
-                .text(|card: &Card| format!("Pick {}", card.id))
-                .reorder(true)
-                .column_moves(true)
-                .add_card(true);
-                if desk.lanes {
-                    board = board.lanes(&lanes, |card: &Card| card.lane.clone());
-                }
-                let response = board.show(ui, |ui, card, _| {
-                    ui.label(card.id);
-                });
-                if let Some(id) = response.action {
-                    desk.actions.push(id);
-                }
-                if let Some(moved) = response.moved {
-                    desk.cards = apply_board_move(
-                        &desk.cards,
-                        &moved,
-                        |card| card.id.to_owned(),
-                        |card, column, lane| {
-                            column.clone_into(&mut card.column);
-                            if let Some(lane) = lane {
-                                lane.clone_into(&mut card.lane);
-                            }
-                        },
-                    );
-                    desk.moves.push(moved);
-                }
-                if let Some(moved) = response.column_moved {
-                    desk.columns = apply_column_move(&desk.columns, &moved);
-                    desk.column_moves.push(moved);
-                }
-                if let Some(cell) = response.add_card {
-                    desk.added.push(cell);
-                }
-                if response.collapsed_changed {
-                    desk.collapses += 1;
-                }
-            },
-            desk,
+    window_of(egui::vec2(1100.0, 800.0), desk, |ui, desk: &mut Desk| {
+        let lanes = [
+            BoardLane::new("home", "Home"),
+            BoardLane::new("work", "Work"),
+        ];
+        let mut board = Board::new(
+            "Chores",
+            &desk.columns,
+            &desk.cards,
+            |card: &Card| card.id.to_owned(),
+            |card: &Card| card.column.clone(),
         )
+        .text(|card: &Card| format!("Pick {}", card.id))
+        .reorder(true)
+        .column_moves(true)
+        .add_card(true);
+        if desk.lanes {
+            board = board.lanes(&lanes, |card: &Card| card.lane.clone());
+        }
+        let response = board.show(ui, |ui, card, _| {
+            ui.label(card.id);
+        });
+        if let Some(id) = response.action {
+            desk.actions.push(id);
+        }
+        if let Some(moved) = response.moved {
+            desk.cards = apply_board_move(
+                &desk.cards,
+                &moved,
+                |card| card.id.to_owned(),
+                |card, column, lane| {
+                    column.clone_into(&mut card.column);
+                    if let Some(lane) = lane {
+                        lane.clone_into(&mut card.lane);
+                    }
+                },
+            );
+            desk.moves.push(moved);
+        }
+        if let Some(moved) = response.column_moved {
+            desk.columns = apply_column_move(&desk.columns, &moved);
+            desk.column_moves.push(moved);
+        }
+        if let Some(cell) = response.add_card {
+            desk.added.push(cell);
+        }
+        if response.collapsed_changed {
+            desk.collapses += 1;
+        }
+    })
 }
 
 fn order(harness: &Harness<'_, Desk>) -> Vec<(&'static str, String)> {
@@ -380,55 +376,52 @@ fn a_card_held_at_the_edge_scrolls_to_the_columns_out_of_view() {
 fn tall_board(inside: bool) -> Harness<'static, (f32, f32, Vec<BoardMove>)> {
     let columns = [BoardColumn::new("todo", "To do")];
     let cards: Vec<String> = (0..30).map(|n| format!("card {n}")).collect();
-    Harness::builder()
-        .with_size(egui::vec2(400.0, 600.0))
-        .build_ui_state(
-            move |ui, state: &mut (f32, f32, Vec<BoardMove>)| {
-                let mut draw = |ui: &mut egui::Ui, height: f32| {
-                    ui.set_max_height(height);
-                    let response = Board::new(
-                        "Chores",
-                        &columns,
-                        &cards,
-                        |card: &String| card.clone(),
-                        |_: &String| "todo".to_owned(),
-                    )
-                    .reorder(true)
-                    .show(ui, |ui, card, _| {
-                        ui.label(card.as_str());
-                    });
-                    state.2.extend(response.moved);
-                };
-                if inside {
-                    state.0 = egui::ScrollArea::vertical()
-                        .id_salt("host")
-                        .max_height(300.0)
-                        .show(ui, |ui| draw(ui, 300.0))
-                        .state
-                        .clamped_offset()
-                        .y;
-                } else {
-                    let place =
-                        egui::Rect::from_min_size(ui.cursor().min, egui::vec2(380.0, 300.0));
-                    ui.scope_builder(egui::UiBuilder::new().max_rect(place), |ui| {
-                        ui.set_clip_rect(place);
-                        draw(ui, 300.0);
-                    });
-                }
-                let place =
-                    egui::Rect::from_min_size(egui::pos2(8.0, 400.0), egui::vec2(380.0, 150.0));
-                ui.scope_builder(egui::UiBuilder::new().max_rect(place), |ui| {
-                    state.1 = egui::ScrollArea::vertical()
-                        .id_salt("other")
-                        .max_height(150.0)
-                        .show(ui, |ui| ui.allocate_space(egui::vec2(100.0, 2000.0)))
-                        .state
-                        .clamped_offset()
-                        .y;
+    window_of(
+        egui::vec2(400.0, 600.0),
+        (0.0, 0.0, Vec::new()),
+        move |ui, state: &mut (f32, f32, Vec<BoardMove>)| {
+            let mut draw = |ui: &mut egui::Ui, height: f32| {
+                ui.set_max_height(height);
+                let response = Board::new(
+                    "Chores",
+                    &columns,
+                    &cards,
+                    |card: &String| card.clone(),
+                    |_: &String| "todo".to_owned(),
+                )
+                .reorder(true)
+                .show(ui, |ui, card, _| {
+                    ui.label(card.as_str());
                 });
-            },
-            (0.0, 0.0, Vec::new()),
-        )
+                state.2.extend(response.moved);
+            };
+            if inside {
+                state.0 = egui::ScrollArea::vertical()
+                    .id_salt("host")
+                    .max_height(300.0)
+                    .show(ui, |ui| draw(ui, 300.0))
+                    .state
+                    .clamped_offset()
+                    .y;
+            } else {
+                let place = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(380.0, 300.0));
+                ui.scope_builder(egui::UiBuilder::new().max_rect(place), |ui| {
+                    ui.set_clip_rect(place);
+                    draw(ui, 300.0);
+                });
+            }
+            let place = egui::Rect::from_min_size(egui::pos2(8.0, 400.0), egui::vec2(380.0, 150.0));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(place), |ui| {
+                state.1 = egui::ScrollArea::vertical()
+                    .id_salt("other")
+                    .max_height(150.0)
+                    .show(ui, |ui| ui.allocate_space(egui::vec2(100.0, 2000.0)))
+                    .state
+                    .clamped_offset()
+                    .y;
+            });
+        },
+    )
 }
 
 #[test]
@@ -561,44 +554,43 @@ fn cards_sort_into_cells_in_item_order() {
 
 /// A board whose columns carry icons and actions, and lanes an icon.
 fn decorated() -> Harness<'static, Desk> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(1100.0, 800.0))
-        .build_ui_state(
-            |ui, desk: &mut Desk| {
-                let lanes = [BoardLane::new("home", "Home").icon(rusty_components::Glyph::Star)];
-                let _ = Board::new(
-                    "Chores",
-                    &desk.columns,
-                    &desk.cards,
-                    |card: &Card| card.id.to_owned(),
-                    |card: &Card| card.column.clone(),
-                )
-                .text(|card: &Card| format!("Pick {}", card.id))
-                .lanes(&lanes, |_| "home".to_owned())
-                .column_actions(|ui, column| {
-                    if ui
-                        .add(rusty_components::Button::new(format!(
-                            "Sort {}",
-                            column.title
-                        )))
-                        .clicked()
-                    {
-                        desk.actions.push(column.id.clone());
-                    }
-                })
-                .show(ui, |ui, card, _| {
-                    ui.label(card.id);
-                });
-            },
-            {
-                let mut desk = desk();
-                desk.columns = vec![
-                    BoardColumn::new("todo", "To do").icon(rusty_components::Glyph::Star),
-                    BoardColumn::new("doing", "Doing"),
-                ];
-                desk
-            },
-        );
+    let mut harness = window_of(
+        egui::vec2(1100.0, 800.0),
+        {
+            let mut desk = desk();
+            desk.columns = vec![
+                BoardColumn::new("todo", "To do").icon(rusty_components::Glyph::Star),
+                BoardColumn::new("doing", "Doing"),
+            ];
+            desk
+        },
+        |ui, desk: &mut Desk| {
+            let lanes = [BoardLane::new("home", "Home").icon(rusty_components::Glyph::Star)];
+            let _ = Board::new(
+                "Chores",
+                &desk.columns,
+                &desk.cards,
+                |card: &Card| card.id.to_owned(),
+                |card: &Card| card.column.clone(),
+            )
+            .text(|card: &Card| format!("Pick {}", card.id))
+            .lanes(&lanes, |_| "home".to_owned())
+            .column_actions(|ui, column| {
+                if ui
+                    .add(rusty_components::Button::new(format!(
+                        "Sort {}",
+                        column.title
+                    )))
+                    .clicked()
+                {
+                    desk.actions.push(column.id.clone());
+                }
+            })
+            .show(ui, |ui, card, _| {
+                ui.label(card.id);
+            });
+        },
+    );
     harness.run();
     harness
 }
@@ -627,7 +619,6 @@ fn column_actions_end_the_open_headers() {
 )]
 fn colors(shape: &egui::Shape, found: &mut Vec<(egui::Color32, egui::Rect)>) {
     match shape {
-        egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| colors(shape, found)),
         egui::Shape::Path(path) => {
             if let egui::epaint::ColorMode::Solid(color) = path.stroke.color {
                 found.push((color, shape.visual_bounding_rect()));
@@ -654,9 +645,7 @@ fn colors(shape: &egui::Shape, found: &mut Vec<(egui::Color32, egui::Rect)>) {
 fn muted_between(harness: &Harness<'_, Desk>, from: f32, to: f32, row: egui::Rect) -> usize {
     let muted = rusty_components::Theme::of_ctx(&harness.ctx).muted();
     let mut found = Vec::new();
-    for clipped in &harness.output().shapes {
-        colors(&clipped.shape, &mut found);
-    }
+    flat(&harness.output().shapes).for_each(|shape| colors(shape, &mut found));
     found
         .iter()
         .filter(|(color, rect)| {
@@ -743,19 +732,9 @@ fn a_dragged_column_shows_its_landing_bar() {
         ));
         harness.run();
     }
-    let bars: Vec<egui::Rect> = harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape
-                && rect.fill == theme.accent()
-            {
-                Some(rect.rect)
-            } else {
-                None
-            }
-        })
+    let bars: Vec<egui::Rect> = rects(&harness.output().shapes)
+        .filter(|rect| rect.fill == theme.accent())
+        .map(|rect| rect.rect)
         .filter(|rect| (rect.width() - 3.0).abs() < 0.01)
         .collect();
     let done = harness.rect_of(Role::Grid, "Done");
@@ -799,24 +778,22 @@ fn only_the_cards_in_view_draw_their_frames() {
     let drawn = |count: usize| {
         let columns = [BoardColumn::new("todo", "To do")];
         let cards: Vec<usize> = (0..count).collect();
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(400.0, 400.0))
-            .build_ui(move |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    let _ = Board::new(
-                        "Chores",
-                        &columns,
-                        &cards,
-                        ToString::to_string,
-                        |_: &usize| "todo".to_owned(),
-                    )
-                    .text(|card: &usize| format!("Pick {card}"))
-                    .reorder(true)
-                    .show(ui, |ui, card, _| {
-                        ui.label(format!("Card {card}"));
-                    });
+        let mut harness = window(egui::vec2(400.0, 400.0), move |ui| {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                let _ = Board::new(
+                    "Chores",
+                    &columns,
+                    &cards,
+                    ToString::to_string,
+                    |_: &usize| "todo".to_owned(),
+                )
+                .text(|card: &usize| format!("Pick {card}"))
+                .reorder(true)
+                .show(ui, |ui, card, _| {
+                    ui.label(format!("Card {card}"));
                 });
             });
+        });
         harness.run();
         let last = format!("Card {}", count - 1);
         harness.get_by_label(&last);

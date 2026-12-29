@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use egui::{Event, Key, Role, Shape, Ui, Widget as _, vec2};
+use egui::{Event, Key, Role, Ui, Widget as _, vec2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -15,7 +15,8 @@ use rusty_components::{
     SearchPane, Section, SelectField, SwatchItem, Tag, TagGroup, TagsInput, TextField, Textarea,
 };
 
-use super::support::Drive as _;
+use super::drawing::texts;
+use super::support::{Drive as _, page_of, window};
 
 type Show = fn(&mut Ui);
 
@@ -226,31 +227,17 @@ const WIDGETS: &[(&str, Show)] = &[
 
 /// egui's warnings that two widgets share an id, which a debug build paints over them.
 fn id_clashes(harness: &Harness<'_>) -> Vec<String> {
-    fn texts(shape: &Shape, found: &mut Vec<String>) {
-        if let Shape::Vec(shapes) = shape {
-            for shape in shapes {
-                texts(shape, found);
-            }
-        } else if let Shape::Text(text) = shape
-            && text.galley.text().contains(" use of ")
-        {
-            found.push(text.galley.text().to_owned());
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in &harness.output().shapes {
-        texts(&clipped.shape, &mut found);
-    }
-    found
+    texts(&harness.output().shapes)
+        .map(|text| text.galley.text().to_owned())
+        .filter(|text| text.contains(" use of "))
+        .collect()
 }
 
 fn twice(show: impl Fn(&mut Ui) + 'static) -> Harness<'static> {
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 1600.0))
-        .build_ui(move |ui| {
-            show(ui);
-            show(ui);
-        });
+    let mut harness = window(vec2(900.0, 1600.0), move |ui| {
+        show(ui);
+        show(ui);
+    });
     harness.run_steps(4);
     harness
 }
@@ -279,12 +266,12 @@ struct Pair {
 }
 
 fn pair(draw: fn(&mut Ui, &mut [String; 2])) -> Harness<'static, Pair> {
-    let mut harness = Harness::new_ui_state(
-        |ui, pair: &mut Pair| (pair.draw)(ui, &mut pair.values),
+    let mut harness = page_of(
         Pair {
             values: ["Anna", "Boris"].map(str::to_owned),
             draw,
         },
+        |ui, pair| (pair.draw)(ui, &mut pair.values),
     );
     harness.run();
     harness

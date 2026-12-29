@@ -11,7 +11,7 @@ use rusty_components::{
     record_recent_character,
 };
 
-use super::support::{Drive as _, names_of};
+use super::support::{Drive as _, focused_label, names_of, window_of};
 
 fn categories() -> Vec<CharacterCategory> {
     let set = |id: &str, label: &str, chars: &[(&str, &str)]| {
@@ -56,21 +56,20 @@ struct Lab {
 
 fn harness(columns: usize, recent: &[&str]) -> Harness<'static, Lab> {
     let categories = categories();
-    Harness::builder()
-        .with_size(egui::vec2(400.0, 600.0))
-        .build_ui_state(
-            move |ui, lab: &mut Lab| {
-                let grid = CharacterGrid::new("symbols", &categories)
-                    .columns(columns)
-                    .recent(&mut lab.recent)
-                    .show(ui);
-                lab.chosen.extend(grid.chosen.map(|c| c.char));
-            },
-            Lab {
-                recent: recent.iter().map(|c| (*c).to_owned()).collect(),
-                ..Lab::default()
-            },
-        )
+    window_of(
+        egui::vec2(400.0, 600.0),
+        Lab {
+            recent: recent.iter().map(|c| (*c).to_owned()).collect(),
+            ..Lab::default()
+        },
+        move |ui, lab| {
+            let grid = CharacterGrid::new("symbols", &categories)
+                .columns(columns)
+                .recent(&mut lab.recent)
+                .show(ui);
+            lab.chosen.extend(grid.chosen.map(|c| c.char));
+        },
+    )
 }
 
 /// The names of the shown cells, in order.
@@ -120,26 +119,20 @@ fn arrow_keys_move_between_cells() {
     let mut harness = harness(2, &[]);
     harness.run();
     harness.focus(Role::Row, "Section sign").run();
-    let focused = |harness: &Harness<'_, Lab>| {
-        harness
-            .get_all_by_role(Role::Row)
-            .find(|node| node.accesskit_node().is_focused())
-            .and_then(|node| node.accesskit_node().label())
-    };
     harness.press(Key::ArrowRight).run();
-    assert_eq!(focused(&harness).as_deref(), Some("Pilcrow sign"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Pilcrow sign"));
     harness.press(Key::ArrowDown).run();
     // Two to a row: Arrows' second row holds only "Plus-minus sign" in column 0.
-    assert_eq!(focused(&harness).as_deref(), Some("Plus-minus sign"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Plus-minus sign"));
     harness.press(Key::ArrowDown).run();
-    assert_eq!(focused(&harness).as_deref(), Some("Euro sign"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Euro sign"));
     harness.press(Key::End).run();
     assert_eq!(
-        focused(&harness).as_deref(),
+        focused_label(&harness).as_deref(),
         Some("Latin small letter e with acute")
     );
     harness.press(Key::Home).run();
-    assert_eq!(focused(&harness).as_deref(), Some("Section sign"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Section sign"));
     harness.press(Key::Enter).run();
     assert_eq!(harness.state().chosen, ["§"]);
 }
@@ -221,37 +214,26 @@ fn typed_letters_move_to_a_name() {
     let mut harness = harness(2, &[]);
     harness.run();
     harness.focus(Role::Row, "Section sign").run();
-    let focused = |harness: &Harness<'_, Lab>| {
-        harness
-            .get_all_by_role(Role::Row)
-            .find(|node| node.accesskit_node().is_focused())
-            .and_then(|node| node.accesskit_node().label())
-    };
     harness.event(egui::Event::Text("P".into()));
     harness.run();
-    assert_eq!(focused(&harness).as_deref(), Some("Pilcrow sign"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Pilcrow sign"));
     harness.event(egui::Event::Text("lu".into()));
     harness.run();
-    assert_eq!(focused(&harness).as_deref(), Some("Plus-minus sign"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Plus-minus sign"));
     harness.event(egui::Event::Text("x".into()));
     harness.run();
-    assert_eq!(focused(&harness).as_deref(), Some("Plus-minus sign"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Plus-minus sign"));
 }
 
 fn styled_harness(
     build: impl Fn(CharacterGrid<'_>) -> CharacterGrid<'_> + 'static,
 ) -> Harness<'static, Lab> {
     let categories = categories();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(400.0, 600.0))
-        .build_ui_state(
-            move |ui, lab: &mut Lab| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                let grid = build(CharacterGrid::new("symbols", &categories)).show(ui);
-                lab.chosen.extend(grid.chosen.map(|c| c.char));
-            },
-            Lab::default(),
-        );
+    let mut harness = window_of(egui::vec2(400.0, 600.0), Lab::default(), move |ui, lab| {
+        rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        let grid = build(CharacterGrid::new("symbols", &categories)).show(ui);
+        lab.chosen.extend(grid.chosen.map(|c| c.char));
+    });
     harness.run();
     harness
 }
@@ -296,20 +278,10 @@ fn the_grid_draws_in_the_callers_face_and_columns() {
     let first = plain.rect_of(Role::Row, "Section sign").center().y;
     let third = plain.rect_of(Role::Row, "Plus-minus sign").center().y;
     assert!((first - third).abs() < 0.5, "8 to a row by default");
-    let frame = plain
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape
-                && rect.fill == theme.raised()
-                && (rect.stroke.width - 1.0).abs() < 0.01
-                && rect.stroke.color == theme.border()
-            {
-                Some(rect.clone())
-            } else {
-                None
-            }
+    let frame = crate::drawing::painted_rects(&plain.output().shapes)
+        .into_iter()
+        .find(|rect| {
+            rect.fill == theme.raised() && rect.stroke == egui::Stroke::new(1.0, theme.border())
         })
         .expect("a raised frame");
     assert!((frame.rect.width() - 300.0).abs() < 1.0, "{:?}", frame.rect);
@@ -358,18 +330,13 @@ fn a_long_grid_draws_the_cells_near_the_view() {
     };
     let build = |count| {
         let categories = set(count);
-        Harness::builder()
-            .with_size(egui::vec2(400.0, 600.0))
-            .build_ui_state(
-                move |ui, lab: &mut Lab| {
-                    // The bundled fonts have none of these signs.
-                    ui.ctx()
-                        .set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
-                    let grid = CharacterGrid::new("symbols", &categories).show(ui);
-                    lab.chosen.extend(grid.chosen.map(|c| c.char));
-                },
-                Lab::default(),
-            )
+        window_of(egui::vec2(400.0, 600.0), Lab::default(), move |ui, lab| {
+            // The bundled fonts have none of these signs.
+            ui.ctx()
+                .set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+            let grid = CharacterGrid::new("symbols", &categories).show(ui);
+            lab.chosen.extend(grid.chosen.map(|c| c.char));
+        })
     };
     let mut short = build(800);
     short.run();
@@ -377,15 +344,9 @@ fn a_long_grid_draws_the_cells_near_the_view() {
     let mut long = build(808);
     long.run();
     assert!(cells(&long).len() < 200, "{} cells", cells(&long).len());
-    let focused = |harness: &Harness<'_, Lab>| {
-        harness
-            .get_all_by_role(Role::Row)
-            .find(|node| node.accesskit_node().is_focused())
-            .and_then(|node| node.accesskit_node().label())
-    };
     long.focus(Role::Row, "Sign 0").run();
     long.press(Key::End).run();
-    assert_eq!(focused(&long).as_deref(), Some("Sign 807"));
+    assert_eq!(focused_label(&long).as_deref(), Some("Sign 807"));
     // The cells scroll in a view of six rows and a heading under the search box.
     let search = long.get_by_role(Role::SearchInput).rect().bottom();
     let view = search..=search + 300.0;
@@ -396,7 +357,7 @@ fn a_long_grid_draws_the_cells_near_the_view() {
     );
     long.event(egui::Event::Text("z".to_owned()));
     long.run();
-    assert_eq!(focused(&long).as_deref(), Some("Zed 700"));
+    assert_eq!(focused_label(&long).as_deref(), Some("Zed 700"));
     long.press(Key::Enter).run();
     assert_eq!(long.state().chosen.len(), 1);
 }

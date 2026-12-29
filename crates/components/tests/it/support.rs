@@ -32,6 +32,9 @@ pub(super) trait Drive {
     /// These fail the test when it is not there.
     fn has_focus(&self, role: Role, label: &str) -> bool;
     fn is_disabled(&self, role: Role, label: &str) -> bool;
+    fn is_disabled_label(&self, label: &str) -> bool;
+    fn is_selected(&self, role: Role, label: &str) -> Option<bool>;
+    fn is_busy(&self, role: Role, label: &str) -> bool;
     fn is_expanded(&self, role: Role, label: &str) -> Option<bool>;
     fn toggled(&self, role: Role, label: &str) -> Option<Toggled>;
     fn value_of(&self, role: Role, label: &str) -> Option<String>;
@@ -109,6 +112,23 @@ impl<S> Drive for Harness<'_, S> {
     }
 
     #[track_caller]
+    fn is_disabled_label(&self, label: &str) -> bool {
+        self.get_by_label(label).accesskit_node().is_disabled()
+    }
+
+    #[track_caller]
+    fn is_selected(&self, role: Role, label: &str) -> Option<bool> {
+        let node = self.get_by_role_and_label(role, label);
+        node.accesskit_node().is_selected()
+    }
+
+    #[track_caller]
+    fn is_busy(&self, role: Role, label: &str) -> bool {
+        let node = self.get_by_role_and_label(role, label);
+        node.accesskit_node().is_busy()
+    }
+
+    #[track_caller]
     fn is_expanded(&self, role: Role, label: &str) -> Option<bool> {
         let node = self.get_by_role_and_label(role, label);
         node.accesskit_node().data().is_expanded()
@@ -134,6 +154,27 @@ impl<S> Drive for Harness<'_, S> {
     fn rect_of_label(&self, label: &str) -> Rect {
         self.get_by_label(label).rect()
     }
+}
+
+/// A window of `size` that shows `page`; the test says how many frames follow.
+pub(super) fn window<'a>(size: Vec2, page: impl FnMut(&mut Ui) + 'a) -> Harness<'a> {
+    Harness::builder().with_size(size).build_ui(page)
+}
+
+/// A window of `size` that shows `page` with `state`.
+pub(super) fn window_of<'a, S>(
+    size: Vec2,
+    state: S,
+    page: impl FnMut(&mut Ui, &mut S) + 'a,
+) -> Harness<'a, S> {
+    Harness::builder()
+        .with_size(size)
+        .build_ui_state(page, state)
+}
+
+/// A window of the usual size that shows `page` with `state`.
+pub(super) fn page_of<'a, S>(state: S, page: impl FnMut(&mut Ui, &mut S) + 'a) -> Harness<'a, S> {
+    Harness::new_ui_state(page, state)
 }
 
 /// `button` going down or up at `pos`, no modifier held.
@@ -164,13 +205,7 @@ pub(super) fn wheel_event(delta: Vec2) -> Event {
 
 /// `key` going down.
 pub(super) fn key_event(key: Key, modifiers: Modifiers) -> Event {
-    Event::Key {
-        key,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers,
-    }
+    key_held(key, modifiers, 0)
 }
 
 /// Sends `event` and shows the frames it asks for.
@@ -378,4 +413,120 @@ pub(super) fn calendar_button<'h>(harness: &'h Harness<'_, impl Sized>) -> egui_
         let label = node.label().unwrap_or_default();
         node.role() == Role::Button && label.starts_with("Calendar, ")
     })
+}
+
+/// The links `commands` ask the platform to open: each address and whether in a new tab.
+fn links(commands: &[egui::OutputCommand]) -> Vec<(String, bool)> {
+    let opened = commands.iter().filter_map(|command| {
+        if let egui::OutputCommand::OpenUrl(open) = command {
+            Some((open.url.clone(), open.new_tab))
+        } else {
+            None
+        }
+    });
+    opened.collect()
+}
+
+/// The links the page asked to open so far in this pass.
+pub(super) fn opened_so_far(ui: &Ui) -> Vec<(String, bool)> {
+    ui.ctx().output(|output| links(&output.commands))
+}
+
+/// The links the last frame opened.
+pub(super) fn opened_links<S>(harness: &Harness<'_, S>) -> Vec<(String, bool)> {
+    links(&harness.output().platform_output.commands)
+}
+
+/// `key` held down at `step`: the press at step 0, a repeat after it.
+pub(super) fn key_held(key: Key, modifiers: Modifiers, step: usize) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: step > 0,
+        modifiers,
+    }
+}
+
+/// `key` let go.
+pub(super) fn key_up(key: Key, modifiers: Modifiers) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed: false,
+        repeat: false,
+        modifiers,
+    }
+}
+
+/// Holds `key` for five frames, one press and four repeats, and gives `read` after each.
+pub(super) fn hold<S, T>(
+    harness: &mut Harness<'_, S>,
+    modifiers: Modifiers,
+    key: Key,
+    read: impl Fn(&Harness<'_, S>) -> T,
+) -> Vec<T> {
+    let mut seen = Vec::new();
+    for step in 0..5 {
+        harness.event(key_held(key, modifiers, step));
+        harness.step();
+        seen.push(read(harness));
+    }
+    seen
+}
+
+/// Holds the row `label` at the lower edge of the 200 points a page shows of what `show` draws,
+/// which has no height of its own: the page scrolls.
+pub(super) fn assert_edge_scrolls_the_page(
+    (role, label): (Role, &str),
+    mut show: impl FnMut(&mut Ui) + 'static,
+) {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(400.0, 300.0))
+        .build_ui_state(
+            move |ui, offset: &mut f32| {
+                let page = egui::ScrollArea::vertical().max_height(200.0);
+                let shown = page.show(ui, |ui| {
+                    ui.set_max_height(3000.0);
+                    show(ui);
+                });
+                *offset = shown.state.clamped_offset().y;
+            },
+            0.0,
+        );
+    harness.run();
+    let from = harness.rect_of(role, label).center();
+    harness.event(Event::PointerMoved(from));
+    harness.step();
+    harness.event(primary(from, true));
+    harness.step();
+    let edge = egui::pos2(from.x, 204.0);
+    harness.event(Event::PointerMoved(edge));
+    harness.run_steps(120);
+    assert!(*harness.state() > 100.0, "scrolled {}", harness.state());
+    harness.event(primary(edge, false));
+    harness.run();
+}
+
+/// The box named `label` has the focus and is framed as at rest: its border has not the focus color,
+/// and no ring stands around it.
+#[cfg(feature = "conversation")]
+pub(super) fn assert_no_focus_frame<S>(harness: &Harness<'_, S>, label: &str) {
+    assert!(
+        harness.has_focus(Role::MultilineTextInput, label),
+        "{label} has the focus"
+    );
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let field = harness.rect_of(Role::MultilineTextInput, label);
+    let mut frames = crate::drawing::painted_rects(&harness.output().shapes);
+    frames.retain(|frame| frame.rect.contains_rect(field) && frame.stroke.width > 0.0);
+    let bordered = |color| frames.iter().any(|frame| frame.stroke.color == color);
+    assert!(
+        bordered(theme.tokens.field_border.color()),
+        "the rest border: {frames:?}"
+    );
+    assert!(
+        !bordered(theme.focus()),
+        "no focus color or ring: {frames:?}"
+    );
 }

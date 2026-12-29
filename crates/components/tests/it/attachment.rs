@@ -10,7 +10,10 @@ use egui_kittest::{
 
 use rusty_components::{AttachmentData, AttachmentList, AttachmentListResponse, AttachmentStatus};
 
-use super::support::{Drive as _, TestImages};
+use super::drawing::rects;
+#[cfg(feature = "conversation")]
+use super::support::window;
+use super::support::{Drive as _, TestImages, window_of};
 
 struct Host {
     files: Vec<AttachmentData>,
@@ -19,29 +22,28 @@ struct Host {
 
 fn harness(files: Vec<AttachmentData>) -> Harness<'static, Host> {
     let schemes = vec!["test".to_owned()];
-    Harness::builder()
-        .with_size(egui::vec2(800.0, 500.0))
-        .build_ui_state(
-            move |ui, host: &mut Host| {
-                ui.ctx().add_image_loader(Arc::new(TestImages));
-                let response = AttachmentList::new(&host.files)
-                    .schemes(&schemes)
-                    .removes(true)
-                    .retries(true)
-                    .host_downloads(true)
-                    .show(ui);
-                if let Some(id) = &response.removed {
-                    host.files.retain(|file| file.id != *id);
-                }
-                if response != AttachmentListResponse::default() {
-                    host.events.push(response);
-                }
-            },
-            Host {
-                files,
-                events: Vec::new(),
-            },
-        )
+    window_of(
+        egui::vec2(800.0, 500.0),
+        Host {
+            files,
+            events: Vec::new(),
+        },
+        move |ui, host| {
+            ui.ctx().add_image_loader(Arc::new(TestImages));
+            let response = AttachmentList::new(&host.files)
+                .schemes(&schemes)
+                .removes(true)
+                .retries(true)
+                .host_downloads(true)
+                .show(ui);
+            if let Some(id) = &response.removed {
+                host.files.retain(|file| file.id != *id);
+            }
+            if response != AttachmentListResponse::default() {
+                host.events.push(response);
+            }
+        },
+    )
 }
 
 fn pdf(id: &str, name: &str) -> AttachmentData {
@@ -215,30 +217,20 @@ type Parts = fn() -> rusty_components::AttachmentParts;
 
 /// A composed attachment in a wide row, recording the actions pressed.
 fn composed(parts: Parts) -> Harness<'static, Vec<usize>> {
-    Harness::builder()
-        .with_size(egui::vec2(600.0, 400.0))
-        .build_ui_state(
-            move |ui, pressed: &mut Vec<usize>| {
-                pressed.extend(parts().show(ui).action);
-            },
-            Vec::new(),
-        )
+    window_of(
+        egui::vec2(600.0, 400.0),
+        Vec::new(),
+        move |ui, pressed: &mut Vec<usize>| {
+            pressed.extend(parts().show(ui).action);
+        },
+    )
 }
 
 /// The rectangles filled in `fill`.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "egui's shapes: only filled rectangles are read"
-)]
 fn filled(harness: &Harness<'_, Vec<usize>>, fill: egui::Color32) -> Vec<egui::Rect> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| match &clipped.shape {
-            egui::Shape::Rect(rect) if rect.fill == fill => Some(rect.rect),
-            _ => None,
-        })
+    rects(&harness.output().shapes)
+        .filter(|rect| rect.fill == fill)
+        .map(|rect| rect.rect)
         .collect()
 }
 
@@ -369,18 +361,17 @@ fn rc_attachment_3_1_composed_attachments() {
 }
 
 fn group(width: f32) -> Harness<'static, Vec<usize>> {
-    Harness::builder()
-        .with_size(egui::vec2(width, 200.0))
-        .build_ui_state(
-            |ui, _: &mut Vec<usize>| {
-                rusty_components::attachment_group(ui, "files", |ui| {
-                    for name in ["one.txt", "two.txt", "three.txt"] {
-                        let _ = rusty_components::AttachmentParts::new(name).show(ui);
-                    }
-                });
-            },
-            Vec::new(),
-        )
+    window_of(
+        egui::vec2(width, 200.0),
+        Vec::new(),
+        |ui, _: &mut Vec<usize>| {
+            rusty_components::attachment_group(ui, "files", |ui| {
+                for name in ["one.txt", "two.txt", "three.txt"] {
+                    let _ = rusty_components::AttachmentParts::new(name).show(ui);
+                }
+            });
+        },
+    )
 }
 
 // RC-ATTACHMENT-3.2: a group lays attachments in a row 8 px apart that scrolls sideways when they
@@ -492,28 +483,27 @@ fn retried(removes: bool) -> Harness<'static, Vec<AttachmentData>> {
         status: Some(AttachmentStatus::Error),
         ..AttachmentData::new("f", "bad.txt", "text/plain")
     };
-    Harness::builder()
-        .with_size(egui::vec2(800.0, 300.0))
-        .build_ui_state(
-            move |ui, files: &mut Vec<AttachmentData>| {
-                let field = egui::Id::unique("message");
-                let response = AttachmentList::new(files)
-                    .removes(removes)
-                    .retries(true)
-                    .final_focus(field)
-                    .show(ui);
-                if response.retried.is_some() {
-                    for file in files.iter_mut() {
-                        file.status = Some(AttachmentStatus::Uploading);
-                        file.progress = Some(0.1);
-                    }
+    window_of(
+        egui::vec2(800.0, 300.0),
+        vec![failed],
+        move |ui, files: &mut Vec<AttachmentData>| {
+            let field = egui::Id::unique("message");
+            let response = AttachmentList::new(files)
+                .removes(removes)
+                .retries(true)
+                .final_focus(field)
+                .show(ui);
+            if response.retried.is_some() {
+                for file in files.iter_mut() {
+                    file.status = Some(AttachmentStatus::Uploading);
+                    file.progress = Some(0.1);
                 }
-                let rect = ui.available_rect_before_wrap();
-                ui.interact(rect, field, egui::Sense::click())
-                    .widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, "Message"));
-            },
-            vec![failed],
-        )
+            }
+            let rect = ui.available_rect_before_wrap();
+            ui.interact(rect, field, egui::Sense::click())
+                .widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, "Message"));
+        },
+    )
 }
 
 // RC-ATTACHMENT-2.4, RC-FOCUS-1.5: Retry goes with its error, and leaves the focus to the remove
@@ -620,29 +610,27 @@ fn a_composers_pictures_are_small_and_wrap() {
         image("small", "60x40"),
         image("large", "1250x1000"),
     ];
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(520.0, 500.0))
-        .build_ui(move |ui| {
-            ui.ctx().add_image_loader(Arc::new(TestImages));
-            let _ = rusty_components::MessageComposer::new("composer")
-                .attachments(|ui| {
-                    for file in &files {
-                        rusty_components::Attachment::new(file)
-                            .schemes(&schemes)
-                            .show(ui);
-                    }
-                })
+    let mut harness = window(egui::vec2(520.0, 500.0), move |ui| {
+        ui.ctx().add_image_loader(Arc::new(TestImages));
+        let _ = rusty_components::MessageComposer::new("composer")
+            .attachments(|ui| {
+                for file in &files {
+                    rusty_components::Attachment::new(file)
+                        .schemes(&schemes)
+                        .show(ui);
+                }
+            })
+            .show(ui);
+        ui.horizontal_wrapped(|ui| {
+            ui.set_width(300.0);
+            rusty_components::Attachment::new(&files[1])
+                .schemes(&schemes)
                 .show(ui);
-            ui.horizontal_wrapped(|ui| {
-                ui.set_width(300.0);
-                rusty_components::Attachment::new(&files[1])
-                    .schemes(&schemes)
-                    .show(ui);
-                rusty_components::Attachment::new(&files[2])
-                    .schemes(&schemes)
-                    .show(ui);
-            });
+            rusty_components::Attachment::new(&files[2])
+                .schemes(&schemes)
+                .show(ui);
         });
+    });
     harness.run();
     let shown = |name: &str| -> Vec<egui::Rect> {
         let nodes = harness.query_all_by_role_and_label(Role::Image, name);
@@ -716,17 +704,15 @@ fn composer_with_files(width: f32, count: usize) -> Harness<'static, ()> {
     let files: Vec<AttachmentData> = (0..count)
         .map(|index| pdf(&index.to_string(), &format!("Wiring diagram {index}.pdf")))
         .collect();
-    Harness::builder()
-        .with_size(egui::vec2(width + 40.0, 400.0))
-        .build_ui(move |ui| {
-            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-            let _ = rusty_components::MessageComposer::new("composer")
-                .width(width)
-                .attachments(|ui| {
-                    let _ = AttachmentList::new(&files).removes(true).show(ui);
-                })
-                .show(ui);
-        })
+    window(egui::vec2(width + 40.0, 400.0), move |ui| {
+        rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        let _ = rusty_components::MessageComposer::new("composer")
+            .width(width)
+            .attachments(|ui| {
+                let _ = AttachmentList::new(&files).removes(true).show(ui);
+            })
+            .show(ui);
+    })
 }
 
 // RC-ATTACHMENT-2.6, RC-MESSAGE-COMPOSER-1.5: a composer's files share one row, their chips
@@ -748,7 +734,12 @@ fn a_composers_files_share_one_row() {
         "{first:?} {second:?}"
     );
     let border = rusty_theme::Theme::of_ctx(&two.ctx).border();
-    let chip = crate::drawing::rings_in(&two.output().shapes, border)[0].0;
+    // A chip is 199 points wide, the composer's own frame 420.
+    let chip = crate::drawing::rings_in(&two.output().shapes, border)
+        .into_iter()
+        .find(|(ring, _)| ring.width() < 300.0)
+        .expect("a chip's frame")
+        .0;
     // The composer's frame is the widest outline drawn.
     let composer = crate::drawing::outlines(&two.output().shapes)
         .into_iter()
