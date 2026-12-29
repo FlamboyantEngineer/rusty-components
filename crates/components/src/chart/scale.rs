@@ -271,74 +271,52 @@ impl TimeUnit {
     }
 }
 
-fn boundaries(first: Date, last: Date, unit: TimeUnit) -> Vec<Date> {
-    let mut dates = Vec::new();
-    let push = |dates: &mut Vec<Date>, date: Date| {
-        if date >= first && date <= last {
-            dates.push(date);
-        }
-    };
-    match unit {
-        TimeUnit::Day => {
-            for day in first.days()..=last.days().min(first.days() + 4000) {
-                push(&mut dates, Date::from_days(day));
-            }
-        }
+/// The unit's boundaries from `first` to `last`, at most `most` of them.
+fn boundaries(first: Date, last: Date, unit: TimeUnit, most: usize) -> Vec<Date> {
+    let (start, next): (Option<Date>, Box<dyn Fn(Date) -> Option<Date>>) = match unit {
+        TimeUnit::Day => (Some(first), Box::new(|date| Some(date.add_days(1)))),
         TimeUnit::Week => {
-            let mut date = first.add_days(i64::from((7 - first.weekday()) % 7));
-            while date <= last && dates.len() < 4000 {
-                push(&mut dates, date);
-                let next = date.add_days(7);
-                // Dates stop at the last one there is.
-                if next <= date {
-                    break;
-                }
-                date = next;
-            }
+            let ahead = i64::from((7 - first.weekday()) % 7);
+            let start = first.add_days(ahead);
+            (Some(start), Box::new(|date| Some(date.add_days(7))))
         }
         TimeUnit::Month | TimeUnit::Quarter => {
             let months = if unit == TimeUnit::Month { 1 } else { 3 };
-            let (_, month, _) = first.ymd();
+            let (_, month, day) = first.ymd();
             let offset = (i64::from(month) - 1).rem_euclid(months);
-            let mut date = first.month_start(if first.ymd().2 == 1 && offset == 0 {
+            let ahead = if day == 1 && offset == 0 {
                 0
             } else {
                 months - offset
-            });
-            while date <= last && dates.len() < 4000 {
-                push(&mut dates, date);
-                let next = date.month_start(months);
-                if next <= date {
-                    break;
-                }
-                date = next;
-            }
+            };
+            let start = first.month_start(ahead);
+            let next = move |date: Date| Some(date.month_start(months));
+            (Some(start), Box::new(next))
         }
         TimeUnit::Year(step) => {
-            let (year, _, _) = first.ymd();
             // Counted wider than a year, which the steps can pass at either end of the calendar.
             let step = i64::from(step);
-            let mut start = i64::from(year).div_euclid(step) * step;
-            if start < i64::from(i32::MIN) {
-                start += step;
-            }
             let january = |year: i64| Date::new(i32::try_from(year).ok()?, 1, 1);
-            while let Some(date) = january(start) {
-                if date > last || dates.len() >= 4000 {
-                    break;
-                }
-                push(&mut dates, date);
-                start += step;
-            }
+            let year = i64::from(first.ymd().0).div_euclid(step) * step;
+            let start = january(year).or_else(|| january(year + step));
+            let next = move |date: Date| january(i64::from(date.ymd().0) + step);
+            (start, Box::new(next))
         }
-    }
-    dates
+    };
+    // Dates stop at the last one there is.
+    std::iter::successors(start, |date| next(*date).filter(|next| next > date))
+        .skip_while(|date| *date < first)
+        .take_while(|date| *date <= last)
+        .take(most)
+        .collect()
 }
 
 /// Calendar ticks between two days: the smallest unit whose boundaries inside number one to
 /// `count` (UIC-SCALES-2.4), or every k-th tick of the coarsest unit that has any.
 pub fn time_ticks(first: Date, last: Date, count: usize) -> (TimeUnit, Vec<Date>) {
     let count = count.max(1);
+    // One more than fits tells that a unit has too many.
+    let ticks_of = |unit| boundaries(first, last, unit, count.saturating_add(1));
     let mut coarsest = None;
     for unit in [
         TimeUnit::Day,
@@ -347,16 +325,14 @@ pub fn time_ticks(first: Date, last: Date, count: usize) -> (TimeUnit, Vec<Date>
         TimeUnit::Quarter,
         TimeUnit::Year(1),
     ] {
-        let ticks = boundaries(first, last, unit);
-        if !ticks.is_empty() {
-            if ticks.len() <= count {
-                return (unit, ticks);
-            }
-            coarsest = Some((unit, ticks));
+        let ticks = ticks_of(unit);
+        if ticks.len() > count {
+            coarsest = Some(unit);
+        } else if !ticks.is_empty() {
+            return (unit, ticks);
         }
     }
-    if let Some((TimeUnit::Year(_), _)) = coarsest {
-        let years = i64::from(last.ymd().0) - i64::from(first.ymd().0);
+    if let Some(TimeUnit::Year(_)) = coarsest {
         // 2 and 5, then 10, 20, 25 and 50 and so on by tens, as far as years are counted.
         let tens = (1..=9).map(|power| 10i32.pow(power));
         let longer = tens.flat_map(|ten| {
@@ -367,24 +343,19 @@ pub fn time_ticks(first: Date, last: Date, count: usize) -> (TimeUnit, Vec<Date>
                 ten.checked_mul(5),
             ]
         });
-        let steps = [2, 5].into_iter().chain(longer.flatten());
-        // A step that is too short by far is not worth counting out.
-        let most = i64::try_from(count).unwrap_or(i64::MAX).saturating_add(1);
-        let long = |step: &i32| years / i64::from(*step) <= most;
-        for step in steps.filter(long) {
-            let ticks = boundaries(first, last, TimeUnit::Year(step));
+        for step in [2, 5].into_iter().chain(longer.flatten()) {
+            let ticks = ticks_of(TimeUnit::Year(step));
             if !ticks.is_empty() && ticks.len() <= count {
                 return (TimeUnit::Year(step), ticks);
             }
         }
     }
-    match coarsest {
-        Some((unit, ticks)) => {
-            let keep = ticks.len().div_ceil(count);
-            (unit, ticks.into_iter().step_by(keep).collect())
-        }
-        None => (TimeUnit::Day, Vec::new()),
-    }
+    let Some(unit) = coarsest else {
+        return (TimeUnit::Day, Vec::new());
+    };
+    let ticks = boundaries(first, last, unit, 4000);
+    let keep = ticks.len().div_ceil(count);
+    (unit, ticks.into_iter().step_by(keep).collect())
 }
 
 #[cfg(test)]
