@@ -42,7 +42,7 @@ use crate::zoom_control::{ZoomControl, find_next_zoom_level, zoom_key};
 use crate::{Button, Glyph, LabelLayout, LoadingRegion, Tone, Variant};
 
 pub use attachments::{PdfAttachment, PdfAttachmentFile, PdfAttachmentKind};
-use engine::{Done, Engine, OpenError, RenderKey};
+use engine::{Answer, Done, Engine, OpenError, RenderKey};
 use find::FindState;
 pub use find::{PdfSearch, PdfSearchResult, PdfSearchStatus};
 pub use geometry::PdfPosition;
@@ -353,12 +353,10 @@ struct Inner {
     reported_selection: Option<PdfSelection>,
     menu: Option<OpenMenu>,
     navigation: Navigation,
-    outline: Arc<[PdfOutlineItem]>,
     destination_seen: Option<String>,
     revealed: Option<PdfRevealRect>,
     sidebar: sidebar::SidebarState,
-    /// The files the document carries, and what the viewer read and shows of them.
-    attachments: Arc<[PdfAttachment]>,
+    /// What the viewer read and shows of the files the document carries.
     files: attachments::FilesState,
     /// The reader's quarter turns, and those the column was laid out at.
     turns: Turns,
@@ -763,14 +761,14 @@ impl<'a> PdfViewer<'a> {
             page_click: out.page_click,
             menu_action: out.menu_action,
             link_followed: out.link_followed,
-            outline: Arc::clone(&inner.outline),
+            outline: Arc::clone(&inner.navigation.outline),
             page_viewports: std::mem::take(&mut out.page_viewports),
             document: ready.then(|| PdfDocument::new(ui.ctx(), &shared, &inner)),
-            attachments: Arc::clone(&inner.attachments),
+            attachments: Arc::clone(&inner.navigation.attachments),
             attachment_shown: inner
                 .files
                 .shown
-                .and_then(|index| inner.attachments.get(index).cloned()),
+                .and_then(|index| inner.navigation.attachments.get(index).cloned()),
             save_attachment: files.save,
             attachment_error: files.error,
         }
@@ -798,15 +796,16 @@ impl<'a> PdfViewer<'a> {
 
     /// Takes what the engine finished.
     fn receive(&self, ui: &Ui, id: Id, inner: &mut Inner, out: &mut Report) {
-        for done in inner.engine.poll(ui.ctx()) {
-            match done {
-                Done::Opened { lifetime, result } if lifetime == inner.lifetime => match result {
+        for Done { lifetime, answer } in inner.engine.poll(ui.ctx()) {
+            if lifetime != inner.lifetime {
+                continue;
+            }
+            match answer {
+                Answer::Opened(result) => match result {
                     // Open again after a release: the reader's place is kept.
                     Ok(_) if inner.phase == Phase::Open => {}
                     Ok((sizes, navigation)) => {
                         inner.sizes = sizes;
-                        inner.outline = Arc::from(navigation.outline.clone());
-                        inner.attachments = Arc::from(navigation.attachments.clone());
                         inner.navigation = navigation;
                         inner.phase = Phase::Open;
                         inner.password.clear();
@@ -827,12 +826,11 @@ impl<'a> PdfViewer<'a> {
                         out.error = Some(reason);
                     }
                 },
-                Done::Rendered {
-                    lifetime,
+                Answer::Rendered {
                     key,
                     missing_maps,
                     result,
-                } if lifetime == inner.lifetime => {
+                } => {
                     inner.note_missing_maps(missing_maps);
                     if !inner.requested.remove(&key) {
                         continue;
@@ -873,11 +871,7 @@ impl<'a> PdfViewer<'a> {
                         }
                     }
                 }
-                Done::Text {
-                    lifetime,
-                    page,
-                    result,
-                } if lifetime == inner.lifetime => {
+                Answer::Text { page, result } => {
                     inner.text_requested.remove(&page);
                     match result {
                         Ok(text) => {
@@ -888,17 +882,7 @@ impl<'a> PdfViewer<'a> {
                         }
                     }
                 }
-                Done::File {
-                    lifetime,
-                    stream,
-                    result,
-                } if lifetime == inner.lifetime => {
-                    Self::receive_file(inner, stream, result);
-                }
-                Done::Opened { .. }
-                | Done::Rendered { .. }
-                | Done::Text { .. }
-                | Done::File { .. } => {}
+                Answer::File { stream, result } => Self::receive_file(inner, stream, result),
             }
         }
     }
@@ -1305,16 +1289,16 @@ impl<'a> PdfViewer<'a> {
                 Self::draw_page(ui, inner, index, page, pixels_per_point);
                 Self::paint_matches(ui, inner, index, page, column.scale);
                 Self::paint_selection(ui, inner, index, page, column.scale);
-                Self::page_links(ui, inner, index, page, column.scale, out);
-                Self::attachment_pins(ui, inner, index, page, column.scale);
-                let viewport = PdfPageViewport {
+                let at = PdfPageViewport {
                     page: index,
                     rect: page,
                     scale: column.scale,
                 };
-                self.draw_overlay(ui, viewport);
+                Self::page_links(ui, inner, at, out);
+                Self::attachment_pins(ui, inner, at);
+                self.draw_overlay(ui, at);
                 members.join(&region);
-                out.page_viewports.push(viewport);
+                out.page_viewports.push(at);
             }
             let painter = ui.painter();
             for page in slice_part(&column.pages, near.clone()) {

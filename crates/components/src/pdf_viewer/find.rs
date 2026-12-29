@@ -95,14 +95,13 @@ pub(super) struct FindState {
 impl FindState {
     /// Forgets the matches of a closed document.
     pub(super) fn reset(&mut self) {
-        self.matches.clear();
-        self.results = None;
-        self.searched = None;
-        self.searched_pages.clear();
-        self.current = None;
-        self.choosing = false;
-        self.reveal = false;
-        self.pending = false;
+        *self = Self {
+            query: std::mem::take(&mut self.query),
+            options: self.options,
+            written_index: self.written_index,
+            focus: self.focus,
+            ..Self::default()
+        };
     }
 
     /// Starts a new search when the query or the matching options changed; says whether it did.

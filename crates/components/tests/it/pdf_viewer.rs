@@ -561,8 +561,14 @@ fn drag(harness: &mut Harness<'static, Host>, from: Pos2, to: Pos2) {
     harness.run_steps(2);
 }
 
-/// Where a point of the first page sits on screen, found by clicking the page once.
+/// Where a point of the first page sits on screen, found by clicking the page once. Waits for the
+/// page's text too, which selecting needs and the engine reads after the page may have drawn.
 fn on_first_page(harness: &mut Harness<'static, Host>) -> impl Fn(Pos2) -> Pos2 + use<> {
+    wait(harness, |host| {
+        host.document
+            .as_ref()
+            .is_some_and(|document| matches!(document.page_text(0), PdfPageTextRead::Ready(_)))
+    });
     let document = harness.rect_of(Role::Document, "Report");
     let probe = pos2(document.center().x, document.top() + 120.0);
     click_at(harness, probe, PointerButton::Primary);
@@ -696,9 +702,6 @@ fn rc_pdf_viewer_5_8_ctrl_f_focuses_the_find_box() {
 #[test]
 fn rc_pdf_viewer_11_2_11_3_8_2_selects_copies_and_reports_clicks() {
     let mut harness = open_wide(Host::new(Some(report())));
-    wait(&mut harness, |host| {
-        host.search.status == PdfSearchStatus::Idle
-    });
     let at = on_first_page(&mut harness);
     let click = harness.state().clicks[0];
     assert!(click.point.x > 0.0 && click.point.x < 420.0);

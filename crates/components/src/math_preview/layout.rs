@@ -365,16 +365,7 @@ impl Layout<'_, '_> {
             }
             "mroot" => {
                 let inner = self.child(&children, 0, style);
-                let index = children.get(1).map(|index| {
-                    self.element(
-                        index,
-                        &Style {
-                            level: style.level.saturating_add(2),
-                            display: false,
-                            ..style.clone()
-                        },
-                    )
-                });
+                let index = (children.get(1)).map(|index| self.element(index, &style.script(2)));
                 Self::radical(inner, index, style)
             }
             "msub" | "msup" | "msubsup" => self.scripts(element.name(), &children, style),
@@ -1023,22 +1014,15 @@ impl Layout<'_, '_> {
         }
         let base = self.child(children, 0, style);
         let em = style.em();
-        let over_accent = element.attribute("accent").map_or_else(
-            || {
-                over_index
-                    .and_then(|i| children.get(i))
-                    .is_some_and(|c| is_accent(c))
-            },
-            |value| value == "true",
-        );
-        let under_accent = element.attribute("accentunder").map_or_else(
-            || {
-                under_index
-                    .and_then(|i| children.get(i))
-                    .is_some_and(|c| is_accent(c))
-            },
-            |value| value == "true",
-        );
+        let part = |index: Option<usize>| index.and_then(|index| children.get(index)).copied();
+        let (over, under) = (part(over_index), part(under_index));
+        let accented = |name: &str, script: Option<&MathElement>| {
+            element
+                .attribute(name)
+                .map_or_else(|| script.is_some_and(is_accent), |value| value == "true")
+        };
+        let over_accent = accented("accent", over);
+        let under_accent = accented("accentunder", under);
         let script_style = |accent: bool| {
             if accent {
                 style.clone()
@@ -1046,12 +1030,9 @@ impl Layout<'_, '_> {
                 style.script(1)
             }
         };
-        let over = over_index
-            .and_then(|i| children.get(i))
-            .map(|child| self.over_under(child, &script_style(over_accent), base.width));
-        let under = under_index
-            .and_then(|i| children.get(i))
-            .map(|child| self.over_under(child, &script_style(under_accent), base.width));
+        let over = over.map(|child| self.over_under(child, &script_style(over_accent), base.width));
+        let under =
+            under.map(|child| self.over_under(child, &script_style(under_accent), base.width));
         let width = [
             Some(base.width),
             over.as_ref().map(|o| o.width),
@@ -1096,13 +1077,14 @@ impl Layout<'_, '_> {
         };
         let em = style.em();
         let rule = style.rule();
+        let bar = |ascent: f32| MathBox {
+            width: across,
+            ascent,
+            ..MathBox::default()
+        };
         match text.as_str() {
             "\u{203e}" | "\u{af}" | "_" | "\u{2015}" | "\u{2212}" => {
-                let mut laid = MathBox {
-                    width: across,
-                    ascent: rule,
-                    ..MathBox::default()
-                };
+                let mut laid = bar(rule);
                 laid.fill(
                     Rect::from_min_max(pos2(0.0, -rule), pos2(across, 0.0)),
                     style.color,
@@ -1111,22 +1093,14 @@ impl Layout<'_, '_> {
             }
             "\u{23de}" | "\u{23df}" => {
                 let height = em * 0.3;
-                let mut laid = MathBox {
-                    width: across,
-                    ascent: height,
-                    ..MathBox::default()
-                };
+                let mut laid = bar(height);
                 let points = brace_horizontal(across, -height, 0.0, text == "\u{23df}");
                 laid.line(points, (em * 0.07).max(1.0), style.color);
                 laid
             }
             "\u{2192}" | "\u{2190}" | "\u{2194}" | "\u{27f6}" | "\u{27f5}" if across > em * 0.9 => {
                 let height = em * 0.3;
-                let mut laid = MathBox {
-                    width: across,
-                    ascent: height,
-                    ..MathBox::default()
-                };
+                let mut laid = bar(height);
                 let y = -height / 2.0;
                 let stroke = (em * 0.06).max(1.0);
                 let head = height / 2.0;
@@ -1627,10 +1601,8 @@ fn is_integral(text: &str) -> bool {
 
 /// Whether an `mo` stretches to its row: a fence unless it says `stretchy="false"`.
 fn stretches_vertically(element: &MathElement) -> bool {
-    element.attribute("stretchy").map_or_else(
-        || Fence::of(&token_text(element)).is_some(),
-        |value| value == "true",
-    ) && Fence::of(&token_text(element)).is_some()
+    Fence::of(&token_text(element)).is_some()
+        && (element.attribute("stretchy")).is_none_or(|value| value == "true")
 }
 
 /// The `mo` an element embellishes: itself, or its first child's for scripts and rows of one.
