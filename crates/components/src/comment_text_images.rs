@@ -25,8 +25,12 @@ pub type ImageResolver<'a> = &'a dyn Fn(&str) -> Option<String>;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ImageBlock {
     /// Text, its line breaks kept, without the line breaks a row takes, from byte `at` of the text
-    /// as written on.
-    Text { text: String, at: usize },
+    /// as written on, with the number of images in it.
+    Text {
+        text: String,
+        at: usize,
+        images: usize,
+    },
     /// The images of a line holding only images and spaces.
     Row(Vec<CommentImageData>),
 }
@@ -57,15 +61,15 @@ pub(crate) fn image_blocks(text: &str) -> Vec<ImageBlock> {
         }
     }
     let mut blocks = Vec::new();
-    let mut text: Option<(String, usize)> = None;
+    let mut text: Option<(String, usize, usize)> = None;
     // Where the next line starts in the text as written.
     let mut next = 0;
     for line in lines {
         let at = next;
         next += line.iter().map(|part| part.text().len()).sum::<usize>() + 1;
         if is_image_line(&line) {
-            if let Some((text, at)) = text.take() {
-                blocks.push(ImageBlock::Text { text, at });
+            if let Some((text, at, images)) = text.take() {
+                blocks.push(ImageBlock::Text { text, at, images });
             }
             let images = line
                 .into_iter()
@@ -78,16 +82,21 @@ pub(crate) fn image_blocks(text: &str) -> Vec<ImageBlock> {
             continue;
         }
         let joined: String = line.iter().map(CommentImageSegment::text).collect();
+        let held = line
+            .iter()
+            .filter(|segment| matches!(segment, CommentImageSegment::Image { .. }))
+            .count();
         match text.as_mut() {
-            Some((run, _)) => {
+            Some((run, _, images)) => {
                 run.push('\n');
                 run.push_str(&joined);
+                *images += held;
             }
-            None => text = Some((joined, at)),
+            None => text = Some((joined, at, held)),
         }
     }
-    if let Some((text, at)) = text {
-        blocks.push(ImageBlock::Text { text, at });
+    if let Some((text, at, images)) = text {
+        blocks.push(ImageBlock::Text { text, at, images });
     }
     blocks
 }
@@ -124,17 +133,17 @@ struct Viewer {
 pub(crate) struct Gallery<'a> {
     id: Id,
     resolve: ImageResolver<'a>,
-    images: Vec<CommentImageData>,
+    blocks: &'a [ImageBlock],
     /// The image a press asked the viewer to open, by its place among the text's images.
     pub opened: Option<usize>,
 }
 
 impl<'a> Gallery<'a> {
-    pub(crate) fn new(id: Id, resolve: ImageResolver<'a>, images: Vec<CommentImageData>) -> Self {
+    pub(crate) fn new(id: Id, resolve: ImageResolver<'a>, blocks: &'a [ImageBlock]) -> Self {
         Self {
             id,
             resolve,
-            images,
+            blocks,
             opened: None,
         }
     }
@@ -155,8 +164,7 @@ impl<'a> Gallery<'a> {
             };
         }
         if viewer.open {
-            let items: Vec<MediaItem> = self
-                .images
+            let items: Vec<MediaItem> = gallery_images(self.blocks)
                 .iter()
                 .enumerate()
                 .filter_map(|(index, image)| {
@@ -235,7 +243,12 @@ fn picture_size(natural: Vec2, width: f32) -> Vec2 {
 
 /// `.ui-comment-text__image-picture`: the picture fitted into `rect` (`object-fit: contain`) on
 /// the canvas, inside a border at the small radius.
-fn paint_picture(ui: &Ui, rect: Rect, texture: Option<egui::load::SizedTexture>, theme: &Theme) {
+pub(crate) fn paint_picture(
+    ui: &Ui,
+    rect: Rect,
+    texture: Option<egui::load::SizedTexture>,
+    theme: &Theme,
+) {
     let corner = rusty_theme::radius(theme.tokens.radius_sm);
     let painter = ui.painter();
     painter.rect_filled(rect, corner, theme.canvas());
@@ -302,23 +315,27 @@ pub(crate) fn picture_button(
     button
 }
 
-/// One image of a row: its picture at `width`, or its alt text in a dashed frame.
+/// What an image of a row shows: its picture (its texture once loaded), or its alt text.
+#[derive(Clone, Copy)]
+enum RowPicture {
+    Picture(Option<egui::load::SizedTexture>),
+    Missing,
+}
+
+/// One image of a row at `width`: its box, and its picture, or its alt text in a dashed frame.
 fn row_image(
     ui: &Ui,
     image: &CommentImageData,
     width: f32,
     gallery: &Gallery<'_>,
     theme: &Theme,
-) -> RowImage {
+) -> (Vec2, RowPicture) {
     let font = theme.font(theme.tokens.font_size_md, Weight::Regular);
     let loaded = gallery
         .resolve(&image.source)
         .and_then(|uri| texture(ui, &uri, vec2(width, MAX_HEIGHT)));
     if let Some((texture, natural)) = loaded {
-        return RowImage {
-            size: picture_size(natural, width),
-            picture: RowPicture::Picture(texture),
-        };
+        return (picture_size(natural, width), RowPicture::Picture(texture));
     }
     let text = ui.fonts_mut(|f| {
         f.layout(
@@ -328,23 +345,10 @@ fn row_image(
             (width - 2.0 * MISSING_PAD).max(1.0),
         )
     });
-    RowImage {
-        size: text.size() + vec2(2.0 * MISSING_PAD, 0.0),
-        picture: RowPicture::Missing,
-    }
-}
-
-/// What an image of a row shows: its picture (its texture once loaded), or its alt text.
-#[derive(Clone, Copy)]
-enum RowPicture {
-    Picture(Option<egui::load::SizedTexture>),
-    Missing,
-}
-
-/// An image of a row, measured: its box, and its texture when it has a picture.
-struct RowImage {
-    size: Vec2,
-    picture: RowPicture,
+    (
+        text.size() + vec2(2.0 * MISSING_PAD, 0.0),
+        RowPicture::Missing,
+    )
 }
 
 /// Draws a line of images only as one row (`ui-comment-text__images`): each at its size, the
@@ -359,7 +363,7 @@ pub(crate) fn image_row(
     let theme = Theme::of(ui);
     let width = ui.available_width();
     let widths = row_widths(images, width);
-    let measured: Vec<RowImage> = images
+    let measured: Vec<_> = images
         .iter()
         .zip(&widths)
         .map(|(image, w)| row_image(ui, image, *w, gallery, &theme))
@@ -367,25 +371,27 @@ pub(crate) fn image_row(
     // Lay the images out in lines, left to right.
     let mut places = Vec::with_capacity(measured.len());
     let (mut x, mut y, mut line_height) = (0.0_f32, 0.0_f32, 0.0_f32);
-    for item in &measured {
-        if x > 0.0 && x + item.size.x > width + 0.5 {
+    for (size, _) in &measured {
+        if x > 0.0 && x + size.x > width + 0.5 {
             x = 0.0;
             y += line_height + ROW_GAP;
             line_height = 0.0;
         }
         places.push(pos2(x, y));
-        x += item.size.x + ROW_GAP;
-        line_height = line_height.max(item.size.y);
+        x += size.x + ROW_GAP;
+        line_height = line_height.max(size.y);
     }
     ui.add_space(ROW_MARGIN);
     let (rect, mut response) = ui.allocate_exact_size(vec2(width, y + line_height), Sense::hover());
     ui.add_space(ROW_MARGIN);
     let id = response.id;
     let font = theme.font(theme.tokens.font_size_md, Weight::Regular);
-    for (index, ((image, item), place)) in images.iter().zip(&measured).zip(places).enumerate() {
-        let item_rect = Rect::from_min_size(rect.min + place.to_vec2(), item.size);
-        if let RowPicture::Picture(texture) = item.picture {
-            paint_picture(ui, item_rect, texture, &theme);
+    for (index, ((image, (size, picture)), place)) in
+        images.iter().zip(&measured).zip(places).enumerate()
+    {
+        let item_rect = Rect::from_min_size(rect.min + place.to_vec2(), *size);
+        if let RowPicture::Picture(texture) = picture {
+            paint_picture(ui, item_rect, *texture, &theme);
             let button = picture_button(
                 ui,
                 item_rect,
@@ -425,20 +431,15 @@ pub(crate) fn inline_size(
     Some((vec2(width.min(height * 8.0), height), texture))
 }
 
-/// Paints an inline picture into `rect`.
-pub(crate) fn paint_inline(ui: &Ui, rect: Rect, texture: Option<egui::load::SizedTexture>) {
-    let theme = Theme::of(ui);
-    paint_picture(ui, rect, texture, &theme);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn text_at(text: &str, at: usize) -> ImageBlock {
+    fn text_at(text: &str, at: usize, images: usize) -> ImageBlock {
         ImageBlock::Text {
             text: text.to_owned(),
             at,
+            images,
         }
     }
 
@@ -448,13 +449,36 @@ mod tests {
     fn rows_take_their_lines() {
         let blocks = image_blocks("Before\n![A](a) ![B|small](b)\nAfter ![C](c) here");
         assert_eq!(blocks.len(), 3);
-        assert_eq!(blocks[0], text_at("Before", 0));
+        assert_eq!(blocks[0], text_at("Before", 0, 0));
         let ImageBlock::Row(row) = &blocks[1] else {
             panic!("expected a row");
         };
         assert_eq!(row.len(), 2);
         assert_eq!(row[1].size, Some(CommentImageSize::Small));
-        assert_eq!(blocks[2], text_at("After ![C](c) here", 29));
+        assert_eq!(blocks[2], text_at("After ![C](c) here", 29, 1));
+        assert_eq!(gallery_images(&blocks).len(), 3);
+    }
+
+    // RC-COMMENT-THREAD-3.6: a block counts the images its own text holds, also around code and
+    // escapes, so the viewer opens on the image pressed after it.
+    #[test]
+    fn blocks_count_their_images() {
+        let blocks = image_blocks("`one\n![x](y) two` ![A](a)\n![B](b)\n\\![C](c) and ![D](d)");
+        let counts: Vec<usize> = blocks
+            .iter()
+            .filter_map(|block| match block {
+                ImageBlock::Text { text, images, .. } => {
+                    let read = parse_comment_images(text);
+                    let read = read
+                        .iter()
+                        .filter(|run| matches!(run, CommentImageSegment::Image { .. }));
+                    assert_eq!(*images, read.count(), "{text}");
+                    Some(*images)
+                }
+                ImageBlock::Row(_) => None,
+            })
+            .collect();
+        assert_eq!(counts, [1, 1]);
         assert_eq!(gallery_images(&blocks).len(), 3);
     }
 
@@ -465,7 +489,7 @@ mod tests {
         assert_eq!(blocks.len(), 3);
         assert!(matches!(&blocks[0], ImageBlock::Row(row) if row.len() == 1));
         assert!(matches!(&blocks[1], ImageBlock::Row(row) if row.len() == 1));
-        assert_eq!(blocks[2], text_at("\nText", 16));
+        assert_eq!(blocks[2], text_at("\nText", 16, 0));
     }
 
     // RC-COMMENT-THREAD-3.6: sized images take their size; the rest share what is left.
