@@ -96,10 +96,9 @@ pub(crate) fn more_entry(
     enabled: bool,
     selected: Option<bool>,
 ) -> MenuItem {
-    let mut entry = MenuItem::new(label).enabled(enabled);
-    if let Some(glyph) = glyph {
-        entry = entry.glyph(glyph);
-    }
+    let mut entry = MenuItem::new(label)
+        .enabled(enabled)
+        .details(glyph, None, None);
     if let Some(selected) = selected {
         entry = entry.checked(selected);
     }

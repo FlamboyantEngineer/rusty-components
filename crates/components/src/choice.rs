@@ -1127,14 +1127,7 @@ fn segmented_core(
             vec2(width, height - edge * 2.0),
         );
         let id = group.id.with(index);
-        let sense = if !enabled {
-            Sense::hover()
-        } else if index == tab_stop {
-            Sense::click()
-        } else {
-            // Pressable, but not a Tab stop of its own.
-            Sense::CLICK
-        };
+        let sense = crate::common::item_sense(enabled, index == tab_stop);
         let response = crate::common::press::once(ui.interact(rect, id, sense));
         let selected = selected_index == Some(index);
         crate::common::access::widget_info(&response, &|| {

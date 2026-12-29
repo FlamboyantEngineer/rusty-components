@@ -3,13 +3,12 @@
 //! `CascaderField`).
 
 use egui::{
-    Id, Key, Modifiers, Order, Rect, Response, Sense, Shape, Stroke, Ui, Vec2, WidgetInfo,
-    accesskit::Role, pos2, vec2,
+    Id, Key, Modifiers, Order, Rect, Response, Sense, Shape, Stroke, Ui, Vec2, accesskit::Role,
+    pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::common::access::Describe as _;
-use crate::common::access::accesskit_node;
+use crate::common::access::{accesskit_node, name_node};
 use crate::common::keys::removal_pressed;
 use crate::common::memory;
 use crate::common::part::slice_part;
@@ -23,12 +22,12 @@ use crate::{
         press::pressed_within,
         setters,
     },
-    field::{FrameState, control_frame_shapes},
+    field::{FrameState, set_control_frame},
     field_value::{self, FieldOptions, field_option_setters},
     fit::{TYPEAHEAD_PAUSE, Typeahead},
     list_view::AUTO_VIRTUALIZE_ROWS,
     overlay::{height_left, left_popup},
-    picker::{LevelLook, PickerOption, RowLook, field_popup, option_row, status_row},
+    picker::{self, LevelLook, PickerOption, RowLook, field_popup, option_row, status_row},
     strings,
 };
 
@@ -375,26 +374,17 @@ impl<'a> CascaderField<'a> {
         let top_left = ui.cursor().min;
         let trigger_rect = Rect::from_min_size(top_left, vec2(width, height));
         let frame_shape = ui.painter().add(Shape::Noop);
-        let trigger = crate::common::press::once(ui.interact(
-            trigger_rect,
-            trigger_id,
-            if disabled {
-                Sense::hover()
-            } else {
-                Sense::click()
-            },
-        ));
-        let label = self.options.label.clone();
         let current = if segments.is_empty() {
             placeholder.clone()
         } else {
             segments.join(&separator)
         };
-        trigger.describe(&|| {
-            let mut info = WidgetInfo::labeled(Role::Button, !disabled, &label);
-            info.current_text_value = Some(current.clone());
-            info
-        });
+        let trigger = picker::trigger(
+            ui,
+            (trigger_rect, trigger_id),
+            !disabled,
+            (Role::Button, !disabled, &self.options.label, &current),
+        );
         if trigger.clicked() && editable {
             if memory.open {
                 memory.open = false;
@@ -471,19 +461,18 @@ impl<'a> CascaderField<'a> {
 
         // Painting the trigger.
         let focused = memory.open || (focus_visible(&trigger) && trigger.has_focus());
-        ui.painter().set(
+        set_control_frame(
+            ui,
+            &theme,
             frame_shape,
-            Shape::Vec(control_frame_shapes(
-                trigger_rect,
-                &theme,
-                FrameState {
-                    focused,
-                    dirty: false,
-                    status: validation.status,
-                    read_only: self.options.read_only,
-                    disabled,
-                },
-            )),
+            trigger_rect,
+            FrameState {
+                focused,
+                dirty: false,
+                status: validation.status,
+                read_only: self.options.read_only,
+                disabled,
+            },
         );
         ui.painter().galley(
             pos2(
@@ -692,10 +681,7 @@ impl<'a> CascaderField<'a> {
                                 )
                                 .response;
                             let list_id = id.with(("listbox", level));
-                            accesskit_node(ui.ctx(), list_id, &mut |node| {
-                                node.set_role(Role::ListBox);
-                                node.set_label(name.clone());
-                            });
+                            name_node(ui.ctx(), list_id, Role::ListBox, &name);
                             ui.interact(response.rect, list_id, Sense::hover());
                             if level > 0 {
                                 ui.painter().vline(

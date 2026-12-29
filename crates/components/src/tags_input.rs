@@ -15,7 +15,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::common::memory;
 use crate::common::part::str_part;
 use crate::common::text_edit::{BareText, selected_bytes, set_caret};
-use crate::common::{access::accesskit_node, setters};
+use crate::common::{access::name_node, setters};
 use crate::{
     FieldContext, FieldReport, Issue, SelectionMode, Tone, Validation,
     common::keys::{CommitRule, commit_keys},
@@ -884,10 +884,7 @@ impl<'a> TagsInput<'a> {
             Sense::hover(),
         );
         let label = strings::selected_values(&self.options.label);
-        accesskit_node(ui.ctx(), tags_id, &mut |node| {
-            node.set_role(accesskit::Role::Grid);
-            node.set_label(label.as_str());
-        });
+        name_node(ui.ctx(), tags_id, accesskit::Role::Grid, &label);
 
         memory.input_focused = input_focused;
         memory.editor_focused = editor_focused;

@@ -35,7 +35,7 @@ use crate::{
     Date, FieldReport, Glyph, Issue, Validation, Validity,
     ascii_digits::to_ascii_digit,
     common::{focus_visible, galley, paint_focus_halo, setters},
-    field::{FrameState, control_frame_shapes},
+    field::{FrameState, set_control_frame},
     field_value::{self, FieldOptions, field_option_setters},
     overlay::left_popup,
     strings,
@@ -520,19 +520,18 @@ impl DateTimeField<'_> {
         self.describe_segments(ui, segment_ids, &validation);
 
         let dirty = self.value.key() != committed;
-        ui.painter().set(
+        set_control_frame(
+            ui,
+            &theme,
             frame_shape,
-            Shape::Vec(control_frame_shapes(
-                frame_rect,
-                &theme,
-                FrameState {
-                    focused: run.field_focus || run.memory.open,
-                    dirty,
-                    status: validation.status,
-                    read_only: self.options.read_only,
-                    disabled: pass.disabled,
-                },
-            )),
+            frame_rect,
+            FrameState {
+                focused: run.field_focus || run.memory.open,
+                dirty,
+                status: validation.status,
+                read_only: self.options.read_only,
+                disabled: pass.disabled,
+            },
         );
         ui.allocate_rect(frame_rect, Sense::hover());
         let open = run.memory.open;

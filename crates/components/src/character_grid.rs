@@ -12,7 +12,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::{
-    access::{accesskit_node, widget_info},
+    access::{name_node, widget_info},
     setters,
 };
 use crate::common::{focus_visible, memory};
@@ -352,10 +352,7 @@ impl<'a> CharacterGrid<'a> {
         });
         let response = inner.response;
         members.join(&response);
-        accesskit_node(ui.ctx(), response.id, &mut |node| {
-            node.set_role(Role::Group);
-            node.set_label(label.clone());
-        });
+        name_node(ui.ctx(), response.id, Role::Group, &label);
         if let Some(character) = &chosen {
             let recent = self.recent.as_deref().unwrap_or(&memory.recent);
             let next = record_recent_character(recent, &character.char, self.categories);
@@ -581,11 +578,7 @@ impl<'a> CharacterGrid<'a> {
             });
         let grid = ui.interact(output.inner_rect, grid_id, Sense::hover());
         members.join(&grid);
-        let name = label.to_owned();
-        accesskit_node(ui.ctx(), grid.id, &mut |node| {
-            node.set_role(Role::Grid);
-            node.set_label(name.as_str());
-        });
+        name_node(ui.ctx(), grid.id, Role::Grid, label);
         if let Some(place) = move_to.and_then(|target| places.get(target)) {
             let next = cell_id(place.section, place.index);
             ui.memory_mut(|m| m.request_focus(next));

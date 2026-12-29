@@ -26,7 +26,7 @@ use crate::common::{
 use crate::{
     field::{
         Density, FieldReport, FrameState, Issue, LabelLayout, Validation, Validity,
-        control_frame_shapes,
+        set_control_frame,
     },
     field_value::{FieldOptions, Saved},
     strings,
@@ -542,9 +542,11 @@ impl<'a> NumberField<'a> {
         let shown = crate::field_value::validation_shown(ui, id, None, changed, focused);
         let (validation, actual) =
             crate::form::split(shown, self.validate(&draft, parsed, problem, focused));
-        let frame = control_frame_shapes(
-            group,
+        set_control_frame(
+            ui,
             &theme,
+            frame_slot,
+            group,
             FrameState {
                 focused,
                 dirty,
@@ -553,7 +555,6 @@ impl<'a> NumberField<'a> {
                 disabled: !ui.is_enabled(),
             },
         );
-        ui.painter().set(frame_slot, egui::Shape::Vec(frame));
         // The unit goes or comes back in the next frame.
         if self.is_typing_expression(&draft) != own_units {
             ui.ctx().request_repaint();

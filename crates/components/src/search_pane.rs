@@ -17,7 +17,7 @@ use crate::common::part::slice_part;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::rove::Group;
 use crate::common::{
-    access::{accesskit_node, widget_info},
+    access::{accesskit_node, name_node, widget_info},
     setters,
 };
 use crate::fit::Arrows;
@@ -414,10 +414,12 @@ impl<'a> SearchPane<'a> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.scope_id();
-        accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-            node.set_role(accesskit::Role::Search);
-            node.set_label(strings::SEARCH);
-        });
+        name_node(
+            ui.ctx(),
+            ui.unique_id(),
+            accesskit::Role::Search,
+            strings::SEARCH,
+        );
         ui.spacing_mut().item_spacing.y = PANE_GAP;
         let memory_id = id.with("memory");
         let mut memory: PaneMemory = memory::load(ui.ctx(), memory_id).unwrap_or_default();
@@ -487,11 +489,7 @@ impl<'a> SearchPane<'a> {
                     .id_salt("replace-toggle")
                     .max_rect(Rect::from_min_size(top_left, vec2(height, height))),
             );
-            let glyph = if expanded {
-                Glyph::ChevronDown
-            } else {
-                Glyph::ChevronRight
-            };
+            let glyph = Glyph::disclosure(expanded);
             let toggle = toggle_ui.add(Button::icon(glyph, strings::TOGGLE_REPLACE).size(Size::Sm));
             accesskit_node(ui.ctx(), toggle.id, &mut |node| node.set_expanded(expanded));
             if toggle.clicked() {
@@ -829,9 +827,7 @@ impl ResultList<'_> {
                 WidgetInfo::labeled(egui::Role::ListBoxOption, true, name)
             });
             accesskit_node(ui.ctx(), row_id, &mut |node| node.set_selected(is_current));
-            if ui
-                .input(|input| input.has_accesskit_action_request(row_id, accesskit::Action::Focus))
-            {
+            if crate::common::access::asked_focus(ui, row_id) {
                 ui.memory_mut(|memory| memory.request_focus(row_id));
             }
             if memory.focus_row.as_deref() == Some(result.id.as_str()) {

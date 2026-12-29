@@ -11,7 +11,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use super::{Actions, DynOnce, Part, Tally, panel_info, raise_grid, report, scope, space_before};
 use crate::common::memory;
-use crate::common::{access::accesskit_node, setters};
+use crate::common::{access::name_node, setters};
 use crate::{
     Button, Glyph, TextMatch, Variant,
     common::{galley, row_with_trail},
@@ -332,16 +332,13 @@ impl<'a> PropertyRow<'a> {
         };
 
         let label_height = self.draw_label(ui, label_rect, stacked);
-        let label_text = self.label.clone();
         let mut control_child =
             ui.new_child(crate::common::column_in(control_rect).id_salt(id.with("control")));
-        accesskit_node(
+        name_node(
             control_child.ctx(),
             control_child.unique_id(),
-            &mut |node| {
-                node.set_role(accesskit::Role::Group);
-                node.set_label(label_text.as_str());
-            },
+            accesskit::Role::Group,
+            &self.label,
         );
         self.draw_control(&mut control_child, id, disabled, control);
         let control_used = control_child.min_rect();

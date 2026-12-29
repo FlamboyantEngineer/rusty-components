@@ -9,7 +9,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::common::access::accesskit_node;
+use crate::common::access::{accesskit_node, name_node};
 use crate::{
     Avatar, AvatarShape, Bubble, BubbleVariant, Button, Glyph, MessageAlign, PresenceStatus,
     RelativeTime, Variant,
@@ -1025,10 +1025,7 @@ impl<'a> ChatMessage<'a> {
             |ui| {
                 if !in_transcript {
                     let id = ui.unique_id();
-                    accesskit_node(ui.ctx(), id, &mut |node| {
-                        node.set_role(Role::Alert);
-                        node.set_label(error.to_owned());
-                    });
+                    name_node(ui.ctx(), id, Role::Alert, error);
                 }
                 // `.ui-chat-message__error { gap: 8px; color: danger; font-size: sm }`.
                 ui.spacing_mut().item_spacing.x = 8.0;

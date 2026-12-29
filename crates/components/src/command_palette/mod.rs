@@ -599,19 +599,15 @@ impl RowsView<'_> {
             FontId::default(),
             Color32::PLACEHOLDER,
         );
-        let mut item = MenuItem::new(label)
+        let item = MenuItem::new(label)
             .tone(command.tone)
             .enabled(command.enabled)
-            .highlighted(lit);
-        if let Some(glyph) = command.glyph {
-            item = item.glyph(glyph);
-        }
-        if let Some(description) = &command.description {
-            item = item.description(description.clone());
-        }
-        if let Some(shortcut) = &command.shortcut {
-            item = item.shortcut(shortcut.clone());
-        }
+            .highlighted(lit)
+            .details(
+                command.glyph,
+                command.description.as_deref(),
+                command.shortcut.as_deref(),
+            );
         // By its place among all rows, not among those drawn, so that scrolling keeps its focus.
         let row_id = self.id.with(("command", place, &command.id));
         let scope = UiBuilder::new().scope_id(row_id);

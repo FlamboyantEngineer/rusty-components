@@ -8,7 +8,7 @@ use crate::common::access::accesskit_node;
 use crate::{
     Button, EmojiPicker, Glyph, Menu, MenuItem, Placement, PlacementAlign, Variant,
     common::setters,
-    menu::{Trigger, show_menu_closing},
+    menu::{Trigger, entry_note, show_menu_closing},
     strings,
 };
 
@@ -503,19 +503,15 @@ impl ComposerControls<'_> {
             |menu| {
                 let mut picked = None;
                 for option in options {
-                    let mut item = MenuItem::new(option.label.clone())
-                        .checked(option.id == current_id)
-                        .enabled(option.enabled);
-                    if let Some(glyph) = option.glyph {
-                        item = item.glyph(glyph);
-                    }
-                    if let Some(note) = note(
+                    let note = entry_note(
                         option.enabled,
-                        option.description.as_ref(),
-                        option.disabled_reason.as_ref(),
-                    ) {
-                        item = item.description(note.clone());
-                    }
+                        option.description.as_deref(),
+                        option.disabled_reason.as_deref(),
+                    );
+                    let item = MenuItem::new(option.label.clone())
+                        .checked(option.id == current_id)
+                        .enabled(option.enabled)
+                        .details(option.glyph, note, None);
                     if menu.add(item).clicked() && option.enabled {
                         picked = Some(option.id.clone());
                     }
@@ -653,38 +649,19 @@ impl ComposerControls<'_> {
     }
 }
 
-/// What an item says under its label: its description, or why it is off.
-fn note<'n>(
-    enabled: bool,
-    description: Option<&'n String>,
-    reason: Option<&'n String>,
-) -> Option<&'n String> {
-    if enabled {
-        description
-    } else {
-        reason.or(description)
-    }
-}
-
 /// Draws one "+" menu item (or its submenu), returning what choosing it reported.
 fn menu_item(
     menu: &mut Menu<'_>,
     item: &ComposerMenuItem,
 ) -> Option<(ComposerMenuEvent, ComposerAction)> {
-    let mut row = MenuItem::new(item.label.clone()).enabled(item.enabled);
-    if let Some(glyph) = item.glyph {
-        row = row.glyph(glyph);
-    }
-    if let Some(note) = note(
+    let note = entry_note(
         item.enabled,
-        item.description.as_ref(),
-        item.disabled_reason.as_ref(),
-    ) {
-        row = row.description(note.clone());
-    }
-    if let Some(shortcut) = &item.shortcut {
-        row = row.shortcut(shortcut.clone());
-    }
+        item.description.as_deref(),
+        item.disabled_reason.as_deref(),
+    );
+    let mut row = MenuItem::new(item.label.clone())
+        .enabled(item.enabled)
+        .details(item.glyph, note, item.shortcut.as_deref());
     if let Some(selected) = item.selected {
         row = row.checked(selected);
     }

@@ -15,7 +15,7 @@ use super::model::{
     section_path,
 };
 use crate::common::{
-    access::{self, accesskit_node, placed_at},
+    access::{self, accesskit_node, name_node, placed_at},
     setters,
 };
 use crate::common::{focus_by_key, focus_visible, live_region, paint_focus_halo, row_with_trail};
@@ -463,10 +463,7 @@ impl<'a> SettingsView<'a> {
             state.pane
         };
         let mut view = ui.new_child(UiBuilder::new().id_salt(id).max_rect(rect));
-        accesskit_node(view.ctx(), view.unique_id(), &mut |node| {
-            node.set_role(accesskit::Role::Region);
-            node.set_label(label.clone());
-        });
+        name_node(view.ctx(), view.unique_id(), egui::Role::Region, &label);
         placed_at(view.ctx(), view.unique_id(), rect);
         // The search box: `padding: 12px 12px 8px`, the nav column's width when wide.
         let column = if wide { NAV_WIDTH } else { width };
@@ -500,10 +497,12 @@ impl<'a> SettingsView<'a> {
                 pos2(rect.left() + column - 8.0, rect.bottom() - 12.0),
             );
             let mut nav_ui = view.new_child(UiBuilder::new().id_salt("nav").max_rect(nav_rect));
-            accesskit_node(nav_ui.ctx(), nav_ui.unique_id(), &mut |node| {
-                node.set_role(accesskit::Role::Navigation);
-                node.set_label(label.clone());
-            });
+            name_node(
+                nav_ui.ctx(),
+                nav_ui.unique_id(),
+                egui::Role::Navigation,
+                &label,
+            );
             placed_at(nav_ui.ctx(), nav_ui.unique_id(), nav_rect);
             let nodes = tree_nodes(self.sections, searching.then_some(&search.section_ids));
             if !nodes.is_empty() {

@@ -9,7 +9,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::common::keys::{CommitRule, commit_keys};
 use crate::common::memory;
 use crate::common::{
-    access::{accesskit_node, widget_info},
+    access::{accesskit_node, name_node, widget_info},
     rich, rich_body, setters,
 };
 use crate::{Button, Checkbox, Input, Radio, Variant, common::row_with_trail, strings};
@@ -302,10 +302,7 @@ impl<'a> Questionnaire<'a> {
         let response = ui
             .scope_builder(UiBuilder::new().id_salt(id), |ui| {
                 if let Some(label) = &label {
-                    accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                        node.set_role(egui::accesskit::Role::Form);
-                        node.set_label(label.clone());
-                    });
+                    name_node(ui.ctx(), ui.unique_id(), egui::Role::Form, label);
                 }
                 // `.ui-questionnaire { gap: 12px }`.
                 ui.spacing_mut().item_spacing.y = 12.0;

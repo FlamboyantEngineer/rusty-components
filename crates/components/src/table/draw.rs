@@ -2060,11 +2060,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             if hovered {
                 painter.rect_filled(rect, rusty_theme::radius(tokens.radius_sm), theme.hover());
             }
-            let glyph = if expanded {
-                Glyph::ChevronDown
-            } else {
-                Glyph::ChevronRight
-            };
+            let glyph = Glyph::disclosure(expanded);
             glyph.paint(
                 &painter,
                 Rect::from_center_size(rect.center(), egui::Vec2::splat(tokens.icon_size_sm)),

@@ -8,7 +8,7 @@ use rusty_theme::{Theme, Weight};
 
 use crate::common::memory;
 use crate::common::{
-    access::{accesskit_node, widget_info},
+    access::{accesskit_node, name_node, widget_info},
     column, setters,
 };
 use crate::{
@@ -320,10 +320,7 @@ impl<'a> Wizard<'a> {
         let response = column(ui, width, |ui| {
             ui.scope_builder(UiBuilder::new().id_salt(id), |ui| {
                 if let Some(label) = &label {
-                    accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                        node.set_role(egui::accesskit::Role::Group);
-                        node.set_label(label.clone());
-                    });
+                    name_node(ui.ctx(), ui.unique_id(), egui::Role::Group, label);
                 }
                 let items: Vec<Step> = steps
                     .iter()
@@ -384,10 +381,7 @@ impl<'a> Wizard<'a> {
                             if pending {
                                 ui.multiply_opacity(0.7);
                             }
-                            accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                                node.set_role(egui::accesskit::Role::Group);
-                                node.set_label(step.label.clone());
-                            });
+                            name_node(ui.ctx(), ui.unique_id(), egui::Role::Group, &step.label);
                             let take = memory.focus.as_deref() == Some(step.id.as_str());
                             if take {
                                 memory.focus = None;

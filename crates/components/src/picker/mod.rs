@@ -9,7 +9,7 @@ pub(crate) mod window;
 use std::sync::Arc;
 
 use egui::{
-    Align2, Color32, CornerRadius, Galley, Id, Rect, Response, Sense, Shape, Ui, Vec2, WidgetInfo,
+    Align2, Color32, CornerRadius, Galley, Id, Rect, Response, Sense, Ui, Vec2, WidgetInfo,
     accesskit::Role, layers::ShapeIdx, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
@@ -21,7 +21,7 @@ use crate::common::memory;
 use crate::{
     Glyph, Placement, TextMatch, TextMatchQuery,
     common::{focus_visible, galley, setters},
-    field::{FrameState, control_frame_shapes},
+    field::{FrameState, set_control_frame},
     overlay::Float,
     strings,
     text_match::fold_base,
@@ -550,11 +550,7 @@ pub(crate) fn option_row(
                     theme.hover(),
                 );
             }
-            let glyph = if tree.branch == Some(true) {
-                Glyph::ChevronDown
-            } else {
-                Glyph::ChevronRight
-            };
+            let glyph = Glyph::disclosure(tree.branch == Some(true));
             glyph.paint(
                 &painter,
                 Rect::from_center_size(button.rect.center(), Vec2::splat(16.0)),
@@ -826,6 +822,24 @@ pub(crate) fn field_popup(theme: &Theme, anchor: Rect, placement: Placement) -> 
     }
 }
 
+/// A field's trigger that opens its popup: pressed once however it is pressed, and read as `name`
+/// with the text it shows.
+pub(crate) fn trigger(
+    ui: &Ui,
+    (rect, id): (Rect, Id),
+    pressable: bool,
+    (role, enabled, name, shown): (Role, bool, &str, &str),
+) -> Response {
+    let sense = crate::common::click_sense(pressable);
+    let trigger = crate::common::press::once(ui.interact(rect, id, sense));
+    trigger.describe(&|| {
+        let mut info = WidgetInfo::labeled(role, enabled, name);
+        info.current_text_value = Some(shown.to_owned());
+        info
+    });
+    trigger
+}
+
 /// Draws a field's trigger that holds a text: its frame, into the slot kept behind it, and
 /// `text`, centred in its height, from 9 px in to `end`.
 pub(crate) fn paint_trigger(
@@ -837,8 +851,7 @@ pub(crate) fn paint_trigger(
     end: f32,
 ) {
     let theme = Theme::of(ui);
-    let frame = Shape::Vec(control_frame_shapes(rect, &theme, state));
-    ui.painter().set(slot, frame);
+    set_control_frame(ui, &theme, slot, rect, state);
     let start = rect.left() + 9.0;
     let clip = Rect::from_min_max(pos2(start, rect.top()), pos2(end, rect.bottom()));
     let at = pos2(start, rect.center().y - text.size().y / 2.0);
@@ -848,4 +861,30 @@ pub(crate) fn paint_trigger(
 /// A small round of the trailing buttons' hover (`--ref-radius-sm`).
 pub(crate) fn small_corner(theme: &Theme) -> CornerRadius {
     rusty_theme::radius(theme.tokens.radius_sm)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A list asks each row whether it holds the highlight instead of copying every row's key.
+    #[test]
+    fn a_row_is_at_its_own_key_and_no_other() {
+        let pear = PickerOption::new("pear", "Pear");
+        let plum = PickerOption::new("plum", "Plum").disabled(true);
+        let rows = [
+            Row::Header("Fruits"),
+            Row::Option(&pear),
+            Row::Option(&plum),
+            Row::Create("Quince".to_owned()),
+            Row::Message("No fruits".to_owned()),
+        ];
+        let option = |id: &str| RowKey::Option(id.to_owned());
+        for key in [option("pear"), option("plum"), RowKey::Create] {
+            for (index, row) in rows.iter().enumerate() {
+                let same = row.key().as_ref() == Some(&key);
+                assert_eq!(row.is_at(&key), same, "row {index} at {key:?}");
+            }
+        }
+    }
 }

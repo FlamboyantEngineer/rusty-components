@@ -114,11 +114,7 @@ fn header(ui: &mut Ui, header: Header<'_>) -> Response {
     let mut name = vec![header.title.to_owned()];
     // `.ui-property-section__chevron { width: 12px; height: 12px }`.
     let (chevron, _) = child.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
-    let glyph = if header.open {
-        Glyph::ChevronDown
-    } else {
-        Glyph::ChevronRight
-    };
+    let glyph = Glyph::disclosure(header.open);
     glyph.paint(child.painter(), chevron, theme.text());
     child.add(
         TextMatch::new(header.title)

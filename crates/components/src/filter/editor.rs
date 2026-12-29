@@ -6,7 +6,7 @@ use egui::{Id, Ui};
 use super::{
     FilterCondition, FilterField, FilterFieldType, FilterValue, NumberBounds, ValueKind, value_kind,
 };
-use crate::common::access::accesskit_node;
+use crate::common::access::name_node;
 use crate::common::memory;
 use crate::{
     BooleanField, BooleanVariant, ChipPlacement, DateTimeField, Density, LabelLayout, NumberField,
@@ -131,10 +131,7 @@ fn value_control(
             let column = ((layout.width - layout.gap) / 2.0).max(0.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = layout.gap;
-                accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                    node.set_role(egui::accesskit::Role::Group);
-                    node.set_label(label);
-                });
+                name_node(ui.ctx(), ui.unique_id(), egui::Role::Group, label);
                 let _ = NumberField::new(strings::RANGE_FROM, &mut bounds.min)
                     .id_salt("min")
                     .label_layout(layout.label_layout)

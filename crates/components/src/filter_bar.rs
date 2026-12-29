@@ -12,7 +12,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::common::memory;
 use crate::common::part::slice_part;
 use crate::common::{
-    access::{accesskit_node, widget_info},
+    access::{accesskit_node, name_node, widget_info},
     setters,
 };
 use crate::fit::one_line_job;
@@ -162,10 +162,7 @@ impl<'a> FilterBar<'a> {
 
         let response = ui
             .scope_builder(UiBuilder::new().id_salt(id), |ui| {
-                accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                    node.set_role(egui::accesskit::Role::Group);
-                    node.set_label(label.clone());
-                });
+                name_node(ui.ctx(), ui.unique_id(), egui::Role::Group, &label);
                 ui.horizontal_wrapped(|ui| {
                     // `.ui-filter-bar { gap: 6px }`.
                     ui.spacing_mut().item_spacing = Vec2::splat(6.0);

@@ -17,11 +17,12 @@ use crate::fit::{TYPEAHEAD_PAUSE, Typeahead};
 use crate::{
     FieldReport, Glyph, PickerEntry, PickerOption, TreeNode, Validation,
     common::{focus_visible, galley, paint_focus_halo},
-    field::{FrameState, control_frame_shapes},
+    field::{FrameState, control_frame_shapes, set_control_frame},
     field_value::{FieldOptions, PickBaseline, field_option_setters},
     overlay::left_popup,
     picker::{
-        Row, RowKey, chips, entry_rows, keep_entries, list, picker_options, step_key, toggle_id,
+        self, Row, RowKey, chips, entry_rows, keep_entries, list, picker_options, step_key,
+        toggle_id,
         tree::{TreeIndex, TreeLook, ValueDisplay},
     },
     strings,
@@ -387,18 +388,18 @@ impl SelectField<'_> {
             removed = chip;
         }
         // The trigger takes presses on the frame not taken by a chip.
-        let trigger = crate::common::press::once(ui.interact(
-            frame_rect,
-            trigger_id,
-            crate::common::click_sense(enabled),
-        ));
-        let label = self.options.label.clone();
-        trigger.describe(&|| {
-            let mut info =
-                WidgetInfo::labeled(Role::ComboBox, editable || self.options.read_only, &label);
-            info.current_text_value = Some(shown.text.clone());
-            info
-        });
+        let reads_enabled = editable || self.options.read_only;
+        let trigger = picker::trigger(
+            ui,
+            (frame_rect, trigger_id),
+            enabled,
+            (
+                Role::ComboBox,
+                reads_enabled,
+                &self.options.label,
+                &shown.text,
+            ),
+        );
         if trigger.clicked() {
             // A press focuses the trigger, as a button on the web, so the keys work in the list it
             // opens (RC-SELECT-FIELD-3.1).
@@ -515,20 +516,18 @@ impl SelectField<'_> {
 
         // Painting the trigger: the chips of a disabled field keep their strength.
         crate::common::text_control(ui, enabled, |ui| {
-            ui.painter().set(
+            set_control_frame(
+                ui,
+                &theme,
                 frame_shape,
-                Shape::Vec(control_frame_shapes(
-                    frame_rect,
-                    &theme,
-                    FrameState {
-                        focused: run.memory.open
-                            || (focus_visible(&trigger) && trigger.has_focus()),
-                        dirty: value != committed,
-                        status: validation.status,
-                        read_only: self.options.read_only,
-                        disabled: !enabled,
-                    },
-                )),
+                frame_rect,
+                FrameState {
+                    focused: run.memory.open || (focus_visible(&trigger) && trigger.has_focus()),
+                    dirty: value != committed,
+                    status: validation.status,
+                    read_only: self.options.read_only,
+                    disabled: !enabled,
+                },
             );
             let line = Rect::from_min_size(frame_rect.min, vec2(frame_rect.width(), height));
             shown.paint(ui, line, font, (!enabled, !inside || named.is_empty()));
@@ -865,7 +864,7 @@ impl Run {
         self.memory.highlight = ids
             .first()
             .map(|chosen| RowKey::Option(chosen.clone()))
-            .filter(|key| navigable.iter().any(|row| row.key().as_ref() == Some(key)))
+            .filter(|key| navigable.iter().any(|row| row.is_at(key)))
             .or_else(|| step_key(navigable, None, 1));
         self.memory.scroll = true;
         self.memory.focus_search = search.is_some();

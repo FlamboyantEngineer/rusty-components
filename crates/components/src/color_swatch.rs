@@ -8,7 +8,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme};
 
-use crate::common::access::accesskit_node;
+use crate::common::access::{accesskit_node, describe_node};
 use crate::common::{access::Describe as _, setters};
 use crate::fit::{Arrows, grid_target, hold_arrows_of, step_pressed, step_target};
 use crate::{
@@ -380,13 +380,7 @@ impl<'a> ColorSwatchPicker<'a> {
             let item_response = ui.interact(
                 cell,
                 item_id(index),
-                if !usable(index) {
-                    Sense::hover()
-                } else if stop == Some(index) {
-                    Sense::click()
-                } else {
-                    Sense::CLICK
-                },
+                crate::common::item_sense(usable(index), stop == Some(index)),
             );
             let name = item
                 .color_name
@@ -399,10 +393,7 @@ impl<'a> ColorSwatchPicker<'a> {
             accesskit_node(ui.ctx(), item_id(index), &mut |node| {
                 node.set_selected(is_selected);
             });
-            if ui.input(|input| {
-                input.has_accesskit_action_request(item_id(index), accesskit::Action::Focus)
-            }) && usable(index)
-            {
+            if crate::common::access::asked_focus(ui, item_id(index)) && usable(index) {
                 ui.memory_mut(|memory| memory.request_focus(item_id(index)));
             }
             if item_response.clicked() && usable(index) {
@@ -575,9 +566,7 @@ impl Widget for ColorSwatchButton {
             fill.is_none(),
         );
         let description = swatch_name(self.color.as_deref(), self.color_name.as_deref());
-        accesskit_node(ui.ctx(), response.id, &mut |node| {
-            node.set_description(description.as_str());
-        });
+        describe_node(ui.ctx(), response.id, &description);
         response
     }
 }

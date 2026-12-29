@@ -271,11 +271,7 @@ impl Memory {
     fn follow_focus(&mut self, ui: &Ui, response: &Response, place: &CardPlace<'_>) {
         let key = place.key;
         let cell = (place.lane, place.column);
-        if !place.current
-            && ui.input(|input| {
-                input.has_accesskit_action_request(response.id, egui::accesskit::Action::Focus)
-            })
-        {
+        if !place.current && crate::common::access::asked_focus(ui, response.id) {
             self.focus = Some(key.to_owned());
             self.current.insert(cell, key.to_owned());
             ui.ctx().request_repaint();
@@ -939,9 +935,7 @@ impl Board<'_, usize> {
                 })
                 .inner;
             let described = format!("{}, {count_name}", column.title);
-            crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
-                node.set_description(described.as_str());
-            });
+            crate::common::access::describe_node(ui.ctx(), response.id, &described);
             let response = crate::tooltip(response, described);
             let wants = Some(column.id.as_str());
             if memory.focus_column.as_deref() == wants || memory.focus_toggle.as_deref() == wants {

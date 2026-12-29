@@ -616,13 +616,7 @@ fn state_row(
         let rect = state_rect(pass, index);
         let widget = pass.id.with(("state", &state.id));
         let is_stop = tab_stop == Some(state.id.as_str());
-        let sense = if state.disabled {
-            Sense::hover()
-        } else if is_stop {
-            Sense::click()
-        } else {
-            Sense::CLICK
-        };
+        let sense = crate::common::item_sense(!state.disabled, is_stop);
         let mut response = crate::common::press::once(ui.interact(rect, widget, sense));
         if !state.disabled {
             response = response.on_hover_cursor(CursorIcon::PointingHand);
@@ -997,9 +991,7 @@ fn empty_note(
         ui.allocate_exact_size(vec2(ui.available_width(), size.y), Sense::click());
     access::widget_info(&response, &|| WidgetInfo::labeled(Role::Note, true, &name));
     if let Some(text) = &sequence.empty_text {
-        access::accesskit_node(ui.ctx(), response.id, &mut |node| {
-            node.set_description(text.clone());
-        });
+        access::describe_node(ui.ctx(), response.id, text);
     }
     if memory.pending_note {
         response.request_focus();

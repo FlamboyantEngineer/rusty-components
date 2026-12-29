@@ -16,6 +16,16 @@ pub(crate) struct Subpath {
     pub closed: bool,
 }
 
+/// The point at `t`, from 0 to 1, of the cubic Bézier curve from the first point to the last.
+pub(crate) fn cubic_at([from, c1, c2, to]: [Pos2; 4], t: f32) -> Pos2 {
+    let u = 1.0 - t;
+    let point = from.to_vec2() * (u * u * u)
+        + c1.to_vec2() * (3.0 * u * u * t)
+        + c2.to_vec2() * (3.0 * u * t * t)
+        + to.to_vec2() * (t * t * t);
+    point.to_pos2()
+}
+
 struct Reader<'a> {
     bytes: &'a [u8],
     at: usize,
@@ -136,13 +146,7 @@ impl Builder {
         let length = (c1 - from).length() + (c2 - c1).length() + (to - c2).length();
         let count = self.segments(length);
         for step in 1..=count {
-            let t = step as f32 / count as f32;
-            let u = 1.0 - t;
-            let point = from.to_vec2() * (u * u * u)
-                + c1.to_vec2() * (3.0 * u * u * t)
-                + c2.to_vec2() * (3.0 * u * t * t)
-                + to.to_vec2() * (t * t * t);
-            self.line_to(point.to_pos2());
+            self.line_to(cubic_at([from, c1, c2, to], step as f32 / count as f32));
         }
     }
 

@@ -6,7 +6,7 @@ use egui::{Align2, CursorIcon, Rect, Role, Sense, Stroke, Ui, WidgetInfo, access
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::Describe as _;
-use crate::common::access::accesskit_node;
+use crate::common::access::{accesskit_node, describe_node};
 use crate::{
     SegmentedChoice, Select,
     choice::{CheckMark, SwitchLook, paint_checkbox_mark, paint_switch, switch_size},
@@ -296,10 +296,7 @@ impl Look {
             let color = theme.faded(theme.text(), enabled);
             ui.painter().galley(pos, caption, color);
             // While unset, the caption describes the switch, which reports only on and off.
-            let unset = self.unset_label.clone();
-            accesskit_node(ui.ctx(), id, &mut |node| {
-                node.set_description(unset.as_str());
-            });
+            describe_node(ui.ctx(), id, &self.unset_label);
         }
         Control::of(self.with_hand(response), pick)
     }

@@ -72,6 +72,15 @@ pub(crate) fn click_sense(enabled: bool) -> Sense {
     }
 }
 
+/// The number `value` hashes to, the same for as long as the program runs.
+#[cfg(any(feature = "conversation", feature = "canvas"))]
+pub(crate) fn hash_of(value: impl std::hash::Hash) -> u64 {
+    use std::hash::Hasher as _;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
 /// How an item of a group that is one Tab stop takes the pointer: every item presses, and Tab
 /// reaches only the one that `is_stop`.
 pub(crate) fn stop_sense(is_stop: bool) -> Sense {
@@ -79,6 +88,15 @@ pub(crate) fn stop_sense(is_stop: bool) -> Sense {
         Sense::click()
     } else {
         Sense::CLICK
+    }
+}
+
+/// [`stop_sense`] of an item that may be disabled, which only shows the pointer.
+pub(crate) fn item_sense(enabled: bool, is_stop: bool) -> Sense {
+    if enabled {
+        stop_sense(is_stop)
+    } else {
+        Sense::hover()
     }
 }
 

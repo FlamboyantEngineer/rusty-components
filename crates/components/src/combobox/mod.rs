@@ -21,7 +21,7 @@ use crate::common::{access::Describe as _, setters};
 use crate::{
     Glyph, MatchOptions, PickerEntry, PickerOption, Spinner, TextMatchQuery,
     common::{focus_visible, press::pressed_on},
-    field::{FrameState, ValidationStatus, control_frame_shapes},
+    field::{FrameState, ValidationStatus, set_control_frame},
     overlay::out_of_sight,
     picker::{
         Row, RowKey, chips, entry_rows, filtered_entries, fold_case, list, picker_options,
@@ -549,15 +549,16 @@ impl Run {
     /// whether they list options.
     fn settle_rows(&mut self, rows: &mut Vec<Row<'_>>, empty: &str, highlights: bool) -> bool {
         let listed = crate::picker::lists_options(rows);
-        let keys: Vec<RowKey> = rows.iter().filter_map(Row::key).collect();
         if !listed {
             rows.push(Row::Message(empty.to_owned()));
         }
         let memory = &mut self.memory;
         if highlights && memory.open && memory.highlight.is_none() {
-            memory.highlight = keys.first().cloned();
+            memory.highlight = rows.iter().find_map(Row::key);
         }
-        memory.highlight.take_if(|key| !keys.contains(key));
+        memory
+            .highlight
+            .take_if(|key| !rows.iter().any(|row| row.is_at(key)));
         listed
     }
 }
@@ -878,19 +879,18 @@ impl Combobox<'_> {
 
         // Painting the frame and the trailing controls.
         let final_rect = frame_rect;
-        ui.painter().set(
+        set_control_frame(
+            ui,
+            &theme,
             frame_shape,
-            Shape::Vec(control_frame_shapes(
-                final_rect,
-                &theme,
-                FrameState {
-                    focused: focused_now && enabled,
-                    dirty: self.dirty,
-                    status: ValidationStatus::invalid_if(self.invalid),
-                    read_only: self.read_only,
-                    disabled: !enabled,
-                },
-            )),
+            final_rect,
+            FrameState {
+                focused: focused_now && enabled,
+                dirty: self.dirty,
+                status: ValidationStatus::invalid_if(self.invalid),
+                read_only: self.read_only,
+                disabled: !enabled,
+            },
         );
         self.paint_controls(
             ui,

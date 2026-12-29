@@ -17,7 +17,7 @@ use crate::common::sort::OrderOnce as _;
 use crate::{
     Date, FieldReport, Issue, Tag, TagGroup, Validation, Validity,
     common::setters,
-    field::{FrameState, control_frame_shapes},
+    field::{FrameState, set_control_frame},
     field_value::{self, FieldOptions, field_option_setters},
     strings,
 };
@@ -289,19 +289,18 @@ impl<'a> MultiDateField<'a> {
             self.issue(&current, unreadable).into_iter().collect(),
             self.error.as_ref(),
         );
-        ui.painter().set(
+        set_control_frame(
+            ui,
+            &theme,
             frame_slot,
-            control_frame_shapes(
-                frame,
-                &theme,
-                FrameState {
-                    focused: false,
-                    dirty: false,
-                    status: validation.status,
-                    read_only: false,
-                    disabled,
-                },
-            ),
+            frame,
+            FrameState {
+                focused: false,
+                dirty: false,
+                status: validation.status,
+                read_only: false,
+                disabled,
+            },
         );
         memory::store(ui.ctx(), memory_id, memory);
         let stop = super::calendar::day_id(id, inner.focus);

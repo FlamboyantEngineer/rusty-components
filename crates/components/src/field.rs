@@ -5,13 +5,16 @@ use std::hash::Hash;
 
 use egui::{
     Align, Color32, CornerRadius, Id, Layout, Painter, Rect, RichText, Sense, Shape, Stroke,
-    StrokeKind, Ui, accesskit, vec2,
+    StrokeKind, Ui, accesskit, layers::ShapeIdx, vec2,
 };
 use rusty_theme::{Flavor, Size, Theme, Weight};
 
 use crate::common::memory;
 use crate::common::sort::OrderOnce as _;
-use crate::common::{access::accesskit_node, setters};
+use crate::common::{
+    access::{accesskit_node, describe_node},
+    setters,
+};
 use crate::{common::column, strings};
 
 /// How serious an issue is.
@@ -717,10 +720,7 @@ impl Field {
                     .size(button_size)
                     .tooltip(help),
                 );
-                let help = help.to_owned();
-                accesskit_node(ui.ctx(), response.id, &mut |node| {
-                    node.set_description(help.as_str());
-                });
+                describe_node(ui.ctx(), response.id, help);
             });
             out
         })
@@ -798,6 +798,18 @@ pub fn paint_control_frame(painter: &Painter, rect: Rect, theme: &Theme, state: 
 /// content (`Painter::add(Shape::Noop)`) and fills it once it knows its state.
 pub fn control_frame_shapes(rect: Rect, theme: &Theme, state: FrameState) -> Vec<Shape> {
     frame_shapes(rect, rusty_theme::radius(theme.tokens.radius), theme, state)
+}
+
+/// Fills the `slot` kept behind a control's content with its frame.
+pub(crate) fn set_control_frame(
+    ui: &Ui,
+    theme: &Theme,
+    slot: ShapeIdx,
+    rect: Rect,
+    state: FrameState,
+) {
+    let shapes = control_frame_shapes(rect, theme, state);
+    ui.painter().set(slot, Shape::Vec(shapes));
 }
 
 /// [`control_frame_shapes`] with another corner, such as a search box's full round.

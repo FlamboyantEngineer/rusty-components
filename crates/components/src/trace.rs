@@ -390,11 +390,7 @@ impl TraceUi<'_> {
             Vec2::splat(indicator),
         );
         let color = if hot { theme.text() } else { theme.muted() };
-        let glyph = if *expanded {
-            Glyph::ChevronDown
-        } else {
-            Glyph::ChevronRight
-        };
+        let glyph = Glyph::disclosure(*expanded);
         glyph.paint(ui.painter(), indicator_rect, color);
         if focus_visible(&trigger) {
             paint_focus_halo(

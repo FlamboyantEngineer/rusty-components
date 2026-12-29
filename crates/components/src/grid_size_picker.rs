@@ -267,14 +267,7 @@ impl GridSizePicker {
                     );
                 let cell_rect = Rect::from_min_size(min, vec2(cell, cell));
                 let is_focused = size == memory.focused;
-                let sense = if !enabled {
-                    Sense::hover()
-                } else if is_focused {
-                    Sense::click()
-                } else {
-                    // Pressable, but not a Tab stop of its own.
-                    Sense::CLICK
-                };
+                let sense = crate::common::item_sense(enabled, is_focused);
                 let cell_response = ui.interact(cell_rect, cell_id(size), sense);
                 let name = strings::grid_size_cell(row, column);
                 cell_response.describe(&|| WidgetInfo::labeled(Role::Cell, enabled, &name));
@@ -295,9 +288,7 @@ impl GridSizePicker {
                     if cell_response.clicked() {
                         selected = Some(size);
                     }
-                    if ui.input(|input| {
-                        input.has_accesskit_action_request(cell_id(size), accesskit::Action::Focus)
-                    }) {
+                    if crate::common::access::asked_focus(ui, cell_id(size)) {
                         memory.focused = size;
                         memory.preview = size;
                         memory.focus = true;

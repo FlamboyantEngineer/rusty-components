@@ -452,10 +452,7 @@ impl<'a> MessageComposer<'a> {
     /// Edits a message (RC-MESSAGE-COMPOSER-3.3): the box shows `text` in place of the draft,
     /// with Save and Cancel; a new `key` starts again from its text.
     pub fn edit(mut self, key: impl Hash, text: impl Into<ComposerMessage>) -> Self {
-        use std::hash::Hasher as _;
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        key.hash(&mut hasher);
-        self.edit = Some((hasher.finish(), text.into()));
+        self.edit = Some((crate::common::hash_of(key), text.into()));
         self
     }
 

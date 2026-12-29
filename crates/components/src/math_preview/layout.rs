@@ -14,6 +14,7 @@ use egui::{
 use super::markup::MathElement;
 use crate::color::Rgba;
 use crate::common::part::{slice_part, str_part};
+use crate::glyph::path::cubic_at;
 
 /// Script sizes shrink by MathML's `scriptsizemultiplier`.
 const SCRIPT_SCALE: f32 = 0.71;
@@ -1789,18 +1790,10 @@ fn brace_horizontal(width: f32, top: f32, bottom: f32, under: bool) -> Vec<Pos2>
     points
 }
 
-/// A cubic Bézier curve from `start` to `end`, sampled in `steps` segments.
-fn bezier([start, first, second, end]: [Pos2; 4], steps: usize) -> Vec<Pos2> {
+/// A cubic Bézier curve from the first of `corners` to the last, sampled in `steps` segments.
+fn bezier(corners: [Pos2; 4], steps: usize) -> Vec<Pos2> {
     (0..=steps)
-        .map(|step| {
-            let along = step as f32 / steps as f32;
-            let rest = 1.0 - along;
-            let point = start.to_vec2() * (rest * rest * rest)
-                + first.to_vec2() * (3.0 * rest * rest * along)
-                + second.to_vec2() * (3.0 * rest * along * along)
-                + end.to_vec2() * (along * along * along);
-            point.to_pos2()
-        })
+        .map(|step| cubic_at(corners, step as f32 / steps as f32))
         .collect()
 }
 

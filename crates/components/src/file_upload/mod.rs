@@ -12,7 +12,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::common::access::accesskit_node;
+use crate::common::access::describe_node;
 use crate::common::memory;
 use crate::common::sort::OrderOnce as _;
 use crate::{
@@ -475,7 +475,7 @@ impl<'a> FileUpload<'a> {
             );
             if !description.is_empty() {
                 hint(ui, &description, true);
-                describe(ui, button.id, &description);
+                describe_node(ui.ctx(), button.id, &description);
             }
             button
         })
@@ -609,7 +609,7 @@ impl<'a> FileUpload<'a> {
                 } else {
                     format!("{} {description}", self.label)
                 };
-                describe(ui, browse.id, &described);
+                describe_node(ui.ctx(), browse.id, &described);
                 (browse, icon)
             })
             .inner
@@ -673,14 +673,6 @@ fn hint(ui: &mut Ui, text: &str, whole: bool) {
             egui::TextWrapMode::Wrap
         }),
     );
-}
-
-/// Adds `text` to a widget's accessible description.
-fn describe(ui: &Ui, id: Id, text: &str) {
-    let text = text.to_owned();
-    accesskit_node(ui.ctx(), id, &mut |node| {
-        node.set_description(text.as_str());
-    });
 }
 
 fn remembered(ui: &Ui, id: Id) -> f32 {

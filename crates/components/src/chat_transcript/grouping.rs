@@ -188,7 +188,7 @@ pub fn group_chat_messages(
     for (position, entry) in placed.iter().enumerate() {
         out.push(match entry {
             Placed::Date(date) => {
-                let date = date_text(*date);
+                let date = date.to_string();
                 ChatSequenceItem::Date {
                     key: take(format!("date-{date}"), &mut used),
                     date,
@@ -219,12 +219,6 @@ pub fn group_chat_messages(
         });
     }
     out
-}
-
-/// `YYYY-MM-DD`.
-pub(crate) fn date_text(date: Date) -> String {
-    let (year, month, day) = date.ymd();
-    format!("{year:04}-{month:02}-{day:02}")
 }
 
 #[cfg(test)]

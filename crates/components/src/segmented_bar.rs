@@ -10,7 +10,7 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
-use crate::common::access::accesskit_node;
+use crate::common::access::describe_node;
 use crate::common::part::slice_part;
 use crate::common::{Tone, galley};
 use crate::common::{memory, setters};
@@ -412,9 +412,7 @@ impl SegmentedBar {
         let width = self.width;
         crate::common::access::scope(ui, builder, |ui| {
             if let Some(total) = total_text {
-                accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                    node.set_description(total.as_str());
-                });
+                describe_node(ui.ctx(), ui.unique_id(), &total);
             }
             let available = width.unwrap_or_else(|| ui.available_width()).max(80.0);
             let painter = ui.painter().clone();

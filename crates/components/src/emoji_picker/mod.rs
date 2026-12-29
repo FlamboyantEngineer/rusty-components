@@ -41,7 +41,7 @@ use self::catalog::{
 use self::search::{EMOJI_SEARCH_LIMIT, IndexedEmoji, index_emoji, search_emoji_index};
 use crate::common::rove::Group;
 use crate::common::{
-    access::{accesskit_node, placed_at, widget_info},
+    access::{accesskit_node, name_node, placed_at, widget_info},
     setters,
 };
 use crate::common::{focus_visible, memory, paint_focus_inset};
@@ -436,10 +436,7 @@ impl<'a> EmojiPicker<'a> {
         let inner = frame.show(ui, |ui| {
             if !self.nested {
                 root = Some(ui.unique_id());
-                accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                    node.set_role(Role::Dialog);
-                    node.set_label(label.as_str());
-                });
+                name_node(ui.ctx(), ui.unique_id(), Role::Dialog, &label);
             }
             ui.set_width(size.x);
             ui.set_height(size.y);

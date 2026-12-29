@@ -767,11 +767,7 @@ fn paint_row(
         }
         // The right cell repeats the expand glyph, decoratively.
         if side == TreeCompareSide::Right && !row.children.is_empty() {
-            let glyph = if place.expanded {
-                Glyph::ChevronDown
-            } else {
-                Glyph::ChevronRight
-            };
+            let glyph = Glyph::disclosure(place.expanded);
             let side_len = tokens.icon_size_sm;
             let at = Rect::from_min_size(
                 pos2(x + indent + 4.0, rect.center().y - side_len / 2.0),
