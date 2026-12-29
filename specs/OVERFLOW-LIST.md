@@ -12,7 +12,8 @@ Reference: ui-components `specs/OVERFLOW-LIST.md`, `labs/reference/overflow-list
   first items, `Start` the last ones and puts the indicator before them.
 - **1.3** The row measures an item off screen the first time it sees its key, then from each
   frame's drawing, and solves again before the frame is shown when a size changes. Hidden items
-  keep the size last measured. An indicator whose width changes with the number of hidden items
+  keep the size last measured. The row is as high as its tallest item, and gets lower again when
+  that item does. An indicator whose width changes with the number of hidden items
   rests on the solution that fits: while the room and the items keep their sizes, it counts as wide
   as it has been.
 - **1.4** `resolve_overflow_count(sizes, available, gap, indicator, from)` is the shared rule:

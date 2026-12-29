@@ -3,9 +3,9 @@
 use egui::{RichText, Ui};
 use rusty_components::{
     Badge, BadgeVariant, Button, ButtonGroup, Checkbox, DropPosition, DropdownMenu, Glyph, Link,
-    Menu, MenuItem, Menubar, ProgressBar, Radio, SegmentedChoice, Select, Separator, Shortcut,
-    Size, Spinner, Switch, Tabs, Theme, ToggleButton, Tone, TooltipExt as _, TooltipVariant,
-    Underline, Variant, context_menu, theme::Weight, tooltip_with,
+    Menu, MenuItem, Menubar, Pagination, ProgressBar, Radio, SegmentedChoice, Select, Separator,
+    Shortcut, Size, Spinner, Switch, Tabs, Theme, ToggleButton, Tone, TooltipExt as _,
+    TooltipVariant, Underline, Variant, context_menu, theme::Weight, tooltip_with,
 };
 
 use crate::arrange_labs::ArrangeState;
@@ -255,6 +255,15 @@ pub fn button(ui: &mut Ui, state: &mut BasicState) {
                         .variant(Variant::Primary)
                         .enabled(false),
                 );
+            });
+            // The marks of a disabled area fade once, whatever fill they lie on.
+            row(ui, |ui| {
+                ui.disable();
+                let _ = ui.add(
+                    ToggleButton::new(&mut true, "Recording")
+                        .button(|button| button.variant(Variant::Destructive)),
+                );
+                let _ = Pagination::new(&mut 2, 3).show(ui);
             });
         },
     );

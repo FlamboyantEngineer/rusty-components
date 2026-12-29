@@ -18,6 +18,9 @@ const PARTS: &[u8] = include_bytes!("../../../../labs/samples/parts-sheet.pdf");
 /// The host: what the viewer reported, and the files its reader drew.
 struct Host {
     source: Arc<[u8]>,
+    hidden: bool,
+    query: String,
+    matches: usize,
     sidebar: bool,
     reads: bool,
     status: PdfStatus,
@@ -32,6 +35,9 @@ impl Host {
     fn new() -> Self {
         Self {
             source: Arc::from(PARTS),
+            hidden: false,
+            query: String::new(),
+            matches: 0,
             sidebar: true,
             reads: true,
             status: PdfStatus::Loading,
@@ -49,11 +55,15 @@ fn harness(host: Host) -> Harness<'static, Host> {
         .with_size(vec2(1200.0, 760.0))
         .build_ui_state(
             |ui, host: &mut Host| {
+                if host.hidden {
+                    return;
+                }
                 let source = Arc::clone(&host.source);
                 let reads = host.reads;
                 let mut drawn = Vec::new();
                 let mut viewer = PdfViewer::new("parts", Some(&source))
                     .label("Parts sheet")
+                    .search_query(&mut host.query)
                     .default_sidebar_open(host.sidebar);
                 if reads {
                     // The host's reader draws meshes and leaves every other file to the viewer.
@@ -73,6 +83,7 @@ fn harness(host: Host) -> Harness<'static, Host> {
                 let response = viewer.show(ui);
                 host.status = response.status;
                 host.attachments = response.attachments;
+                host.matches = response.search.total;
                 host.shown = response.attachment_shown;
                 host.drawn.extend(drawn);
                 host.saved.extend(response.save_attachment);
@@ -327,4 +338,116 @@ fn rc_pdf_viewer_12_4_a_picture_opens_zoomable() {
         |harness| harness.shows(Role::Image, "drawing.png"),
     );
     assert!(harness.shows(Role::Button, "Zoom in"));
+}
+
+// RC-PDF-VIEWER-12.1: an entry of the catalog's list, or an annotation of the page, that cannot be
+// read hides none of the files after it.
+#[test]
+fn rc_pdf_viewer_12_1_a_damaged_entry_hides_no_other_file() {
+    let listed = super::catalog_pdf(
+        "/Names << /EmbeddedFiles << /Kids [ null 0 << /Names [
+            (broken.txt) null
+            (first.txt) << /F (first.txt) /EF << /F 5 0 R >> >>
+            (other.txt) 9 0 R
+            (last.txt) << /F (last.txt) /EF << /F 6 0 R >> >>
+        ] >> ] >> >>",
+        [text_stream("First"), text_stream("Last")],
+    );
+    let pinned = super::page_pdf(
+        "/MediaBox [0 0 420 595] /Annots [ null 0
+            << /Type /Annot /Subtype /FileAttachment /Rect [340 470 358 494]
+               /FS << /F (pinned.txt) /EF << /F 5 0 R >> >> >>
+        ]",
+        "",
+        [text_stream("Pinned")],
+    );
+    for (source, expected) in [
+        (listed, &["first.txt", "last.txt"][..]),
+        (pinned, &["pinned.txt"]),
+    ] {
+        let mut host = Host::new();
+        host.source = source;
+        let harness = harness(host);
+        let names: Vec<&str> = harness
+            .state()
+            .attachments
+            .iter()
+            .map(|file| file.name.as_str())
+            .collect();
+        assert_eq!(names, expected);
+    }
+}
+
+/// The stream of a file that holds `text`.
+fn text_stream(text: &str) -> String {
+    format!("<< /Length {} >>\nstream\n{text}\nendstream", text.len())
+}
+
+// RC-PDF-VIEWER-1.8, 12.4: a viewer hidden while it shows a file reads the file again when it is
+// back, also when the file was still being read.
+#[test]
+fn rc_pdf_viewer_1_8_a_file_shown_before_the_viewer_was_hidden_opens_again() {
+    for arrived in [true, false] {
+        let mut harness = harness(Host::new());
+        harness.click(Role::Tab, "Attachments").run_steps(2);
+        let label = "bracket.stl, Bracket mesh for printing";
+        let mesh = "Mesh bracket.stl of 2167 bytes";
+        if arrived {
+            press_until(&mut harness, (Role::Button, label), |harness| {
+                harness.shows_label(mesh)
+            });
+        } else {
+            harness.click(Role::Button, label).step();
+        }
+        harness.state_mut().hidden = true;
+        harness.run_steps(70);
+        harness.state_mut().hidden = false;
+        harness.state_mut().drawn.clear();
+        wait(&mut harness, |host| !host.drawn.is_empty());
+        assert!(harness.shows_label(mesh));
+    }
+}
+
+// RC-PDF-VIEWER-5.1, 12.4: a find the caller drives goes on while a file stands in the pages'
+// place.
+#[test]
+fn rc_pdf_viewer_5_1_the_find_goes_on_behind_a_file() {
+    let mut harness = harness(Host::new());
+    harness.click(Role::Tab, "Attachments").run_steps(2);
+    press_until(
+        &mut harness,
+        (Role::Button, "bracket.stl, Bracket mesh for printing"),
+        |harness| harness.shows_label("Mesh bracket.stl of 2167 bytes"),
+    );
+    "pin".clone_into(&mut harness.state_mut().query);
+    wait(&mut harness, |host| host.matches > 0);
+    "no such words".clone_into(&mut harness.state_mut().query);
+    wait(&mut harness, |host| host.matches == 0);
+    harness.run();
+    assert!(harness.shows_label("Mesh bracket.stl of 2167 bytes"));
+}
+
+// RC-PDF-VIEWER-12.4: a picture is freed when its file closes.
+#[cfg(feature = "picture-loader")]
+#[test]
+fn rc_pdf_viewer_12_4_a_closed_picture_is_freed() {
+    let mut harness = harness(Host::new());
+    rusty_components::install_picture_loader(&harness.ctx);
+    harness.click(Role::Tab, "Attachments").run_steps(2);
+    let held = |harness: &Harness<'static, Host>| -> usize {
+        let loaders = harness.ctx.loaders();
+        let bytes = loaders.bytes.lock();
+        bytes.iter().map(|loader| loader.byte_size()).sum()
+    };
+    let before = held(&harness);
+    press_until(
+        &mut harness,
+        (Role::Button, "drawing.png, Outline drawing"),
+        |harness| harness.shows(Role::Image, "drawing.png"),
+    );
+    assert!(held(&harness) > before);
+    harness
+        .click(Role::Button, "Back to Parts sheet")
+        .run_steps(3);
+    assert_eq!(held(&harness), before);
 }

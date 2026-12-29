@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use egui::Ui;
+use egui::{Frame, Stroke, Ui};
 use rusty_components::{
     Aggregate, Badge, BarChart, BarSeries, Board, BoardColumn, BoardLane, Button, CalendarDragMode,
     CalendarEvent, CalendarMenuEntry, CalendarTime, CalendarView, CalendarViewKind,
@@ -1059,6 +1059,7 @@ struct TableLab {
     last_move: Option<String>,
     assemblies: Vec<Assembly>,
     pages: TableState,
+    pane: TableState,
     large: TableState,
     more: TableState,
     grouped: TableState,
@@ -1168,6 +1169,7 @@ impl Default for TableLab {
             },
             assemblies: assemblies(),
             pages: TableState::default(),
+            pane: TableState::default(),
             large: TableState::default(),
             more: TableState::default(),
             grouped: TableState::default(),
@@ -1468,6 +1470,27 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
                 .page_size(10)
                 .size(Size::Sm)
                 .show(ui, &mut lab.pages);
+        },
+    );
+    section(
+        ui,
+        "Pages in a pane",
+        "The table fills a pane 260 points tall: the rows scroll and the pages stay at its foot.",
+        |ui| {
+            Frame::new()
+                .stroke(Stroke::new(1.0, Theme::of(ui).border()))
+                .inner_margin(8.0)
+                .show(ui, |ui| {
+                    ui.set_height(260.0);
+                    let _ = Table::new("Stock pane", &lab.paged_rows, &stock_columns, |row| {
+                        row.id.clone()
+                    })
+                    .revision(0)
+                    .fill_height(true)
+                    .page_size(20)
+                    .size(Size::Sm)
+                    .show(ui, &mut lab.pane);
+                });
         },
     );
     loading_more(ui, lab, &stock_columns);

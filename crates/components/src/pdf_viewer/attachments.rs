@@ -3,18 +3,21 @@
 //! the pages, PDFs and pictures by the viewer and every other file by the caller
 //! (RC-PDF-VIEWER-12).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use egui::{Align, CursorIcon, Id, Layout, Margin, Rect, Sense, Ui, UiBuilder, pos2, vec2};
+use egui::{
+    Align, Context, CursorIcon, Id, Layout, Margin, Rect, Sense, Ui, UiBuilder, pos2, vec2,
+};
 use hayro::hayro_syntax::Pdf;
 use hayro::hayro_syntax::object::dict::keys;
 use hayro::hayro_syntax::object::{Array, Dict, Name, ObjectIdentifier, Stream};
 use hayro::kurbo::{Affine, Point};
 use rusty_theme::{Size, Theme};
 
+use super::engine::Engine;
 use super::navigation::text_string;
-use super::{Inner, PdfViewer, Report, strings};
+use super::{Inner, PdfViewer, strings};
 use crate::common::access::Describe as _;
 use crate::feedback::{EmptyState, InlineError};
 use crate::list_row::{List, ListRow};
@@ -156,24 +159,20 @@ fn read_tree(node: &Dict<'_>, found: &mut Vec<PdfAttachment>, budget: &mut usize
         return;
     }
     if let Some(names) = node.get::<Array<'_>>(keys::NAMES) {
-        let mut items = names.flex_iter();
-        while *budget > 0
-            && found.len() < MAX_FILES
-            && items
-                .next::<hayro::hayro_syntax::object::String<'_>>()
-                .is_some()
-        {
-            *budget -= 1;
-            let Some(spec) = items.next::<Dict<'_>>() else {
+        // The array pairs each name with its specification. An entry that cannot be read is
+        // passed over by itself.
+        for spec in names.filter_iter::<Dict<'_>>() {
+            if *budget == 0 || found.len() >= MAX_FILES {
                 break;
-            };
+            }
+            *budget -= 1;
             if let Some(read) = file_spec(&spec) {
                 found.push(attachment(read, None));
             }
         }
     }
     if let Some(kids) = node.get::<Array<'_>>(keys::KIDS) {
-        for kid in kids.iter::<Dict<'_>>() {
+        for kid in kids.filter_iter::<Dict<'_>>() {
             if *budget == 0 {
                 return;
             }
@@ -198,7 +197,10 @@ fn read_pins(
     else {
         return;
     };
-    for annotation in annotations.iter::<Dict<'_>>().take(MAX_PAGE_ANNOTATIONS) {
+    for annotation in annotations
+        .filter_iter::<Dict<'_>>()
+        .take(MAX_PAGE_ANNOTATIONS)
+    {
         if found.len() >= MAX_FILES {
             return;
         }
@@ -268,21 +270,71 @@ pub(super) struct FilesState {
     focus_back: bool,
     /// Focus goes back to this control on the next pass.
     refocus: Option<Id>,
+    /// The files to save and the reads that failed that the host does not know of yet: each frame
+    /// reports one of each (RC-PDF-VIEWER-12.5).
+    saves: VecDeque<PdfAttachmentFile>,
+    errors: VecDeque<(PdfAttachment, String)>,
+    /// The address of the picture shown, whose bytes and texture egui's image loaders keep.
+    picture: Option<String>,
+}
+
+impl FilesState {
+    /// Lets go what was read, for a viewer that is not shown. The reader's place, the saves that
+    /// still wait for their file and what the host was not told of yet stay
+    /// (RC-PDF-VIEWER-1.8).
+    pub(super) fn release(&mut self, ctx: &Context) {
+        self.bytes = HashMap::new();
+        self.reading.retain(|_, save| *save);
+        self.show_picture(ctx, None);
+    }
+
+    /// Asks again for the files whose saves wait since before a [`Self::release`].
+    pub(super) fn resume(&self, ctx: &Context, engine: &mut Engine) {
+        let mut waiting: Vec<ObjectIdentifier> = self.reading.keys().copied().collect();
+        waiting.sort_by_key(|stream| (stream.obj_number, stream.gen_number));
+        for stream in waiting {
+            engine.read_file(ctx, stream);
+        }
+    }
+
+    /// Notes the picture shown in this frame and frees the one before it.
+    pub(super) fn show_picture(&mut self, ctx: &Context, uri: Option<String>) {
+        if self.picture != uri
+            && let Some(before) = std::mem::replace(&mut self.picture, uri)
+        {
+            ctx.forget_image(&before);
+        }
+    }
+
+    /// The next file to save and the next failed read to report, and whether more wait.
+    pub(super) fn take_reports(&mut self) -> FileReports {
+        FileReports {
+            save: self.saves.pop_front(),
+            error: self.errors.pop_front(),
+            more: !self.saves.is_empty() || !self.errors.is_empty(),
+        }
+    }
+}
+
+/// What a frame reports of the document's files.
+pub(super) struct FileReports {
+    pub(super) save: Option<PdfAttachmentFile>,
+    pub(super) error: Option<(PdfAttachment, String)>,
+    pub(super) more: bool,
 }
 
 impl PdfViewer<'_> {
     /// Asks for a file's bytes for `purpose`, or acts on them at once when they are there.
-    fn want_file(ui: &Ui, inner: &mut Inner, index: usize, purpose: Purpose, out: &mut Report) {
+    fn want_file(ui: &Ui, inner: &mut Inner, index: usize, purpose: Purpose) {
         let Some(attachment) = inner.navigation.attachments.get(index).cloned() else {
             return;
         };
         let stream = attachment.stream;
         if let Some(bytes) = inner.files.bytes.get(&stream) {
             if purpose == Purpose::Save {
-                out.save_attachment = Some(PdfAttachmentFile {
-                    attachment,
-                    bytes: Arc::clone(bytes),
-                });
+                let bytes = Arc::clone(bytes);
+                let file = PdfAttachmentFile { attachment, bytes };
+                inner.files.saves.push_back(file);
             }
             return;
         }
@@ -302,7 +354,6 @@ impl PdfViewer<'_> {
         inner: &mut Inner,
         stream: ObjectIdentifier,
         result: Result<Arc<[u8]>, String>,
-        out: &mut Report,
     ) {
         let Some(save) = inner.files.reading.remove(&stream) else {
             return;
@@ -316,7 +367,7 @@ impl PdfViewer<'_> {
         match result {
             Ok(bytes) => {
                 if save && let Some(attachment) = attachment {
-                    out.save_attachment = Some(PdfAttachmentFile {
+                    inner.files.saves.push_back(PdfAttachmentFile {
                         attachment,
                         bytes: Arc::clone(&bytes),
                     });
@@ -326,24 +377,24 @@ impl PdfViewer<'_> {
             Err(reason) => {
                 inner.files.failed.insert(stream);
                 if let Some(attachment) = attachment {
-                    out.attachment_error = Some((attachment, reason));
+                    inner.files.errors.push_back((attachment, reason));
                 }
             }
         }
     }
 
     /// Opens a file in place of the pages, opened by the control `opener` (RC-PDF-VIEWER-12.4).
-    fn open_file(ui: &Ui, inner: &mut Inner, index: usize, opener: Id, out: &mut Report) {
+    fn open_file(ui: &Ui, inner: &mut Inner, index: usize, opener: Id) {
         inner.files.shown = Some(index);
         inner.files.opener = Some(opener);
         inner.files.focus_back = true;
-        Self::want_file(ui, inner, index, Purpose::Open, out);
+        Self::want_file(ui, inner, index, Purpose::Open);
         ui.ctx().request_repaint();
     }
 
     /// The Attachments tab: a list of the files, each opening on its row and saving with the
     /// button beside it (RC-PDF-VIEWER-12.2).
-    pub(super) fn attachment_list(ui: &mut Ui, id: Id, inner: &mut Inner, out: &mut Report) {
+    pub(super) fn attachment_list(ui: &mut Ui, id: Id, inner: &mut Inner) {
         if let Some(control) = inner.files.refocus.take() {
             ui.memory_mut(|memory| memory.request_focus(control));
         }
@@ -392,12 +443,12 @@ impl PdfViewer<'_> {
             })
             .inner;
         if let Some(index) = saved {
-            Self::want_file(ui, inner, index, Purpose::Save, out);
+            Self::want_file(ui, inner, index, Purpose::Save);
         }
         if let Some(index) = list.pressed.and_then(|key| key.parse::<usize>().ok())
             && let Some(opener) = list.inner.get(index)
         {
-            Self::open_file(ui, inner, index, *opener, out);
+            Self::open_file(ui, inner, index, *opener);
         }
     }
 
@@ -409,7 +460,6 @@ impl PdfViewer<'_> {
         index: usize,
         page: Rect,
         scale: f32,
-        out: &mut Report,
     ) {
         let theme = Theme::of(ui);
         let mut opened = None;
@@ -454,20 +504,13 @@ impl PdfViewer<'_> {
             }
         }
         if let Some((at, control)) = opened {
-            Self::open_file(ui, inner, at, control, out);
+            Self::open_file(ui, inner, at, control);
         }
     }
 
     /// The file view in place of the toolbar and the pages: a bar with Back, the file's name and
     /// Save over the file (RC-PDF-VIEWER-12.4).
-    pub(super) fn attachment_view(
-        &mut self,
-        ui: &mut Ui,
-        id: Id,
-        inner: &mut Inner,
-        index: usize,
-        out: &mut Report,
-    ) {
+    pub(super) fn attachment_view(&mut self, ui: &mut Ui, id: Id, inner: &mut Inner, index: usize) {
         let Some(attachment) = inner.attachments.get(index).cloned() else {
             inner.files.shown = None;
             return;
@@ -527,12 +570,12 @@ impl PdfViewer<'_> {
                 .layout(Layout::top_down(Align::Min)),
         );
         child.set_clip_rect(content.intersect(ui.clip_rect()));
-        self.attachment_content(&mut child, id, inner, &attachment, content, out);
+        self.attachment_content(&mut child, id, inner, &attachment, content);
         let section = ui.allocate_rect(content, Sense::hover());
         let name = attachment.name.clone();
         section.describe(&|| egui::WidgetInfo::labeled(egui::Role::Group, true, &name));
         if save {
-            Self::want_file(ui, inner, index, Purpose::Save, out);
+            Self::want_file(ui, inner, index, Purpose::Save);
         }
         if back {
             inner.files.shown = None;
@@ -550,7 +593,6 @@ impl PdfViewer<'_> {
         inner: &mut Inner,
         attachment: &PdfAttachment,
         content: Rect,
-        out: &mut Report,
     ) {
         let stream = attachment.stream;
         let Some(bytes) = inner.files.bytes.get(&stream).cloned() else {
@@ -563,9 +605,15 @@ impl PdfViewer<'_> {
                     .retry
                     && let Some(index) = inner.files.shown
                 {
-                    Self::want_file(ui, inner, index, Purpose::Open, out);
+                    Self::want_file(ui, inner, index, Purpose::Open);
                 }
             } else {
+                // A viewer hidden meanwhile let the file and its read go.
+                if !inner.files.reading.contains_key(&stream)
+                    && let Some(index) = inner.files.shown
+                {
+                    Self::want_file(ui, inner, index, Purpose::Open);
+                }
                 let ((), _) = LoadingRegion::new(id.with("attachment-loading"))
                     .loading(true)
                     .show(ui, |ui| ui.set_min_size(content.size()));
@@ -576,17 +624,24 @@ impl PdfViewer<'_> {
             attachment: attachment.clone(),
             bytes,
         };
+        let mut shown = None;
         let drawn = match attachment.kind {
             PdfAttachmentKind::Pdf => {
-                self.nested_viewer(ui, file, out);
+                self.nested_viewer(ui, file, &mut inner.files);
                 true
             }
-            PdfAttachmentKind::Image => picture(ui, id, &file, content),
+            PdfAttachmentKind::Image => {
+                let uri = picture_uri(&file);
+                let is_drawn = picture(ui, id, &file, &uri, content);
+                shown = Some(uri);
+                is_drawn
+            }
             PdfAttachmentKind::Model | PdfAttachmentKind::File => self
                 .attachment_reader
                 .as_mut()
                 .is_some_and(|read| read(ui, &file)),
         };
+        inner.files.show_picture(ui.ctx(), shown);
         if !drawn {
             EmptyState::new("")
                 .glyph(kind_glyph(attachment.kind))
@@ -597,7 +652,7 @@ impl PdfViewer<'_> {
 
     /// An attached PDF in a viewer of its own, which opens its own files in turn with the same
     /// reader.
-    fn nested_viewer(&mut self, ui: &mut Ui, file: PdfAttachmentFile, out: &mut Report) {
+    fn nested_viewer(&mut self, ui: &mut Ui, file: PdfAttachmentFile, files: &mut FilesState) {
         let reader = &mut self.attachment_reader;
         let mut nested = PdfViewer::new(("nested", file.attachment.stream), Some(&file.bytes))
             .label(file.attachment.name.clone());
@@ -607,26 +662,28 @@ impl PdfViewer<'_> {
         let response = nested.show(ui);
         if response.download.is_some() {
             // Download in this viewer saves the attached document under its original name.
-            out.save_attachment = Some(file);
-        } else if let Some(saved) = response.save_attachment {
-            out.save_attachment = Some(saved);
+            files.saves.push_back(file);
         }
-        if let Some(error) = response.attachment_error {
-            out.attachment_error = Some(error);
-        }
+        files.saves.extend(response.save_attachment);
+        files.errors.extend(response.attachment_error);
     }
+}
+
+/// The address an attached picture has among the host's image loaders.
+fn picture_uri(file: &PdfAttachmentFile) -> String {
+    format!(
+        "bytes://pdf-attachment/{:x}/{}",
+        egui::util::hash(&file.bytes[..]),
+        file.attachment.name
+    )
 }
 
 /// An attached picture, zoomable as Image Hotspots without hotspots draws it, once the host's
 /// image loaders decode it; `false` when they cannot.
-fn picture(ui: &mut Ui, id: Id, file: &PdfAttachmentFile, content: Rect) -> bool {
-    let uri = format!(
-        "bytes://pdf-attachment/{:x}/{}",
-        egui::util::hash(&file.bytes[..]),
-        file.attachment.name
-    );
-    ui.ctx().include_bytes(uri.clone(), Arc::clone(&file.bytes));
-    let texture = match egui::Image::new(uri.as_str()).load_for_size(ui.ctx(), content.size()) {
+fn picture(ui: &mut Ui, id: Id, file: &PdfAttachmentFile, uri: &str, content: Rect) -> bool {
+    ui.ctx()
+        .include_bytes(uri.to_owned(), Arc::clone(&file.bytes));
+    let texture = match egui::Image::new(uri).load_for_size(ui.ctx(), content.size()) {
         Ok(egui::load::TexturePoll::Ready { texture }) => texture,
         Ok(egui::load::TexturePoll::Pending { .. }) => {
             ui.ctx().request_repaint();
@@ -678,7 +735,36 @@ fn picture(ui: &mut Ui, id: Id, file: &PdfAttachmentFile, content: Rect) -> bool
 
 #[cfg(test)]
 mod tests {
-    use super::{PdfAttachmentKind, classify};
+    use std::sync::Arc;
+
+    use super::{FilesState, ObjectIdentifier, PdfAttachmentFile, PdfAttachmentKind};
+    use super::{attachment, classify};
+
+    // RC-PDF-VIEWER-12.5: files that are ready in one frame are all saved, one a frame.
+    #[test]
+    fn rc_pdf_viewer_12_5_files_ready_together_are_all_reported() {
+        let mut files = FilesState::default();
+        for (number, name) in [(5, "a.txt"), (6, "b.txt")] {
+            let stream = ObjectIdentifier::new(number, 0);
+            let attachment = attachment((name.to_owned(), String::new(), stream), None);
+            files
+                .errors
+                .push_back((attachment.clone(), "damaged".to_owned()));
+            files.saves.push_back(PdfAttachmentFile {
+                attachment,
+                bytes: Arc::from(name.as_bytes()),
+            });
+        }
+        for (name, more) in [("a.txt", true), ("b.txt", false)] {
+            let reports = files.take_reports();
+            let saved = reports.save.map(|file| file.attachment.name);
+            let failed = reports.error.map(|(file, _)| file.name);
+            assert_eq!(saved.as_deref(), Some(name));
+            assert_eq!(failed.as_deref(), Some(name));
+            assert_eq!(reports.more, more);
+        }
+        assert!(files.take_reports().save.is_none());
+    }
 
     // RC-PDF-VIEWER-12.1: a file's kind and media type come from its name's extension.
     #[test]

@@ -555,6 +555,18 @@ pub(crate) fn mark_job(theme: &Theme, job: &mut LayoutJob, query: &TextMatchQuer
             if let Some(background) = background {
                 format.background = background;
             }
+            // The room beside a section and the corners of its box stand at its ends alone, not at
+            // each cut inside it.
+            if range.start != start {
+                format.background_margin.left = 0;
+                format.background_corner_radius.nw = 0;
+                format.background_corner_radius.sw = 0;
+            }
+            if range.end != end {
+                format.background_margin.right = 0;
+                format.background_corner_radius.ne = 0;
+                format.background_corner_radius.se = 0;
+            }
             marked.push(egui::text::LayoutSection {
                 // Only the section's first piece keeps its leading space.
                 leading_space: if range.start == start {
@@ -738,6 +750,41 @@ mod tests {
                 ("harb", true, false, 0.0),
                 ("our", true, true, 0.0),
                 (" gate", false, true, 0.0),
+            ]
+        );
+    }
+
+    // RC-TEXT-MATCH-2.5: a mark inside boxed text, such as inline code, opens no gap in it: the
+    // box keeps its room and its round corners at its ends alone.
+    #[cfg(feature = "conversation")]
+    #[test]
+    fn marks_open_no_gap_in_a_box() {
+        let theme = Theme::new(rusty_theme::Flavor::Reference, false);
+        let boxed = TextFormat {
+            background_margin: egui::Margin::symmetric(5, 1),
+            background_corner_radius: egui::CornerRadius::same(4),
+            ..TextFormat::default()
+        };
+        let mut job = LayoutJob::default();
+        job.append("the harbour gate", 0.0, boxed);
+        mark_job(&theme, &mut job, &TextMatchQuery::new("harbour"));
+        let ends: Vec<_> = job
+            .sections
+            .iter()
+            .map(|section| {
+                let (room, corners) = (
+                    section.format.background_margin,
+                    section.format.background_corner_radius,
+                );
+                ((room.left, corners.nw), (room.right, corners.se), room.top)
+            })
+            .collect();
+        assert_eq!(
+            ends,
+            [
+                ((5, 4), (0, 0), 1),
+                ((0, 0), (0, 0), 1),
+                ((0, 0), (5, 4), 1)
             ]
         );
     }

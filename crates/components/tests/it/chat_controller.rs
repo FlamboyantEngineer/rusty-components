@@ -573,6 +573,108 @@ fn rc_chat_controller_1_9_an_awaited_approval_before_a_steer_still_resolves() {
     assert!(f.controller.is_pending());
 }
 
+/// A run that asked for approval of `c1`, or put the question `q1`, before the reader steered it.
+fn steered(asked: impl IntoIterator<Item = ChatStreamEvent>) -> Fixture {
+    let mut f = Fixture::new();
+    f.send("First");
+    let _steers = take_steers(&f.stream(0));
+    f.emit(0, asked);
+    f.controller
+        .send_now(outgoing("Steer"), ChatSendOptions::default());
+    f
+}
+
+#[test]
+fn rc_chat_controller_1_9_a_call_approved_after_a_steer_runs() {
+    let mut f = steered([call("c1", "deploy"), approval("c1", false)]);
+    let earlier = f.controller.messages()[1].clone();
+    f.controller.approve(&target(&earlier, "c1"));
+    f.emit(0, [delta("Meanwhile"), ChatStreamEvent::Finish]);
+    // The reply that asked continues, with its call still to run.
+    assert_eq!(f.calls.borrow().len(), 2);
+    let sent = f.sent(1);
+    assert_eq!(sent.last().map(|last| &last.id), Some(&earlier.id));
+    assert_eq!(call_status(&sent[1], "c1"), ToolCallStatus::Running);
+    f.emit(
+        1,
+        [
+            ChatStreamEvent::ToolResult {
+                id: "c1".to_owned(),
+                result: Some("Deployed".to_owned()),
+                error: None,
+                duration_ms: None,
+            },
+            ChatStreamEvent::Finish,
+        ],
+    );
+    let messages = f.controller.messages();
+    assert_eq!(call_status(&messages[1], "c1"), ToolCallStatus::Succeeded);
+    assert_eq!(text_of(&messages[3]), "Meanwhile");
+    assert!(!f.controller.is_pending());
+}
+
+#[test]
+fn rc_chat_controller_1_9_a_message_dismisses_what_was_asked_before_a_steer() {
+    let mut f = steered([call("c1", "deploy"), approval("c1", true)]);
+    let waiter = f.stream(0).wait_for("c1");
+    f.send("Never mind");
+    assert!(matches!(
+        waiter.try_take(),
+        Some(Ok(ChatReaderResponse::Approval {
+            decision: ApprovalDecision::Denied,
+            ..
+        }))
+    ));
+    let messages = f.controller.messages();
+    assert_eq!(call_status(&messages[1], "c1"), ToolCallStatus::Denied);
+}
+
+#[test]
+fn rc_chat_controller_1_9_a_question_from_before_a_steer_holds_the_queue() {
+    let mut f = Fixture::new();
+    f.send("First");
+    let _steers = take_steers(&f.stream(0));
+    f.send("Queued");
+    f.emit(0, [question("q1", false)]);
+    f.controller
+        .send_now(outgoing("Steer"), ChatSendOptions::default());
+    f.emit(0, [delta("Done"), ChatStreamEvent::Finish]);
+    assert_eq!(f.calls.borrow().len(), 1, "the question still waits");
+    assert_eq!(f.controller.queue().len(), 1);
+    let earlier = f.controller.messages()[1].clone();
+    f.controller.dismiss_question(&target(&earlier, "q1"));
+    // The reply goes on with the answer, and then the queue does.
+    assert_eq!(f.sent(1).last().map(|last| &last.id), Some(&earlier.id));
+    f.emit(1, [ChatStreamEvent::Finish]);
+    assert_eq!(f.controller.queue().len(), 0);
+    assert_eq!(f.sent(2).last().map(text_of).as_deref(), Some("Queued"));
+}
+
+#[test]
+fn rc_chat_controller_1_9_stopping_leaves_a_steer_an_ordinary_queued_message() {
+    let mut f = Fixture::new();
+    f.send("First");
+    f.controller
+        .send_now(outgoing("Steer"), ChatSendOptions::default());
+    assert!(f.controller.queue()[0].steer);
+    f.controller.stop();
+    assert_eq!(f.controller.queue()[0].text, "Steer");
+    assert!(!f.controller.queue()[0].steer, "nothing runs to steer");
+}
+
+#[test]
+fn rc_chat_controller_1_9_stopping_leaves_an_approved_earlier_reply_complete() {
+    let mut f = steered([call("c1", "deploy"), approval("c1", false)]);
+    let earlier = f.controller.messages()[1].clone();
+    f.controller.approve(&target(&earlier, "c1"));
+    f.controller.stop();
+    let messages = f.controller.messages();
+    assert_eq!(messages[1].status, ChatStatus::Complete);
+    assert_eq!(call_status(&messages[1], "c1"), ToolCallStatus::Cancelled);
+    assert_eq!(messages[3].status, ChatStatus::Cancelled);
+    assert_eq!(f.calls.borrow().len(), 1, "and nothing continues it");
+}
+
 #[test]
 fn rc_chat_controller_1_5_an_edited_queued_message_waits() {
     let mut f = Fixture::new();

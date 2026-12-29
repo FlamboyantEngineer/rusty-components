@@ -195,7 +195,7 @@ impl PdfViewer<'_> {
         match tab {
             SidebarTab::Pages => Self::thumbnails(&mut child, id, inner),
             SidebarTab::Outline => Self::outline(&mut child, id, inner, out),
-            SidebarTab::Attachments => Self::attachment_list(&mut child, id, inner, out),
+            SidebarTab::Attachments => Self::attachment_list(&mut child, id, inner),
         }
         if tab != SidebarTab::Pages {
             Self::drop_thumbnails(inner);

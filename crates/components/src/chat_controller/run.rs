@@ -25,7 +25,7 @@ pub(super) struct Run {
     pub(super) reply_id: String,
     /// The replies this run streamed into before the reader steered, oldest first: their
     /// calls and reasoning go on there (RC-CHAT-CONTROLLER-1.9).
-    earlier: Vec<String>,
+    pub(super) earlier: Vec<String>,
     events: Receiver<ChatStreamEvent>,
     pub(super) shared: Arc<RunShared>,
     /// The parts the stream asked with `awaits`, by id.
@@ -116,14 +116,22 @@ fn with_context<R>(
     })
 }
 
-/// Settles a reply the run streamed into before a steer as the run ends: its parts settle by
-/// `outcome` and nothing continues it, so its unfinished calls are cancelled, while the reply
-/// itself stays complete; a stop or a failure shows on the run's current reply.
-fn close_earlier(reply: &mut ChatMessageData, outcome: &ChatReplyOutcome) {
-    end_chat_reply(reply, outcome, &ChatStreamContext::default());
-    cancel_unfinished_calls(reply);
-    reply.status = ChatStatus::Complete;
-    reply.error = None;
+/// The first events of the calls of `reply` that can still take a result in a later run of it.
+fn unfinished_starts(
+    reply: &ChatMessageData,
+    starts: &HashMap<String, i64>,
+) -> HashMap<String, i64> {
+    let unfinished = |call: &&ToolCallData| {
+        matches!(
+            call.status,
+            ToolCallStatus::Running | ToolCallStatus::ApprovalRequested
+        )
+    };
+    let calls = reply.parts.iter().filter_map(ChatPart::as_tool_call);
+    calls
+        .filter(unfinished)
+        .filter_map(|call| Some((call.id.clone(), *starts.get(&call.id)?)))
+        .collect()
 }
 
 impl ChatController {
@@ -384,38 +392,60 @@ impl ChatController {
                 end_chat_reply(reply, outcome, context);
             });
             if complete {
-                // Only unfinished calls can take a result in a later run of this reply.
-                let unfinished = |call: &&ToolCallData| {
-                    matches!(
-                        call.status,
-                        ToolCallStatus::Running | ToolCallStatus::ApprovalRequested
-                    )
-                };
-                let calls = reply.parts.iter().filter_map(ChatPart::as_tool_call);
-                let starts: HashMap<String, i64> = calls
-                    .filter(unfinished)
-                    .filter_map(|call| Some((call.id.clone(), *run.starts.get(&call.id)?)))
-                    .collect();
+                let starts = unfinished_starts(reply, &run.starts);
                 if !starts.is_empty() {
                     self.call_starts.insert(reply.id.clone(), starts);
                 }
             }
         }
         for id in &run.earlier {
-            if let Some(reply) = self
-                .messages
-                .iter_mut()
-                .rev()
-                .find(|message| &message.id == id)
-            {
-                close_earlier(reply, outcome);
-            }
+            self.close_earlier(id, outcome, &run.starts);
         }
         self.pending = false;
         self.settle(&run.reply_id, complete);
+        if self.run.is_none() {
+            // Nothing is left to steer: what waited to is an ordinary queued message.
+            for queued in &mut self.queue {
+                queued.steer = false;
+            }
+        }
         if !complete {
             run.shared.stop();
         }
+    }
+
+    /// Settles a reply the run streamed into before a steer as the run ends. The reply stays
+    /// complete: a stop or a failure shows on the run's current reply and cancels what this one
+    /// left unfinished. After a complete run it goes on as any reply does: it waits for the
+    /// reader, continues with their response, or has nothing left to finish
+    /// (RC-CHAT-CONTROLLER-1.9, 2.2).
+    fn close_earlier(
+        &mut self,
+        id: &str,
+        outcome: &ChatReplyOutcome,
+        starts: &HashMap<String, i64>,
+    ) {
+        let complete = matches!(outcome, ChatReplyOutcome::Complete);
+        if !complete {
+            self.continuations.remove(id);
+        }
+        let responded = self.continuations.contains(id);
+        let Some(reply) = self.message_mut(id) else {
+            return;
+        };
+        end_chat_reply(reply, outcome, &ChatStreamContext::default());
+        reply.status = ChatStatus::Complete;
+        reply.error = None;
+        let waits = reply.parts.iter().any(is_awaiting_reader);
+        if !waits && !responded {
+            cancel_unfinished_calls(reply);
+            return;
+        }
+        let starts = unfinished_starts(reply, starts);
+        if !starts.is_empty() {
+            self.call_starts.insert(id.to_owned(), starts);
+        }
+        self.continuations.add(id);
     }
 
     /// Drops the run without settling it, as when the conversation is replaced: its signal

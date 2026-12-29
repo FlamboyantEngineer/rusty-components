@@ -55,7 +55,7 @@ and subscriptions (the response carries the verdict every frame).
   hides are not checked, nor is content a caller leaves out itself.
 - **1.13** A wizard's step whose check runs locks the fields inside it (RC-WIZARD-2.2): every
   field, text box, checkbox, radio, switch, segmented choice, select, combobox, search field, file
-  upload, tag group, transfer list and condition builder is read-only, whatever its own `read_only`
+  upload, tag group, transfer list, filter bar and condition builder is read-only, whatever its own `read_only`
   says, so it keeps its value and its focus and refuses edits. Widgets without a read-only state of
   their own refuse edits too: a facet list and a character grid keep what they hold; an inline
   edit, a grid size picker, a swatch picker and a composer are disabled. What changes only
