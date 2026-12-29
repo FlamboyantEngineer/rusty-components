@@ -8,6 +8,7 @@ use std::sync::mpsc::TryRecvError;
 use super::transport::{UploadAttempt, UploadReport};
 use super::{ChatController, ChatFile, ChatUploadContext};
 use crate::attachment::is_pasted;
+use crate::chat::to_uploaded;
 use crate::{AttachmentData, AttachmentStatus, ChatPart};
 
 /// A file the composer holds while its upload runs or after it failed, kept for Retry.
@@ -16,16 +17,6 @@ pub(super) struct Upload {
     pub(super) attempt: Arc<UploadAttempt>,
     /// The attempt settled: later reports of it change nothing.
     settled: bool,
-}
-
-/// The file as a sent or queued message carries it: without its upload status.
-pub(super) fn to_uploaded(file: &AttachmentData) -> AttachmentData {
-    AttachmentData {
-        status: None,
-        progress: None,
-        error: None,
-        ..file.clone()
-    }
 }
 
 /// The address of the pasted picture `file` shows.

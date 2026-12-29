@@ -91,14 +91,11 @@ impl ChatController {
     /// Whether the running reply condenses the conversation now (RC-CHAT-CONTROLLER-6.3).
     pub fn is_compacting(&self) -> bool {
         self.pending
-            && self
-                .current_reply_index()
-                .and_then(|index| self.messages.get(index))
-                .is_some_and(|reply| {
-                    reply.parts.iter().any(|part| {
-                        matches!(part, ChatPart::Compaction(part)
+            && self.current_reply().is_some_and(|reply| {
+                reply.parts.iter().any(|part| {
+                    matches!(part, ChatPart::Compaction(part)
                             if part.status == CompactionStatus::Running)
-                    })
                 })
+            })
     }
 }

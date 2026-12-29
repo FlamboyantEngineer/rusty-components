@@ -23,6 +23,7 @@ pub use model::{
     ChatOutgoingMessage, ChatParticipant, ChatPreset, ChatProgressAction, ChatQueueOperation,
     ChatQueuedMessage, ParticipantKind, ThinkingUntil, chat_prompts,
 };
+pub(crate) use model::to_uploaded;
 use model::{complete_files, editable_text, has_written_text, message_excerpt, read_message_text};
 
 use crate::common::access::accesskit_node;

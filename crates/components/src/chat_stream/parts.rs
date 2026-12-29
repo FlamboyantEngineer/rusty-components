@@ -103,18 +103,12 @@ pub(super) fn add_part(parts: &mut Vec<ChatPart>, part: ChatPart, context: &Chat
 /// Adds a source to the reply's sources part, which starts where the first source arrives, or
 /// replaces the source with its id (RC-CHAT-STREAM-2.6).
 pub(super) fn append_source(parts: &mut Vec<ChatPart>, source: ChatSource) {
-    let sources = parts.iter_mut().find_map(|part| match part {
-        ChatPart::Sources(sources) => Some(sources),
-        ChatPart::Text(_)
-        | ChatPart::Reasoning(_)
-        | ChatPart::ToolCall(_)
-        | ChatPart::Question(_)
-        | ChatPart::Plan(_)
-        | ChatPart::Compaction(_)
-        | ChatPart::Files(_)
-        | ChatPart::Code(_)
-        | ChatPart::Diff(_)
-        | ChatPart::Custom(_) => None,
+    let sources = parts.iter_mut().find_map(|part| {
+        if let ChatPart::Sources(sources) = part {
+            Some(sources)
+        } else {
+            None
+        }
     });
     let Some(sources) = sources else {
         parts.push(ChatPart::Sources(ChatSourcesPart {
