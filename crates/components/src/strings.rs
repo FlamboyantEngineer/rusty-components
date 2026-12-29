@@ -2063,10 +2063,18 @@ pub fn feedback_details(good: bool) -> &'static str {
 
 /// `chatModel`: titles the model picker's section of models.
 pub const CHAT_MODEL: &str = "Model";
+/// Titles the approval picker's menu and starts its name; not in ui-components.
+pub const CHAT_APPROVAL: &str = "Approval";
 /// `chatEffort`: titles the model picker's section of reasoning efforts.
 pub const CHAT_EFFORT: &str = "Effort";
 /// `chatMoreModels`: names the model picker's item that opens the less used models.
 pub const CHAT_MORE_MODELS: &str = "More models";
+
+/// Names the approval picker's trigger: what the choice is called, then the level in force.
+#[must_use]
+pub fn chat_approval_trigger(label: &str, level: &str) -> String {
+    format!("{label}: {level}")
+}
 
 /// `chatModelTrigger`: names the model picker's trigger by the model and, when it takes one,
 /// its effort ("Model: Balanced, High effort").
