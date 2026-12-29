@@ -15,7 +15,7 @@ use crate::common::text_edit::BareText;
 use crate::common::{access::Describe as _, setters};
 use crate::fit::{TYPEAHEAD_PAUSE, Typeahead};
 use crate::{
-    FieldReport, Glyph, Issue, PickerEntry, PickerOption, TreeNode, Validation,
+    FieldReport, Glyph, PickerEntry, PickerOption, TreeNode, Validation,
     common::{focus_visible, galley, paint_focus_halo},
     field::{FrameState, control_frame_shapes},
     field_value::{FieldOptions, PickBaseline, field_option_setters},
@@ -510,10 +510,19 @@ impl SelectField<'_> {
         }
         hold_arrows(ui, trigger_id, run.memory.open);
 
-        // Validation (RC-SELECT-FIELD-1.3). Focus moving into the open list stays in the field.
+        // The problems show once the mode says so, after a change or once the field is left
+        // (RC-SELECT-FIELD-1.3). Focus moving into the open list stays in the field.
         let value = self.value.ids();
         let left = run.open_changed == Some(false) || (trigger.lost_focus() && !run.memory.open);
-        let (validation, actual) = self.validate(ui, &mut run, &value, left);
+        let (validation, actual) = crate::field_value::settle(
+            ui,
+            &self.options,
+            &mut run.memory.shown,
+            (run.changed, left),
+            value.is_empty(),
+            Vec::new(),
+            self.error.as_ref(),
+        );
 
         // Painting the trigger: the chips of a disabled field keep their strength.
         crate::common::text_control(ui, enabled, |ui| {
@@ -564,24 +573,6 @@ impl SelectField<'_> {
             },
             validation,
             actual,
-        )
-    }
-
-    /// Validates the `value` (RC-SELECT-FIELD-1.3): the problems show once the mode says so,
-    /// after a change or once the field is `left`. Gives what shows and what holds.
-    fn validate(
-        &self,
-        ui: &Ui,
-        run: &mut Run,
-        value: &[String],
-        left: bool,
-    ) -> (Validation, Option<Validation>) {
-        let mode = crate::form::field_mode(ui, self.options.validation_mode);
-        run.memory.shown |= crate::form::starts_showing(mode, run.changed, left);
-        let issues: Vec<Issue> = self.error.iter().map(Issue::error).collect();
-        crate::form::split(
-            crate::form::shows(ui, mode, run.memory.shown),
-            Validation::decide(self.options.required, value.is_empty(), issues, false),
         )
     }
 
