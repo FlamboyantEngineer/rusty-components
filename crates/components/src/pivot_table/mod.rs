@@ -153,43 +153,19 @@ pub struct PivotTable<'a, T> {
 struct KeptPivot {
     revision: u64,
     records: usize,
-    layout: LayoutPrint,
+    /// [`layout_print`].
+    layout: String,
     result: Arc<PivotResult>,
     /// Counts the results worked out, so the inner table keeps its order only with one.
     generation: u64,
 }
 
-/// What a layout pivots by, for a layout without a caller's aggregation (whose function cannot
-/// be kept): its fields and each value's field, aggregation, label and id.
-#[derive(Clone, PartialEq)]
-struct LayoutPrint {
-    rows: Vec<String>,
-    columns: Vec<String>,
-    values: Vec<(String, &'static str, Option<String>, Option<String>)>,
-}
-
-impl LayoutPrint {
-    fn of(layout: &PivotLayout) -> Option<Self> {
-        let values = layout
-            .values
-            .iter()
-            .map(|value| {
-                (!matches!(value.aggregate, PivotAggregate::Custom(_))).then(|| {
-                    (
-                        value.field.clone(),
-                        value.aggregate.name(),
-                        value.label.clone(),
-                        value.id.clone(),
-                    )
-                })
-            })
-            .collect::<Option<Vec<_>>>()?;
-        Some(Self {
-            rows: layout.rows.clone(),
-            columns: layout.columns.clone(),
-            values,
-        })
-    }
+/// What `layout` pivots by, as text; none with a caller's aggregation, whose function cannot be
+/// kept.
+fn layout_print(layout: &PivotLayout) -> Option<String> {
+    let mut values = layout.values.iter();
+    let custom = values.any(|value| matches!(value.aggregate, PivotAggregate::Custom(_)));
+    (!custom).then(|| format!("{layout:?}"))
 }
 
 impl<'a, T> PivotTable<'a, T> {
@@ -308,7 +284,7 @@ impl<T> PivotTable<'_, T> {
     /// also gives the generation of the kept result, the inner table's revision. A layout with a
     /// caller's aggregation pivots on every pass.
     fn pivoted(&self, ui: &Ui, id: Id, layout: &PivotLayout) -> (Arc<PivotResult>, Option<u64>) {
-        let (Some(revision), Some(print)) = (self.revision, LayoutPrint::of(layout)) else {
+        let (Some(revision), Some(print)) = (self.revision, layout_print(layout)) else {
             return (Arc::new(pivot(self.records, &self.read, layout)), None);
         };
         let earlier: Option<Arc<KeptPivot>> = memory::load(ui.ctx(), id.with("pivot"));
