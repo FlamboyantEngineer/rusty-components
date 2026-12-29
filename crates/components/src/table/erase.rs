@@ -175,6 +175,7 @@ pub(super) fn show<T>(
         sticky_header: table.sticky_header,
         fill_height: table.fill_height,
         frameless: table.frameless,
+        page_scroll: table.page_scroll,
         stick_to_bottom: table.stick_to_bottom,
         max_height: table.max_height,
         page_size: table.page_size,

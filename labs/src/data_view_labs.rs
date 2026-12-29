@@ -1061,6 +1061,7 @@ struct TableLab {
     pages: TableState,
     pane: TableState,
     large: TableState,
+    on_page: TableState,
     more: TableState,
     grouped: TableState,
     pinned: TableState,
@@ -1171,6 +1172,7 @@ impl Default for TableLab {
             pages: TableState::default(),
             pane: TableState::default(),
             large: TableState::default(),
+            on_page: TableState::default(),
             more: TableState::default(),
             grouped: TableState::default(),
             pinned: TableState::default(),
@@ -1507,6 +1509,23 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
             .max_height(360.0)
             .selection_mode(SelectionMode::Multiple)
             .show(ui, &mut lab.large);
+        },
+    );
+    section(
+        ui,
+        "Scrolling with the page",
+        "60 rows without a scroll bar of their own: the wheel moves the page, and the header stays at its top until the last row is past.",
+        |ui| {
+            let rows = lab.large_rows.get(..60).unwrap_or(&lab.large_rows);
+            let _ = Table::new("Stock on the page", rows, &stock_columns, |row| {
+                row.id.clone()
+            })
+            .revision(0)
+            .sticky_header(true)
+            .page_scroll(true)
+            .size(Size::Sm)
+            .selection_mode(SelectionMode::Single)
+            .show(ui, &mut lab.on_page);
         },
     );
     crate::option_labs::table(ui);

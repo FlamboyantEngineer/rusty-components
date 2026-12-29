@@ -388,6 +388,7 @@ pub struct Table<'a, T> {
     sticky_header: bool,
     fill_height: bool,
     frameless: bool,
+    page_scroll: bool,
     stick_to_bottom: bool,
     max_height: Option<f32>,
     page_size: Option<usize>,
@@ -447,6 +448,7 @@ impl<'a, T> Table<'a, T> {
             sticky_header: false,
             fill_height: false,
             frameless: false,
+            page_scroll: false,
             stick_to_bottom: false,
             max_height: None,
             page_size: None,
@@ -574,6 +576,12 @@ impl<'a, T> Table<'a, T> {
         fill_height(fill: bool) = fill;
         /// Omits the outer border and rounded corners when the parent provides the frame.
         frameless(frameless: bool) = frameless;
+        /// Grows to its rows and scrolls up and down with the scroll area around it, so that a long
+        /// table is a part of its page. The header of [`Self::sticky_header`] stays at the top of
+        /// that area, only the rows in view are drawn and a revealed row scrolls the page.
+        /// [`Self::max_height`], [`Self::fill_height`] and [`Self::stick_to_bottom`] have no effect
+        /// then (RC-TABLE-7.7).
+        page_scroll(page_scroll: bool) = page_scroll;
         /// Follows appended rows until the user scrolls up. Resumes at the bottom.
         stick_to_bottom(stick: bool) = stick;
         /// Bounds the scroll area's height. By default the table grows to its rows.

@@ -587,6 +587,68 @@ fn a_grid_that_fills_the_pane_leaves_room_for_the_pagination() {
     }
 }
 
+// RC-TABLE-7.7, RC-TABLE-7.3, RC-TABLE-19.1
+#[test]
+fn a_table_that_scrolls_with_its_page_has_no_vertical_scroll_of_its_own() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(400.0, 300.0))
+        .build_ui_state(
+            |ui, reveal: &mut Option<String>| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.add_space(200.0);
+                    let rows: Vec<usize> = (1..=1000).collect();
+                    let columns = [TableColumn::new("name", "Item", |n: &usize| {
+                        format!("Item {n}").into()
+                    })];
+                    let mut table = Table::new("Entries", &rows, &columns, ToString::to_string)
+                        .sticky_header(true)
+                        .page_scroll(true);
+                    if let Some(key) = reveal.take() {
+                        table = table.reveal(key, None, false);
+                    }
+                    let _ = table.show(ui, &mut TableState::default());
+                    ui.label("After the table");
+                });
+            },
+            None,
+        );
+    harness.run_steps(4);
+    let grid = harness.rect_of(Role::Grid, "Entries");
+    assert!(grid.height() > 40_000.0, "{grid}");
+    assert!(harness.shows(Role::Row, "Item 1"));
+    assert!(harness.query_all_by_role(Role::Row).count() < 20);
+
+    // The wheel over the rows moves the page: all of the table goes up, and its header stays.
+    harness.event(Event::PointerMoved(egui::pos2(100.0, 280.0)));
+    harness.event(super::support::wheel_event(vec2(0.0, -1000.0)));
+    harness.run_steps(32);
+    let moved = harness.rect_of(Role::Grid, "Entries");
+    assert!((grid.top() - moved.top() - 1000.0).abs() < 1.0, "{moved}");
+    let header = harness.rect_of(Role::ColumnHeader, "Item");
+    assert!((0.0..20.0).contains(&header.top()), "{header}");
+    assert!(harness.query_all_by_role(Role::Row).count() < 20);
+
+    // A revealed row scrolls the page to it, clear of the header, in both directions.
+    for name in ["Item 900", "Item 3"] {
+        *harness.state_mut() = name.strip_prefix("Item ").map(str::to_owned);
+        harness.run_steps(60);
+        let row = harness.rect_of(Role::Row, name);
+        let header = harness.rect_of(Role::ColumnHeader, "Item");
+        assert!(row.top() >= header.bottom() - 1.0, "{name}: {row} {header}");
+        assert!(row.bottom() <= 300.0, "{name}: {row}");
+    }
+
+    // The page goes on after the last row.
+    harness.event(super::support::wheel_event(vec2(0.0, -60_000.0)));
+    harness.run_steps(60);
+    let after = harness.get_by_label("After the table").rect();
+    let row = harness.rect_of(Role::Row, "Item 1000");
+    assert!(
+        row.bottom() <= after.top() && after.bottom() <= 300.0,
+        "{row} {after}"
+    );
+}
+
 // RC-TABLE-7.6
 #[test]
 fn a_following_table_waits_for_the_reader_to_return_to_the_bottom() {
