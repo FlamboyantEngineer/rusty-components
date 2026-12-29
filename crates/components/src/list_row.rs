@@ -747,9 +747,7 @@ impl ListUi<'_> {
             self.report_press(&row, kind, &response);
         }
         // A press or a focus request on another row makes it the tab stop and focuses it.
-        let asked = self.ui.input(|input| {
-            input.has_accesskit_action_request(primary_id, egui::accesskit::Action::Focus)
-        });
+        let asked = crate::common::access::asked_focus(self.ui, primary_id);
         if enabled && !is_stop && (asked || response.clicked()) {
             self.ui
                 .memory_mut(|memory| memory.request_focus(primary_id));

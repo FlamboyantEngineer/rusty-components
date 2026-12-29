@@ -467,9 +467,7 @@ impl Widget for RelativeTime {
         if !description.relative {
             return response;
         }
-        crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
-            node.set_description(description.absolute.clone());
-        });
+        crate::common::access::describe_node(ui.ctx(), response.id, &description.absolute);
         if self.tooltip {
             response
                 .on_hover_cursor(CursorIcon::Help)

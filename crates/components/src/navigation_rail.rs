@@ -308,11 +308,7 @@ impl RailUi<'_> {
                         pos2(right - 7.0, rect.center().y),
                         egui::Vec2::splat(14.0),
                     );
-                    let glyph = if group_open == Some(true) {
-                        Glyph::ChevronDown
-                    } else {
-                        Glyph::ChevronRight
-                    };
+                    let glyph = Glyph::disclosure(group_open == Some(true));
                     glyph.paint(painter, indicator, theme.muted());
                     right -= 14.0 + 8.0;
                 }
@@ -577,10 +573,7 @@ impl<'a> NavigationRail<'a> {
         let label = self.label;
         let landmark = ui.interact(rect, id, Sense::hover());
         members.join(&landmark);
-        crate::common::access::accesskit_node(ui.ctx(), landmark.id, &mut |node| {
-            node.set_role(Role::Navigation);
-            node.set_label(label.as_str());
-        });
+        crate::common::access::name_node(ui.ctx(), landmark.id, Role::Navigation, &label);
         ui.advance_cursor_after_rect(rect);
         std::mem::take(&mut rail.0)
     }

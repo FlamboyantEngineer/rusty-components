@@ -1,7 +1,7 @@
 //! Dialog, sheet and confirmation dialog (`specs/DIALOG.md`).
 
 use crate::common::{
-    access::{accesskit_node, info_labeled},
+    access::{describe_node, info_labeled},
     setters,
 };
 use crate::common::{keep_size, live_region, muted_text};
@@ -536,9 +536,7 @@ impl<'a> Dialog<'a> {
         };
         focus.anchor(ui, role, &name, initial);
         if let Some(description) = &self.description {
-            accesskit_node(ui.ctx(), ui.layer_id().id, &mut |node| {
-                node.set_description(description.as_str());
-            });
+            describe_node(ui.ctx(), ui.layer_id().id, description);
         }
         let footer_id = self.id.with("footer-height");
         let footer_height = memory::load::<f32>(ui.ctx(), footer_id).unwrap_or(0.0);
@@ -1057,9 +1055,7 @@ impl<'a> ConfirmDialog<'a> {
             if let Some(message) = &message {
                 let theme = Theme::of(ui);
                 muted_text(ui, message, theme.tokens.font_size);
-                accesskit_node(ui.ctx(), ui.layer_id().id, &mut |node| {
-                    node.set_description(message.as_str());
-                });
+                describe_node(ui.ctx(), ui.layer_id().id, message);
             }
             if let Some(extra) = extra {
                 extra(ui);

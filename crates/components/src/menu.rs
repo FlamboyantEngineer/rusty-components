@@ -96,6 +96,19 @@ impl MenuItem {
         focusable_when_disabled(focusable: bool) => focusable_disabled = focusable;
     }
 
+    /// The glyph, the description and the shortcut of an entry that may lack them.
+    pub(crate) fn details(
+        mut self,
+        glyph: Option<Glyph>,
+        description: Option<&str>,
+        shortcut: Option<&str>,
+    ) -> Self {
+        self.glyph = glyph;
+        self.description = description.map(str::to_owned);
+        self.shortcut = shortcut.map(str::to_owned);
+        self
+    }
+
     /// Draws the row highlighted whatever the pointer and focus, for a list whose focus stays
     /// elsewhere (a command palette's search field).
     pub(crate) fn highlighted(mut self, highlight: bool) -> Self {
@@ -136,6 +149,16 @@ impl MenuItem {
         self.option = true;
         self.checked(chosen)
     }
+}
+
+#[cfg(feature = "conversation")]
+/// What an entry says under its label: its description, or while it is disabled the reason.
+pub(crate) fn entry_note<'a>(
+    enabled: bool,
+    description: Option<&'a str>,
+    reason: Option<&'a str>,
+) -> Option<&'a str> {
+    reason.filter(|_| !enabled).or(description)
 }
 
 impl Widget for MenuItem {

@@ -9,7 +9,7 @@ use super::command::{FormatItem, block_items, history_items, mark_items, wrap_it
 use super::engine::Selection;
 use super::{RichTextCommand, RichTextController};
 use crate::button::{Button, ToggleButton, Variant};
-use crate::common::access::accesskit_node;
+use crate::common::access::name_node;
 use crate::common::memory;
 use crate::common::part::str_part;
 use crate::common::rove;
@@ -42,11 +42,7 @@ const LINK_FIELD_WIDTH: f32 = 240.0;
 
 /// Names a group of controls for assistive technology: a toolbar labelled `label`.
 fn name_toolbar(ui: &Ui, label: &str) {
-    let label = label.to_owned();
-    accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-        node.set_role(accesskit::Role::Toolbar);
-        node.set_label(label.as_str());
-    });
+    name_node(ui.ctx(), ui.unique_id(), accesskit::Role::Toolbar, label);
 }
 
 /// The formatting toolbar for the editor's [`toolbar`](super::RichTextEditor::toolbar) slot

@@ -14,7 +14,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 pub use blocks::{ConflictMarkers, MergeConflictResolution, MergeViewResult, merge_view_result};
 
-use crate::common::access::accesskit_node;
+use crate::common::access::{accesskit_node, name_node};
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::{access::Describe as _, setters};
 use crate::{
@@ -498,11 +498,7 @@ impl<'a> MergeView<'a> {
             .fill(Theme::mix(theme.canvas(), tint, tokens.tint_subtle));
         let shown = frame.show(ui, |ui| {
             // RC-MERGE-VIEW-2.2: the block is a group named by its title, holding its parts.
-            let group_title = title.clone();
-            accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                node.set_role(Role::Group);
-                node.set_label(group_title.as_str());
-            });
+            name_node(ui.ctx(), ui.unique_id(), Role::Group, &title);
             ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {

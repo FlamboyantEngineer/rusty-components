@@ -968,13 +968,7 @@ impl<'a> Tree<'a> {
         let tokens = theme.tokens;
         let row_id = pass.id.with(("row", &node.id));
         let is_stop = pass.stop == Some(node.id.as_str());
-        let sense = if node.disabled && !is_stop {
-            Sense::hover()
-        } else if is_stop {
-            Sense::click()
-        } else {
-            Sense::CLICK
-        };
+        let sense = crate::common::item_sense(!node.disabled || is_stop, is_stop);
         let row = ui.interact(rect, row_id, sense);
         pass.follow_row_focus(ui, &row, node, is_stop, index);
         if let Some(open) = crate::common::access::asked_open(ui.ctx(), row_id)
@@ -1741,11 +1735,7 @@ impl Pass<'_, '_> {
         if pending && is_stop {
             ui.memory_mut(|m| m.request_focus(row.id));
         }
-        if !node.disabled
-            && ui.input(|input| {
-                input.has_accesskit_action_request(row.id, egui::accesskit::Action::Focus)
-            })
-        {
+        if !node.disabled && crate::common::access::asked_focus(ui, row.id) {
             self.memory.stop = Some(node.id.clone());
             self.memory.pending_focus = Some(node.id.clone());
             ui.ctx().request_repaint();

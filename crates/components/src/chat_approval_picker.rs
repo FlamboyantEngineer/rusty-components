@@ -4,7 +4,9 @@
 use egui::{Id, Response, Ui};
 use rusty_theme::Size;
 
-use crate::{Button, DropdownMenu, Glyph, MenuItem, Variant, common::setters, strings};
+use crate::{
+    Button, DropdownMenu, Glyph, MenuItem, Variant, common::setters, menu::entry_note, strings,
+};
 
 /// One of the host's approval levels, such as "Ask first" or "Automatic".
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,9 +62,12 @@ impl ChatApprovalLevel {
         self
     }
 
-    fn note(&self) -> Option<&String> {
-        let reason = self.disabled_reason.as_ref().filter(|_| self.disabled);
-        reason.or(self.description.as_ref())
+    fn note(&self) -> Option<&str> {
+        entry_note(
+            !self.disabled,
+            self.description.as_deref(),
+            self.disabled_reason.as_deref(),
+        )
     }
 }
 
@@ -134,7 +139,7 @@ impl<'a> ChatApprovalPicker<'a> {
         let mut button = Button::new(current.label.clone())
             .variant(Variant::Ghost)
             .size(Size::Sm)
-            .tooltip(current.note().unwrap_or(&name).clone())
+            .tooltip(current.note().unwrap_or(&name))
             .name(name)
             .enabled(self.enabled && self.composer_enabled)
             // Disabled on its own it stays focusable, as the model picker does.
@@ -167,17 +172,12 @@ impl<'a> ChatApprovalPicker<'a> {
                         menu.section(self.label);
                         let mut picked = None;
                         for level in self.levels {
-                            let mut row = MenuItem::new(level.label.clone())
+                            let row = MenuItem::new(level.label.clone())
                                 .checked(Some(level.id.as_str()) == current)
                                 .check_at_end(true)
                                 .enabled(!level.disabled)
-                                .focusable_when_disabled(true);
-                            if let Some(glyph) = level.glyph {
-                                row = row.glyph(glyph);
-                            }
-                            if let Some(note) = level.note() {
-                                row = row.description(note.clone());
-                            }
+                                .focusable_when_disabled(true)
+                                .details(level.glyph, level.note(), None);
                             if menu.add(row).clicked() && !level.disabled {
                                 picked = Some(level.id.clone());
                             }

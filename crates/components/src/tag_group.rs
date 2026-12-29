@@ -9,7 +9,7 @@ use egui::{
 };
 use rusty_theme::{Flavor, Theme, Weight};
 
-use crate::common::access::accesskit_node;
+use crate::common::access::{accesskit_node, name_node};
 use crate::common::keys::removal_pressed;
 use crate::common::memory;
 use crate::common::rove::Group;
@@ -237,11 +237,7 @@ impl TagGroup {
 pub(crate) const GAP: f32 = 4.0;
 
 fn set_group_node(ui: &Ui, id: Id, label: &str) {
-    let label = label.to_owned();
-    accesskit_node(ui.ctx(), id, &mut |node| {
-        node.set_role(accesskit::Role::Grid);
-        node.set_label(label.as_str());
-    });
+    name_node(ui.ctx(), id, accesskit::Role::Grid, label);
 }
 
 /// How a group's tags are sized and set.
@@ -418,13 +414,7 @@ impl TagsLayout<'_, '_> {
         for (index, (&rect, tag)) in places.iter().zip(self.tags).enumerate().take(count) {
             let tag_id = self.tag_id(index);
             let usable = self.usable(index);
-            let sense = if !usable {
-                Sense::hover()
-            } else if stop == Some(index) {
-                Sense::click()
-            } else {
-                Sense::CLICK
-            };
+            let sense = crate::common::item_sense(usable, stop == Some(index));
             let members = crate::common::access::Members::of(ui);
             let response = crate::common::press::once(ui.interact(rect, tag_id, sense));
             let is_selected = self.selection_mode.holds(selection, &tag.key);
@@ -445,11 +435,7 @@ impl TagsLayout<'_, '_> {
                     node.set_description(strings::REMOVE_TAG_DESCRIPTION);
                 }
             });
-            if usable
-                && ui.input(|input| {
-                    input.has_accesskit_action_request(tag_id, accesskit::Action::Focus)
-                })
-            {
+            if usable && crate::common::access::asked_focus(ui, tag_id) {
                 ui.memory_mut(|memory| memory.request_focus(tag_id));
             }
             let editing_this = self.is_edited(index);

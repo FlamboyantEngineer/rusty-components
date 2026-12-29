@@ -17,7 +17,10 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
-use crate::common::{access::accesskit_node, setters};
+use crate::common::{
+    access::{accesskit_node, name_node},
+    setters,
+};
 use crate::{
     Button, Glyph, Variant,
     common::{focus_visible, memory::memo, paint_focus_inset},
@@ -206,10 +209,7 @@ impl<'a> RedlineCompare<'a> {
             .corner_radius(rusty_theme::radius(tokens.radius))
             .show(ui, |ui| {
                 // RC-REDLINE-COMPARE-4.1: the root is a group holding its parts.
-                accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                    node.set_role(Role::Group);
-                    node.set_label(label.clone());
-                });
+                name_node(ui.ctx(), ui.unique_id(), Role::Group, &label);
                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                 ui.set_width(ui.available_width());
                 let index = state

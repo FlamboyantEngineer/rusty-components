@@ -14,7 +14,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::common::memory;
 use crate::common::text_edit::{BareText, select_all};
 use crate::common::{
-    access::{accesskit_node, widget_info},
+    access::{accesskit_node, name_node, widget_info},
     setters,
 };
 use crate::{
@@ -525,11 +525,7 @@ impl<'a> FindBar<'a> {
         let tokens = theme.tokens;
         let id = ui.scope_id();
         if self.landmark {
-            let name = label.to_owned();
-            accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                node.set_role(accesskit::Role::Search);
-                node.set_label(name.as_str());
-            });
+            name_node(ui.ctx(), ui.unique_id(), accesskit::Role::Search, label);
         }
         let memory_id = id.with("memory");
         let mut memory: BarMemory = memory::load(ui.ctx(), memory_id).unwrap_or_default();

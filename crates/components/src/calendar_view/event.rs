@@ -107,8 +107,7 @@ fn time_text(placed: &Placed, time: TimeText) -> Option<String> {
 /// Whether an event or edge that is no tab stop takes focus all the same: it has it, as an event of
 /// a neighbouring month's day, or assistive technology asks for it.
 fn takes_focus(ui: &Ui, id: egui::Id) -> bool {
-    let asked =
-        ui.input(|input| input.has_accesskit_action_request(id, egui::accesskit::Action::Focus));
+    let asked = crate::common::access::asked_focus(ui, id);
     if asked {
         ui.memory_mut(|memory| memory.request_focus(id));
     }

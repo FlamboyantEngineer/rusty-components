@@ -28,7 +28,7 @@ pub(crate) use row::{letter_size, paint_letter_at};
 
 use crate::common::memory;
 use crate::common::{
-    access::{accesskit_node, widget_info},
+    access::{name_node, widget_info},
     setters,
 };
 use crate::{
@@ -912,10 +912,7 @@ impl PropertyGroup {
         let title = self.title;
         level.draw(ui, id.with("rows"), !hidden, &mut |ui| {
             if let Some(title) = &title {
-                accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                    node.set_role(accesskit::Role::Group);
-                    node.set_label(title.clone());
-                });
+                name_node(ui.ctx(), ui.unique_id(), accesskit::Role::Group, title);
                 // `.ui-property-group__heading { margin-bottom: 2px; padding: 4px 0;
                 // border-bottom: 1px solid var(--ref-border) }`, the xs strong muted capitals.
                 let top = ui.cursor().min.y;
@@ -999,10 +996,7 @@ impl PropertyIconGroup {
         let segmented = self.variant == PropertyIconGroupVariant::Segmented;
         let label = self.label;
         ui.horizontal(|ui| {
-            accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                node.set_role(accesskit::Role::Group);
-                node.set_label(label.as_str());
-            });
+            name_node(ui.ctx(), ui.unique_id(), accesskit::Role::Group, &label);
             // `.ui-property-icon-group { gap: 4px }`, none while segmented.
             ui.spacing_mut().item_spacing.x = if segmented { 0.0 } else { 4.0 };
             let responses: Vec<Response> = self

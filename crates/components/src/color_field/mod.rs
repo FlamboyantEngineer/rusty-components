@@ -23,7 +23,7 @@ use crate::{
         keys::{CommitRule, commit_keys},
         press::pressed_within,
     },
-    field::{FrameState, control_frame_shapes},
+    field::{FrameState, set_control_frame},
     field_value::{self, FieldOptions, field_option_setters},
     overlay::left_popup,
     picker::field_popup,
@@ -280,15 +280,12 @@ impl<'a> ColorField<'a> {
         let shown_galley = galley(ui, shown, font);
         let width = (9.0 + side + 6.0 + shown_galley.size().x + 9.0).min(ui.available_width());
         let rect = Rect::from_min_size(ui.cursor().min, vec2(width, height));
-        let sense = crate::common::click_sense(!disabled);
-        let trigger = crate::common::press::once(ui.interact(rect, control_id, sense));
-        let label = self.options.label.clone();
-        let current = shown.to_owned();
-        trigger.describe(&|| {
-            let mut info = WidgetInfo::labeled(Role::Button, !disabled, &label);
-            info.current_text_value = Some(current.clone());
-            info
-        });
+        let trigger = crate::picker::trigger(
+            ui,
+            (rect, control_id),
+            !disabled,
+            (Role::Button, !disabled, &self.options.label, shown),
+        );
         let color = if empty || disabled {
             theme.muted()
         } else {
@@ -526,19 +523,18 @@ impl<'a> ColorField<'a> {
             } else {
                 focus_visible(&trigger) && trigger.has_focus()
             });
-        ui.painter().set(
+        set_control_frame(
+            ui,
+            &theme,
             frame_shape,
-            Shape::Vec(control_frame_shapes(
-                frame_rect,
-                &theme,
-                FrameState {
-                    focused,
-                    dirty: false,
-                    status: validation.status,
-                    read_only: self.options.read_only,
-                    disabled,
-                },
-            )),
+            frame_rect,
+            FrameState {
+                focused,
+                dirty: false,
+                status: validation.status,
+                read_only: self.options.read_only,
+                disabled,
+            },
         );
         if self.allows_typing && focus_visible(&opener) && opener.has_focus() {
             crate::common::paint_focus_halo(

@@ -26,7 +26,7 @@ use crate::{
     field::FrameState,
     field_value::{self, FieldOptions, field_option_setters},
     overlay::left_popup,
-    picker::{Row, RowKey, list, paint_trigger, step_key},
+    picker::{self, Row, RowKey, list, paint_trigger, step_key},
     strings,
 };
 
@@ -597,15 +597,13 @@ impl<'a> RelativeDateField<'a> {
         let top_left = ui.cursor().min;
         let trigger_rect = Rect::from_min_size(top_left, vec2(trigger_width, height));
         let frame_shape = ui.painter().add(Shape::Noop);
-        let sense = crate::common::click_sense(!disabled);
-        let trigger = crate::common::press::once(ui.interact(trigger_rect, trigger_id, sense));
-        let label = self.options.label.clone();
-        let named = format!("{shown} {label}");
-        trigger.describe(&|| {
-            let mut info = WidgetInfo::labeled(Role::ComboBox, !disabled, &named);
-            info.current_text_value = Some(shown.clone());
-            info
-        });
+        let named = format!("{shown} {}", self.options.label);
+        let trigger = picker::trigger(
+            ui,
+            (trigger_rect, trigger_id),
+            !disabled,
+            (Role::ComboBox, !disabled, &named, &shown),
+        );
         if trigger.has_focus() {
             // The arrow keys belong to the trigger, not to egui's directional focus moves.
             hold_arrows_along(ui, trigger_id, Arrows::Vertical);

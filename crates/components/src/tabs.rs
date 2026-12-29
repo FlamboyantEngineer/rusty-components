@@ -675,9 +675,7 @@ impl Strip<'_> {
         let focused = ui.memory(egui::Memory::focused);
         // Assistive technology may focus any tab; egui itself grants that to Tab stops only.
         let asked = ids.iter().enumerate().position(|(index, id)| {
-            enabled
-                && usable(&index)
-                && ui.input(|input| input.has_accesskit_action_request(*id, Action::Focus))
+            enabled && usable(&index) && crate::common::access::asked_focus(ui, *id)
         });
         if let Some(&asked) = asked.and_then(|asked| ids.get(asked)) {
             ui.memory_mut(|memory| memory.request_focus(asked));

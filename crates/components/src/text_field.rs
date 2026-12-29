@@ -18,7 +18,7 @@ use crate::{
     common::{focus_visible, setters},
     field::{
         FieldContext, FieldReport, FrameState, Issue, Validation, ValidationStatus, Validity,
-        control_frame_shapes,
+        set_control_frame,
     },
     field_value::{
         Baseline, FieldOptions, Settled, Step, TextCheck, field_option_setters, restore_button,
@@ -430,16 +430,15 @@ fn text_box_upright(
         FocusRing::Keyboard => focus_visible(&response) && response.has_focus(),
         FocusRing::Never => false,
     };
-    ui.painter().set(
+    set_control_frame(
+        ui,
+        &theme,
         shape,
-        Shape::Vec(control_frame_shapes(
-            frame_rect,
-            &theme,
-            FrameState {
-                focused,
-                ..options.frame
-            },
-        )),
+        frame_rect,
+        FrameState {
+            focused,
+            ..options.frame
+        },
     );
     response
 }

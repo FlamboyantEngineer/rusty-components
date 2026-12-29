@@ -278,10 +278,7 @@ impl<'a> ChatTranscript<'a> {
 
     /// Names the conversation: a new one starts the transcript over (RC-CHAT-TRANSCRIPT-3.7).
     pub fn conversation(mut self, id: impl Hash) -> Self {
-        use std::hash::Hasher as _;
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        id.hash(&mut hasher);
-        self.conversation = Some(hasher.finish());
+        self.conversation = Some(crate::common::hash_of(id));
         self
     }
 

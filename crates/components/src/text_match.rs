@@ -37,6 +37,11 @@ pub(crate) const FILTER_MATCH: MatchOptions = MatchOptions {
     ignore_accents: true,
 };
 
+/// `text` as [`FILTER_MATCH`] compares it.
+pub(crate) fn fold_loose(text: &str) -> String {
+    normalize_match_text(text, FILTER_MATCH)
+}
+
 /// The test a collection filter makes of its texts: they hold every word of `query`, in any order.
 /// `None` for a query without words, which filters nothing.
 pub(crate) fn text_filter(query: &str) -> Option<impl Fn(&str) -> bool + use<>> {

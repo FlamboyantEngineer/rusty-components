@@ -603,11 +603,7 @@ fn trigger(
     }
     let first_line = rect.min.y + pad.y + line / 2.0;
     let mut x = rect.min.x + pad.x;
-    let chevron = if open {
-        Glyph::ChevronDown
-    } else {
-        Glyph::ChevronRight
-    };
+    let chevron = Glyph::disclosure(open);
     if !row {
         chevron.paint(
             painter,

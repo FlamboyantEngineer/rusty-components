@@ -49,6 +49,15 @@ impl Glyph {
         Self::Image(uri, bytes)
     }
 
+    /// The chevron of something that opens downwards: down while `open`, else to the right.
+    pub(crate) const fn disclosure(open: bool) -> Self {
+        if open {
+            Self::ChevronDown
+        } else {
+            Self::ChevronRight
+        }
+    }
+
     /// The glyph ui-components' provider name `name` stands for, such as `"file-pdf"`
     /// (RC-GLYPH-2.1).
     pub fn named(name: &str) -> Option<Self> {

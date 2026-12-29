@@ -1346,9 +1346,7 @@ impl<'s> Pass<'s> {
 
     /// Moves the focus to the row of `key` if the keys or assistive technology asked for it.
     fn focus_row(&mut self, ui: &Ui, key: &str, is_stop: bool, row: &Response) {
-        let asked = ui.input(|input| {
-            input.has_accesskit_action_request(row.id, egui::accesskit::Action::Focus)
-        });
+        let asked = crate::common::access::asked_focus(ui, row.id);
         if asked && !is_stop {
             self.memory.stop = Some(key.to_owned());
             self.memory.pending_focus = Some(key.to_owned());

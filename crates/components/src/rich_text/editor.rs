@@ -13,7 +13,7 @@ use crate::{
     common::setters,
     field::{
         Field, FieldContext, FieldReport, FrameState, LabelLayout, Validation, ValidationStatus,
-        control_frame_shapes,
+        set_control_frame,
     },
 };
 
@@ -325,9 +325,11 @@ impl<'a> RichTextEditor<'a> {
         } else {
             validation.status
         };
-        let shapes = control_frame_shapes(
-            frame,
+        set_control_frame(
+            ui,
             &theme,
+            frame_slot,
+            frame,
             FrameState {
                 focused,
                 dirty: memory.dirty,
@@ -336,7 +338,6 @@ impl<'a> RichTextEditor<'a> {
                 disabled: !enabled,
             },
         );
-        ui.painter().set(frame_slot, Shape::Vec(shapes));
         let at_rest = memory.baseline.is_start(self.value);
         crate::common::memory::keep_settled(ui.ctx(), memory_id, memory, at_rest);
 

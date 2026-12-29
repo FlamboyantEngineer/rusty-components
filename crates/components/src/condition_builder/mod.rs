@@ -15,7 +15,10 @@ pub use tree::{
 use tree::{IdSource, copy_node};
 
 use crate::common::memory;
-use crate::common::{access::accesskit_node, setters};
+use crate::common::{
+    access::{accesskit_node, name_node},
+    setters,
+};
 use crate::{
     Button, Density, DropdownMenu, FilterCondition, FilterField, Glyph, LabelLayout, MenuItem,
     PickerOption, SegmentedChoice, SelectField, Variant,
@@ -163,10 +166,7 @@ impl<'a> ConditionBuilder<'a> {
         let root = self.root;
         let response = ui
             .scope_builder(UiBuilder::new().id_salt(id), |ui| {
-                accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                    node.set_role(egui::accesskit::Role::Group);
-                    node.set_label(label.clone());
-                });
+                name_node(ui.ctx(), ui.unique_id(), egui::Role::Group, &label);
                 group(ui, &mut scope, root, 1, None);
             })
             .response;
@@ -317,10 +317,12 @@ fn group(
     let inner = frame.show(ui, |ui| {
         ui.set_width(ui.available_width());
         if nested {
-            accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                node.set_role(egui::accesskit::Role::Group);
-                node.set_label(strings::CONDITION_GROUP);
-            });
+            name_node(
+                ui.ctx(),
+                ui.unique_id(),
+                egui::Role::Group,
+                strings::CONDITION_GROUP,
+            );
         }
         // `.ui-condition-builder__group { gap: 8px }`.
         ui.spacing_mut().item_spacing.y = 8.0;

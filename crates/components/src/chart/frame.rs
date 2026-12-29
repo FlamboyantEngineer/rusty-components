@@ -184,9 +184,7 @@ pub(crate) fn show(
     let figure = ui.interact(inner.response.rect, id, Sense::hover());
     access::widget_info(&figure, &|| WidgetInfo::labeled(Role::Figure, true, label));
     members.join(&figure);
-    access::accesskit_node(ui.ctx(), id, &mut |node| {
-        node.set_description(summary.clone());
-    });
+    access::describe_node(ui.ctx(), id, &summary);
     let hidden_changed = before.0 != memory.hidden;
     let view_changed = before.1 != memory.table;
     if hidden_changed || view_changed {
