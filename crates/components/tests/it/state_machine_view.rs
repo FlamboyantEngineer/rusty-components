@@ -154,6 +154,19 @@ struct Owner {
     added: Option<StateMachineTransitionRequest>,
 }
 
+impl Owner {
+    fn state_ids(&self) -> Vec<&str> {
+        self.states.iter().map(|state| state.id.as_str()).collect()
+    }
+
+    fn transition_ids(&self) -> Vec<&str> {
+        self.transitions
+            .iter()
+            .map(|transition| transition.id.as_str())
+            .collect()
+    }
+}
+
 fn door() -> Owner {
     Owner {
         states: vec![
@@ -264,20 +277,9 @@ fn rc_state_machine_view_3_2_moves_and_removals_reach_the_owner_by_its_own_ids()
     harness.focus(Role::Group, "Open").run();
     harness.press(Key::Delete).run();
     let owner = harness.state();
+    assert_eq!(owner.state_ids(), ["closed", "locked"]);
     assert_eq!(
-        owner
-            .states
-            .iter()
-            .map(|state| state.id.as_str())
-            .collect::<Vec<_>>(),
-        ["closed", "locked"]
-    );
-    assert_eq!(
-        owner
-            .transitions
-            .iter()
-            .map(|transition| transition.id.as_str())
-            .collect::<Vec<_>>(),
+        owner.transition_ids(),
         ["lock"],
         "the transitions that touched Open went with it"
     );
@@ -338,20 +340,9 @@ fn rc_state_machine_view_3_3_a_state_and_a_transition_may_share_an_id() {
     harness.focus(Role::Group, "Locked").run();
     harness.press(Key::Delete).run();
     let owner = harness.state();
+    assert_eq!(owner.state_ids(), ["closed", "open"]);
     assert_eq!(
-        owner
-            .states
-            .iter()
-            .map(|state| state.id.as_str())
-            .collect::<Vec<_>>(),
-        ["closed", "open"]
-    );
-    assert_eq!(
-        owner
-            .transitions
-            .iter()
-            .map(|transition| transition.id.as_str())
-            .collect::<Vec<_>>(),
+        owner.transition_ids(),
         ["locked"],
         "the transition named like the state stays; the one into it went"
     );

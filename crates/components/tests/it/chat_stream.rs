@@ -44,21 +44,25 @@ fn kinds(reply: &ChatMessageData) -> Vec<&'static str> {
     reply.parts.iter().map(ChatPart::kind).collect()
 }
 
+pub(super) fn text_parts(
+    reply: &ChatMessageData,
+) -> impl Iterator<Item = &rusty_components::ChatTextPart> {
+    reply.parts.iter().filter_map(|part| {
+        if let ChatPart::Text(text) = part {
+            Some(text)
+        } else {
+            None
+        }
+    })
+}
+
 fn texts(reply: &ChatMessageData) -> Vec<(String, TextStatus)> {
-    reply
-        .parts
-        .iter()
-        .filter_map(|part| {
-            if let ChatPart::Text(text) = part {
-                Some((text.text.clone(), text.status))
-            } else {
-                None
-            }
-        })
+    text_parts(reply)
+        .map(|text| (text.text.clone(), text.status))
         .collect()
 }
 
-fn tool(reply: &ChatMessageData, id: &str) -> rusty_components::ToolCallData {
+pub(super) fn tool<'a>(reply: &'a ChatMessageData, id: &str) -> &'a rusty_components::ToolCallData {
     reply
         .parts
         .iter()
@@ -66,7 +70,7 @@ fn tool(reply: &ChatMessageData, id: &str) -> rusty_components::ToolCallData {
             if let ChatPart::ToolCall(tool) = part
                 && tool.call.id == id
             {
-                Some(tool.call.clone())
+                Some(&tool.call)
             } else {
                 None
             }
@@ -299,10 +303,10 @@ fn rc_chat_stream_2_4_approvals_ask_or_pass() {
     }
     let auto = tool(&r, "c1");
     assert_eq!(auto.status, ToolCallStatus::Running);
-    assert!(auto.approval.expect("recorded").auto_approved);
+    assert!(auto.approval.as_ref().expect("recorded").auto_approved);
     let asked = tool(&r, "c2");
     assert_eq!(asked.status, ToolCallStatus::ApprovalRequested);
-    let approval = asked.approval.expect("requested");
+    let approval = asked.approval.as_ref().expect("requested");
     assert!(!approval.auto_approved);
     assert_eq!(approval.scope_label.as_deref(), Some("Sending mail"));
 }

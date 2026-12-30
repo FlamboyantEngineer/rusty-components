@@ -54,8 +54,8 @@ fn follow(harness: &mut Harness<'_, Seen>, label: &str) -> Seen {
 }
 
 /// Each widget's host link is reported in its response and by the policy and never opened; its
-/// other link opens as before.
-fn expect_policy(draw: Draw) {
+/// other link opens as before. Return the latter response for widget-specific checks.
+fn expect_policy(draw: Draw) -> Seen {
     let mut harness = page(draw);
     let plan = follow(&mut harness, "the plan");
     assert_eq!(plan.clicked, [PLAN], "the host link is reported");
@@ -72,6 +72,7 @@ fn expect_policy(draw: Draw) {
         "the policy left the other link"
     );
     assert_eq!(docs.opened, [DOCS], "the other link opened");
+    docs
 }
 
 const SOURCE: &str =
@@ -143,7 +144,7 @@ fn message_reference_reports_host_links_and_opens_others() {
             ..MessageReferencePresentation::default()
         }
     }
-    let mut harness = page(|ui| {
+    let docs = expect_policy(|ui| {
         let plan = MessageReference::new("the plan")
             .presentation(reference(PLAN))
             .show(ui)
@@ -154,17 +155,7 @@ fn message_reference_reports_host_links_and_opens_others() {
             .opened;
         plan.or(docs)
     });
-    let plan = follow(&mut harness, "the plan");
-    assert_eq!(plan.clicked, [PLAN], "the host link is reported");
-    assert_eq!(plan.followed, [PLAN], "the policy took the host link");
-    assert_eq!(
-        plan.opened,
-        Vec::<String>::new(),
-        "nothing opened the host link"
-    );
-    let docs = follow(&mut harness, "the docs");
     assert_eq!(docs.clicked, [DOCS]);
-    assert_eq!(docs.opened, [DOCS], "the other link opened");
 }
 
 // RC-LINK-2.2: without a policy every link opens.

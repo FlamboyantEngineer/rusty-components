@@ -45,6 +45,22 @@ readers! {
     meshes: Mesh(std::sync::Arc<egui::Mesh>);
 }
 
+/// The origin, size and first section color of each galley, before fading.
+pub(crate) fn text_boxes(shapes: &[ClippedShape]) -> impl Iterator<Item = (&str, Color32, Rect)> {
+    texts(shapes).map(|text| {
+        let color = text
+            .galley
+            .job
+            .sections
+            .first()
+            .map(|section| section.format.color)
+            .filter(|color| *color != Color32::PLACEHOLDER)
+            .unwrap_or(text.fallback_color);
+        let rect = Rect::from_min_size(text.pos, text.galley.size());
+        (text.galley.text(), color, rect)
+    })
+}
+
 /// The straight lines painted, in the order of `flat`: their ends and stroke.
 pub(crate) fn segments(
     shapes: &[ClippedShape],

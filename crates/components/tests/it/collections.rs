@@ -1,7 +1,7 @@
 //! Behaviour of text matches, pagination, load more, segmented bars, prose tables and images,
 //! driven through their accessibility tree.
 
-use crate::drawing::{flat, painted_text, paths, rects, segments, texts};
+use crate::drawing::{flat, painted_text, paths, rects, segments, text_boxes, texts};
 use egui::{
     Role,
     load::{ImageLoadResult, ImagePoll, LoadError},
@@ -600,24 +600,6 @@ fn disabled_pagination_and_load_more_do_nothing() {
     assert_eq!(*harness.state(), (2, 0));
 }
 
-/// The text the frame painted, with its color and box.
-fn painted_boxes<S>(harness: &Harness<'_, S>) -> Vec<(String, egui::Color32, egui::Rect)> {
-    texts(&harness.output().shapes)
-        .map(|text| {
-            let color = text
-                .galley
-                .job
-                .sections
-                .first()
-                .map(|section| section.format.color)
-                .filter(|color| *color != egui::Color32::PLACEHOLDER)
-                .unwrap_or(text.fallback_color);
-            let rect = egui::Rect::from_min_size(text.pos, text.galley.size());
-            (text.galley.text().to_owned(), color, rect)
-        })
-        .collect()
-}
-
 fn planets(ui: &mut egui::Ui) {
     ui.add(
         ProseTable::new([
@@ -639,9 +621,8 @@ fn prose_table_caption_sits_above() {
     harness.run();
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let heading = harness.rect_of(Role::ColumnHeader, "Planet");
-    let caption = painted_boxes(&harness)
-        .into_iter()
-        .find(|(text, _, _)| text == "Outer planets");
+    let caption =
+        text_boxes(&harness.output().shapes).find(|(text, _, _)| *text == "Outer planets");
     assert!(
         caption
             .as_ref()
@@ -673,10 +654,10 @@ fn prose_table_footer_follows_the_body() {
 fn prose_table_columns_align() {
     let mut harness = Harness::new_ui(planets);
     harness.run();
-    let text = painted_boxes(&harness);
+    let text: Vec<_> = text_boxes(&harness.output().shapes).collect();
     let placed = |word: &str| {
         text.iter()
-            .find(|(painted, _, _)| painted == word)
+            .find(|(painted, _, _)| *painted == word)
             .map_or(egui::Rect::NOTHING, |(_, _, rect)| *rect)
     };
     let cell = |label: &str| harness.rect_of(Role::Cell, label);

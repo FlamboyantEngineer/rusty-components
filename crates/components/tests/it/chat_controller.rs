@@ -16,13 +16,14 @@ use rusty_components::{
     ApprovalDecision, AttachmentData, AttachmentStatus, ChatApprovalLevel, ChatCompactionPart,
     ChatContextUsage, ChatController, ChatControllerReaction, ChatFile, ChatMessageData,
     ChatOutgoingMessage, ChatPart, ChatParticipant, ChatPreset, ChatQuestionAnswer,
-    ChatQuestionItem, ChatQuestionStatus, ChatQueueOperation, ChatReaderResponse, ChatReplyEnded,
-    ChatRequestTarget, ChatResponse, ChatSendContext, ChatSendOptions, ChatStatus, ChatStreamEvent,
-    ChatTextPart, ChatUploadContext, ChatUploadResult, CompactionStatus, Glyph, ToolCallEvent,
-    ToolCallStatus, is_awaiting_reader,
+    ChatQuestionItem, ChatQuestionStatus, ChatQueueOperation, ChatQueuedMessage,
+    ChatReaderResponse, ChatReplyEnded, ChatRequestTarget, ChatResponse, ChatSendContext,
+    ChatSendOptions, ChatStatus, ChatStreamEvent, ChatTextPart, ChatUploadContext,
+    ChatUploadResult, CompactionStatus, Glyph, ToolCallEvent, ToolCallStatus, is_awaiting_reader,
 };
 
 use super::chat::click_composer;
+use super::chat_stream::{text_parts, tool};
 use super::support::{Drive as _, window, window_of};
 
 /// 2026-03-02 10:05 UTC, in milliseconds.
@@ -102,16 +103,8 @@ fn outgoing(text: &str) -> ChatOutgoingMessage {
 }
 
 fn text_of(message: &ChatMessageData) -> String {
-    message
-        .parts
-        .iter()
-        .filter_map(|part| {
-            if let ChatPart::Text(text) = part {
-                Some(text.text.as_str())
-            } else {
-                None
-            }
-        })
+    text_parts(message)
+        .map(|text| text.text.as_str())
         .collect::<Vec<_>>()
         .join("|")
 }
@@ -172,22 +165,6 @@ fn target(message: &ChatMessageData, part: &str) -> ChatRequestTarget {
         message_id: message.id.clone(),
         part_id: part.to_owned(),
     }
-}
-
-fn call_status(message: &ChatMessageData, id: &str) -> ToolCallStatus {
-    message
-        .parts
-        .iter()
-        .find_map(|part| {
-            if let ChatPart::ToolCall(tool) = part
-                && tool.call.id == id
-            {
-                Some(tool.call.status)
-            } else {
-                None
-            }
-        })
-        .expect("the call")
 }
 
 #[test]
@@ -268,7 +245,7 @@ fn rc_chat_controller_1_3_stop_keeps_the_text_and_fires_the_signal() {
     let reply = f.last();
     assert_eq!(reply.status, ChatStatus::Cancelled);
     assert_eq!(text_of(reply), "One, |two");
-    assert_eq!(call_status(reply, "c1"), ToolCallStatus::Cancelled);
+    assert_eq!(tool(reply, "c1").status, ToolCallStatus::Cancelled);
     assert!(!f.controller.is_pending());
 }
 
@@ -437,14 +414,14 @@ fn rc_chat_controller_1_9_a_steer_goes_into_the_running_reply() {
     let messages = f.controller.messages();
     assert_eq!(messages.len(), 4);
     assert_eq!(messages[1].status, ChatStatus::Complete);
-    assert_eq!(call_status(&messages[1], "c1"), ToolCallStatus::Running);
+    assert_eq!(tool(&messages[1], "c1").status, ToolCallStatus::Running);
     assert_eq!(messages[2].author_id.as_deref(), Some("me"));
     assert_eq!(text_of(&messages[2]), "Also check tomorrow");
     assert_eq!(messages[3].status, ChatStatus::Streaming);
     // The call's result lands in the reply that started it; new text in the new reply.
     f.emit(0, [result("c1", "Sunny"), delta("Tomorrow too")]);
     let messages = f.controller.messages();
-    assert_eq!(call_status(&messages[1], "c1"), ToolCallStatus::Succeeded);
+    assert_eq!(tool(&messages[1], "c1").status, ToolCallStatus::Succeeded);
     assert_eq!(text_of(&messages[1]), "Looking");
     assert_eq!(text_of(&messages[3]), "Tomorrow too");
     // Send now steers the same way.
@@ -534,7 +511,7 @@ fn rc_chat_controller_1_10_file_steers_prepare_before_delivery_and_retry_in_plac
         std::sync::mpsc::TryRecvError::Empty
     );
     assert_eq!(
-        call_status(&f.controller.messages()[1], "c1"),
+        tool(&f.controller.messages()[1], "c1").status,
         ToolCallStatus::Running
     );
     assert!(!f.stream(0).is_stopped());
@@ -584,7 +561,7 @@ fn rc_chat_controller_1_9_stopping_after_a_steer() {
     let messages = f.controller.messages();
     // The reply before the steer stays complete; the stop shows on the current one.
     assert_eq!(messages[1].status, ChatStatus::Complete);
-    assert_eq!(call_status(&messages[1], "c1"), ToolCallStatus::Cancelled);
+    assert_eq!(tool(&messages[1], "c1").status, ToolCallStatus::Cancelled);
     assert_eq!(messages[3].status, ChatStatus::Cancelled);
 }
 
@@ -628,10 +605,10 @@ fn rc_chat_controller_1_9_a_call_approved_after_a_steer_runs() {
     assert_eq!(f.calls.borrow().len(), 2);
     let sent = f.sent(1);
     assert_eq!(sent.last().map(|last| &last.id), Some(&earlier.id));
-    assert_eq!(call_status(&sent[1], "c1"), ToolCallStatus::Running);
+    assert_eq!(tool(&sent[1], "c1").status, ToolCallStatus::Running);
     f.emit(1, [result("c1", "Deployed"), ChatStreamEvent::Finish]);
     let messages = f.controller.messages();
-    assert_eq!(call_status(&messages[1], "c1"), ToolCallStatus::Succeeded);
+    assert_eq!(tool(&messages[1], "c1").status, ToolCallStatus::Succeeded);
     assert_eq!(text_of(&messages[3]), "Meanwhile");
     assert!(!f.controller.is_pending());
 }
@@ -649,7 +626,7 @@ fn rc_chat_controller_1_9_a_message_dismisses_what_was_asked_before_a_steer() {
         }))
     ));
     let messages = f.controller.messages();
-    assert_eq!(call_status(&messages[1], "c1"), ToolCallStatus::Denied);
+    assert_eq!(tool(&messages[1], "c1").status, ToolCallStatus::Denied);
 }
 
 #[test]
@@ -691,7 +668,7 @@ fn rc_chat_controller_1_9_stopping_leaves_an_approved_earlier_reply_complete() {
     f.controller.stop();
     let messages = f.controller.messages();
     assert_eq!(messages[1].status, ChatStatus::Complete);
-    assert_eq!(call_status(&messages[1], "c1"), ToolCallStatus::Cancelled);
+    assert_eq!(tool(&messages[1], "c1").status, ToolCallStatus::Cancelled);
     assert_eq!(messages[3].status, ChatStatus::Cancelled);
     assert_eq!(f.calls.borrow().len(), 1, "and nothing continues it");
 }
@@ -810,7 +787,7 @@ fn rc_chat_controller_2_1_awaited_approval_resolves_the_waiter() {
             auto_approved: false,
         }))
     );
-    assert_eq!(call_status(f.last(), "c1"), ToolCallStatus::Running);
+    assert_eq!(tool(f.last(), "c1").status, ToolCallStatus::Running);
     assert!(f.controller.is_pending());
     // A waiter still open when the reply stops fails.
     let open = f.stream(0).wait_for("later");
@@ -905,11 +882,9 @@ fn rc_chat_controller_2_3_always_allow_approves_later_calls() {
     let mut f = Fixture::new();
     let reported = Rc::new(RefCell::new(Vec::new()));
     let seen = Rc::clone(&reported);
-    f.controller = std::mem::replace(
-        &mut f.controller,
-        ChatController::new("me", "bot", |_, _| {}),
-    )
-    .on_always_allowed_change(move |tools| seen.borrow_mut().push(tools.to_vec()));
+    f.controller = f
+        .controller
+        .on_always_allowed_change(move |tools| seen.borrow_mut().push(tools.to_vec()));
     f.send("Read the notes");
     f.emit(0, [call("c1", "read_file"), approval("c1", true)]);
     let reply = f.last().clone();
@@ -926,7 +901,7 @@ fn rc_chat_controller_2_3_always_allow_approves_later_calls() {
             auto_approved: true,
         }))
     );
-    assert_eq!(call_status(f.last(), "c2"), ToolCallStatus::Running);
+    assert_eq!(tool(f.last(), "c2").status, ToolCallStatus::Running);
 }
 
 #[test]
@@ -984,7 +959,7 @@ fn rc_chat_controller_2_1_a_premature_result_cannot_complete_an_unapproved_call(
         ],
     );
     assert_eq!(f.last().status, ChatStatus::Error);
-    assert_eq!(call_status(f.last(), "c1"), ToolCallStatus::Cancelled);
+    assert_eq!(tool(f.last(), "c1").status, ToolCallStatus::Cancelled);
     assert!(matches!(
         &f.last().parts[0],
         ChatPart::ToolCall(tool) if tool.call.result.is_none()
@@ -1387,8 +1362,7 @@ fn rc_chat_controller_3_2_a_sent_message_carries_its_own_files() {
     let names: Vec<&str> = files.attachments.iter().map(|a| a.name.as_str()).collect();
     assert_eq!(names, ["a.txt", "b.txt"]);
     // A given file alone is enough to send a message.
-    f.stream(0).emit(ChatStreamEvent::Finish);
-    f.controller.poll(&f.ctx);
+    f.emit(0, [ChatStreamEvent::Finish]);
     f.controller.send(
         ChatOutgoingMessage {
             attachments: vec![given],
@@ -1399,17 +1373,24 @@ fn rc_chat_controller_3_2_a_sent_message_carries_its_own_files() {
     assert_eq!(f.calls.borrow().len(), 2);
 }
 
+/// Keep the chat's response and its queue snapshot while the controller moves on.
+fn queue_frame(follow_ups: &[&str]) -> (Fixture, ChatResponse, Vec<ChatQueuedMessage>) {
+    let mut h = harness();
+    h.run_steps(1);
+    let host = h.into_state();
+    let mut f = host.fixture;
+    f.send("First");
+    for text in follow_ups {
+        f.send(text);
+    }
+    let queue = f.controller.queue().to_vec();
+    (f, host.response.expect("a response"), queue)
+}
+
 #[test]
 fn rc_chat_controller_1_5_changes_the_held_row_before_releasing_it() {
     for remove in [false, true] {
-        let mut h = harness();
-        h.run_steps(1);
-        let state = h.state_mut();
-        let f = &mut state.fixture;
-        f.send("First");
-        f.send("Draft");
-        f.send("Next");
-        let mut queue = f.controller.queue().to_vec();
+        let (mut f, mut response, mut queue) = queue_frame(&["Draft", "Next"]);
         let id = queue[0].id.clone();
         f.controller.set_editing_queued(Some(id.clone()));
         f.emit(0, [ChatStreamEvent::Finish]);
@@ -1426,7 +1407,6 @@ fn rc_chat_controller_1_5_changes_the_held_row_before_releasing_it() {
                 attachments: Vec::new(),
             }
         };
-        let mut response = state.response.take().expect("a response");
         response.queued_edit_changed = Some(None);
         response.queue_change = Some((queue, operation));
         f.controller.apply(&response);
@@ -1439,15 +1419,7 @@ fn rc_chat_controller_1_5_changes_the_held_row_before_releasing_it() {
 
 #[test]
 fn rc_chat_controller_1_5_reordering_keeps_new_rows_and_newer_edits() {
-    let mut h = harness();
-    h.run_steps(1);
-    let state = h.state_mut();
-    let f = &mut state.fixture;
-    f.send("First");
-    f.send("A");
-    f.send("B");
-    f.send("Removed");
-    let mut queue = f.controller.queue().to_vec();
+    let (mut f, mut response, mut queue) = queue_frame(&["A", "B", "Removed"]);
     let mut current = queue.clone();
     current.pop();
     current[0].text = "Updated".to_owned();
@@ -1455,7 +1427,6 @@ fn rc_chat_controller_1_5_reordering_keeps_new_rows_and_newer_edits() {
     f.send("C");
     queue.reverse();
     let ids = queue.iter().map(|row| row.id.clone()).collect();
-    let mut response = state.response.take().expect("a response");
     response.queue_change = Some((queue, ChatQueueOperation::Reorder { ids }));
     f.controller.apply(&response);
     let texts: Vec<_> = f
@@ -1469,13 +1440,7 @@ fn rc_chat_controller_1_5_reordering_keeps_new_rows_and_newer_edits() {
 
 #[test]
 fn rc_chat_controller_3_2_a_late_edit_keeps_the_upload_in_the_composer() {
-    let mut h = harness();
-    h.run_steps(1);
-    let state = h.state_mut();
-    let f = &mut state.fixture;
-    f.send("First");
-    f.send("Second");
-    let mut queue = f.controller.queue().to_vec();
+    let (mut f, mut response, mut queue) = queue_frame(&["Second"]);
     f.controller.attach(vec![ChatFile::new("notes.txt")]);
     f.uploads.borrow()[0]
         .1
@@ -1491,7 +1456,6 @@ fn rc_chat_controller_3_2_a_late_edit_keeps_the_upload_in_the_composer() {
         tokens: Vec::new(),
         attachments: attachments.clone(),
     };
-    let mut response = state.response.take().expect("a response");
     response.queue_change = Some((queue, operation));
     f.controller.apply(&response);
     assert_eq!(f.controller.attachments(), attachments);
@@ -1500,20 +1464,11 @@ fn rc_chat_controller_3_2_a_late_edit_keeps_the_upload_in_the_composer() {
 
 #[test]
 fn rc_chat_controller_1_5_a_sent_queued_message_leaves_the_queue_for_good() {
-    let mut harness = harness();
-    harness.run_steps(1);
-    let state = harness.state_mut();
-    let f = &mut state.fixture;
-    f.send("First");
-    f.send("A");
-    f.send("B");
-    let queue = f.controller.queue().to_vec();
+    let (mut f, mut response, queue) = queue_frame(&["A", "B"]);
     f.controller.set_editing_queued(Some(queue[0].id.clone()));
-    f.stream(0).emit(ChatStreamEvent::Finish);
-    f.controller.poll(&f.ctx);
+    f.emit(0, [ChatStreamEvent::Finish]);
     assert_eq!(f.calls.borrow().len(), 1);
     // One frame ends the edit, which sends A, and removes B.
-    let mut response = state.response.take().expect("a response");
     response.queued_edit_changed = Some(None);
     response.queue_change = Some((
         vec![queue[0].clone()],
@@ -1521,7 +1476,6 @@ fn rc_chat_controller_1_5_a_sent_queued_message_leaves_the_queue_for_good() {
             id: queue[1].id.clone(),
         },
     ));
-    let f = &mut state.fixture;
     f.controller.apply(&response);
     assert_eq!(f.calls.borrow().len(), 2);
     assert_eq!(text_of(&f.sent(1)[2]), "A");
@@ -1727,14 +1681,9 @@ fn update(id: &str, text: &str) -> ChatStreamEvent {
 
 /// The reply's text parts, each with whether it is an update.
 fn texts_of(message: &ChatMessageData) -> Vec<(&str, bool)> {
-    let texts = message.parts.iter().filter_map(|part| {
-        if let ChatPart::Text(text) = part {
-            Some((text.text.as_str(), text.update))
-        } else {
-            None
-        }
-    });
-    texts.collect()
+    text_parts(message)
+        .map(|text| (text.text.as_str(), text.update))
+        .collect()
 }
 
 // RC-CHAT-STREAM-2.9: updates grow by id, and the answer never joins one.
@@ -1907,7 +1856,7 @@ fn rc_chat_controller_5_3_an_automatic_level_approves_from_then_on() {
     f.send("Delete the drafts");
     f.emit(0, [call("c1", "delete_file"), approval("c1", true)]);
     assert_eq!(
-        call_status(f.last(), "c1"),
+        tool(f.last(), "c1").status,
         ToolCallStatus::ApprovalRequested
     );
     // A request sent before the change is asked under the old level.
@@ -1917,10 +1866,10 @@ fn rc_chat_controller_5_3_an_automatic_level_approves_from_then_on() {
     let waiter = f.stream(0).wait_for("c3");
     f.emit(0, [call("c3", "send_mail"), approval("c3", true)]);
     for id in ["c1", "c2"] {
-        assert_eq!(call_status(f.last(), id), ToolCallStatus::ApprovalRequested);
+        assert_eq!(tool(f.last(), id).status, ToolCallStatus::ApprovalRequested);
         assert_eq!(f.stream(0).wait_for(id).try_take(), None);
     }
-    assert_eq!(call_status(f.last(), "c3"), ToolCallStatus::Running);
+    assert_eq!(tool(f.last(), "c3").status, ToolCallStatus::Running);
     assert_eq!(
         waiter.try_take(),
         Some(Ok(ChatReaderResponse::Approval {
@@ -1949,7 +1898,7 @@ fn rc_chat_controller_5_3_an_unavailable_automatic_level_asks_again() {
     f.send("Delete the drafts");
     f.emit(0, [call("c1", "delete_file"), approval("c1", true)]);
     assert_eq!(
-        call_status(f.last(), "c1"),
+        tool(f.last(), "c1").status,
         ToolCallStatus::ApprovalRequested
     );
     assert_eq!(f.stream(0).wait_for("c1").try_take(), None);

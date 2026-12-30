@@ -709,11 +709,24 @@ impl<'a> ChatTranscript<'a> {
         }
 
         // What the reader read and sees (RC-CHAT-TRANSCRIPT-4.6, 4.7).
-        if self.inert {
+        if self.inert || ctx.input(|i| i.viewport().minimized == Some(true)) {
             memory.candidate = None;
         } else {
-            out.read = self.read_position(&ctx, &mut memory, &measured, next, viewport, now);
-            out.in_view = self.newest_in_view(&ctx, &measured, next, viewport);
+            let visible = message_keys.iter().rev().copied().find(|&index| {
+                let Some((top, height)) = measured_at(index) else {
+                    return false;
+                };
+                let overlap = (top + height).min(next + viewport) - top.max(next);
+                overlap > 0.0 && overlap >= height.min(viewport) / 2.0
+            });
+            out.in_view = visible.and_then(|i| self.key_owned(i));
+            // A focused message also counts for the delayed read report.
+            let focused = memory
+                .focus_key
+                .as_deref()
+                .and_then(|key| self.index_of(key))
+                .filter(|&i| !self.is_part(i) && measured_at(i).is_some());
+            out.read = self.read_position(&ctx, &mut memory, visible.max(focused), now);
         }
 
         // Announcements, at most one a second (RC-CHAT-TRANSCRIPT-3.6).
@@ -1414,87 +1427,36 @@ impl<'a> ChatTranscript<'a> {
         }
     }
 
-    /// The newest message at least half in view, or half the view for a taller one
-    /// (RC-CHAT-TRANSCRIPT-4.7).
-    fn newest_in_view(
-        &self,
-        ctx: &egui::Context,
-        measured: &[Option<Span>],
-        offset: f32,
-        viewport: f32,
-    ) -> Option<String> {
-        if ctx.input(|i| i.viewport().minimized == Some(true)) {
-            return None;
-        }
-        let view = offset..offset + viewport;
-        let newest = measured
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| {
-                self.entries
-                    .get(*i)
-                    .is_some_and(|e| e.message_ref().is_some())
-            })
-            .filter_map(|(i, m)| {
-                let (top, height) = (*m)?;
-                let visible = (top + height).min(view.end) - top.max(view.start);
-                (visible > 0.0 && visible >= (height / 2.0).min(viewport / 2.0)).then_some(i)
-            })
-            .max()?;
-        self.key_owned(newest)
-    }
-
-    /// The newest message at least half in view (or half the view for a taller one) or focused,
-    /// once it stayed the newest seen for half a second (RC-CHAT-TRANSCRIPT-4.6).
+    /// Report the newest seen message after half a second without interruption
+    /// (RC-CHAT-TRANSCRIPT-4.6).
     fn read_position(
         &self,
         ctx: &egui::Context,
         memory: &mut Memory,
-        measured: &[Option<Span>],
-        offset: f32,
-        viewport: f32,
+        newest: Option<usize>,
         now: f64,
     ) -> Option<String> {
-        let view = offset..offset + viewport;
-        let reported = memory
-            .reported
-            .as_deref()
-            .and_then(|key| self.index_of(key));
-        let focused = memory
-            .focus_key
-            .as_deref()
-            .and_then(|key| self.index_of(key));
-        let newest = measured
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| {
-                self.entries
-                    .get(*i)
-                    .is_some_and(|e| e.message_ref().is_some())
-            })
-            .filter_map(|(i, m)| {
-                let (top, height) = (*m)?;
-                let visible = (top + height).min(view.end) - top.max(view.start);
-                let needed = (height / 2.0).min(viewport / 2.0);
-                (visible >= needed || focused == Some(i)).then_some(i)
-            })
-            .max()?;
-        if reported.is_some_and(|r| r >= newest) {
+        let Some(newest) = newest else {
+            memory.candidate = None;
+            return None;
+        };
+        let key = self.key_at(newest)?;
+        if let Some(reported) = memory.reported.as_deref()
+            && (reported == key || self.index_of(reported).is_some_and(|r| r > newest))
+        {
             memory.candidate = None;
             return None;
         }
-        let key = self.key_owned(newest)?;
         match &memory.candidate {
-            Some((candidate, since)) if *candidate == key => {
+            Some((candidate, since)) if candidate == key => {
                 if now - since >= 0.5 {
-                    memory.candidate = None;
-                    memory.reported = Some(key.clone());
-                    return Some(key);
+                    memory.reported = memory.candidate.take().map(|(candidate, _)| candidate);
+                    return Some(key.to_owned());
                 }
                 ctx.request_repaint_after(std::time::Duration::from_secs_f64(0.5 - (now - since)));
             }
             _ => {
-                memory.candidate = Some((key, now));
+                memory.candidate = Some((key.to_owned(), now));
                 ctx.request_repaint_after(std::time::Duration::from_millis(500));
             }
         }
