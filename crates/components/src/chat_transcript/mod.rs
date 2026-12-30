@@ -11,7 +11,6 @@ pub(crate) use parts::pulse_dots;
 mod state;
 
 use std::borrow::Cow;
-use std::collections::HashSet;
 use std::hash::Hash;
 
 use egui::{
@@ -315,12 +314,14 @@ impl<'a> ChatTranscript<'a> {
             .is_some_and(|entry| entry.message_ref().is_none())
     }
 
-    /// Where the row with this key is, if there is one.
+    /// Where the message is. A divider can reuse the key of a removed message.
     fn index_of(&self, key: &str) -> Option<usize> {
-        self.entries.iter().position(|entry| entry.key == key)
+        self.entries
+            .iter()
+            .position(|entry| entry.key == key && entry.message_ref().is_some())
     }
 
-    /// Whether a row has this key.
+    /// Whether a message has this key.
     fn holds(&self, key: &str) -> bool {
         self.index_of(key).is_some()
     }
@@ -363,6 +364,10 @@ impl<'a> ChatTranscript<'a> {
         };
         let announcer = Announcer::new(self.id.with("announcer"));
         let mut empty = self.empty.take();
+        let label = self
+            .label
+            .take()
+            .unwrap_or_else(|| strings::CONVERSATION.to_owned());
 
         self.begin(&mut memory, &ctx, now);
 
@@ -393,16 +398,8 @@ impl<'a> ChatTranscript<'a> {
             self.keyboard(ui, &mut memory, focus, &rows.tops);
         }
         let last_focused = memory.last_focused;
-        self.follow_focus_key(&mut memory, ui, (focused, focused_row));
+        let holding_focus = self.follow_focus_key(&mut memory, ui, (focused, focused_row));
         self.restore_lost_focus(&mut memory, ui, focused);
-
-        // The tab stop: the focused message while focus is in the feed, else the newest.
-        let newest = message_keys.last().and_then(|&i| self.key_owned(i));
-        let entry_key = memory
-            .focus_key
-            .clone()
-            .filter(|key| self.holds(key))
-            .or(newest);
 
         let height = self
             .height
@@ -439,13 +436,12 @@ impl<'a> ChatTranscript<'a> {
         let offset_used = offset.clamp(0.0, max_offset(content_estimate));
 
         // Which rows to draw (RC-CHAT-TRANSCRIPT-1.6).
-        let forced = self.forced_rows(&memory, highlighted);
         let shown = if self.virtualized {
             window(
                 &rows.tops,
                 &rows.heights,
                 offset_used..offset_used + viewport,
-                &forced,
+                self.forced_rows(&memory, highlighted),
             )
         } else {
             vec![true; self.entries.len()]
@@ -462,13 +458,12 @@ impl<'a> ChatTranscript<'a> {
         } else {
             Frame::new().inner_margin(Margin::same(1))
         };
-        // Each row's place among the messages; a part has none.
-        let mut positions = vec![None; self.entries.len()];
-        for (position, &index) in message_keys.iter().enumerate() {
-            if let Some(slot) = positions.get_mut(index) {
-                *slot = Some(position);
-            }
-        }
+        // Keep the last focused message as a tab stop while it remains, else the newest.
+        let entry_key = memory
+            .focus_key
+            .as_deref()
+            .filter(|key| memory.seen.contains_key(*key))
+            .or_else(|| message_keys.last().and_then(|&i| self.key_at(i)));
         let set_size = if self.has_older {
             None
         } else {
@@ -477,10 +472,6 @@ impl<'a> ChatTranscript<'a> {
         let mut measured: Vec<Option<Span>> = vec![None; self.entries.len()];
         let mut anchor_top = None;
         let mut feed_end = PADDING + history;
-        let label = self
-            .label
-            .clone()
-            .unwrap_or_else(|| strings::CONVERSATION.to_owned());
         let embedded = !framed;
         let scroll_id = self.id.with("log");
         let shown_frame = frame.show(ui, |ui| {
@@ -503,7 +494,7 @@ impl<'a> ChatTranscript<'a> {
                         .shrink2(vec2(PADDING.min(ui.max_rect().width() / 2.0), 0.0)),
                 )
                 .accessibility_role(Role::Feed)
-                .accessibility_label(label.clone());
+                .accessibility_label(label);
                 if self.inert {
                     builder = builder.disabled();
                 }
@@ -571,9 +562,9 @@ impl<'a> ChatTranscript<'a> {
                             index,
                             key: entry.key.to_string(),
                             id: self.row_id(&entry.key),
-                            tab_stop: entry_key.as_deref() == Some(entry.key.as_ref())
+                            tab_stop: entry_key == Some(entry.key.as_ref())
                                 || memory.pending_focus.as_deref() == Some(entry.key.as_ref()),
-                            place: positions.get(index).copied().flatten(),
+                            place: memory.seen.get(entry.key.as_ref()).map(|seen| seen.place),
                             highlighted: highlighted == Some(entry.key.as_ref()),
                             embedded,
                         };
@@ -720,12 +711,8 @@ impl<'a> ChatTranscript<'a> {
                 overlap > 0.0 && overlap >= height.min(viewport) / 2.0
             });
             out.in_view = visible.and_then(|i| self.key_owned(i));
-            // A focused message also counts for the delayed read report.
-            let focused = memory
-                .focus_key
-                .as_deref()
-                .and_then(|key| self.index_of(key))
-                .filter(|&i| !self.is_part(i) && measured_at(i).is_some());
+            // The tab stop survives loss of focus. Only actual focus counts for reading.
+            let focused = holding_focus.filter(|&i| measured_at(i).is_some());
             out.read = self.read_position(&ctx, &mut memory, visible.max(focused), now);
         }
 
@@ -810,7 +797,7 @@ impl<'a> ChatTranscript<'a> {
     /// matches and keeps the focus.
     fn follow_highlight(&self, memory: &mut Memory, ctx: &egui::Context) -> Option<&'a str> {
         let highlighted = self.highlighted.filter(|key| self.holds(key));
-        if highlighted.map(str::to_owned) == memory.highlighted {
+        if highlighted == memory.highlighted.as_deref() {
             return highlighted;
         }
         memory.highlighted = highlighted.map(str::to_owned);
@@ -832,7 +819,7 @@ impl<'a> ChatTranscript<'a> {
         memory: &mut Memory,
         ui: &Ui,
         (focused, focused_row): (Option<Id>, Option<usize>),
-    ) {
+    ) -> Option<usize> {
         let ctx = ui.ctx();
         let holding =
             focused_row.or_else(|| focused.and_then(|focused| self.row_holding(ctx, focused)));
@@ -853,6 +840,7 @@ impl<'a> ChatTranscript<'a> {
         } else {
             kept
         };
+        holding
     }
 
     /// Moves focus on once it is lost with the message that held it (RC-CHAT-TRANSCRIPT-3.1).
@@ -932,8 +920,8 @@ impl<'a> ChatTranscript<'a> {
     /// The rows drawn whatever the view shows (RC-CHAT-TRANSCRIPT-1.6): the focused, anchored,
     /// asked-for, highlighted and kept messages with the part before each, the last two, and
     /// the messages streaming.
-    fn forced_rows(&self, memory: &Memory, highlighted: Option<&str>) -> HashSet<usize> {
-        let mut forced: HashSet<usize> = HashSet::new();
+    fn forced_rows(&self, memory: &Memory, highlighted: Option<&str>) -> Vec<usize> {
+        let mut forced = Vec::new();
         for key in [
             memory.focus_key.as_deref(),
             memory.feed.anchor.as_deref(),
@@ -945,11 +933,11 @@ impl<'a> ChatTranscript<'a> {
         .flatten()
         {
             if let Some(index) = self.index_of(key) {
-                forced.insert(index);
+                forced.push(index);
                 if let Some(before) = index.checked_sub(1)
                     && self.is_part(before)
                 {
-                    forced.insert(before);
+                    forced.push(before);
                 }
             }
         }
@@ -959,7 +947,7 @@ impl<'a> ChatTranscript<'a> {
                 .message_ref()
                 .is_some_and(|m| m.status == ChatStatus::Streaming)
             {
-                forced.insert(index);
+                forced.push(index);
             }
         }
         forced
@@ -969,7 +957,11 @@ impl<'a> ChatTranscript<'a> {
     fn remember_heights(&self, memory: &mut Memory, measured: &[Option<Span>]) {
         for (entry, m) in self.entries.iter().zip(measured) {
             if let Some((_, h)) = m {
-                memory.heights.insert(entry.key.to_string(), *h);
+                if let Some(height) = memory.heights.get_mut(entry.key.as_ref()) {
+                    *height = *h;
+                } else {
+                    memory.heights.insert(entry.key.to_string(), *h);
+                }
             }
         }
     }
@@ -1447,8 +1439,11 @@ impl<'a> ChatTranscript<'a> {
             memory.candidate = None;
             return None;
         }
+        let frame = ctx.cumulative_frame_nr();
+        let continuous = frame.saturating_sub(memory.read_frame) <= 1;
+        memory.read_frame = frame;
         match &memory.candidate {
-            Some((candidate, since)) if candidate == key => {
+            Some((candidate, since)) if continuous && candidate == key => {
                 if now - since >= 0.5 {
                     memory.reported = memory.candidate.take().map(|(candidate, _)| candidate);
                     return Some(key.to_owned());

@@ -164,15 +164,16 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   does) and tints it with the warning fill at the tint amount on the canvas, with
   the large radius.
 - **4.4** Messages from others arriving while the reader is away are counted on the jump button
-  ("3 new messages"); one that is removed again leaves the count, and reaching the bottom,
-  jumping or sending clears it.
+  ("3 new messages"). One that is removed again leaves the count even if a divider takes its
+  old key. Reaching the bottom, jumping or sending clears the count.
 - **4.5** While `first_unread` is wholly above the view, a raised pill bar centred 8 px below the
   log's top reads "N unread" (the messages from it to the end) with a ghost "Jump" button
   (arrow-up glyph) that brings the first unread message, with the part before it, to the top and
   focuses it.
 - **4.6** `read` reports the newest message at least half in view (or half the view for a taller
-  one) or focused, once it stayed the newest seen for 500 ms. A frame with no such message, an
-  inert transcript or a minimized window restarts that wait. Only a newer message reports again.
+  one) or holding focus, once it stayed the newest seen for 500 ms. A message that lost focus
+  can remain the tab stop without counting as focused. A frame with no such message, a hidden
+  or inert transcript or a minimized window restarts the wait. Only a newer message reports again.
 - **4.7** `in_view` reports, on every frame the transcript is drawn, the newest message at least
   half in view (or half the view for a taller one), without the read delay: none while it is
   inert or the window is minimized, and nothing at all on a frame the host does not draw it (a tab

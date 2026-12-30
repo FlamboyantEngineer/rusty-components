@@ -1202,7 +1202,7 @@ pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
     section(
         ui,
         "Follow and anchor",
-        "The read position advances after half a second in view or in focus. Follow keeps the bottom in view as the reply streams in. Anchor holds your message at the top. Scroll up to pause.",
+        "The read position advances after half a second in view or in focus. Hiding the conversation restarts the wait. Follow keeps the bottom in view as the reply streams in. Anchor holds your message at the top. Scroll up to pause.",
         |ui| {
             ui.add(Switch::new(&mut samples.anchor, "Anchor the sent message"));
             ui.add_space(8.0);
