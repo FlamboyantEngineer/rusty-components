@@ -18,7 +18,7 @@ use rusty_components::{
     ChatOutgoingMessage, ChatPart, ChatParticipant, ChatPreset, ChatQuestionAnswer,
     ChatQuestionItem, ChatQuestionStatus, ChatQueueOperation, ChatReaderResponse, ChatReplyEnded,
     ChatRequestTarget, ChatResponse, ChatSendContext, ChatSendOptions, ChatStatus, ChatStreamEvent,
-    ChatTextPart, ChatUploadContext, ChatUploadResult, CompactionStatus, ToolCallEvent,
+    ChatTextPart, ChatUploadContext, ChatUploadResult, CompactionStatus, Glyph, ToolCallEvent,
     ToolCallStatus, is_awaiting_reader,
 };
 
@@ -2007,4 +2007,17 @@ fn rc_chat_activity_5_1_the_chat_shows_a_compaction() {
     stream.emit(ChatStreamEvent::Finish);
     harness.run_steps(4);
     harness.get_by_role_and_label(Role::Status, "The conversation could not be compacted");
+}
+
+// RC-CHAT-ACTIVITY-5.1: a completed compaction shows the compaction glyph; a stopped or failed one
+// its own icon, and a running one the busy indicator.
+#[test]
+fn rc_chat_activity_5_1_compaction_icons() {
+    assert_eq!(CompactionStatus::Complete.glyph(), Some(Glyph::Compaction));
+    assert_eq!(CompactionStatus::Stopped.glyph(), Some(Glyph::Stop));
+    assert_eq!(
+        CompactionStatus::Failed.glyph(),
+        Some(Glyph::WarningTriangle)
+    );
+    assert_eq!(CompactionStatus::Running.glyph(), None);
 }
