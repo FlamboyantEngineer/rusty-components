@@ -1,8 +1,6 @@
 //! The controller in a [`Chat`]: everything a chat needs from it, and what the reader did there
 //! applied back (`props`, RC-CHAT-CONTROLLER-3.4).
 
-use std::collections::HashMap;
-
 use super::uploads::pasted_pictures;
 use super::{ChatController, ChatFile, ChatSendOptions};
 use crate::{Chat, ChatParticipant, ChatQueueOperation, ChatResponse};
@@ -66,10 +64,21 @@ impl ChatController {
                 }
             }
             ChatQueueOperation::Reorder { ids } => {
-                let order: HashMap<_, _> = ids.iter().zip(0..).collect();
-                // Rows added meanwhile keep their relative order after those the reader moved.
-                self.queue
-                    .sort_by_key(|row| order.get(&row.id).copied().unwrap_or(ids.len()));
+                // A drag moves one row. Walk the matching prefix in place and leave
+                // rows that arrived after the drag in their original order at the end.
+                let mut next = 0;
+                for id in ids {
+                    let Some(rows) = self.queue.get_mut(next..) else {
+                        break;
+                    };
+                    let Some(offset) = rows.iter().position(|row| row.id == *id) else {
+                        continue;
+                    };
+                    if let Some(moved) = rows.get_mut(..=offset) {
+                        moved.rotate_right(1);
+                    }
+                    next += 1;
+                }
             }
         }
     }

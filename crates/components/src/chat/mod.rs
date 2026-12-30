@@ -1197,7 +1197,7 @@ impl<'a> Chat<'a> {
         state.await_answer(Sent::Send, &message);
         state.progress = Some(progress);
         ChatOutgoingMessage {
-            attachments: complete_files(self.attachments),
+            attachments: complete_files(self.attachments).collect(),
             ..ChatOutgoingMessage::from_composer(message, state.reply_to.clone())
         }
     }
@@ -1228,7 +1228,9 @@ impl<'a> Chat<'a> {
                             text: message.text.clone(),
                             tokens: message.tokens.clone(),
                             attachments: attachments.clone(),
-                            ..queued.clone()
+                            id: queued.id.clone(),
+                            reply_to: queued.reply_to.clone(),
+                            steer: queued.steer,
                         }
                     } else {
                         queued.clone()
@@ -1831,7 +1833,9 @@ impl<'a> Chat<'a> {
             kept,
             files,
         } = state.composer_files(self.attachments, editing_queued, editing.is_some());
-        let uploaded = !complete_files(&files).is_empty();
+        let uploaded = files
+            .iter()
+            .any(|file| file.upload_status() == crate::AttachmentStatus::Complete);
         let deciding = state.awaiting.is_some() && self.submission == Submission::Pending;
         let file_actions = self.enabled && !deciding;
         let mut listed = None;

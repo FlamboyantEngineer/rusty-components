@@ -100,7 +100,7 @@ fn visit_unseen(
     messages: &[ChatMessageData],
     seen: Option<&ChatSeen>,
     current_user: &str,
-    mut visit: impl FnMut(&str, &str, Option<&str>),
+    visit: &mut dyn FnMut(&str, &str, Option<&str>),
 ) {
     let index = seen.and_then(|s| messages.iter().rposition(|m| m.id == s.message_id));
     let after = seen.filter(|_| index.is_none()).map(compare_to_seen);
@@ -135,18 +135,23 @@ pub fn list_unseen_chat_items(
     current_user: &str,
 ) -> Vec<ChatUnseenItem> {
     let mut items = Vec::new();
-    visit_unseen(messages, seen, current_user, |message, author, call| {
-        items.push(ChatUnseenItem {
-            kind: if call.is_some() {
-                ChatUnseenKind::ToolCall
-            } else {
-                ChatUnseenKind::Message
-            },
-            message_id: message.to_owned(),
-            tool_call_id: call.map(str::to_owned),
-            author_id: author.to_owned(),
-        });
-    });
+    visit_unseen(
+        messages,
+        seen,
+        current_user,
+        &mut |message, author, call| {
+            items.push(ChatUnseenItem {
+                kind: if call.is_some() {
+                    ChatUnseenKind::ToolCall
+                } else {
+                    ChatUnseenKind::Message
+                },
+                message_id: message.to_owned(),
+                tool_call_id: call.map(str::to_owned),
+                author_id: author.to_owned(),
+            });
+        },
+    );
     items
 }
 
@@ -169,7 +174,7 @@ pub fn count_unseen_chat_items(
     current_user: &str,
 ) -> ChatUnseenCount {
     let mut count = ChatUnseenCount::default();
-    visit_unseen(messages, seen, current_user, |_, _, call| {
+    visit_unseen(messages, seen, current_user, &mut |_, _, call| {
         if call.is_some() {
             count.tool_calls += 1;
         } else {

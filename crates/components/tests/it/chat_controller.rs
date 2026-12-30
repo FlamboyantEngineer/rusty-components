@@ -1446,8 +1446,10 @@ fn rc_chat_controller_1_5_reordering_keeps_new_rows_and_newer_edits() {
     f.send("First");
     f.send("A");
     f.send("B");
+    f.send("Removed");
     let mut queue = f.controller.queue().to_vec();
     let mut current = queue.clone();
+    current.pop();
     current[0].text = "Updated".to_owned();
     f.controller.set_queue(current, None);
     f.send("C");

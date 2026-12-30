@@ -210,15 +210,12 @@ pub(crate) fn to_uploaded(file: AttachmentData) -> AttachmentData {
 }
 
 /// The uploaded files of `files`, without their upload status, as a sent message carries them.
-pub(crate) fn complete_files<'f>(
-    files: impl IntoIterator<Item = &'f AttachmentData>,
-) -> Vec<AttachmentData> {
+pub(crate) fn complete_files(files: &[AttachmentData]) -> impl Iterator<Item = AttachmentData> {
     files
-        .into_iter()
+        .iter()
         .filter(|file| file.upload_status() == AttachmentStatus::Complete)
         .cloned()
         .map(to_uploaded)
-        .collect()
 }
 
 /// The message's parts, without its updates unless the chat shows `updates` (RC-CHAT-1.14).
