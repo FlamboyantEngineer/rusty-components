@@ -68,7 +68,9 @@ and the stream adapter examples of UIC-CHAT-15.2.
   `set_queue(queue, operation)` replaces the queue; `set_editing_queued(id)` holds the edited
   message back, so when it is next the queue waits and goes on once the edit ends. A queue change
   the chat reports applies to the queue as it stands: a message sent since the chat drew it does
-  not come back.
+  not come back. When the same frame ends an edit, the row is saved or removed before the
+  next message goes out. Reordering preserves newer changes to the rows and keeps messages
+  added since the redraw in their arrival order after the reordered rows.
 - **1.6** History (UIC-CHAT-12.6): `history` lists the reader's messages that are not deleted,
   oldest first, as `chat_prompts` does, for the composer's Up-arrow recall; streaming a reply
   leaves it as it is.
@@ -157,7 +159,8 @@ and the stream adapter examples of UIC-CHAT-15.2.
   complete files without their upload status and takes them out of the composer; files still
   uploading or failed stay. Files send a message without text. The `attachments` of the
   message given to `send` or `send_now` go too, those that are complete, each id once. A saved queued edit takes only
-  the completed files it names.
+  the completed files it names. An edit of a row that has left the queue leaves those files
+  in the composer.
 - **3.3** Replacing the conversation (UIC-CHAT-15.3): `update_messages(f)` edits the
   conversation as it stands, such as to add a reaction or older messages; the running reply,
   queue and uploads carry on. `reset_conversation(messages)` replaces it and drops at once what

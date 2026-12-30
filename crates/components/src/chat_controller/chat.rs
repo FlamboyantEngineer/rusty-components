@@ -1,8 +1,11 @@
 //! The controller in a [`Chat`]: everything a chat needs from it, and what the reader did there
 //! applied back (`props`, RC-CHAT-CONTROLLER-3.4).
 
+use std::collections::HashMap;
+
+use super::uploads::pasted_pictures;
 use super::{ChatController, ChatFile, ChatSendOptions};
-use crate::{Chat, ChatParticipant, ChatQueueOperation, ChatQueuedMessage, ChatResponse};
+use crate::{Chat, ChatParticipant, ChatQueueOperation, ChatResponse};
 
 /// The composer is the gate for blank messages: what it sends is meant to be sent.
 const COMPOSER_SEND: ChatSendOptions = ChatSendOptions { allows_empty: true };
@@ -38,24 +41,37 @@ impl ChatController {
             .attachments(&self.attachments)
     }
 
-    /// The reader's changed queue as it stands now: a message that left the queue since the chat
-    /// drew it stays out, and one that joined it stays in (RC-CHAT-CONTROLLER-1.5).
-    fn current_queue(
-        &self,
-        changed: &[ChatQueuedMessage],
-        operation: &ChatQueueOperation,
-    ) -> Vec<ChatQueuedMessage> {
-        let removed = match operation {
-            ChatQueueOperation::Remove { id } => Some(id),
-            ChatQueueOperation::Edit { .. } | ChatQueueOperation::Reorder { .. } => None,
-        };
-        let held = |id: &String, queue: &[ChatQueuedMessage]| queue.iter().any(|m| &m.id == id);
-        let kept = changed.iter().filter(|m| held(&m.id, &self.queue));
-        let joined = self
-            .queue
-            .iter()
-            .filter(|m| Some(&m.id) != removed && !held(&m.id, changed));
-        kept.chain(joined).cloned().collect()
+    /// Apply only the operation to the current rows. Other rows may have changed or
+    /// left the queue since the chat drew them (RC-CHAT-CONTROLLER-1.5).
+    fn apply_queue_operation(&mut self, operation: &ChatQueueOperation) {
+        match operation {
+            ChatQueueOperation::Remove { id } => {
+                if let Some(index) = self.queue.iter().position(|row| row.id == *id) {
+                    let removed = self.queue.remove(index);
+                    self.released.extend(pasted_pictures(&removed.attachments));
+                }
+            }
+            ChatQueueOperation::Edit {
+                id,
+                text,
+                tokens,
+                attachments,
+            } => {
+                if let Some(row) = self.queue.iter_mut().find(|row| row.id == *id) {
+                    self.released.extend(pasted_pictures(&row.attachments));
+                    row.text.clone_from(text);
+                    row.tokens.clone_from(tokens);
+                    row.attachments.clone_from(attachments);
+                    self.take_edited_files(attachments);
+                }
+            }
+            ChatQueueOperation::Reorder { ids } => {
+                let order: HashMap<_, _> = ids.iter().zip(0..).collect();
+                // Rows added meanwhile keep their relative order after those the reader moved.
+                self.queue
+                    .sort_by_key(|row| order.get(&row.id).copied().unwrap_or(ids.len()));
+            }
+        }
     }
 
     /// Applies what the reader did in a chat set up by [`ChatController::chat`]: sends, Send
@@ -65,12 +81,14 @@ impl ChatController {
     /// [`ChatController::update_messages`]), copies, ratings, the "+" menu and the file
     /// chooser that `attach` asks for (hand its files to [`ChatController::attach`]).
     pub fn apply(&mut self, response: &ChatResponse) {
+        // A frame can both change a held row and end the edit. Do both before sending.
+        if let Some((_, operation)) = &response.queue_change {
+            self.apply_queue_operation(operation);
+        }
         if let Some(id) = &response.queued_edit_changed {
             self.set_editing_queued(id.clone());
-        }
-        if let Some((queue, operation)) = &response.queue_change {
-            let queue = self.current_queue(queue, operation);
-            self.set_queue(queue, Some(operation));
+        } else if response.queue_change.is_some() {
+            self.resume_edited_queue();
         }
         if let Some(message) = &response.sent {
             self.send(message.clone(), COMPOSER_SEND);

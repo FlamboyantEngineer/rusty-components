@@ -19,12 +19,12 @@ use rusty_theme::{Theme, Weight};
 pub use header::ChatHeader;
 use hint::Placeholder;
 pub use hint::{ChatComposerHint, ChatHintAction};
-pub(crate) use model::to_uploaded;
 pub use model::{
     ChatOutgoingMessage, ChatParticipant, ChatPreset, ChatProgressAction, ChatQueueOperation,
     ChatQueuedMessage, ParticipantKind, ThinkingUntil, chat_prompts,
 };
 use model::{complete_files, editable_text, has_written_text, message_excerpt, read_message_text};
+pub(crate) use model::{read_prompt, to_uploaded};
 
 use crate::common::access::accesskit_node;
 use crate::common::memory;

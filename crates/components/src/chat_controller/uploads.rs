@@ -181,33 +181,22 @@ impl ChatController {
         }
     }
 
-    /// Whether the composer holds an uploaded file the next message can carry.
-    pub(super) fn has_uploaded_files(&self) -> bool {
+    /// Move completed uploads into a new message, leaving the rest in the composer.
+    pub(super) fn take_uploaded_files(&mut self) -> Vec<AttachmentData> {
         self.attachments
-            .iter()
-            .any(|file| file.upload_status() == AttachmentStatus::Complete)
+            .extract_if(.., |file| {
+                file.upload_status() == AttachmentStatus::Complete
+            })
+            .map(to_uploaded)
+            .collect()
     }
 
-    /// Takes the uploaded files out of the composer: those `ids` names for a queued edit, every
-    /// one for a new message (RC-CHAT-CONTROLLER-3.2).
-    pub(super) fn take_uploaded_files(
-        &mut self,
-        ids: Option<&HashSet<String>>,
-    ) -> Vec<AttachmentData> {
-        let takes = |file: &AttachmentData| {
-            file.upload_status() == AttachmentStatus::Complete
-                && ids.is_none_or(|ids| ids.contains(&file.id))
-        };
-        let moved: Vec<AttachmentData> = self
-            .attachments
-            .iter()
-            .filter(|file| takes(file))
-            .map(to_uploaded)
-            .collect();
-        if !moved.is_empty() {
-            self.attachments.retain(|file| !takes(file));
-        }
-        moved
+    /// A saved queued edit already carries these files (RC-CHAT-CONTROLLER-3.2).
+    pub(super) fn take_edited_files(&mut self, attachments: &[AttachmentData]) {
+        let ids: HashSet<_> = attachments.iter().map(|file| file.id.as_str()).collect();
+        self.attachments.retain(|file| {
+            file.upload_status() != AttachmentStatus::Complete || !ids.contains(file.id.as_str())
+        });
     }
 
     /// Stops every upload still running and forgets them, so no late result arrives.

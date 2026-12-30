@@ -735,6 +735,16 @@ fn rc_chat_controller_1_6_history_lists_the_readers_messages() {
         .map(|m| m.text.as_str())
         .collect();
     assert_eq!(history, ["Earlier", "Now"]);
+    let _steers = take_steers(&f.stream(0));
+    f.send("Queued");
+    f.send_now("Now instead");
+    assert_eq!(f.controller.history().len(), 3);
+    f.emit(0, [ChatStreamEvent::Finish]);
+    assert_eq!(f.controller.history().len(), 4);
+    assert_eq!(
+        f.controller.history(),
+        rusty_components::chat_prompts(f.controller.messages(), "me")
+    );
 }
 
 #[test]
@@ -1387,6 +1397,103 @@ fn rc_chat_controller_3_2_a_sent_message_carries_its_own_files() {
         ChatSendOptions::default(),
     );
     assert_eq!(f.calls.borrow().len(), 2);
+}
+
+#[test]
+fn rc_chat_controller_1_5_changes_the_held_row_before_releasing_it() {
+    for remove in [false, true] {
+        let mut h = harness();
+        h.run_steps(1);
+        let state = h.state_mut();
+        let f = &mut state.fixture;
+        f.send("First");
+        f.send("Draft");
+        f.send("Next");
+        let mut queue = f.controller.queue().to_vec();
+        let id = queue[0].id.clone();
+        f.controller.set_editing_queued(Some(id.clone()));
+        f.emit(0, [ChatStreamEvent::Finish]);
+        assert_eq!(f.calls.borrow().len(), 1);
+        let operation = if remove {
+            queue.remove(0);
+            ChatQueueOperation::Remove { id }
+        } else {
+            queue[0].text = "Saved".to_owned();
+            ChatQueueOperation::Edit {
+                id,
+                text: queue[0].text.clone(),
+                tokens: Vec::new(),
+                attachments: Vec::new(),
+            }
+        };
+        let mut response = state.response.take().expect("a response");
+        response.queued_edit_changed = Some(None);
+        response.queue_change = Some((queue, operation));
+        f.controller.apply(&response);
+        assert_eq!(
+            text_of(&f.sent(1)[2]),
+            if remove { "Next" } else { "Saved" }
+        );
+    }
+}
+
+#[test]
+fn rc_chat_controller_1_5_reordering_keeps_new_rows_and_newer_edits() {
+    let mut h = harness();
+    h.run_steps(1);
+    let state = h.state_mut();
+    let f = &mut state.fixture;
+    f.send("First");
+    f.send("A");
+    f.send("B");
+    let mut queue = f.controller.queue().to_vec();
+    let mut current = queue.clone();
+    current[0].text = "Updated".to_owned();
+    f.controller.set_queue(current, None);
+    f.send("C");
+    queue.reverse();
+    let ids = queue.iter().map(|row| row.id.clone()).collect();
+    let mut response = state.response.take().expect("a response");
+    response.queue_change = Some((queue, ChatQueueOperation::Reorder { ids }));
+    f.controller.apply(&response);
+    let texts: Vec<_> = f
+        .controller
+        .queue()
+        .iter()
+        .map(|row| row.text.as_str())
+        .collect();
+    assert_eq!(texts, ["B", "Updated", "C"]);
+}
+
+#[test]
+fn rc_chat_controller_3_2_a_late_edit_keeps_the_upload_in_the_composer() {
+    let mut h = harness();
+    h.run_steps(1);
+    let state = h.state_mut();
+    let f = &mut state.fixture;
+    f.send("First");
+    f.send("Second");
+    let mut queue = f.controller.queue().to_vec();
+    f.controller.attach(vec![ChatFile::new("notes.txt")]);
+    f.uploads.borrow()[0]
+        .1
+        .complete(ChatUploadResult::default());
+    f.emit(0, [ChatStreamEvent::Finish]);
+    assert_eq!(f.controller.queue(), &[]);
+    let attachments = f.controller.attachments().to_vec();
+    assert_eq!(attachments.len(), 1);
+    queue[0].attachments.clone_from(&attachments);
+    let operation = ChatQueueOperation::Edit {
+        id: queue[0].id.clone(),
+        text: queue[0].text.clone(),
+        tokens: Vec::new(),
+        attachments: attachments.clone(),
+    };
+    let mut response = state.response.take().expect("a response");
+    response.queue_change = Some((queue, operation));
+    f.controller.apply(&response);
+    assert_eq!(f.controller.attachments(), attachments);
+    assert_eq!(f.controller.queue(), &[]);
 }
 
 #[test]

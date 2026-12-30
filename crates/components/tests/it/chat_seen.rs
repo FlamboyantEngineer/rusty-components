@@ -221,6 +221,27 @@ fn counts_what_arrives_while_hidden() {
     assert_eq!(harness.state().notified.len(), 2);
 }
 
+// RC-CHAT-46.2, RC-CHAT-46.4: notifications follow the latest transcript order, and a
+// message removed between updates is never reported.
+#[test]
+fn a_refresh_orders_the_pending_notifications() {
+    let mut tracker = ChatSeenTracker::new();
+    let mut messages = history();
+    assert_eq!(tracker.update(&messages, "me"), []);
+    messages.push(message("b", Some("ana"), vec![text("Second")]));
+    messages.push(message("gone", Some("ana"), vec![text("Withdrawn")]));
+    messages.push(message("a", Some("bot"), vec![tool("t1"), text("First")]));
+    assert_eq!(tracker.update(&messages, "me"), []);
+    messages.remove(3);
+    messages.swap(2, 3);
+    let fresh = tracker.update(&messages, "me");
+    let ids: Vec<_> = fresh.iter().map(|item| item.message_id.as_str()).collect();
+    assert_eq!(ids, ["a", "a", "b"]);
+    assert_eq!(tracker.count(&messages, "me"), count(2, 1));
+    assert_eq!(fresh, tracker.unseen(&messages, "me"));
+    assert_eq!(tracker.update(&messages, "me"), []);
+}
+
 // RC-CHAT-46.4: a tracker starts from a stored position or from nothing, and marks all seen.
 #[test]
 fn starts_from_a_stored_position() {

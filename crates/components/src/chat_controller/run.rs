@@ -567,16 +567,25 @@ impl ChatController {
         ChatMessageData::streaming_reply(id, &self.assistant, self.now().to_string())
     }
 
-    /// Sends the reader's message and streams the reply to it.
-    pub(super) fn start_turn(&mut self, outgoing: ChatQueuedMessage) {
-        let sent = create_outgoing_message(outgoing, &self.current_user, self.now().to_string());
+    /// Append a turn and return the reader's position and the ID of the new reply.
+    /// Earlier prompts did not change, even when this turn was queued or steered.
+    fn append_turn(&mut self, outgoing: ChatQueuedMessage, steer: bool) -> (usize, String) {
+        let mut sent =
+            create_outgoing_message(outgoing, &self.current_user, self.now().to_string());
+        sent.steer = steer;
+        self.history.extend(crate::chat::read_prompt(&sent));
+        let index = self.messages.len();
         self.messages.push(sent);
-        let count = self.messages.len();
         let reply = self.create_reply();
         let reply_id = reply.id.clone();
         self.messages.push(reply);
-        self.start_run(reply_id, count, None);
-        self.refresh_history();
+        (index, reply_id)
+    }
+
+    /// Sends the reader's message and streams the reply to it.
+    pub(super) fn start_turn(&mut self, outgoing: ChatQueuedMessage) {
+        let (index, reply_id) = self.append_turn(outgoing, false);
+        self.start_run(reply_id, index + 1, None);
     }
 
     /// Inserts the reader's steer into the running reply without stopping it
@@ -591,21 +600,14 @@ impl ChatController {
             reply.status = ChatStatus::Complete;
             reply.status_text = None;
         }
-        let mut sent =
-            create_outgoing_message(outgoing, &self.current_user, self.now().to_string());
-        sent.steer = true;
-        let delivered = sent.clone();
-        self.messages.push(sent);
-        let reply = self.create_reply();
-        let reply_id = reply.id.clone();
-        self.messages.push(reply);
+        let (index, reply_id) = self.append_turn(outgoing, true);
         self.reply_id = Some(reply_id.clone());
-        self.refresh_history();
         let Some(run) = self.run.as_mut() else { return };
         run.earlier.push(earlier);
         run.reply_id = reply_id;
-        let shared = Arc::clone(&run.shared);
-        shared.steer(&delivered);
+        if let Some(sent) = self.messages.get(index) {
+            run.shared.steer(sent);
+        }
     }
 
     /// Streams on into `reply` where it stands, from the conversation up to and including it;

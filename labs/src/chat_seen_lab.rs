@@ -284,7 +284,7 @@ pub fn chat_seen(ui: &mut Ui, lab: &mut Option<SeenLab>) {
     section(
         ui,
         "Chats in a dock panel",
-        "Each pane holds a chat that keeps going while its pane is hidden. Post a message or run a tool call in a chat whose pane is not shown: its tab counts it, as the filter says (new messages, new tool calls or both), and the event log shows the notification the tracker reports. Showing the pane marks what comes into view as seen, and the count goes. Collapse the panel and everything counts. Mark as read clears a chat without looking.",
+        "Each pane holds a chat that keeps going while its pane is hidden. Post a message or run a tool call in a chat whose pane is not shown: its tab counts it, as the filter says (new messages, new tool calls or both), and the event log shows the notification the tracker reports. Notifications follow the transcript order. Showing the pane marks what comes into view as seen, and the count goes. Collapse the panel and everything counts. Mark as read clears a chat without looking.",
         |ui| lab.show(ui),
     );
 }
