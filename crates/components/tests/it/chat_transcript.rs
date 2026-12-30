@@ -19,7 +19,6 @@ use super::support::{Drive as _, primary, wheel_event, window, window_of};
 /// The clock the samples read their times against.
 const NOW: f64 = 1_765_800_000.0;
 
-#[derive(Clone)]
 struct Item {
     id: String,
     author: &'static str,
@@ -51,6 +50,9 @@ struct Host {
     has_older: bool,
     load_requests: u32,
     reads: Vec<String>,
+    in_view: Option<String>,
+    /// A tall part below the last message pushes it out of view.
+    trailing_part: bool,
     escapes: u32,
     anchor: bool,
     replying: bool,
@@ -90,20 +92,23 @@ fn harness_stepping(host: Host, step: f32) -> Harness<'static, Host> {
         .with_step_dt(step)
         .build_ui_state(
             |ui, host: &mut Host| {
-                let entries: Vec<TranscriptEntry> = host
+                let mut entries: Vec<TranscriptEntry> = host
                     .items
                     .iter()
                     .map(|i| {
                         TranscriptEntry::message(
-                            i.id.clone(),
-                            TranscriptMessage::new(i.origin, i.text.clone())
+                            i.id.as_str(),
+                            TranscriptMessage::new(i.origin, i.text.as_str())
                                 .author(i.author)
                                 .status(i.status)
                                 .steer(i.steer),
                         )
                     })
                     .collect();
-                let items = host.items.clone();
+                if host.trailing_part {
+                    entries.push(TranscriptEntry::part("extra"));
+                }
+                let items = &host.items;
                 let actions = host.actions;
                 let mut transcript = ChatTranscript::new("chat", &entries);
                 if let Some(conversation) = host.conversation {
@@ -124,8 +129,12 @@ fn harness_stepping(host: Host, step: f32) -> Harness<'static, Host> {
                         ScrollMode::Follow
                     })
                     .show(ui, |ui, row| {
+                        if row.index == items.len() {
+                            ui.set_min_height(host.height);
+                            return;
+                        }
                         let i = &items[row.index];
-                        let mut message = ChatMessage::new(i.id.clone())
+                        let mut message = ChatMessage::new(i.id.as_str())
                             .row(row)
                             .origin(i.origin)
                             .status(i.status)
@@ -141,6 +150,7 @@ fn harness_stepping(host: Host, step: f32) -> Harness<'static, Host> {
                     host.load_requests += 1;
                 }
                 host.reads.extend(out.read);
+                host.in_view = out.in_view;
                 if out.escaped {
                     host.escapes += 1;
                 }
@@ -278,6 +288,41 @@ fn reports_the_read_position() {
     let mut harness = harness(host(3));
     harness.run_steps(8);
     assert_eq!(harness.state().reads, vec!["m2".to_owned()]);
+}
+
+// RC-CHAT-TRANSCRIPT-4.6, 4.7: time out of sight cannot complete a read.
+#[test]
+fn a_read_needs_half_a_second_without_interruption() {
+    fn set_minimized(h: &mut Harness<'_, Host>, minimize: bool) {
+        h.input_mut()
+            .viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default()
+            .minimized = Some(minimize);
+    }
+
+    for minimize in [false, true] {
+        let mut feed = host(1);
+        feed.inert = true;
+        let mut h = harness_stepping(feed, 0.1);
+        h.state_mut().inert = false;
+        h.run_steps(2);
+        assert_eq!(h.state().in_view.as_deref(), Some("m0"));
+
+        h.state_mut().trailing_part = !minimize;
+        set_minimized(&mut h, minimize);
+        h.run_steps(8);
+        assert_eq!(h.state().in_view, None);
+        assert_eq!(h.state().reads, Vec::<String>::new());
+
+        h.state_mut().trailing_part = false;
+        set_minimized(&mut h, false);
+        h.run_steps(3);
+        assert_eq!(h.state().in_view.as_deref(), Some("m0"));
+        assert_eq!(h.state().reads, Vec::<String>::new());
+        h.run_steps(5);
+        assert_eq!(h.state().reads, ["m0"]);
+    }
 }
 
 // RC-CHAT-TRANSCRIPT-1.2, 1.3, 4.4: scrolled away, a jump button returns to the latest, counting
@@ -535,11 +580,7 @@ fn follows_a_reply_that_fills_the_view() {
     assert!(bottom <= 300.0 && bottom > 250.0, "{bottom}");
 }
 
-// RC-CHAT-TRANSCRIPT-1.5: a message that stops the running reply (a steer) keeps the view, and
-// the message held at the top, where they are; one sent after the reply completed, such as a
-// queued one, glides.
-#[test]
-fn a_steer_stays_and_a_queued_message_glides() {
+fn anchored_reply() -> (Harness<'static, Host>, f32) {
     let mut harness = sent_question(20);
     let mut reply = item("reply", "Ben", "Half a reply");
     reply.status = ChatStatus::Streaming;
@@ -547,6 +588,15 @@ fn a_steer_stays_and_a_queued_message_glides() {
     harness.state_mut().replying = true;
     harness.run_steps(45);
     let held = top_of(&harness, "My question");
+    (harness, held)
+}
+
+// RC-CHAT-TRANSCRIPT-1.5: a message that stops the running reply (a steer) keeps the view, and
+// the message held at the top, where they are; one sent after the reply completed, such as a
+// queued one, glides.
+#[test]
+fn a_steer_stays_and_a_queued_message_glides() {
+    let (mut harness, held) = anchored_reply();
     assert!(held < 60.0, "{held}");
     let state = harness.state_mut();
     if let Some(reply) = state.items.last_mut() {
@@ -572,13 +622,7 @@ fn a_steer_stays_and_a_queued_message_glides() {
 // view too, though the reply before it completed.
 #[test]
 fn a_steer_into_the_running_reply_stays() {
-    let mut harness = sent_question(20);
-    let mut reply = item("reply", "Ben", "Half a reply");
-    reply.status = ChatStatus::Streaming;
-    harness.state_mut().items.push(reply);
-    harness.state_mut().replying = true;
-    harness.run_steps(45);
-    let held = top_of(&harness, "My question");
+    let (mut harness, held) = anchored_reply();
     let state = harness.state_mut();
     if let Some(reply) = state.items.last_mut() {
         reply.status = ChatStatus::Complete;

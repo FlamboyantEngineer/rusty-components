@@ -49,6 +49,22 @@ fn review() -> Review {
     }
 }
 
+fn marked_text(ui: &mut egui::Ui, targets: &mut rusty_components::AnnotationTargets) {
+    let galley = ui.painter().layout(
+        TEXT.to_owned(),
+        egui::FontId::proportional(14.0),
+        ui.visuals().text_color(),
+        120.0,
+    );
+    let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
+    for word in ["gamma", "theta"] {
+        let start = TEXT.find(word).expect("the marked word is in the sample");
+        targets.mark_text(ui, word, rect.min, &galley, start..start + word.len());
+    }
+    ui.painter()
+        .galley(rect.min, galley, ui.visuals().text_color());
+}
+
 fn layer(review: Review) -> Harness<'static, Review> {
     window_of(
         egui::vec2(700.0, 500.0),
@@ -67,25 +83,7 @@ fn layer(review: Review) -> Harness<'static, Review> {
                     ui,
                     margin,
                     |ui, targets| {
-                        let galley = ui.painter().layout(
-                            TEXT.to_owned(),
-                            egui::FontId::proportional(14.0),
-                            ui.visuals().text_color(),
-                            120.0,
-                        );
-                        let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
-                        for word in ["gamma", "theta"] {
-                            let start = TEXT.find(word).unwrap_or(0);
-                            targets.mark_text(
-                                ui,
-                                word,
-                                rect.min,
-                                &galley,
-                                start..start + word.len(),
-                            );
-                        }
-                        ui.painter()
-                            .galley(rect.min, galley, ui.visuals().text_color());
+                        marked_text(ui, targets);
                         ui.add_space(200.0);
                     },
                     |ui, annotation, state| {
@@ -557,25 +555,7 @@ fn plain(plain: Plain) -> Harness<'static, Plain> {
                     |ui, targets| {
                         content_width = ui.available_width();
                         ui.add_space(before);
-                        let galley = ui.painter().layout(
-                            TEXT.to_owned(),
-                            egui::FontId::proportional(14.0),
-                            ui.visuals().text_color(),
-                            120.0,
-                        );
-                        let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
-                        for word in ["gamma", "theta"] {
-                            let start = TEXT.find(word).unwrap_or(0);
-                            targets.mark_text(
-                                ui,
-                                word,
-                                rect.min,
-                                &galley,
-                                start..start + word.len(),
-                            );
-                        }
-                        ui.painter()
-                            .galley(rect.min, galley, ui.visuals().text_color());
+                        marked_text(ui, targets);
                         ui.add_space(content);
                     },
                     |ui, annotation, _| {

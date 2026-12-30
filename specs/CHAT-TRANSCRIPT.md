@@ -171,7 +171,8 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   (arrow-up glyph) that brings the first unread message, with the part before it, to the top and
   focuses it.
 - **4.6** `read` reports the newest message at least half in view (or half the view for a taller
-  one) or focused, once it stayed the newest seen for 500 ms; only a newer message reports again.
+  one) or focused, once it stayed the newest seen for 500 ms. A frame with no such message, an
+  inert transcript or a minimized window restarts that wait. Only a newer message reports again.
 - **4.7** `in_view` reports, on every frame the transcript is drawn, the newest message at least
   half in view (or half the view for a taller one), without the read delay: none while it is
   inert or the window is minimized, and nothing at all on a frame the host does not draw it (a tab

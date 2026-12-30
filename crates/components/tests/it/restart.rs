@@ -9,6 +9,13 @@ use rusty_components::{
 
 use super::support::Drive as _;
 
+fn restore_memory(first: &egui::Context, again: &egui::Context) {
+    let saved = first
+        .data(serde_json::to_string)
+        .expect("the memory is written");
+    again.data_mut(|data| *data = serde_json::from_str(&saved).expect("the memory is read"));
+}
+
 /// The shown dock state of a panel of two panes.
 fn dock(ui: &mut egui::Ui, persist: bool) -> DockState {
     DockPanel::new("restart-dock", "Details")
@@ -69,14 +76,8 @@ fn a_dock_panel_comes_back_when_asked() {
         assert_eq!(to.selected.as_deref(), Some("b"));
         assert!(to.size > from.size, "{from:?} {to:?}");
 
-        let saved = first
-            .ctx
-            .data(serde_json::to_string)
-            .expect("the memory is written");
         let mut again = window(view);
-        again
-            .ctx
-            .data_mut(|data| *data = serde_json::from_str(&saved).expect("the memory is read"));
+        restore_memory(&first.ctx, &again.ctx);
         again.run();
         let expected = if persist { &left } else { &start };
         assert_eq!(again.state(), expected, "persist({persist})");
@@ -97,14 +98,8 @@ fn a_split_comes_back_when_asked() {
         let left = first.state().clone();
         assert_ne!(left.sizes, start.sizes);
 
-        let saved = first
-            .ctx
-            .data(serde_json::to_string)
-            .expect("the memory is written");
         let mut again = window(view);
-        again
-            .ctx
-            .data_mut(|data| *data = serde_json::from_str(&saved).expect("the memory is read"));
+        restore_memory(&first.ctx, &again.ctx);
         again.run();
         let expected = if persist { &left } else { &start };
         assert_eq!(again.state(), expected, "persist({persist})");
@@ -131,12 +126,8 @@ fn a_finished_tour_stays_finished() {
     first.run_steps(6);
     assert!(!Tour::completed(&first.ctx, "intro"));
     first.press(Key::Escape).run_steps(3);
-    let saved = first
-        .ctx
-        .data(serde_json::to_string)
-        .expect("the memory is written");
     let again = egui::Context::default();
-    again.data_mut(|data| *data = serde_json::from_str(&saved).expect("the memory is read"));
+    restore_memory(&first.ctx, &again);
     assert!(Tour::completed(&again, "intro"));
     assert!(!Tour::completed(&again, "another tour"));
 }

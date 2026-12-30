@@ -13,7 +13,7 @@ use rusty_components::{
     ListViewEntry, ListViewItem, ListViewSection, SelectionBehavior, SelectionMode,
 };
 
-use super::drawing::{rects, segments, texts};
+use super::drawing::{rects, segments, text_boxes};
 use super::support::{
     Drive as _, assert_edge_scrolls_the_page, carry, drag, focused_label, page_of, primary,
     wheel_event, window, window_of,
@@ -728,23 +728,6 @@ fn rules<S>(harness: &Harness<'_, S>) -> Vec<f32> {
         .collect()
 }
 
-/// The text the frame painted, with its color.
-fn painted<S>(harness: &Harness<'_, S>) -> Vec<(String, egui::Color32, egui::Pos2)> {
-    texts(&harness.output().shapes)
-        .map(|text| {
-            let color = text
-                .galley
-                .job
-                .sections
-                .first()
-                .map(|section| section.format.color)
-                .filter(|color| *color != egui::Color32::PLACEHOLDER)
-                .unwrap_or(text.fallback_color);
-            (text.galley.text().to_owned(), color, text.pos)
-        })
-        .collect()
-}
-
 // RC-LIST-ROW-1.1: a list is a list named by its label; a row with no command is a focusable
 // read-only row.
 #[test]
@@ -951,10 +934,10 @@ fn a_danger_row_draws_its_meta_in_danger() {
     });
     harness.run();
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
-    let text = painted(&harness);
+    let text: Vec<_> = text_boxes(&harness.output().shapes).collect();
     let color = |word: &str| {
         text.iter()
-            .find(|(painted, _, _)| painted == word)
+            .find(|(painted, _, _)| *painted == word)
             .map(|(_, color, _)| *color)
     };
     assert_eq!(color("Failed"), Some(theme.tokens.danger.color()));
@@ -999,20 +982,24 @@ fn header_and_footer_lines() {
     harness.run();
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let primary = harness.rect_of(Role::Button, "Report");
-    let text = painted(&harness);
-    let line = |word: &str| text.iter().find(|(painted, _, _)| painted == word).cloned();
+    let text: Vec<_> = text_boxes(&harness.output().shapes).collect();
+    let line = |word: &str| {
+        text.iter()
+            .find(|(painted, _, _)| *painted == word)
+            .copied()
+    };
     let header = line("Shared folder");
     let footer = line("Edited today");
     assert!(
         header
             .as_ref()
-            .is_some_and(|(_, color, pos)| *color == theme.muted() && pos.y < primary.top()),
+            .is_some_and(|(_, color, rect)| *color == theme.muted() && rect.top() < primary.top()),
         "{header:?} {primary:?}"
     );
     assert!(
-        footer
-            .as_ref()
-            .is_some_and(|(_, color, pos)| *color == theme.muted() && pos.y >= primary.bottom()),
+        footer.as_ref().is_some_and(
+            |(_, color, rect)| *color == theme.muted() && rect.top() >= primary.bottom()
+        ),
         "{footer:?} {primary:?}"
     );
 }
