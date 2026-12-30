@@ -53,6 +53,7 @@ struct Host {
     in_view: Option<String>,
     /// A tall part below the last message pushes it out of view.
     trailing_part: bool,
+    hidden: bool,
     escapes: u32,
     anchor: bool,
     replying: bool,
@@ -92,6 +93,10 @@ fn harness_stepping(host: Host, step: f32) -> Harness<'static, Host> {
         .with_step_dt(step)
         .build_ui_state(
             |ui, host: &mut Host| {
+                if host.hidden {
+                    host.in_view = None;
+                    return;
+                }
                 let mut entries: Vec<TranscriptEntry> = host
                     .items
                     .iter()
@@ -290,59 +295,135 @@ fn reports_the_read_position() {
     assert_eq!(harness.state().reads, vec!["m2".to_owned()]);
 }
 
+fn assert_read_restarts(pause: impl Fn(&mut Harness<'_, Host>, bool)) {
+    let mut feed = host(1);
+    feed.inert = true;
+    let mut h = harness_stepping(feed, 0.1);
+    h.state_mut().inert = false;
+    h.run_steps(2);
+    assert_eq!(
+        h.state().in_view.as_deref(),
+        Some("m0"),
+        "the message must be visible before the interruption"
+    );
+
+    pause(&mut h, true);
+    h.run_steps(8);
+    assert_eq!(
+        h.state().in_view,
+        None,
+        "the interruption must remove the message from view"
+    );
+    assert_eq!(
+        h.state().reads,
+        Vec::<String>::new(),
+        "time out of view must not count toward a read"
+    );
+
+    pause(&mut h, false);
+    h.run_steps(3);
+    assert_eq!(
+        h.state().in_view.as_deref(),
+        Some("m0"),
+        "the message must return to view"
+    );
+    assert_eq!(
+        h.state().reads,
+        Vec::<String>::new(),
+        "the read delay must start again when the message returns"
+    );
+    h.run_steps(5);
+    assert_eq!(
+        h.state().reads,
+        ["m0"],
+        "continuous visibility must produce exactly one read"
+    );
+}
+
 // RC-CHAT-TRANSCRIPT-4.6, 4.7: time out of sight cannot complete a read.
 #[test]
 fn a_read_needs_half_a_second_without_interruption() {
-    fn set_minimized(h: &mut Harness<'_, Host>, minimize: bool) {
+    assert_read_restarts(|h, covered| h.state_mut().trailing_part = covered);
+    assert_read_restarts(|h, minimize| {
         h.input_mut()
             .viewports
             .entry(egui::ViewportId::ROOT)
             .or_default()
             .minimized = Some(minimize);
-    }
+    });
+}
 
-    for minimize in [false, true] {
-        let mut feed = host(1);
-        feed.inert = true;
-        let mut h = harness_stepping(feed, 0.1);
-        h.state_mut().inert = false;
-        h.run_steps(2);
-        assert_eq!(h.state().in_view.as_deref(), Some("m0"));
+// RC-CHAT-TRANSCRIPT-4.6, 4.7: changing tabs omits the entire feed for several frames.
+#[test]
+fn a_hidden_tab_restarts_the_read_delay() {
+    assert_read_restarts(|h, hidden| {
+        if !hidden {
+            assert!(h.query_by_role(Role::Feed).is_none());
+        }
+        h.state_mut().hidden = hidden;
+    });
+}
 
-        h.state_mut().trailing_part = !minimize;
-        set_minimized(&mut h, minimize);
-        h.run_steps(8);
+// RC-CHAT-TRANSCRIPT-3.1, 4.6: the last tab stop counts only while it still has focus.
+#[test]
+fn a_message_out_of_view_needs_actual_focus_to_count_as_read() {
+    for escape in [false, true] {
+        let mut h = harness_stepping(host(1), 0.025);
+        h.press(Key::Tab).run_steps(3);
+        assert_eq!(focused_label(&h).as_deref(), Some("Ben"));
+        h.state_mut().trailing_part = true;
+        if escape {
+            h.press(Key::Escape);
+        }
+        h.run_steps(24);
         assert_eq!(h.state().in_view, None);
-        assert_eq!(h.state().reads, Vec::<String>::new());
-
-        h.state_mut().trailing_part = false;
-        set_minimized(&mut h, false);
-        h.run_steps(3);
-        assert_eq!(h.state().in_view.as_deref(), Some("m0"));
-        assert_eq!(h.state().reads, Vec::<String>::new());
-        h.run_steps(5);
-        assert_eq!(h.state().reads, ["m0"]);
+        if escape {
+            assert_eq!(focused_label(&h), None);
+            assert_eq!(h.state().reads, Vec::<String>::new());
+        } else {
+            assert_eq!(h.state().reads, ["m0"]);
+        }
     }
 }
 
-// RC-CHAT-TRANSCRIPT-1.2, 1.3, 4.4: scrolled away, a jump button returns to the latest, counting
-// messages that arrived meanwhile.
-#[test]
-fn jumps_to_the_latest() {
+fn with_unread(key: &str) -> Harness<'static, Host> {
     let mut harness = harness(host(30));
     harness.run_steps(6);
-    assert!(!harness.shows(Role::Button, "Jump to latest"));
+    assert!(
+        !harness.shows(Role::Button, "Jump to latest"),
+        "a feed at the end must not offer a jump to the latest message"
+    );
     harness.press(Key::Tab).run_steps(4);
     harness.press(Key::Home).run_steps(8);
     harness.get_by_role_and_label(Role::Button, "Jump to latest");
     harness
         .state_mut()
         .items
-        .push(item("new", "Ben", "Fresh news"));
+        .push(item(key, "Ben", "Fresh news"));
     harness.run_steps(6);
+    harness
+}
+
+// RC-CHAT-TRANSCRIPT-1.2, 1.3, 4.4: scrolled away, a jump button returns to the latest, counting
+// messages that arrived meanwhile.
+#[test]
+fn jumps_to_the_latest() {
+    let mut harness = with_unread("new");
     harness.click(Role::Button, "1 new message").run_steps(8);
     assert!(!harness.shows(Role::Button, "1 new message"));
     assert_eq!(focused_label(&harness).as_deref(), Some("Ben"));
+}
+
+// RC-CHAT-TRANSCRIPT-4.4, 6.1: a divider taking a departed message's key is never unread.
+#[test]
+fn a_part_cannot_inherit_an_unread_message() {
+    let mut h = with_unread("extra");
+    h.get_by_role_and_label(Role::Button, "1 new message");
+    h.state_mut().items.pop();
+    h.state_mut().trailing_part = true;
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "Jump to latest");
+    assert!(!h.shows(Role::Button, "1 new message"));
 }
 
 // RC-CHAT-TRANSCRIPT-2.4, 2.8, 2.9, 2.10, 2.11: a message is named by its author and time, shows
@@ -1462,20 +1543,27 @@ fn focused_position(harness: &Harness<'_, Host>) -> Option<usize> {
 // now in its place, else to the one before it, and the arrows go on from there.
 #[test]
 fn focus_moves_on_when_its_message_leaves() {
-    let mut harness = harness(host(6));
-    harness.run_steps(6);
-    harness.click_label("Note 4").run_steps(6);
-    assert_eq!(focused_position(&harness), Some(5));
-    harness.state_mut().items.remove(4);
-    harness.run_steps(6);
-    assert_eq!(focused_position(&harness), Some(5));
-    assert_eq!(focused_label(&harness).as_deref(), Some("Cleo"));
-    // Note 5 was the last: its place is empty now.
-    harness.state_mut().items.remove(4);
-    harness.run_steps(6);
-    assert_eq!(focused_position(&harness), Some(4));
-    harness.press(Key::ArrowUp).run_steps(4);
-    assert_eq!(focused_position(&harness), Some(3));
+    for reused in [false, true] {
+        let mut host = host(6);
+        if reused && let Some(last) = host.items.last_mut() {
+            last.id = "extra".to_owned();
+        }
+        let mut harness = harness(host);
+        harness.run_steps(6);
+        harness.click_label("Note 4").run_steps(6);
+        assert_eq!(focused_position(&harness), Some(5));
+        harness.state_mut().items.remove(4);
+        harness.run_steps(6);
+        assert_eq!(focused_position(&harness), Some(5));
+        assert_eq!(focused_label(&harness).as_deref(), Some("Cleo"));
+        // Note 5 was the last. A divider may now use its key.
+        harness.state_mut().trailing_part = reused;
+        harness.state_mut().items.remove(4);
+        harness.run_steps(6);
+        assert_eq!(focused_position(&harness), Some(4));
+        harness.press(Key::ArrowUp).run_steps(4);
+        assert_eq!(focused_position(&harness), Some(3));
+    }
 }
 
 // RC-CHAT-TRANSCRIPT-3.1: the same when a control inside the message holds focus.

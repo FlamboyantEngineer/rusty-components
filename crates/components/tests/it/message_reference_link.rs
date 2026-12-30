@@ -103,6 +103,17 @@ fn menu_items(harness: &Harness<'_, State>) -> Vec<String> {
     names_of(harness, Role::MenuItem)
 }
 
+fn markdown_link() -> (Harness<'static, State>, egui::Rect) {
+    let mut harness = harness(640.0, "Packing list", None);
+    harness.run_steps(2);
+    let link = harness
+        .query_all_by_role_and_label(Role::Link, "NOTE-4 Packing list")
+        .nth(1)
+        .expect("the Markdown reference")
+        .rect();
+    (harness, link)
+}
+
 // RC-MESSAGE-REFERENCE-1.8: a link reference reads as a link named by its text, with no icon,
 // chevron, icon link or remove button, alone, in Markdown and in Chat in both formats.
 #[test]
@@ -135,13 +146,7 @@ fn draws_link_text_without_buttons() {
 #[test]
 fn opens_the_links_menu_on_either_click() {
     for button in [PointerButton::Primary, PointerButton::Secondary] {
-        let mut harness = harness(640.0, "Packing list", None);
-        harness.run_steps(2);
-        let link = harness
-            .query_all_by_role_and_label(Role::Link, "NOTE-4 Packing list")
-            .nth(1)
-            .expect("the Markdown reference")
-            .rect();
+        let (mut harness, link) = markdown_link();
         press(&mut harness, button, link.center());
         assert_eq!(
             menu_items(&harness),
@@ -177,13 +182,7 @@ fn opens_the_links_menu_with_enter() {
 // RC-MESSAGE-REFERENCE-1.8: dragging across the link opens nothing.
 #[test]
 fn opens_nothing_after_a_drag() {
-    let mut harness = harness(640.0, "Packing list", None);
-    harness.run_steps(2);
-    let link = harness
-        .query_all_by_role_and_label(Role::Link, "NOTE-4 Packing list")
-        .nth(1)
-        .expect("the Markdown reference")
-        .rect();
+    let (mut harness, link) = markdown_link();
     let (from, to) = (
         link.left_center() + egui::vec2(2.0, 0.0),
         link.right_center(),

@@ -130,8 +130,11 @@ pub(crate) fn classify(known: &Known, entries: &[TranscriptEntry<'_>]) -> Change
     };
     Changes {
         older: first_known,
-        arrivals: messages()
-            .filter(|(index, entry)| *index > last_known && !known.contains_key(entry.key.as_ref()))
+        arrivals: entries
+            .iter()
+            .enumerate()
+            .skip(last_known + 1)
+            .filter(|(_, entry)| entry.message_ref().is_some())
             .map(|(index, _)| index)
             .collect(),
         fresh: false,
@@ -144,18 +147,22 @@ pub(crate) fn window(
     tops: &[f32],
     heights: &[f32],
     view: std::ops::Range<f32>,
-    forced: &HashSet<usize>,
+    forced: impl IntoIterator<Item = usize>,
 ) -> Vec<bool> {
     let band = view.end - view.start;
     let low = view.start - band;
     let high = view.end + band;
-    tops.iter()
+    let mut shown: Vec<bool> = tops
+        .iter()
         .zip(heights)
-        .enumerate()
-        .map(|(index, (top, height))| {
-            forced.contains(&index) || (top + height >= low && *top <= high)
-        })
-        .collect()
+        .map(|(top, height)| top + height >= low && *top <= high)
+        .collect();
+    for index in forced {
+        if let Some(row) = shown.get_mut(index) {
+            *row = true;
+        }
+    }
+    shown
 }
 
 /// One thing to announce.
@@ -236,6 +243,8 @@ pub(crate) struct Memory {
     pub(crate) was_loading: bool,
     pub(crate) reported: Option<String>,
     pub(crate) candidate: Option<(String, f64)>,
+    /// Last frame in which the read candidate was seen. A hidden feed gets no calls at all.
+    pub(crate) read_frame: u64,
     pub(crate) notices: Vec<Notice>,
     pub(crate) announced_at: f64,
     pub(crate) paging: Option<Paging>,
@@ -281,10 +290,16 @@ impl Memory {
     /// Forgets the messages that left `entries`, and their heights: the rows not measured yet are
     /// taken for the average of those still there.
     pub(crate) fn forget_left(&mut self, entries: &[TranscriptEntry<'_>]) {
-        let held: HashSet<&str> = entries.iter().map(|entry| entry.key.as_ref()).collect();
-        self.seen.retain(|key, _| held.contains(key.as_str()));
-        self.unseen.retain(|key| held.contains(key.as_str()));
-        self.heights.retain(|key, _| held.contains(key.as_str()));
+        let held: HashMap<&str, bool> = entries
+            .iter()
+            .map(|entry| (entry.key.as_ref(), entry.message_ref().is_some()))
+            .collect();
+        // A divider can reclaim its preferred key after a message with that key leaves.
+        self.seen
+            .retain(|key, _| held.get(key.as_str()) == Some(&true));
+        self.unseen.retain(|key| self.seen.contains_key(key));
+        self.heights
+            .retain(|key, _| held.contains_key(key.as_str()));
     }
 
     /// The height a row not measured yet is taken for: the measured rows' average, in whole
@@ -395,8 +410,7 @@ mod tests {
     fn windows_rows() {
         let tops: Vec<f32> = (0..10).map(|i| i as f32 * 100.0).collect();
         let heights = vec![90.0; 10];
-        let forced: HashSet<usize> = [9].into_iter().collect();
-        let shown = window(&tops, &heights, 300.0..400.0, &forced);
+        let shown = window(&tops, &heights, 300.0..400.0, [9]);
         let indices: Vec<usize> = shown
             .iter()
             .enumerate()
