@@ -320,4 +320,5 @@ the reader has not seen, filtered to messages, tool calls or both, with the noti
   not the chat was drawn, returns what has just arrived unseen, oldest first and each item once,
   as a hook for a notification: an item is reported at the second update that finds it unseen,
   so what a drawn chat sees on its first frame is never reported, and what was unseen when the
-  tracker started is not.
+  tracker started is not. If the host reorders or removes messages between updates, only
+  items still unseen are reported, in the current transcript order.

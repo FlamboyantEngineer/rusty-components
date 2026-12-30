@@ -84,42 +84,6 @@ fn tool_call_ids(message: &ChatMessageData) -> impl Iterator<Item = &str> {
     })
 }
 
-/// What one message holds unseen past `has_content` and its first `tool_calls` tool calls.
-fn message_unseen(
-    message: &ChatMessageData,
-    current_user: &str,
-    has_content: bool,
-    tool_calls: usize,
-) -> Vec<ChatUnseenItem> {
-    // A system notice, the reader's own message and a deleted one hold nothing to see.
-    let Some(author) = message.author_id.as_deref() else {
-        return Vec::new();
-    };
-    if author == current_user || message.deleted {
-        return Vec::new();
-    }
-    let mut items = Vec::new();
-    if !has_content && message.parts.iter().any(is_content) {
-        items.push(ChatUnseenItem {
-            kind: ChatUnseenKind::Message,
-            message_id: message.id.clone(),
-            tool_call_id: None,
-            author_id: author.to_owned(),
-        });
-    }
-    items.extend(
-        tool_call_ids(message)
-            .skip(tool_calls)
-            .map(|id| ChatUnseenItem {
-                kind: ChatUnseenKind::ToolCall,
-                message_id: message.id.clone(),
-                tool_call_id: Some(id.to_owned()),
-                author_id: author.to_owned(),
-            }),
-    );
-    items
-}
-
 /// When the seen message is gone, parse its timestamp once for the entire history.
 /// Different offsets or fractions can put RFC 3339 strings out of chronological order.
 fn compare_to_seen(seen: &ChatSeen) -> impl Fn(&str) -> Ordering {
@@ -127,6 +91,38 @@ fn compare_to_seen(seen: &ChatSeen) -> impl Fn(&str) -> Ordering {
     move |created_at| match instant.zip(chat_timestamp(created_at, &jiff::tz::TimeZone::UTC)) {
         Some((then, now)) => now.cmp(&then),
         None => created_at.cmp(&seen.created_at),
+    }
+}
+
+/// Visit unseen content and calls in transcript order. Counting badges needs only
+/// their kinds, so keep IDs borrowed until a caller actually needs an owned item.
+fn visit_unseen(
+    messages: &[ChatMessageData],
+    seen: Option<&ChatSeen>,
+    current_user: &str,
+    visit: &mut dyn FnMut(&str, &str, Option<&str>),
+) {
+    let index = seen.and_then(|s| messages.iter().rposition(|m| m.id == s.message_id));
+    let after = seen.filter(|_| index.is_none()).map(compare_to_seen);
+    for (at, message) in messages.iter().enumerate().skip(index.unwrap_or(0)) {
+        let Some(author) = message.author_id.as_deref() else {
+            continue;
+        };
+        if author == current_user
+            || message.deleted
+            || after
+                .as_ref()
+                .is_some_and(|compare| compare(&message.created_at).is_le())
+        {
+            continue;
+        }
+        let partial = seen.filter(|_| index == Some(at));
+        if partial.is_none_or(|s| !s.has_content) && message.parts.iter().any(is_content) {
+            visit(&message.id, author, None);
+        }
+        for id in tool_call_ids(message).skip(partial.map_or(0, |s| s.tool_calls)) {
+            visit(&message.id, author, Some(id));
+        }
     }
 }
 
@@ -138,32 +134,25 @@ pub fn list_unseen_chat_items(
     seen: Option<&ChatSeen>,
     current_user: &str,
 ) -> Vec<ChatUnseenItem> {
-    let Some(seen) = seen else {
-        return messages
-            .iter()
-            .flat_map(|message| message_unseen(message, current_user, false, 0))
-            .collect();
-    };
-    let Some(index) = messages.iter().position(|m| m.id == seen.message_id) else {
-        let compare = compare_to_seen(seen);
-        return messages
-            .iter()
-            .filter(|message| compare(&message.created_at).is_gt())
-            .flat_map(|message| message_unseen(message, current_user, false, 0))
-            .collect();
-    };
-    messages
-        .iter()
-        .enumerate()
-        .skip(index)
-        .flat_map(|(at, message)| {
-            if at == index {
-                message_unseen(message, current_user, seen.has_content, seen.tool_calls)
-            } else {
-                message_unseen(message, current_user, false, 0)
-            }
-        })
-        .collect()
+    let mut items = Vec::new();
+    visit_unseen(
+        messages,
+        seen,
+        current_user,
+        &mut |message, author, call| {
+            items.push(ChatUnseenItem {
+                kind: if call.is_some() {
+                    ChatUnseenKind::ToolCall
+                } else {
+                    ChatUnseenKind::Message
+                },
+                message_id: message.to_owned(),
+                tool_call_id: call.map(str::to_owned),
+                author_id: author.to_owned(),
+            });
+        },
+    );
+    items
 }
 
 /// How many of `items` are messages and how many tool calls.
@@ -184,7 +173,15 @@ pub fn count_unseen_chat_items(
     seen: Option<&ChatSeen>,
     current_user: &str,
 ) -> ChatUnseenCount {
-    count_chat_items(&list_unseen_chat_items(messages, seen, current_user))
+    let mut count = ChatUnseenCount::default();
+    visit_unseen(messages, seen, current_user, &mut |_, _, call| {
+        if call.is_some() {
+            count.tool_calls += 1;
+        } else {
+            count.messages += 1;
+        }
+    });
+    count
 }
 
 /// The position once the reader has seen the message `through` with everything it holds now and
@@ -195,7 +192,7 @@ pub fn mark_chat_seen(
     through: &str,
     seen: Option<&ChatSeen>,
 ) -> Option<ChatSeen> {
-    let Some(index) = messages.iter().position(|m| m.id == through) else {
+    let Some(index) = messages.iter().rposition(|m| m.id == through) else {
         return seen.cloned();
     };
     let message = messages.get(index)?;
@@ -208,7 +205,7 @@ pub fn mark_chat_seen(
     let Some(seen) = seen else {
         return Some(next);
     };
-    match messages.iter().position(|m| m.id == seen.message_id) {
+    match messages.iter().rposition(|m| m.id == seen.message_id) {
         None => {
             let compare = compare_to_seen(seen);
             if compare(&next.created_at).is_lt() {
@@ -251,7 +248,7 @@ pub struct ChatSeenTracker {
     /// Items already reported, or unseen when the tracker started.
     known: Option<HashSet<ChatUnseenItem>>,
     /// Items unseen at the last update, reported once they stay unseen through the next.
-    pending: Vec<ChatUnseenItem>,
+    pending: HashSet<ChatUnseenItem>,
 }
 
 impl ChatSeenTracker {
@@ -298,7 +295,7 @@ impl ChatSeenTracker {
 
     /// How many unseen messages and tool calls, for a badge.
     pub fn count(&self, messages: &[ChatMessageData], current_user: &str) -> ChatUnseenCount {
-        count_chat_items(&self.unseen(messages, current_user))
+        count_unseen_chat_items(messages, self.seen.as_ref(), current_user)
     }
 
     /// Brings the tracker up to date with `messages` and returns what has just arrived unseen,
@@ -319,15 +316,20 @@ impl ChatSeenTracker {
             self.known = Some(unseen.into_iter().collect());
             return Vec::new();
         };
-        let fresh: Vec<ChatUnseenItem> = self
-            .pending
-            .drain(..)
-            .filter(|item| unseen.contains(item) && known.insert(item.clone()))
-            .collect();
-        self.pending = unseen
-            .into_iter()
-            .filter(|item| !known.contains(item))
-            .collect();
+        // Use the current order, even if the host re-sorted messages between frames.
+        let previous = std::mem::take(&mut self.pending);
+        let mut fresh = Vec::new();
+        for item in unseen {
+            if known.contains(&item) {
+                continue;
+            }
+            if previous.contains(&item) {
+                known.insert(item.clone());
+                fresh.push(item);
+            } else {
+                self.pending.insert(item);
+            }
+        }
         fresh
     }
 }

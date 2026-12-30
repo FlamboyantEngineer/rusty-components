@@ -1,8 +1,6 @@
 //! What the reader and the host do to the conversation: send, queue, steer, stop, retry,
 //! respond, edit and replace it (`chat-engine.ts`, `chat-responses.ts`).
 
-use std::collections::HashSet;
-
 use super::reply::{self, is_awaiting_reader, to_dismissal};
 use super::uploads::pasted_pictures;
 use super::{ChatController, ChatControllerReaction, ChatReaderResponse, ChatSendOptions};
@@ -82,19 +80,16 @@ impl ChatController {
         options: ChatSendOptions,
     ) -> Option<ChatQueuedMessage> {
         // The message's own files go too, each once: the chat names the controller's uploads.
-        let given = message
-            .attachments
-            .iter()
-            .filter(|file| file.upload_status() == AttachmentStatus::Complete);
-        let has_files = self.has_uploaded_files() || given.clone().next().is_some();
-        if !options.allows_empty && message.text.trim().is_empty() && !has_files {
-            return None;
-        }
-        let mut attachments = self.take_uploaded_files(None);
-        for file in given {
-            if !attachments.iter().any(|sent| sent.id == file.id) {
+        let mut attachments = self.take_uploaded_files();
+        for file in message.attachments {
+            if file.upload_status() == AttachmentStatus::Complete
+                && !attachments.iter().any(|sent| sent.id == file.id)
+            {
                 attachments.push(to_uploaded(file));
             }
+        }
+        if !options.allows_empty && message.text.trim().is_empty() && attachments.is_empty() {
+            return None;
         }
         Some(ChatQueuedMessage {
             id: self.new_id(),
@@ -238,6 +233,10 @@ impl ChatController {
     /// from where it waited for the edit (`onQueuedEditChange`).
     pub fn set_editing_queued(&mut self, id: Option<String>) {
         self.editing_queued = id;
+        self.resume_edited_queue();
+    }
+
+    pub(super) fn resume_edited_queue(&mut self) {
         if self.held_for_edit && self.run.is_none() {
             self.send_next_queued();
         }
@@ -255,15 +254,16 @@ impl ChatController {
         queue: Vec<ChatQueuedMessage>,
         operation: Option<&ChatQueueOperation>,
     ) {
-        if let Some(ChatQueueOperation::Edit { attachments, .. }) = operation {
-            let ids: HashSet<String> = attachments.iter().map(|file| file.id.clone()).collect();
-            self.take_uploaded_files(Some(&ids));
+        if let Some(ChatQueueOperation::Edit {
+            id, attachments, ..
+        }) = operation
+            && queue.iter().any(|row| row.id == *id)
+        {
+            self.take_edited_files(attachments);
         }
         let before = std::mem::replace(&mut self.queue, queue);
         self.release_queued_pictures(&before);
-        if self.held_for_edit && self.run.is_none() {
-            self.send_next_queued();
-        }
+        self.resume_edited_queue();
     }
 
     /// A restored conversation can end with a failed message by someone else.

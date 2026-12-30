@@ -158,6 +158,8 @@ impl std::fmt::Debug for ScriptedAgent {
     }
 }
 
+type Script = dyn FnMut(&[ChatMessageData], usize) -> VecDeque<Step>;
+
 impl ScriptedAgent {
     /// `reader` talking with `assistant`, whose replies play `script`; the controller's clock
     /// starts at `start` (seconds since 1970) and uploads take a second and a half.
@@ -166,7 +168,18 @@ impl ScriptedAgent {
         assistant: &str,
         start: f64,
         messages: Vec<ChatMessageData>,
-        mut script: impl FnMut(&[ChatMessageData], usize) -> VecDeque<Step> + 'static,
+        script: impl FnMut(&[ChatMessageData], usize) -> VecDeque<Step> + 'static,
+    ) -> Self {
+        Self::with_script(reader, assistant, start, messages, Box::new(script))
+    }
+
+    // All demos share the same controller and callbacks regardless of their script.
+    fn with_script(
+        reader: &str,
+        assistant: &str,
+        start: f64,
+        messages: Vec<ChatMessageData>,
+        mut script: Box<Script>,
     ) -> Self {
         let service = Rc::new(RefCell::new(Service::default()));
         let clock = Rc::new(Cell::new(0.0));

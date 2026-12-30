@@ -200,24 +200,22 @@ impl ChatOutgoingMessage {
 }
 
 /// The file as a sent or queued message carries it: without its upload status.
-pub(crate) fn to_uploaded(file: &AttachmentData) -> AttachmentData {
+pub(crate) fn to_uploaded(file: AttachmentData) -> AttachmentData {
     AttachmentData {
         status: None,
         progress: None,
         error: None,
-        ..file.clone()
+        ..file
     }
 }
 
 /// The uploaded files of `files`, without their upload status, as a sent message carries them.
-pub(crate) fn complete_files<'f>(
-    files: impl IntoIterator<Item = &'f AttachmentData>,
-) -> Vec<AttachmentData> {
+pub(crate) fn complete_files(files: &[AttachmentData]) -> impl Iterator<Item = AttachmentData> {
     files
-        .into_iter()
+        .iter()
         .filter(|file| file.upload_status() == AttachmentStatus::Complete)
+        .cloned()
         .map(to_uploaded)
-        .collect()
 }
 
 /// The message's parts, without its updates unless the chat shows `updates` (RC-CHAT-1.14).
@@ -372,7 +370,7 @@ pub fn chat_prompts(messages: &[ChatMessageData], current_user: &str) -> Vec<Com
 }
 
 /// A message's text parts as one composer message, none when it has no text.
-fn read_prompt(message: &ChatMessageData) -> Option<ComposerMessage> {
+pub(crate) fn read_prompt(message: &ChatMessageData) -> Option<ComposerMessage> {
     let mut prompt = ComposerMessage::default();
     for part in &message.parts {
         let ChatPart::Text(part) = part else { continue };
