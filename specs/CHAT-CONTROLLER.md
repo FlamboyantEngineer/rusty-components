@@ -212,8 +212,8 @@ Not in ui-components.
 
 ## RC-CHAT-CONTROLLER-6 Room in the model's window
 
-Not in ui-components. The host condenses the conversation, since only it knows what the model is
-sent; the controller tells it when, and marks where in the chat.
+ui-components: UIC-CHAT-12.13. The host condenses the conversation, since only it knows what the
+model is sent; the controller tells it when, and marks where in the chat.
 
 - **6.1** A `Usage` event tells how many tokens the conversation takes and, when known, how many the
   model reads. `context_usage()` returns the last one, `set_context_usage` puts a stored one back or

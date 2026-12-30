@@ -96,14 +96,16 @@ Markdown's streaming mode, hook classes and caller attributes.
 
 ## RC-CHAT-ACTIVITY-5 Compaction
 
-Not in ui-components.
+ui-components: UIC-CHAT-47.
 
 - **5.1** `ChatCompaction::new(status)` marks the place where the conversation so far was condensed,
   because it had outgrown what the model reads at once: a line across the chat, as a date separator
   draws it (RC-CHAT-TRANSCRIPT-5.2), around an icon and extra-small muted words in medium weight, cut
   with an ellipsis where they do not fit. `Running` shows the busy indicator and "Compacting the
-  conversation…", shimmering; `Complete` arrows pointing in and "Conversation compacted", followed by
+  conversation…", shimmering; `Complete` the compaction glyph (three lines of text between two
+  turning arrows, `Glyph::Compaction`) and "Conversation compacted", followed by
   the tokens before and after when `.tokens(before, after)` gives both, such as "182k to 24k tokens";
-  `Stopped` and `Failed` say so with their own icon.
+  `Stopped` and `Failed` say so with their own icon, a stop and a warning.
+  `CompactionStatus::glyph` names each status's icon.
 - **5.2** It is a polite status named by its words, busy while it runs. Reduced motion stills the
   shimmer.

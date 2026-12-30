@@ -21,6 +21,20 @@ pub enum CompactionStatus {
     Failed,
 }
 
+impl CompactionStatus {
+    /// The icon of a settled compaction: the compaction glyph once complete, a stop or a warning
+    /// when it ended otherwise; none while it runs, which shows the busy indicator instead
+    /// (RC-CHAT-ACTIVITY-5.1).
+    pub fn glyph(self) -> Option<Glyph> {
+        match self {
+            Self::Running => None,
+            Self::Complete => Some(Glyph::Compaction),
+            Self::Stopped => Some(Glyph::Stop),
+            Self::Failed => Some(Glyph::WarningTriangle),
+        }
+    }
+}
+
 /// A line across the chat that marks where the conversation was condensed: a busy indicator and
 /// shimmering words while it runs, then what came of it, with the tokens before and after when
 /// known. Announced politely (RC-CHAT-ACTIVITY-5).
@@ -104,13 +118,7 @@ impl Widget for ChatCompaction {
         }
         let mark =
             Rect::from_min_size(pos2(start, rect.center().y - icon / 2.0), Vec2::splat(icon));
-        let glyph = match self.status {
-            CompactionStatus::Running => None,
-            CompactionStatus::Complete => Some(Glyph::ArrowsPointingIn),
-            CompactionStatus::Stopped => Some(Glyph::Stop),
-            CompactionStatus::Failed => Some(Glyph::WarningTriangle),
-        };
-        match glyph {
+        match self.status.glyph() {
             Some(glyph) => glyph.paint(ui.painter(), mark, color),
             None => Spinner::new().size(icon).color(color).paint(ui, mark),
         }
