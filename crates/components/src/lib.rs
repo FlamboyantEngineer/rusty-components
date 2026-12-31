@@ -939,8 +939,8 @@ pub use transfer_list::{
     can_step_chosen_keys, drop_chosen_keys, step_chosen_keys, step_shown_keys, transfer_count_text,
 };
 pub use tree::{
-    CurrentMark, ExpandGlyph, LoadReason, RevealMiss, SelectedMark, Tree, TreeLabelPainter,
-    TreeNode, TreeResponse, TreeRowLabel, TreeState,
+    CurrentMark, ExpandGlyph, LoadReason, RevealMiss, SelectedMark, Tree, TreeDraft,
+    TreeDraftAction, TreeLabelPainter, TreeNode, TreeResponse, TreeRowLabel, TreeState,
 };
 #[cfg(feature = "compare")]
 pub use tree_compare::{

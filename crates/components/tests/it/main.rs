@@ -231,6 +231,7 @@ mod transfer_list;
 mod tree;
 #[cfg(feature = "compare")]
 mod tree_compare;
+mod tree_rows;
 #[cfg(feature = "code")]
 mod typing;
 mod voice_orb;
