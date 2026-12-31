@@ -215,7 +215,7 @@ pub struct Label {
     spinner: bool,
     wrap: bool,
     selectable: bool,
-    heading: Option<std::num::NonZeroU8>,
+    heading: Option<u8>,
 }
 
 impl Label {
@@ -249,7 +249,7 @@ impl Label {
         selectable(selectable: bool) = selectable;
         /// Makes the text a heading of `level`, from 1, for assistive technology (RC-LABEL-1.11),
         /// such as an [`LabelStyle::Overline`] that titles a part of the page; 0 for none.
-        heading(level: u8) = std::num::NonZeroU8::new(level);
+        heading(level: u8) = Some(level).filter(|level| *level > 0);
         /// Takes the row's free width.
         grow(grow: bool) = grow;
         /// Draws the glyph only; the text still names it.
@@ -316,7 +316,7 @@ impl Label {
             live_region(ui, response.id, role, Live::Polite);
             accesskit_node(ui.ctx(), response.id, &mut Node::set_busy);
         } else if let Some(level) = self.heading {
-            let level = usize::from(level.get());
+            let level = usize::from(level);
             accesskit_node(ui.ctx(), response.id, &mut |node| {
                 crate::common::access::set_level(node, level);
             });
