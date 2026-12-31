@@ -1,14 +1,15 @@
-//! A round, animated picture of a voice that swells with how loud it is (RC-VOICE-ORB), after
+//! A flat, round picture of a voice: drifting clouds on a disc that draws in while the reader
+//! speaks and swells while the assistant speaks (RC-VOICE-ORB), after
 //! ui-components' `VoiceOrb` and its reference stylesheet (`labs/reference/voice-orb.css`).
 //!
-//! egui has no blur, so the soft shapes are fans whose middle takes a color and whose rim fades to
-//! nothing, and the glow is a few rings fading out round the disc.
+//! The orb is flat: a disc of drifting clouds over a gradient, drawn as one mesh whose vertex colors
+//! carry the gradient, the clouds (a fractal value noise) and the streak, since egui has no
+//! gradients, filters or clip to a circle.
 
 use std::f32::consts::TAU;
 
 use egui::{
-    Color32, Mesh, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2, Widget, accesskit::Role,
-    vec2,
+    Color32, Mesh, Rect, Response, Sense, Shape, Stroke, Ui, Vec2, Widget, accesskit::Role, vec2,
 };
 use rusty_theme::Theme;
 
@@ -82,8 +83,9 @@ const QUIET: f32 = 0.05;
 /// The level a voice shows under reduced motion.
 const STEADY: f32 = 0.5;
 
-/// A round, animated picture of a voice: a disc of three colors that swells with `level`, moved
-/// by a pattern at the pace of a state. It is an image named by its label.
+/// A round, animated picture of a voice: a flat disc of three colors with drifting clouds, drawn in
+/// or swollen by `level` as the reader or the assistant speaks, moved by a pattern at the pace of
+/// a state. It is an image named by its label.
 #[must_use = "add it with `ui.add`"]
 pub struct VoiceOrb {
     label: String,
@@ -149,97 +151,85 @@ fn paler(color: Color32) -> Color32 {
     Color32::from_rgba_premultiplied(toward(r), toward(g), toward(b), a)
 }
 
-/// A soft light on the disc: its color at the middle, fading to nothing at its rim.
-#[derive(Clone, Copy)]
-struct Light {
-    center: Pos2,
-    radii: Vec2,
-    color: Color32,
-    strength: f32,
-    /// Whether it screens what is under it, so it only ever lightens, as the highlight does.
-    screen: bool,
-}
-
-impl Light {
-    /// How much of the light reaches `point`, from 0 to `strength`.
-    fn at(&self, point: Pos2) -> f32 {
-        let away = (point - self.center) / self.radii;
-        let near = (1.0 - away.length_sq()).max(0.0);
-        self.strength * near * near
-    }
-}
-
-/// `color` as linear-ish channels from 0 to 1 (the premultiplied channels, opaque colors only).
+/// `color` as channels from 0 to 1 (the premultiplied channels, opaque colors only).
 fn channels(color: Color32) -> [f32; 3] {
     let [r, g, b, _] = color.to_array();
     [r, g, b].map(|channel| f32::from(channel) / 255.0)
 }
 
-/// The disc as one mesh: rings of points from the middle to the rim, each colored by the ground
-/// under the lights, so every light stays inside the disc as the stylesheet's clip keeps it.
-fn disc(center: Pos2, radii: Vec2, ground: Color32, lights: &[Light]) -> Shape {
-    const RINGS: u32 = 14;
-    const STEPS: u32 = 72;
-    let color_at = |point: Pos2| {
-        let mut mixed = channels(ground);
-        for light in lights {
-            let share = light.at(point).clamp(0.0, 1.0);
-            let color = channels(light.color);
-            for (channel, tint) in mixed.iter_mut().zip(color) {
-                *channel = if light.screen {
-                    1.0 - (1.0 - *channel) * (1.0 - tint * share)
-                } else {
-                    *channel + (tint - *channel) * share
-                };
-            }
-        }
-        let [r, g, b] = mixed.map(|channel| {
-            // Between 0 and 255 once held to 0 to 1, so it fits.
-            (channel.clamp(0.0, 1.0) * 255.0).round() as u8
-        });
-        Color32::from_rgb(r, g, b)
+/// `under` with `over` laid on it at `share`, or screened by it at `share` when `screen`, so it
+/// only ever lightens.
+fn blend(under: [f32; 3], over: [f32; 3], share: f32, screen: bool) -> [f32; 3] {
+    let share = share.clamp(0.0, 1.0);
+    let mut mixed = under;
+    for (channel, tint) in mixed.iter_mut().zip(over) {
+        *channel = if screen {
+            1.0 - (1.0 - *channel) * (1.0 - tint * share)
+        } else {
+            *channel + (tint - *channel) * share
+        };
+    }
+    mixed
+}
+
+fn color32([r, g, b]: [f32; 3]) -> Color32 {
+    let byte = |channel: f32| {
+        // Between 0 and 255 once held to 0 to 1, so it fits.
+        (channel.clamp(0.0, 1.0) * 255.0).round() as u8
     };
-    let mut mesh = Mesh::default();
-    mesh.colored_vertex(center, color_at(center));
-    for ring in 1..=RINGS {
-        let out = ring as f32 / RINGS as f32;
-        for step in 0..STEPS {
-            let angle = TAU * step as f32 / STEPS as f32;
-            let point = center + vec2(angle.cos() * radii.x, angle.sin() * radii.y) * out;
-            mesh.colored_vertex(point, color_at(point));
-        }
-    }
-    let at = |ring: u32, step: u32| 1 + (ring - 1) * STEPS + step % STEPS;
-    for step in 0..STEPS {
-        mesh.add_triangle(0, at(1, step), at(1, step + 1));
-    }
-    for ring in 2..=RINGS {
-        for step in 0..STEPS {
-            let (inner, inner_next) = (at(ring - 1, step), at(ring - 1, step + 1));
-            let (outer, outer_next) = (at(ring, step), at(ring, step + 1));
-            mesh.add_triangle(inner, outer, outer_next);
-            mesh.add_triangle(inner, outer_next, inner_next);
-        }
-    }
-    Shape::mesh(mesh)
+    Color32::from_rgb(byte(r), byte(g), byte(b))
 }
 
-/// A filled ellipse of `color`.
-fn ellipse(center: Pos2, radii: Vec2, color: Color32) -> Shape {
-    const STEPS: u32 = 64;
-    let points = (0..STEPS)
-        .map(|step| {
-            let angle = TAU * step as f32 / STEPS as f32;
-            center + vec2(angle.cos() * radii.x, angle.sin() * radii.y)
-        })
-        .collect();
-    Shape::convex_polygon(points, color, Stroke::NONE)
+/// A hash of a lattice point, from 0 to 1.
+fn lattice(x: i32, y: i32) -> f32 {
+    let mut hash = (x as u32).wrapping_mul(0x8da6_b343) ^ (y as u32).wrapping_mul(0xd816_3841);
+    hash ^= hash >> 13;
+    hash = hash.wrapping_mul(0x85eb_ca6b);
+    hash ^= hash >> 16;
+    (hash & 0xff_ffff) as f32 / 16_777_215.0
 }
 
-/// Where each of the three shapes sits, as a share of its own size (`translate` of each blob).
-const PLACES: [Vec2; 3] = [vec2(-0.12, -0.09), vec2(0.12, 0.03), vec2(-0.02, 0.12)];
-/// How fast each shape circles against the period: the second the other way, slower.
-const TURNS: [f32; 3] = [1.0, -1.0 / 1.4, 1.0 / 0.8];
+/// Smooth value noise at `point`, from 0 to 1.
+fn noise(point: Vec2) -> f32 {
+    let (x, y) = (point.x.floor(), point.y.floor());
+    let (fx, fy) = (point.x - x, point.y - y);
+    let ease = |t: f32| t * t * (3.0 - 2.0 * t);
+    let (sx, sy) = (ease(fx), ease(fy));
+    // Lattice coordinates: the points the orb samples stay far inside i32.
+    let (ix, iy) = (x as i32, y as i32);
+    let top = lattice(ix, iy) + (lattice(ix + 1, iy) - lattice(ix, iy)) * sx;
+    let bottom = lattice(ix, iy + 1) + (lattice(ix + 1, iy + 1) - lattice(ix, iy + 1)) * sx;
+    top + (bottom - top) * sy
+}
+
+/// Fractal noise: three octaves of value noise, each finer and fainter, from 0 to 1.
+fn clouds(point: Vec2) -> f32 {
+    let mut sum = 0.0;
+    let mut weight = 0.5;
+    let mut scale = 1.0;
+    for _ in 0..3 {
+        sum += noise(point * scale) * weight;
+        weight *= 0.5;
+        scale *= 2.03;
+    }
+    sum / 0.875
+}
+
+/// How much white cloud covers a point: the noise past a threshold, as the stylesheet's alpha
+/// matrix (2.4 × noise − 0.75) does.
+fn cover(point: Vec2) -> f32 {
+    (2.4 * clouds(point) - 0.75).clamp(0.0, 1.0)
+}
+
+/// Back and forth from 0 to 1 and back over a round, eased, as an alternating CSS animation.
+fn there_and_back(phase: f32) -> f32 {
+    let t = if phase < 0.5 {
+        phase * 2.0
+    } else {
+        2.0 - phase * 2.0
+    };
+    t * t * (3.0 - 2.0 * t)
+}
 
 /// What one frame of the orb draws with: where it is in its motion and how loud.
 struct Frame {
@@ -259,7 +249,17 @@ impl Frame {
             .map_or(0.0, |time| (time / period).rem_euclid(1.0))
     }
 
-    /// The disc's half widths: the level swells it, breathe and wave move it.
+    /// How far the level moves the disc from its resting size: in while the reader speaks, out
+    /// while the assistant speaks.
+    fn swell(&self) -> f32 {
+        match self.state {
+            VoiceOrbState::Listening => -0.1 * self.level,
+            VoiceOrbState::Speaking => 0.1 * self.level,
+            VoiceOrbState::Idle | VoiceOrbState::Thinking => 0.0,
+        }
+    }
+
+    /// The disc's half widths: at rest 88% of the orb, moved by the swell, by breathe and by wave.
     fn radii(&self) -> Vec2 {
         let half = self.rect.width() / 2.0;
         let share = if self.pattern == VoiceOrbPattern::Ripple {
@@ -267,17 +267,17 @@ impl Frame {
         } else {
             1.0
         };
-        let base = half * share * (0.8 + 0.16 * self.level);
+        let base = half * share * (0.88 + self.swell());
         let period = self.state.period();
         match self.pattern {
             VoiceOrbPattern::Breathe => {
                 let swell = (self.phase(period * 0.7) * TAU).sin().abs();
-                Vec2::splat(base * (1.0 + 0.04 * swell))
+                Vec2::splat(base * (1.0 + 0.02 * swell))
             }
             VoiceOrbPattern::Wave => {
                 let turn = (self.phase(period * 0.6) * TAU).sin();
-                let wide = if turn >= 0.0 { 1.04 } else { 0.94 };
-                let tall = if turn >= 0.0 { 0.94 } else { 1.04 };
+                let wide = if turn >= 0.0 { 1.02 } else { 0.96 };
+                let tall = if turn >= 0.0 { 0.96 } else { 1.02 };
                 let along = turn.abs();
                 vec2(
                     base * (1.0 + (wide - 1.0) * along),
@@ -288,85 +288,79 @@ impl Frame {
         }
     }
 
-    fn shapes(&self, highlight: Color32) -> Vec<Shape> {
-        let center = self.rect.center();
-        let radii = self.radii();
-        let [ground, second, third] = self.colors;
-        let mut shapes = Vec::new();
-        self.glow(&mut shapes, radii);
-        let mut lights = vec![
-            Light {
-                center: center - radii * 0.4,
-                radii: radii * 1.2,
-                color: second,
-                strength: 0.9,
-                screen: false,
-            },
-            Light {
-                center: center + radii * vec2(0.4, 0.5),
-                radii: radii * 1.3,
-                color: third,
-                strength: 0.9,
-                screen: false,
-            },
-        ];
-        let blob = radii * 0.6 * (0.9 + 0.3 * self.level);
-        let moving = matches!(
-            self.pattern,
-            VoiceOrbPattern::Swirl | VoiceOrbPattern::Ripple
-        );
-        let pace = if self.pattern == VoiceOrbPattern::Ripple {
-            2.0
-        } else {
-            1.0
-        };
-        for ((place, turn), color) in PLACES.into_iter().zip(TURNS).zip([second, third, ground]) {
-            let orbit = if moving {
-                let angle =
-                    self.phase(self.state.period() * pace / turn.abs()) * TAU * turn.signum();
-                vec2(angle.cos(), angle.sin()) * 0.08
-            } else {
-                Vec2::ZERO
-            };
-            lights.push(Light {
-                center: center + (place * 1.2 + orbit) * blob,
-                radii: blob,
-                color,
-                strength: 0.85,
-                screen: false,
-            });
-        }
-        lights.push(Light {
-            center: center + radii * vec2(-0.32, -0.42),
-            radii: radii * vec2(0.3, 0.2),
-            color: highlight,
-            strength: 0.55,
-            screen: true,
-        });
-        shapes.push(disc(center, radii, ground, &lights));
-        self.rings(&mut shapes);
-        shapes
+    /// Where the two cloud layers have drifted, in disc widths: across and back, and for swirl
+    /// faster and down too, the second layer the other way.
+    fn drifts(&self) -> [Vec2; 2] {
+        let period = self.state.period();
+        let swirl = self.pattern == VoiceOrbPattern::Swirl;
+        let (pace, down) = if swirl { (2.0, 1.0) } else { (4.0, 0.0) };
+        let first = there_and_back(self.phase(period * pace)) * 2.0;
+        let second = there_and_back(self.phase(period * pace * 1.5)) * 3.0;
+        [vec2(first, first * down), vec2(-second, -second * down)]
     }
 
-    /// The glow round the disc, as far out as the level, inside the orb's square.
-    fn glow(&self, shapes: &mut Vec<Shape>, radii: Vec2) {
-        let room = self.rect.width() / 2.0 - radii.max_elem();
-        let reach = room * self.level;
-        if reach < 0.5 {
-            return;
+    /// The color of the disc at `point`, given as a share of the disc from its middle (-1 to 1).
+    fn color_at(&self, point: Vec2, drifts: [Vec2; 2], light: [f32; 3]) -> [f32; 3] {
+        let [ground, second, third] = self.colors.map(channels);
+        // Down the disc from the top: the second color at the top, the first from three quarters.
+        let down = f32::midpoint(point.y, 1.0);
+        let mut color = blend(second, ground, (down / 0.75).min(1.0), false);
+        // The third color pools at the bottom (an ellipse 70% by 45% at 60%, 100%).
+        let pool = (point - vec2(0.2, 1.0)) / vec2(1.4, 0.9);
+        color = blend(color, third, 0.6 * (1.0 - pool.length()).max(0.0), false);
+        // Clouds, thickest at the top: the first fades out by 75% down, the second by 90%.
+        // White, as the stylesheet's noise is in every theme.
+        let white = channels(Color32::WHITE);
+        let [near, far] = drifts;
+        let thick = (1.0 - (down - 0.1) / 0.65).clamp(0.0, 1.0);
+        color = blend(color, white, cover((point + near) * 1.6) * thick, true);
+        let thin = (1.0 - down / 0.9).clamp(0.0, 1.0);
+        color = blend(
+            color,
+            white,
+            0.6 * cover((point - far) * 1.1 + vec2(7.0, 3.0)) * thin,
+            true,
+        );
+        // A faint streak of light, from the top left down to the right.
+        let across = (point.x * 0.57 + point.y * -0.82 + 0.1).abs();
+        blend(color, light, 0.3 * (1.0 - across / 0.3).max(0.0), true)
+    }
+
+    fn shapes(&self, highlight: Color32) -> Vec<Shape> {
+        const RINGS: u32 = 18;
+        const STEPS: u32 = 72;
+        let center = self.rect.center();
+        let radii = self.radii();
+        let drifts = self.drifts();
+        let light = channels(highlight);
+        let mut mesh = Mesh::default();
+        let mut vertex = |share: Vec2| {
+            let color = color32(self.color_at(share, drifts, light));
+            mesh.colored_vertex(center + share * radii, color);
+        };
+        vertex(Vec2::ZERO);
+        for ring in 1..=RINGS {
+            let out = ring as f32 / RINGS as f32;
+            for step in 0..STEPS {
+                let angle = TAU * step as f32 / STEPS as f32;
+                vertex(vec2(angle.cos(), angle.sin()) * out);
+            }
         }
-        let [ground, ..] = self.colors;
-        for step in 1..=4 {
-            let out = reach * step as f32 / 4.0;
-            let alpha = 0.18 * (1.0 - (step - 1) as f32 / 4.0);
-            shapes.push(ellipse(
-                self.rect.center(),
-                radii + Vec2::splat(out),
-                ground.gamma_multiply(alpha),
-            ));
+        let at = |ring: u32, step: u32| 1 + (ring - 1) * STEPS + step % STEPS;
+        for step in 0..STEPS {
+            mesh.add_triangle(0, at(1, step), at(1, step + 1));
         }
-        // The outermost first, so the glow thickens towards the disc.
-        shapes.reverse();
+        for ring in 2..=RINGS {
+            for step in 0..STEPS {
+                let (inner, inner_next) = (at(ring - 1, step), at(ring - 1, step + 1));
+                let (outer, outer_next) = (at(ring, step), at(ring, step + 1));
+                mesh.add_triangle(inner, outer, outer_next);
+                mesh.add_triangle(inner, outer_next, inner_next);
+            }
+        }
+        let mut shapes = vec![Shape::mesh(mesh)];
+        self.rings(&mut shapes);
+        shapes
     }
 
     /// The ripple pattern's two rings, leaving the disc and fading.
@@ -478,36 +472,61 @@ pub fn measure_level(samples: &[f32], options: AudioLevelOptions) -> f32 {
     }
 }
 
-/// A level that rises at once and falls gradually, so an orb neither flickers nor drops between
-/// two syllables (RC-VOICE-ORB-3.2). Feed it a level each frame.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// The envelope of a loudness: its mean over the last half second by default, counting the time
+/// before the first reading as silence, so a sound takes the window to reach its full level and
+/// the window to fall silent (RC-VOICE-ORB-3.2). Feed it the time and the loudness each frame.
+#[derive(Clone, Debug, PartialEq)]
 pub struct AudioLevel {
+    window: f64,
+    last: Option<f64>,
+    /// What was heard: from when, until when, how loud.
+    spans: Vec<(f64, f64, f32)>,
     shown: f32,
 }
 
-impl AudioLevel {
-    /// The step under which a falling level settles on the one heard.
-    const STEP: f32 = 0.01;
-    /// The share of the way down a falling level goes each frame.
-    const FALL: f32 = 0.2;
+impl Default for AudioLevel {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
-    /// A level at silence.
+impl AudioLevel {
+    /// An envelope over half a second, at silence.
     pub fn new() -> Self {
-        Self::default()
+        Self::with_window(0.5)
     }
 
-    /// Takes the level heard this frame and returns the one to show.
-    pub fn follow(&mut self, heard: f32) -> f32 {
-        let heard = if heard.is_finite() {
-            heard.clamp(0.0, 1.0)
+    /// An envelope over `seconds`, at silence; a window of no length is a tenth of a second.
+    pub fn with_window(seconds: f64) -> Self {
+        Self {
+            window: if seconds > 0.0 { seconds } else { 0.1 },
+            last: None,
+            spans: Vec::new(),
+            shown: 0.0,
+        }
+    }
+
+    /// Takes the time in seconds and the loudness heard then (0 to 1; a bad number is silence),
+    /// and returns the level to show.
+    pub fn follow(&mut self, at: f64, loudness: f32) -> f32 {
+        let loudness = if loudness.is_finite() {
+            loudness.clamp(0.0, 1.0)
         } else {
             0.0
         };
-        self.shown = if heard >= self.shown || self.shown - heard < Self::STEP {
-            heard
-        } else {
-            self.shown - (self.shown - heard) * Self::FALL
-        };
+        if let Some(last) = self.last.filter(|last| at > *last) {
+            self.spans.push((last, at, loudness));
+        }
+        self.last = Some(self.last.map_or(at, |last| last.max(at)));
+        let start = at - self.window;
+        self.spans.retain(|(_, to, _)| *to > start);
+        let total: f64 = self
+            .spans
+            .iter()
+            .map(|(from, to, loudness)| f64::from(*loudness) * (to - from.max(start)))
+            .sum();
+        // A mean of values from 0 to 1, so it fits an f32.
+        self.shown = (total / self.window).clamp(0.0, 1.0) as f32;
         self.shown
     }
 
