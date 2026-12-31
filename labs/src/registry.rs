@@ -10,9 +10,9 @@ use crate::{
     chat_approval_lab, chat_controller_lab, chat_reply_scroll_lab, chat_seen_lab, chat_voice_lab,
     code_editor_labs, code_labs, collection_labs, conversation_labs, data_view_labs, display_labs,
     editing_labs, emoji_labs, expression_labs, field_labs, file_labs, form_labs, git_graph_lab,
-    glyph_labs, labs, layout_labs, list_labs, motion_lab, navigation_labs, number_field_lab,
-    overlay_labs, pdf_labs, people_labs, picker_labs, rich_text_labs, scroll_labs, settings_labs,
-    simple_field_labs, text_labs, voice_orb_lab,
+    glyph_labs, labs, layout_labs, list_labs, measured_list_lab, motion_lab, navigation_labs,
+    number_field_lab, overlay_labs, pdf_labs, people_labs, picker_labs, rich_text_labs,
+    scroll_labs, settings_labs, simple_field_labs, text_labs, voice_orb_lab,
 };
 
 /// Declares the labs: for each its variant, id, title, picker group and drawing, then one line on
@@ -476,6 +476,9 @@ labs! {
 
     ListView "list-view" "List view" Collections list_labs::list_view(ui, &mut state.list),
         "Rows to select, act on, reorder and search by typing, in sections or thousands long.";
+
+    MeasuredList "measured-list" "Measured list" Collections measured_list_lab::measured_list(ui, &mut state.measured),
+        "A long list of items of any height: only those near the view are drawn, and the place read holds.";
 
     Card "card" "Card" Display card_labs::card(ui, &mut state.card),
         "Framed content with a header, body and footer, a whole-card action, collapse and adaptive presentations.";

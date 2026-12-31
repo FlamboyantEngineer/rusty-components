@@ -135,6 +135,7 @@ same pull request.
 | [TRACE.md](TRACE.md) | Trace |
 | [REACTION-BAR.md](REACTION-BAR.md) | Reaction bar |
 | [LIST-ROW.md](LIST-ROW.md) | List, list row, row content, list view |
+| [MEASURED-LIST.md](MEASURED-LIST.md) | A long list of items of any height, drawn near the view |
 | [CARD.md](CARD.md) | Card, card grid |
 | [ATTRIBUTION.md](ATTRIBUTION.md) | Attribution |
 | [CONTENT.md](CONTENT.md) | Marker, label, meta line, skeleton |

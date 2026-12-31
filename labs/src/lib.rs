@@ -40,6 +40,7 @@ mod lab_groups;
 mod labs;
 mod layout_labs;
 mod list_labs;
+mod measured_list_lab;
 mod motion_lab;
 mod navigation_labs;
 mod number_field_lab;

@@ -38,7 +38,7 @@
 //! | Forms | [`Form`], [`FormLayout`], [`PropertyPanel`], [`SettingsDialog`], [`Wizard`], [`Questionnaire`]; any control of yours in a [`Field`] |
 //! | Layout | [`Stack`], [`Cluster`], [`Grid`], [`ToolbarRow`], [`StatusBar`], [`SplitView`], [`SplitTabs`], [`DockPanel`], [`ScrollRegion`] |
 //! | Navigation | [`Tabs`], [`Breadcrumb`], [`NavigationMenu`], [`NavigationRail`], [`Outline`], [`Pagination`] |
-//! | Lists and trees | [`ListRow`], [`ListView`], [`Tree`], [`Card`], [`CardGrid`], [`StepListEditor`] |
+//! | Lists and trees | [`ListRow`], [`ListView`], [`MeasuredList`], [`Tree`], [`Card`], [`CardGrid`], [`StepListEditor`] |
 //! | Display and feedback | [`Badge`], [`Avatar`], [`Banner`], [`EmptyState`], [`ProgressBar`], [`Steps`], [`Skeleton`] |
 //! | Overlays | [`Popover`], [`HoverCard`], [`Dialog`], [`ConfirmDialog`], [`Drawer`], [`ToastQueue`], [`Tour`], [`tooltip()`] |
 //! | Charts (`charts`) | [`BarChart`], [`LineChart`], [`ScatterChart`], [`DonutChart`], [`EventChart`], [`LinkedLineChart`], [`CalendarHeatmap`], [`Sparkline`], [`ColorLegend`] |
@@ -231,6 +231,7 @@ mod markdown;
 mod masked_text_field;
 #[cfg(feature = "math")]
 mod math_preview;
+mod measured_list;
 mod media_viewer;
 mod menu;
 mod menu_entries;
@@ -712,6 +713,7 @@ pub use math_preview::{
     MathPreview, MathPreviewResponse, MathRenderer, MathStatus, MathTypeset, math_markup,
     render_latex_math, sanitize_math_markup,
 };
+pub use measured_list::{MeasuredItem, MeasuredList, MeasuredListResponse};
 pub use media_viewer::{MediaItem, MediaRenderer, MediaStatus, MediaViewer, MediaViewerResponse};
 pub use menu::{DropdownMenu, Menu, MenuItem, Menubar, MenubarUi, Select, context_menu};
 pub use menu_entries::{MenuEntry, MenuEntryItem};

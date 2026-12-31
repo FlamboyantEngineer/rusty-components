@@ -142,6 +142,7 @@ mod locked_fields;
 mod markdown;
 #[cfg(feature = "math")]
 mod math_preview;
+mod measured_list;
 #[cfg(feature = "charts")]
 mod measurement_charts;
 mod media_viewer;
