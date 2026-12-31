@@ -63,6 +63,12 @@
   and no list, menu or calendar opens. A text box reads its keys first. In a text of several lines
   (a textarea, a code editor, a rich text editor, a composer) the chord belongs to the text and
   never runs the action.
+- **6.4** With `submit_on_enter(true)`, Enter without a modifier in a single-line text (a text, number
+  or pin field, a tags input with no text left to add, an egui single-line edit) runs the primary
+  action when it can run, once however long it is held, as a browser submits a form; the field
+  commits its value first and keeps focus. It does nothing in a text of several lines, a search
+  field or a rich text, while an input method composes, while a list the field opened shows, and in
+  a `Form` inside the dialog, which the Enter submits instead.
 - **6.3** `DialogControl::run_primary_action` runs it from the content as a press would, and
   `DialogControl::close` closes the dialog.
 

@@ -5,12 +5,15 @@ use crate::common::{
     setters,
 };
 use crate::common::{keep_size, live_region, muted_text};
-use crate::common::{keys::lines_focused, memory};
+use crate::common::{
+    keys::{self, lines_focused},
+    memory,
+};
 use crate::heading::{Heading, with_section_level};
 use crate::strings;
 use egui::{
-    Area, Color32, Context, Id, Key, Margin, Modifiers, Order, Rect, Response, ScrollArea, Sense,
-    Stroke, Ui, accesskit::Live, accesskit::Role, pos2, vec2,
+    Area, Color32, Context, Id, Key, LayerId, Margin, Modifiers, Order, Rect, Response, ScrollArea,
+    Sense, Stroke, Ui, accesskit::Live, accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Flavor, Size, Theme, Weight};
 
@@ -193,6 +196,61 @@ pub struct Dialog<'a> {
     icon_set: bool,
     fill: Option<f32>,
     cancel_closes: bool,
+    submit_on_enter: bool,
+}
+
+/// The Enter of a single-line field in a dialog that submits on it (RC-DIALOG-6.4), as the pass
+/// began.
+struct Entry {
+    /// The text that has focus.
+    text: Id,
+    /// Enter went down, alone, and no input method was composing.
+    pressed: bool,
+}
+
+impl Entry {
+    /// Reads the keys before the content does. A list open over the dialog keeps its Enter, and
+    /// so does a text of several lines.
+    fn read(ctx: &Context, dialog: Id, on_top: bool) -> Option<Self> {
+        let composing_id = dialog.with("composing");
+        let mut composing: bool = memory::load(ctx, composing_id).unwrap_or(false);
+        let text = ctx
+            .memory(egui::Memory::focused)
+            .filter(|text| egui::text_edit::TextEditState::load(ctx, *text).is_some());
+        let rule = keys::CommitRule {
+            plain_enter: true,
+            first_enter: true,
+            plain_escape: true,
+        };
+        let enter = keys::commit_keys(ctx, text.is_some(), &mut composing, rule).enter;
+        memory::store_if_changed(ctx, composing_id, composing);
+        let pressed = on_top && enter && !egui::Popup::is_any_open(ctx) && !lines_focused(ctx);
+        text.map(|text| Self { text, pressed })
+    }
+
+    /// Whether the Enter was left for the dialog drawn in `layer`, once its content is drawn: a
+    /// field took it to submit, or nothing took it from a text of one line. The text keeps focus.
+    fn submits(self, ctx: &Context, layer: LayerId) -> bool {
+        if !self.pressed {
+            return false;
+        }
+        let inside = ctx
+            .read_response(self.text)
+            .is_some_and(|text| text.layer_id == layer);
+        // egui's own single line gives focus away on Enter; its text of several lines keeps it.
+        let left = ctx.memory(|memory| memory.focused().is_none());
+        let line = left || keys::is_line(ctx, self.text);
+        let asked = keys::entered(ctx, layer);
+        let taken = !ctx.input(|input| input.key_pressed(Key::Enter));
+        if !inside || !(asked || line && !taken) {
+            return false;
+        }
+        ctx.input_mut(|input| keys::take_exact(input, Modifiers::NONE, Key::Enter));
+        if left {
+            ctx.memory_mut(|memory| memory.request_focus(self.text));
+        }
+        true
+    }
 }
 
 impl<'a> Dialog<'a> {
@@ -225,6 +283,7 @@ impl<'a> Dialog<'a> {
             icon_set: false,
             fill: None,
             cancel_closes: true,
+            submit_on_enter: false,
         }
     }
 
@@ -291,6 +350,9 @@ impl<'a> Dialog<'a> {
         non_modal(non_modal: bool) = non_modal;
         /// Places it flush against a viewport edge, as a sheet (RC-DIALOG-8.3).
         sheet(side: Edge) => side = Some(side);
+        /// Enter in a single-line field runs the primary action when it can run, as a browser
+        /// submits a form (RC-DIALOG-6.4). Off by default.
+        submit_on_enter(submit: bool) = submit;
         /// Where focus starts (RC-DIALOG-3.1).
         initial_focus(focus: DialogFocus) => focus = focus;
     }
@@ -388,6 +450,9 @@ impl<'a> Dialog<'a> {
         if on_top && self.primary.is_some() && !in_text() {
             control.run_primary = take_submit();
         }
+        let entry = (self.submit_on_enter && self.primary.is_some())
+            .then(|| Entry::read(ctx, id, on_top))
+            .flatten();
         let escape_dismiss = self.dismiss && self.escape_dismiss;
         // A pending action holds it open against a press outside alone (RC-DIALOG-2.4).
         let outside_dismiss = self.dismiss && self.outside_dismiss && !self.pending();
@@ -438,6 +503,10 @@ impl<'a> Dialog<'a> {
         };
         let top = super::stack_touch(ctx, id);
         if top && primary_ready && !lines_focused(ctx) && take_submit() {
+            control.run_primary = true;
+        }
+        let layer = LayerId::new(Order::Foreground, layer_id);
+        if top && entry.is_some_and(|entry| entry.submits(ctx, layer)) {
             control.run_primary = true;
         }
         if control.run_primary && primary_ready && parts.action.is_none() {
