@@ -199,6 +199,7 @@ mod right_to_left;
 #[cfg(feature = "canvas")]
 mod scaled_canvas;
 mod scroll_collections;
+mod seek_bar;
 mod select_field;
 #[cfg(all(feature = "canvas", feature = "conversation", feature = "data-views"))]
 mod selection_fill;

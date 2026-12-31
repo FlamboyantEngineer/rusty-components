@@ -201,7 +201,7 @@ impl<'a> ChatVoiceBar<'a> {
         let sides = [
             (
                 if hears {
-                    glyphs::MICROPHONE
+                    Glyph::Microphone
                 } else {
                     glyphs::MICROPHONE_MUTED
                 },
@@ -245,7 +245,7 @@ impl<'a> ChatVoiceBar<'a> {
         let (glyph, label) = if muted {
             (glyphs::MICROPHONE_MUTED, strings::VOICE_UNMUTE_MICROPHONE)
         } else {
-            (glyphs::MICROPHONE, strings::VOICE_MUTE_MICROPHONE)
+            (Glyph::Microphone, strings::VOICE_MUTE_MICROPHONE)
         };
         let ending = (state == ChatVoiceState::Ending).then_some(strings::VOICE_NOT_CONNECTED);
         let open = muted || status.microphone == ChatVoiceMicrophone::Capturing;

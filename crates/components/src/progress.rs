@@ -1,10 +1,12 @@
-//! Spinner and progress bar (`specs/PROGRESS.md`).
+//! Spinner, progress bar and seek bar (`specs/PROGRESS.md`).
 
-use std::f32::consts::TAU;
+mod seek;
+
+use std::{f32::consts::TAU, ops::RangeInclusive, sync::Arc};
 
 use egui::{
-    Color32, Pos2, Rect, Response, Role, Sense, Shape, Stroke, Ui, Vec2, Widget, WidgetInfo, pos2,
-    vec2,
+    Color32, Galley, Pos2, Rect, Response, Role, Sense, Shape, Stroke, Ui, Vec2, Widget,
+    WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Size, Theme};
 
@@ -98,17 +100,37 @@ impl Widget for Spinner {
 
 /// A progress bar: a rounded track filled to the value, or sliding while the amount is unknown,
 /// with an optional label and percentage above it (RC-PROGRESS-2).
+///
+/// [`seek`](Self::seek) and [`steps`](Self::steps) make a bar the reader moves, as the timeline of a
+/// player: a slider (RC-PROGRESS-3).
+///
+/// ```no_run
+/// # fn show(ui: &mut egui::Ui, frame: &mut usize, frames: usize) {
+/// use rusty_components::{ProgressBar, Size, TooltipExt as _};
+///
+/// let bar = ProgressBar::steps(frame, frames)
+///     .label("Frame")
+///     .show_label(false)
+///     .size(Size::Sm)
+///     .width(156.0);
+/// if ui.add(bar).tooltip("Drag or use the arrow keys").changed() {
+///     // The reader chose another frame.
+/// }
+/// # }
+/// ```
 #[must_use = "add it with `ui.add(progress_bar)`"]
-pub struct ProgressBar {
+pub struct ProgressBar<'a> {
     value: Option<f32>,
     label: Option<String>,
     show_value: bool,
     size: Size,
     tone: Tone,
     width: Option<f32>,
+    show_label: bool,
+    seek: Option<seek::Seek<'a>>,
 }
 
-impl ProgressBar {
+impl<'a> ProgressBar<'a> {
     /// A bar filled to `value`, from 0 to 1; one that is no finite number, such as 0/0 with
     /// nothing to do, is 0.
     pub fn new(value: f32) -> Self {
@@ -120,6 +142,8 @@ impl ProgressBar {
             size: Size::Md,
             tone: Tone::Neutral,
             width: None,
+            show_label: true,
+            seek: None,
         }
     }
 
@@ -127,6 +151,27 @@ impl ProgressBar {
     pub fn indeterminate() -> Self {
         Self {
             value: None,
+            ..Self::new(0.0)
+        }
+    }
+
+    /// A bar the reader moves along a continuous `range`, such as the seconds of a recording: by a
+    /// click, a drag or the keys (RC-PROGRESS-3.1). It writes `position` only when the reader moves
+    /// it, and the response then says `changed()`.
+    pub fn seek(position: &'a mut f64, range: RangeInclusive<f64>) -> Self {
+        Self::seekable(seek::Seek::range(position, range))
+    }
+
+    /// A bar the reader moves among `count` steps, such as the frames of an animation: `step` runs
+    /// from 0 to `count - 1` (RC-PROGRESS-3.1).
+    pub fn steps(step: &'a mut usize, count: usize) -> Self {
+        Self::seekable(seek::Seek::steps(step, count))
+    }
+
+    fn seekable(seek: seek::Seek<'a>) -> Self {
+        Self {
+            show_value: false,
+            seek: Some(seek),
             ..Self::new(0.0)
         }
     }
@@ -143,36 +188,45 @@ impl ProgressBar {
         tone(tone: Tone) = tone;
         /// The bar's width; the available width by default.
         width(width: f32) = crate::layout::bound(width);
+        /// Whether the label shows above the bar; on by default. A hidden one still names the bar.
+        show_label(show: bool) = show;
     }
-}
 
-impl Widget for ProgressBar {
-    fn ui(self, ui: &mut Ui) -> Response {
+    /// How far an arrow key moves a [`seek`](Self::seek) bar, a hundredth of its range by default;
+    /// Page Up and Page Down move ten times as far. Other bars take no notice.
+    pub fn key_step(mut self, step: f64) -> Self {
+        if let Some(seek) = &mut self.seek {
+            seek.key_step(step);
+        }
+        self
+    }
+
+    /// Writes a position for assistive technology, and above the bar with
+    /// [`show_value`](Self::show_value): `0:42`, say. Without it a [`seek`](Self::seek) bar reads its
+    /// percentage and a [`steps`](Self::steps) bar, which gives `write` the step from 0, `3 of 10`.
+    /// Other bars take no notice.
+    pub fn format_position(mut self, write: impl Fn(f64) -> String + 'a) -> Self {
+        if let Some(seek) = &mut self.seek {
+            seek.format(Box::new(write));
+        }
+        self
+    }
+
+    /// The line above a bar `width` wide: the label, and `value` at the end.
+    fn head(&self, ui: &Ui, width: f32, value: Option<&str>) -> Head {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
-        let width = self.width.unwrap_or_else(|| ui.available_width()).max(80.0);
-        let track = match self.size {
-            Size::Xs | Size::Sm => 4.0,
-            Size::Md => 6.0,
-            Size::Lg => 8.0,
-        };
-        // By the digits of the caller's number, not of its nearest f64.
-        let digits = |value: f32| value.to_string().parse::<f64>().unwrap_or(0.0);
-        let percent = self.value.map(|value| {
-            // 100% only once the work is done, so 299 of 300 reads 99%.
-            let value = if value < 1.0 { value.min(0.99) } else { value };
-            crate::format::percent_with(digits(value), 0)
-        });
-        let value_text = percent.as_ref().filter(|_| self.show_value).map(|percent| {
+        let value = value.filter(|_| self.show_value).map(|value| {
             let font = theme.font(tokens.font_size_sm, rusty_theme::Weight::Regular);
-            crate::common::galley(ui, percent.as_str(), font)
+            crate::common::galley(ui, value, font)
         });
         // `grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px`: the label wraps in what
         // the percentage leaves.
-        let label_width = value_text
+        let label_width = value
             .as_ref()
             .map_or(width, |value| (width - value.size().x - 8.0).max(0.0));
-        let label = self.label.as_ref().map(|text| {
+        let label = self.label.as_ref().filter(|_| self.show_label);
+        let label = label.map(|text| {
             let font = theme.font(tokens.font_size_md, rusty_theme::Weight::Regular);
             egui::WidgetText::from(text.as_str()).into_galley(
                 ui,
@@ -181,15 +235,71 @@ impl Widget for ProgressBar {
                 font,
             )
         });
-        let head = label
-            .as_ref()
-            .map(|galley| galley.size().y)
+        Head { label, value }
+    }
+
+    /// The thickness of the track.
+    fn track(&self) -> f32 {
+        match self.size {
+            Size::Xs | Size::Sm => 4.0,
+            Size::Md => 6.0,
+            Size::Lg => 8.0,
+        }
+    }
+}
+
+/// The label and the value above a bar.
+struct Head {
+    label: Option<Arc<Galley>>,
+    value: Option<Arc<Galley>>,
+}
+
+impl Head {
+    /// Its height, with the gap to the bar.
+    fn height(&self) -> f32 {
+        let line = [&self.label, &self.value]
             .into_iter()
-            .chain(value_text.as_ref().map(|galley| galley.size().y))
+            .flatten()
+            .map(|galley| galley.size().y)
             .fold(0.0_f32, f32::max);
-        let gap = if head > 0.0 { 4.0 } else { 0.0 };
-        let (rect, response) =
-            ui.allocate_exact_size(vec2(width, head + gap + track), Sense::hover());
+        if line > 0.0 { line + 4.0 } else { 0.0 }
+    }
+
+    fn paint(self, ui: &Ui, rect: Rect) {
+        let theme = Theme::of(ui);
+        let painter = ui.painter();
+        if let Some(galley) = self.label {
+            painter.galley(rect.min, galley, theme.text());
+        }
+        if let Some(galley) = self.value {
+            painter.galley(
+                pos2(rect.max.x - galley.size().x, rect.min.y),
+                galley,
+                theme.muted(),
+            );
+        }
+    }
+}
+
+impl Widget for ProgressBar<'_> {
+    fn ui(mut self, ui: &mut Ui) -> Response {
+        if let Some(seek) = self.seek.take() {
+            return seek.show(&self, ui);
+        }
+        let theme = Theme::of(ui);
+        let tokens = theme.tokens;
+        let width = self.width.unwrap_or_else(|| ui.available_width()).max(80.0);
+        let track = self.track();
+        // By the digits of the caller's number, not of its nearest f64.
+        let digits = |value: f32| value.to_string().parse::<f64>().unwrap_or(0.0);
+        let percent = self.value.map(|value| {
+            // 100% only once the work is done, so 299 of 300 reads 99%.
+            let value = if value < 1.0 { value.min(0.99) } else { value };
+            crate::format::percent_with(digits(value), 0)
+        });
+        let head = self.head(ui, width, percent.as_deref());
+        let size = vec2(width, head.height() + track);
+        let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
         crate::common::access::widget_info(&response, &|| {
             WidgetInfo::labeled(
                 Role::ProgressIndicator,
@@ -208,17 +318,8 @@ impl Widget for ProgressBar {
         if !ui.is_rect_visible(rect) {
             return response;
         }
+        head.paint(ui, rect);
         let painter = ui.painter();
-        if let Some(galley) = label {
-            painter.galley(rect.min, galley, theme.text());
-        }
-        if let Some(galley) = value_text {
-            painter.galley(
-                pos2(rect.max.x - galley.size().x, rect.min.y),
-                galley,
-                theme.muted(),
-            );
-        }
         let track_rect = Rect::from_min_max(pos2(rect.min.x, rect.max.y - track), rect.max);
         let corner = rusty_theme::radius(track / 2.0);
         painter.rect_filled(track_rect, corner, theme.border());

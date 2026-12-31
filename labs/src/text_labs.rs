@@ -18,6 +18,8 @@ use crate::section::{caption, listed, reported, section};
 #[derive(Debug)]
 pub struct TextState {
     applied: Option<String>,
+    /// The long sample log, once its lab opened.
+    log: Option<String>,
     equation: String,
     inline_math: String,
     math_event: Option<String>,
@@ -48,6 +50,7 @@ impl Default for TextState {
     fn default() -> Self {
         Self {
             applied: None,
+            log: None,
             equation: r"\int_0^1 x^2\,dx = \frac{1}{3}".to_owned(),
             inline_math: r"\alpha + \beta".to_owned(),
             math_event: None,
@@ -106,6 +109,22 @@ beds:
 
 const LONG: &str = r"SELECT bed, SUM(hours) AS total FROM entries WHERE season = 'spring' AND logged_at >= '2026-03-01' GROUP BY bed ORDER BY total DESC LIMIT 10;";
 
+/// The lines of a long sample log.
+fn long_log() -> String {
+    (0..200_000_u32)
+        .map(|n| {
+            let (bed, weight) = (n * 7 % 24 + 1, n * 13 % 97 + 3);
+            let note = if n % 9 == 0 {
+                ", the last crates of the row went to the kitchen behind the greenhouse"
+            } else {
+                ""
+            };
+            format!("{n:>6}  bed {bed:>2}  picked {weight:>2} kg of beans{note}\n")
+        })
+        .collect::<Vec<_>>()
+        .concat()
+}
+
 /// The code block lab.
 pub fn code_block(ui: &mut Ui, state: &mut TextState) {
     section(
@@ -159,6 +178,31 @@ pub fn code_block(ui: &mut Ui, state: &mut TextState) {
                 .mark_line(6, CodeLineMark::Added)
                 .mark_line(2, CodeLineMark::Highlighted)
                 .footer("plan.yaml, two beds")
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "A text of any length",
+        "200,000 lines in a box of their own, of which only those in view are laid out. Drag to select, a double click takes a word; Ctrl+A, Ctrl+C and Ctrl+F select all, copy and find. The second one is bare, for a view with a title of its own.",
+        |ui| {
+            let log = state.log.get_or_insert_with(long_log);
+            let response = CodeBlock::new(log)
+                .id_salt("log")
+                .title("harvest.log")
+                .line_numbers(true)
+                .mark_line(3, CodeLineMark::Highlighted)
+                .view_height(240.0)
+                .allows_search(true)
+                .show(ui);
+            let selected = response.selection.map_or(0, |range| range.len());
+            caption(ui, &format!("{selected} bytes selected."));
+            ui.add_space(8.0);
+            let _ = CodeBlock::new(log)
+                .id_salt("log-bare")
+                .title("harvest.log, bare")
+                .view_height(120.0)
+                .bare(true)
                 .show(ui);
         },
     );

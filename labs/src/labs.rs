@@ -119,6 +119,7 @@ pub struct BasicState {
     fruit: Option<&'static str>,
     zoom: u8,
     progress: f32,
+    seek: crate::seek_bar_lab::SeekState,
 }
 
 impl Default for BasicState {
@@ -144,6 +145,7 @@ impl Default for BasicState {
             fruit: Some("Pear"),
             zoom: 2,
             progress: 0.62,
+            seek: crate::seek_bar_lab::SeekState::default(),
         }
     }
 }
@@ -1112,6 +1114,7 @@ pub fn progress(ui: &mut Ui, state: &mut BasicState) {
             ui.add_space(8.0);
         }
     });
+    crate::seek_bar_lab::show(ui, &mut state.seek);
 }
 
 pub fn shortcut(ui: &mut Ui) {

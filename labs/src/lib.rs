@@ -56,6 +56,7 @@ mod registry;
 mod rich_text_labs;
 mod scroll_labs;
 mod section;
+mod seek_bar_lab;
 mod settings_labs;
 mod signal_labs;
 mod simple_field_labs;
