@@ -4,8 +4,8 @@
 
 use egui::Ui;
 use rusty_components::{
-    Button, CommitBehavior, Decimal, LabelLayout, NumberField, Rounding, Size, Stepper, Switch,
-    Variant,
+    ANGLE_UNITS, Button, CommitBehavior, Decimal, LENGTH_UNITS, LabelLayout, NumberField,
+    NumberUnit, Rounding, SegmentedChoice, Size, Stepper, Switch, Variant,
 };
 
 use crate::section::{caption, log, row, section};
@@ -35,6 +35,16 @@ pub struct NumberFieldState {
     sizes: [Option<Decimal>; 4],
     empty: Option<Decimal>,
     states: [Option<Decimal>; 3],
+    /// A length in whole nanometres, and the unit it shows in.
+    width: i64,
+    width_unit: NumberUnit<'static>,
+    /// Degrees.
+    turn: f64,
+    /// A fraction of 1.
+    share: f32,
+    copies: u8,
+    /// The sides of a rectangle, taken while they are typed.
+    sides: [Option<f64>; 2],
 }
 
 impl Default for NumberFieldState {
@@ -54,6 +64,12 @@ impl Default for NumberFieldState {
             sizes: [d("12"), d("12"), d("12"), d("12")],
             empty: None,
             states: [d("42.5"), d("42.5"), d("42.5")],
+            width: 1_270_000,
+            width_unit: NumberUnit::MM,
+            turn: 45.0,
+            share: 0.35,
+            copies: 3,
+            sides: [Some(12.5), Some(4.0)],
         }
     }
 }
@@ -128,6 +144,8 @@ pub fn number_field(ui: &mut Ui, state: &mut NumberFieldState) {
         },
     );
     increments(ui, state);
+    values(ui, state);
+    live(ui, state);
     section(ui, "Sizes", "xs, sm, md and lg, with step buttons.", |ui| {
         fields(ui, |ui| {
             for (size, value) in Size::ALL.into_iter().zip(&mut state.sizes) {
@@ -215,6 +233,89 @@ fn increments(ui: &mut Ui, state: &mut NumberFieldState) {
                     log(ui, format!("Angle committed {value}"));
                 }
             });
+        },
+    );
+}
+
+/// Numbers of other types than a decimal, in units.
+fn values(ui: &mut Ui, state: &mut NumberFieldState) {
+    section(
+        ui,
+        "Any number, with units",
+        "The width is a whole number of nanometres shown in the unit picked. Type 2in + 3mm, 1 1/2 in or 1e-3 m. Changing the unit, or leaving the field, never changes the value. The angle takes pi/2 rad, the share is a fraction of 1, and the copies end where their type does, at 255.",
+        |ui| {
+            let units = [NumberUnit::MM, NumberUnit::MIL, NumberUnit::INCH];
+            ui.horizontal(|ui| {
+                ui.add(
+                    SegmentedChoice::new(
+                        &mut state.width_unit,
+                        units.map(|unit| (unit, unit.symbol())),
+                    )
+                    .label("Unit of the width"),
+                );
+            });
+            ui.add_space(8.0);
+            fields(ui, |ui| {
+                let kept = format!("{} nm", state.width);
+                let edit = NumberField::of("Width", &mut state.width)
+                    .value_unit(NumberUnit::NM)
+                    .unit(state.width_unit)
+                    .units(&LENGTH_UNITS)
+                    .min(0)
+                    .description(kept)
+                    .show(ui);
+                if edit.committed {
+                    log(ui, format!("Width committed {} nm", state.width));
+                }
+                NumberField::of("Direction", &mut state.turn)
+                    .unit(NumberUnit::DEGREE)
+                    .units(&ANGLE_UNITS)
+                    .show(ui);
+            });
+            ui.add_space(8.0);
+            fields(ui, |ui| {
+                NumberField::of("Share", &mut state.share)
+                    .unit(NumberUnit::PERCENT)
+                    .min(0)
+                    .max(100)
+                    .increment(10)
+                    .show_stepper(true)
+                    .show(ui);
+                NumberField::of("Copies", &mut state.copies)
+                    .show_stepper(true)
+                    .show(ui);
+            });
+        },
+    );
+}
+
+/// Fields that count while they are typed.
+fn live(ui: &mut Ui, state: &mut NumberFieldState) {
+    section(
+        ui,
+        "Live",
+        "The area follows each key. Text that is no number is reported at once and gives no area, not the one from before. Escape puts the number back. A decimal comma is read too.",
+        |ui| {
+            let [width, height] = &mut state.sides;
+            fields(ui, |ui| {
+                for (label, side) in [
+                    ("Rectangle width", &mut *width),
+                    ("Rectangle height", &mut *height),
+                ] {
+                    NumberField::of(label, side)
+                        .unit(NumberUnit::CM)
+                        .value_unit(NumberUnit::CM)
+                        .units(&LENGTH_UNITS)
+                        .decimal_comma(true)
+                        .live(true)
+                        .while_invalid(Some(f64::NAN))
+                        .show(ui);
+                }
+            });
+            let area = width.zip(*height).map(|(width, height)| width * height);
+            let area = area.filter(|area| area.is_finite());
+            let area = area.map_or_else(|| "none".to_owned(), |area| format!("{area:.2} cm²"));
+            caption(ui, &format!("Area: {area}"));
         },
     );
 }

@@ -161,6 +161,7 @@ mod motion;
 mod multi_date_field;
 mod navigation;
 mod number_field;
+mod number_values;
 mod overlay_drawing;
 mod overlay_rules;
 mod overlays;
@@ -235,6 +236,7 @@ mod tree_rows;
 #[cfg(feature = "code")]
 mod typing;
 mod view_overlay;
+mod value_select;
 mod voice_orb;
 mod widget_drawing;
 mod widgets;

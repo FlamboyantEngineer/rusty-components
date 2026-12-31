@@ -5,9 +5,10 @@ UIC-NUMBER-FIELD-1.3, 3.1, 9, 10 and 11; the steppers and adornments of the ordi
 `specs/FIELD.md` for the field it sits in, `labs/reference/number-field.css`.
 
 `NumberField` edits an exact decimal, `&mut Option<Decimal>`, `None` while empty, inside a
-[field](FIELD.md). This port leaves out ui-components' ordinary `number` mode, sliders, ranges,
-radixes, typed units, scrubbing, preset steps and locales other than English: one exact mode
-serves every use.
+[field](FIELD.md); `NumberField::of` edits a number of any other type the same way (section 7), shown
+in a unit (section 8), typed as a calculation (section 9) or taken while it is typed (section 10).
+This port leaves out ui-components' sliders, ranges, radixes, scrubbing, preset steps and locales
+other than English: one exact mode serves every use.
 
 Not ported either: `largeStep` and `smallStep` (UIC-NUMBER-FIELD-3.2), the undo chord putting back
 the value's text while typing (2.4), the restore button (2.3), a place for the end adornment (3.1)
@@ -43,7 +44,8 @@ and glyphs of the caller's own on the step buttons (3.6).
   value differs from the committed value. Text the reader did not edit is never read back as a
   change.
 - **2.2** The value shows with its whole part grouped by `,` (`grouping(false)` turns it off) and
-  every fraction digit, padded with zeros to `min_fraction_digits`; nothing is rounded for display.
+  every fraction digit, padded with zeros to `min_fraction_digits`; nothing is rounded for display
+  unless 7.3 says so.
   Reading skips spaces, direction marks, `,` grouping (a last group of three digits, groups of two
   or three before it: `1,234,567`, `12,34,567`) and `,` after the number, reads `−` and the dashes
   written for it (`‒`, `–`, `﹣`, `－`) as a minus, and refuses digits grouped as no one writes them
@@ -69,6 +71,9 @@ and glyphs of the caller's own on the step buttons (3.6).
   the rules of section 3 applied, and the value itself while nothing is being typed. Text that spells
   no decimal gives an error. Reading it changes neither the text nor the value, so a caller can
   enable a button for a number that is still being typed.
+- **2.9** `decimal_comma` reads the `,` of a number as the decimal sign where it is the only one and
+  the number has no `.`: `1,5` is one and a half, and so `1,500` is too. The field then groups no
+  digits, and writes `.` as before.
 
 ## RC-NUMBER-FIELD-3 Rules
 
@@ -155,3 +160,66 @@ An addition of this port, for hosts whose numbers can be typed as a sum or with 
   spells.
 - **6.3** The end adornment is not drawn from the first edit until the field shows its number again,
   so that a unit never stands behind one that is typed.
+
+## RC-NUMBER-FIELD-7 Numbers of any type
+
+An addition of this port.
+
+- **7.1** `NumberField::of` edits any `NumberValue`: `f32`, `f64`, every integer type, `Decimal`, the
+  `Option` of each, and a type the application implements the trait for with two functions, to a
+  decimal and from one. A float goes through its shortest decimal text, so `0.1` is `0.1` both ways.
+  An integer takes the nearest whole number. A float that is no number, or a value too long for a
+  decimal, shows as an empty text with `decimalUnreadable`, and is kept.
+- **7.2** The field changes the value only when the reader changes the number. Focusing and leaving,
+  and typing the number that shows already, keep the value to its last digit, whatever rounding or
+  conversion stands between the two.
+- **7.3** `max_fraction_digits` and `significant_digits` round the text, never the value; the whole
+  part always shows whole. An `f64` shows 15 significant digits and an `f32` 7 unless the caller says
+  otherwise, so that `0.1 + 0.2` reads as `0.3`. The rules of section 3 check the number as it shows.
+- **7.4** An emptied field is `None` for an `Option`, the number given with `empty_as`, or for a type
+  that always is a number refused as a missing value.
+- **7.5** The numbers a type can hold bound the field: 300 typed into a `u8` becomes 255 or is
+  reported, as `max(255)` would do. A signed type's minimum is not the origin of the steps, so a
+  number below it is refused with `rangeUnderflow`. `min_value` and `max_value` take bounds as values.
+
+## RC-NUMBER-FIELD-8 Units
+
+An addition of this port.
+
+- **8.1** `unit` is the unit the number shows in and is typed in; `value_unit` the one the value is
+  kept in, by default the reference unit of the factors. A unit has a symbol, aliases, a factor and,
+  for a scale with a zero of its own, an offset. The symbol stands at the end of the field unless
+  `end_adornment` does. A number typed in one unit is worked out exactly, or to at least 18
+  significant digits, before the type of the value rounds it. One that has no end in the shown unit
+  shows 10 significant digits, unless 7.3 says otherwise. `min`, `max`, `step`, `increment` and
+  `scale` count in the shown unit, `min_value` and `max_value` in that of the value.
+- **8.2** `LENGTH_UNITS` (mm, cm, m, µm, nm, in, mil, ft; reference mm) and `ANGLE_UNITS` (°, rad,
+  turn; reference °) are ready to use, and each unit is a constant of `NumberUnit`, with a percentage
+  for fractions. A caller makes a table of its own from its units.
+
+## RC-NUMBER-FIELD-9 Calculations
+
+An addition of this port. `units` turns it on, and an empty table reads calculations without units.
+
+- **9.1** `read_number_expression` reads `+ − × · * / ÷`, brackets, signs, exponents (`1e-3`), a
+  whole number with a fraction (`1 1/2`) and the constants `pi`, `π`, `tau` and `τ`, exactly where
+  the result ends. The field reads text by it that spells no decimal, under the rules of section 6. A
+  caller can use it without a field, for the result of an [expression field](EXPRESSION-FIELD.md).
+- **9.2** A unit follows a number or a bracket: `2in + 3mm`, `(1 + 1)in`. A quotient ends before it:
+  `1/2 in` is half an inch, `pi/2 rad` a right angle. A number without a unit is in the field's own.
+  Amounts add up, take a number as a factor or divisor, and divide by one another to a plain number.
+  Capital and small letters are alike, except between units that differ by nothing else. A number in a
+  unit with an offset stands alone.
+- **9.3** An error has a place in the text and a message: a word that is no unit names the units there
+  are.
+
+## RC-NUMBER-FIELD-10 Live fields
+
+An addition of this port, for a form whose button or drawing follows each key.
+
+- **10.1** With `live` the value is the number the text spells, settled by the rules, after each key,
+  while the text stays as typed. Enter and leaving write the number and commit as before. Escape puts
+  back the value from before the edit, to its last digit. Another value of the caller ends the edit.
+- **10.2** Text that spells no number is reported at once, an unfinished calculation too, and `typed`
+  is an error. The value is then what `while_invalid` gives, such as a float that is no number, which
+  the field knows as its own; without it the last number stays.

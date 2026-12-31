@@ -33,7 +33,7 @@
 //! | Family | Start with |
 //! | --- | --- |
 //! | Actions and menus | [`Button`], [`ToggleButton`], [`DropdownMenu`], [`context_menu`], [`Menubar`], [`ActionRow`], [`CommandPalette`] |
-//! | Text and choice fields | [`TextField`], [`Textarea`], [`NumberField`], [`SearchField`], [`SelectField`], [`ComboboxField`], [`BooleanField`], [`ChoiceGroup`] |
+//! | Text and choice fields | [`TextField`], [`Textarea`], [`NumberField`], [`SearchField`], [`SelectField`], [`ValueSelect`], [`ComboboxField`], [`BooleanField`], [`ChoiceGroup`] |
 //! | Pickers | [`DateTimeField`], [`PeriodField`], [`ColorField`], [`PeoplePicker`], [`FileUpload`], [`EmojiPicker`] |
 //! | Forms | [`Form`], [`FormLayout`], [`PropertyPanel`], [`SettingsDialog`], [`Wizard`], [`Questionnaire`]; any control of yours in a [`Field`] |
 //! | Layout | [`Stack`], [`Cluster`], [`Grid`], [`ToolbarRow`], [`StatusBar`], [`SplitView`], [`SplitTabs`], [`DockPanel`], [`ScrollRegion`] |
@@ -753,7 +753,9 @@ pub use navigation_rail::{
     NavigationRail, NavigationRailResponse, RailItem, RailUi, rail_count_text,
 };
 pub use number_field::{
-    CommitBehavior, Decimal, DecimalError, NumberField, NumberFieldResponse, Rounding, Stepper,
+    ANGLE_UNITS, CommitBehavior, Decimal, DecimalError, LENGTH_UNITS, NumberExpressionError,
+    NumberExpressionProblem, NumberField, NumberFieldResponse, NumberReader, NumberUnit,
+    NumberValue, Rounding, Stepper, read_number_expression,
 };
 pub use outline::{
     CurrentReason, NumberOptions, NumberStyle, Outline, OutlineHeading, OutlineResponse,
@@ -792,6 +794,7 @@ pub use people::{
 pub use people_picker::{PeoplePicker, PeoplePickerResponse, PickerPerson};
 pub use period_field::{PeriodField, PeriodFieldResponse, PeriodGranularity};
 pub use picker::tree::ValueDisplay;
+pub use picker::values::{ValueOption, ValueSelect, ValueSelectResponse};
 pub use picker::{
     PickValue, PickerEntry, PickerOption, PickerSection, filter_picker_entries, picker_options,
 };
