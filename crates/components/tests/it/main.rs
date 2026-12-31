@@ -241,8 +241,8 @@ mod tree_compare;
 mod tree_rows;
 #[cfg(feature = "code")]
 mod typing;
-mod view_overlay;
 mod value_select;
+mod view_overlay;
 mod voice_orb;
 #[cfg(feature = "conversation")]
 mod web_links;
