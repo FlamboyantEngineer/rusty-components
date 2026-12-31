@@ -68,24 +68,37 @@ fn orb_is_a_named_image_of_its_size() {
     }
 }
 
-// RC-VOICE-ORB-1.2: a louder voice swells the disc and its glow; a bad number is silence.
+/// The width of the disc an orb of 80 px paints in `state` at `level`, under reduced motion.
+fn disc_width(state: VoiceOrbState, level: f32) -> f32 {
+    let mut harness = orb(move || {
+        VoiceOrb::new("Voice")
+            .state(state)
+            .pattern(VoiceOrbPattern::Swirl)
+            .level(level)
+    });
+    set_motion(&harness, false);
+    harness.run_steps(2);
+    painted_bounds(&harness).width()
+}
+
+// RC-VOICE-ORB-1.2: the disc rests at 88% of the orb; a louder assistant swells it and a
+// louder reader draws it in, by up to a tenth; a bad number is silence.
 #[test]
-fn louder_voice_paints_a_larger_orb() {
-    let bounds = |level: f32| {
-        let mut harness = orb(move || {
-            VoiceOrb::new("Voice")
-                .state(VoiceOrbState::Speaking)
-                .pattern(VoiceOrbPattern::Breathe)
-                .level(level)
-        });
-        set_motion(&harness, false);
-        harness.run_steps(2);
-        painted_bounds(&harness).width()
-    };
-    let silent = bounds(0.0);
-    assert!(bounds(0.6) > silent + 1.0, "{silent}");
-    assert!((bounds(f32::NAN) - silent).abs() < 0.01);
-    assert!((bounds(-3.0) - silent).abs() < 0.01);
+fn speaker_and_loudness_set_the_disc_size() {
+    let near = |width: f32, share: f32| (width - 80.0 * share).abs() < 0.05;
+    for state in STATES {
+        assert!(near(disc_width(state, 0.0), 0.88), "{state:?} rests");
+    }
+    assert!(near(disc_width(VoiceOrbState::Idle, 1.0), 0.88));
+    assert!(near(disc_width(VoiceOrbState::Thinking, 1.0), 0.88));
+    let listening = disc_width(VoiceOrbState::Listening, 0.5);
+    assert!(near(listening, 0.83), "{listening}");
+    let speaking = disc_width(VoiceOrbState::Speaking, 0.5);
+    assert!(near(speaking, 0.93), "{speaking}");
+    // Reduced motion shows any voice at the steady middle level.
+    assert!(near(disc_width(VoiceOrbState::Speaking, 1.0), 0.93));
+    assert!(near(disc_width(VoiceOrbState::Speaking, f32::NAN), 0.88));
+    assert!(near(disc_width(VoiceOrbState::Listening, -3.0), 0.88));
 }
 
 /// The mean of `colors`, channel by channel.
@@ -250,18 +263,26 @@ fn measure_level_reads_loudness() {
     assert!(near(measure_level(&[0.5, -0.5], gentle), 0.5));
 }
 
-// RC-VOICE-ORB-3.2: a level rises at once, falls a fifth of the way each frame and settles on
-// silence.
+// RC-VOICE-ORB-3.2: the level is the mean loudness over the last half second, the time before
+// the first reading counted as silence: a held sound takes the window to rise and to fall.
 #[test]
-fn audio_level_rises_at_once_and_falls_gradually() {
+fn audio_level_is_a_half_second_envelope() {
+    let near = |a: f32, b: f32| (a - b).abs() < 1e-4;
     let mut level = AudioLevel::new();
-    let near = |a: f32, b: f32| (a - b).abs() < 1e-5;
-    assert!(near(level.follow(1.0), 1.0));
-    assert!(near(level.follow(0.0), 0.8));
-    assert!(near(level.follow(0.0), 0.64));
-    for _ in 0..40 {
-        level.follow(0.0);
+    assert!(near(level.follow(10.0, 1.0), 0.0));
+    let mut ramp = Vec::new();
+    for frame in 1..=40 {
+        ramp.push(level.follow(10.0 + f64::from(frame) * 0.025, 1.0));
     }
-    assert!(near(level.level(), 0.0), "{}", level.level());
-    assert!(near(level.follow(0.3), 0.3));
+    assert!(ramp.windows(2).all(|pair| pair[1] >= pair[0]), "{ramp:?}");
+    assert!(near(ramp[9], 0.5), "{ramp:?}");
+    assert!(near(ramp[19], 1.0), "{ramp:?}");
+    assert!(near(level.level(), 1.0));
+    assert!(near(level.follow(11.25, 0.0), 0.5));
+    assert!(near(level.follow(11.5, 0.0), 0.0));
+    assert!(near(level.follow(11.5, f32::NAN), 0.0));
+    let mut short = AudioLevel::with_window(0.1);
+    short.follow(0.0, 1.0);
+    assert!(near(short.follow(0.05, 1.0), 0.5));
+    assert!(near(short.follow(0.2, 1.0), 1.0));
 }

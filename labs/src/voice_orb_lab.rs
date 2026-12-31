@@ -111,15 +111,16 @@ fn picked(colors: &[Option<String>; 3]) -> Option<[Color32; 3]> {
 /// The voice orb lab.
 pub fn voice_orb(ui: &mut Ui, state: &mut VoiceOrbLab) {
     let voice = if state.made_up {
-        let heard = speech(ui.input(|input| input.time));
-        state.follower.follow(heard)
+        let time = ui.input(|input| input.time);
+        // The made-up voice is quiet on average, so its envelope is doubled to fill the range.
+        (2.0 * state.follower.follow(time, speech(time))).min(1.0)
     } else {
         state.level
     };
     section(
         ui,
         "Live",
-        "Pick a pattern and a state. A made-up voice drives the level through AudioLevel, which rises at once and falls gradually; turn it off to set the level by hand.",
+        "Pick a pattern and a state. A made-up voice drives the level through AudioLevel, its loudness over the last half second: the disc draws in while you speak (listening) and swells while the assistant speaks; turn it off to set the level by hand.",
         |ui| {
             ui.add(
                 VoiceOrb::new("Live voice")
