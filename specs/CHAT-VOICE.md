@@ -76,10 +76,12 @@ Not in ui-components.
   controller with a voice handler gets it from `ChatController::chat`.
 - **4.2** Each turn being spoken shows under the messages, faded, with "Hearing you…" or
   "Speaking…". It is no message: it has no commands, announces nothing and marks nothing unread.
-- **4.3** A message with `spoken` says "Spoken" in its footer. A reader's spoken message does not
-  take the view to the top as a sent one does. An assistant's spoken message is not announced while
-  the session is on with its speaker unmuted, since the reader heard it. A turn whose transcript
-  comes after its answer is not announced as older history.
+- **4.3** A message with `spoken` shows no label: the chat draws its text in italics
+  (`ChatParts::italic`), and assistive technology hears "Spoken" as the message's description
+  (UIC-CHAT-VOICE-4.3). A reader's spoken message does not take the view to the top as a sent one
+  does. An assistant's spoken message is not announced while the session is on with its speaker
+  unmuted, since the reader heard it. A turn whose transcript comes after its answer is not
+  announced as older history.
 - **4.4** Typed text can go into the session (`text_steering`, `SendText`) under the rule of
   RC-CHAT-CONTROLLER-8.5. Elsewhere it is answered by the text chat.
 - **4.5** When the bar goes while the focus is in it, the focus goes to the composer, including when

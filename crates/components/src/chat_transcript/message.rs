@@ -382,7 +382,8 @@ impl<'a> ChatMessage<'a> {
         retry(retry: bool) = retry;
         /// Marks it edited (RC-CHAT-TRANSCRIPT-2.10).
         edited(edited: bool) = edited;
-        /// Marks it as said in a voice session (RC-CHAT-VOICE-4.3).
+        /// Marks it as said in a voice session (RC-CHAT-VOICE-4.3): no label shows, assistive
+        /// technology hears "Spoken", and its text draws in italics where `ChatParts::italic` draws it.
         spoken(spoken: bool) = spoken;
         /// Replaces its content with "Message deleted" (RC-CHAT-TRANSCRIPT-2.10).
         deleted(deleted: bool) = deleted;
@@ -806,6 +807,10 @@ impl<'a> ChatMessage<'a> {
         if memory.takes_focus {
             ui.ctx().request_repaint();
         }
+        // A spoken message shows no label: assistive technology hears it (RC-CHAT-VOICE-4.3).
+        if self.spoken && !self.deleted {
+            crate::common::access::describe_node(ui.ctx(), response.id, strings::CHAT_SPOKEN);
+        }
         if self.time_placement == TimePlacement::Tooltip
             && let Some(description) = &described
         {
@@ -893,7 +898,7 @@ impl<'a> ChatMessage<'a> {
         });
     }
 
-    /// The footer: a time placed there, the spoken, edited and stopped markers, the delivery and its
+    /// The footer: a time placed there, the edited and stopped markers, the delivery and its
     /// Retry (RC-CHAT-TRANSCRIPT-2.8, 2.10, 2.13). True when Retry was pressed.
     fn footer(&self, ui: &mut Ui, theme: &Theme, open: bool, sent: bool) -> bool {
         let tokens = theme.tokens;
@@ -902,8 +907,7 @@ impl<'a> ChatMessage<'a> {
             .as_deref()
             .filter(|_| self.time_placement == TimePlacement::Footer);
         let edited = self.edited && !self.deleted;
-        let spoken = self.spoken && !self.deleted;
-        let marked = edited || spoken;
+        let marked = edited;
         let stopped = self.status == ChatStatus::Cancelled && !self.deleted;
         let delivery = self.delivery.filter(|_| sent && !self.deleted).filter(|d| {
             !(*d == ChatDelivery::Sending
@@ -964,11 +968,7 @@ impl<'a> ChatMessage<'a> {
                     false
                 }));
             }
-            for (on, words) in [
-                (spoken, strings::CHAT_SPOKEN),
-                (edited, strings::EDITED),
-                (stopped, strings::CHAT_STOPPED),
-            ] {
+            for (on, words) in [(edited, strings::EDITED), (stopped, strings::CHAT_STOPPED)] {
                 if on {
                     let font = font.clone();
                     parts.push(Box::new(move |ui: &mut Ui| {

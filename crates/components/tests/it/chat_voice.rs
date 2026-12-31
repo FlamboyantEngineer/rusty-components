@@ -1102,7 +1102,7 @@ fn removing_the_voice_view_hands_focus_to_the_composer() {
 }
 
 // RC-CHAT-VOICE-4.2, RC-CHAT-VOICE-4.3, RC-CHAT-PARTS-2.1: a turn being spoken shows without being a message, and
-// its message says that it was spoken.
+// its message reads in italics, with no label but for assistive technology.
 #[test]
 fn a_spoken_turn_shows_while_and_after_it_is_said() {
     let mut harness = chat(Talk::live(resting()), 720.0);
@@ -1122,7 +1122,33 @@ fn a_spoken_turn_shows_while_and_after_it_is_said() {
     assert!(!harness.shows_label("Hearing you\u{2026}"));
     let words = harness.rect_of_label("Which way?").width();
     assert!(words < 120.0, "the bubble closes around them: {words}");
-    assert_eq!(harness.query_all_by_label("Spoken").count(), 2);
+    // No label shows; the text is in italics and assistive technology hears "Spoken".
+    assert!(harness.query_by_label("Spoken").is_none());
+    let spoken_articles = harness
+        .query_all_by_role(Role::Article)
+        .filter(|article| article.accesskit_node().description().as_deref() == Some("Spoken"))
+        .count();
+    assert_eq!(spoken_articles, 2);
+    for text in ["Which way?", "Northward."] {
+        assert!(italic_text(&harness, text), "{text} is in italics");
+    }
+}
+
+/// Whether the frame draws `text` in italics, every section of it.
+fn italic_text<S>(harness: &Harness<'_, S>, text: &str) -> bool {
+    super::drawing::flat(&harness.output().shapes).any(|shape| {
+        if let egui::Shape::Text(drawn) = shape {
+            drawn.galley.text() == text
+                && drawn
+                    .galley
+                    .job
+                    .sections
+                    .iter()
+                    .all(|section| section.format.italics)
+        } else {
+            false
+        }
+    })
 }
 
 // RC-CHAT-VOICE-4.1, RC-CHAT-CONTROLLER-8.4: a spoken request's approval is the chat's own card,
