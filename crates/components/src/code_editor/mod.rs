@@ -117,6 +117,7 @@ pub struct CodeEditor<'a> {
     submits: bool,
     control_height: bool,
     width: Option<f32>,
+    height: Option<f32>,
     toolbar: Option<Toolbar<'a>>,
     diagnostics: &'a [CodeDiagnostic],
     list_diagnostics: bool,
@@ -165,6 +166,7 @@ impl<'a> CodeEditor<'a> {
             submits: false,
             control_height: false,
             width: None,
+            height: None,
             toolbar: None,
             diagnostics: &[],
             list_diagnostics: true,
@@ -243,6 +245,10 @@ impl<'a> CodeEditor<'a> {
     setters! {
         /// The width; the available width, at most 420 points, by default.
         width(width: f32) = crate::layout::bound(width);
+        /// The height of a multiline editor's source in place of its size's, at least 72 points, such
+        /// as the room a document has. It is where the grip starts from; without a grip
+        /// ([`CodeResize::None`]) the source keeps to it (RC-CODE-EDITOR-1.14).
+        height(height: f32) = crate::layout::bound(height);
         /// Problems to mark in the source, list below it and step through with F8
         /// (RC-CODE-EDITOR-3).
         diagnostics(diagnostics: &'a [CodeDiagnostic]) = diagnostics;
@@ -370,7 +376,11 @@ impl<'a> CodeEditor<'a> {
         }
 
         let surface_height = if self.multiline {
-            memory.height.unwrap_or(metrics.surface_height).max(72.0)
+            let dragged = memory.height.filter(|_| self.resize != CodeResize::None);
+            dragged
+                .or(self.height)
+                .unwrap_or(metrics.surface_height)
+                .max(72.0)
         } else {
             metrics.line + 2.0 * metrics.pad
         };
