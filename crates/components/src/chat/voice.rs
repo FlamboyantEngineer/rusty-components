@@ -6,14 +6,19 @@ use rusty_theme::{Theme, Weight};
 
 use super::{Chat, ChatResponse, State, row};
 use crate::{
-    ChatAuthor, ChatMessage, ChatOrigin, ChatVoiceBar, ChatVoiceRole, ChatVoiceTurn, TimePlacement,
-    TranscriptEntry, strings,
+    ChatAuthor, ChatMessage, ChatOrigin, ChatVoiceBar, ChatVoiceRole, ChatVoiceStatus,
+    ChatVoiceTurn, TimePlacement, TranscriptEntry, strings,
 };
 
 /// The transcript's row for a turn being spoken: no message, so nothing announces, counts or
 /// answers it.
 pub(super) fn entry(turn: &ChatVoiceTurn) -> TranscriptEntry<'static> {
     TranscriptEntry::part(format!("voice-turn:{}", turn.id))
+}
+
+/// Whether the reader hears the assistant: reading a message out as well would talk over it.
+pub(super) fn is_heard(status: &ChatVoiceStatus) -> bool {
+    status.state.is_active() && !status.speaker_muted
 }
 
 /// Draws a turn being spoken where its message will stand: faded, with a line under it saying

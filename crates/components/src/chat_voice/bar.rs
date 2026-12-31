@@ -74,11 +74,13 @@ impl<'a> ChatVoiceBar<'a> {
                 let narrow = ui.available_width() < NARROW;
                 if narrow {
                     self.words(ui, id, narrow);
-                    ui.allocate_ui_with_layout(
-                        vec2(ui.available_width(), Size::Sm.control_height(theme.tokens)),
-                        Layout::left_to_right(Align::Center),
-                        |ui| request = self.controls(ui),
-                    );
+                    let height = Size::Sm.control_height(theme.tokens);
+                    let row = vec2(ui.available_width(), height);
+                    let builder = UiBuilder::new()
+                        .scope_id(id.with("buttons"))
+                        .max_rect(Rect::from_min_size(ui.cursor().min, row))
+                        .layout(Layout::left_to_right(Align::Center).with_main_wrap(true));
+                    request = ui.scope_builder(builder, |ui| self.controls(ui, id)).inner;
                 } else {
                     request = self.row(ui, id);
                 }
@@ -91,8 +93,8 @@ impl<'a> ChatVoiceBar<'a> {
 
     /// The words with the controls after them, which stand at half of the words' height and take
     /// the width they had last frame.
-    fn row(&self, ui: &mut Ui, id: egui::Id) -> Option<ChatVoiceRequest> {
-        let id = id.with("controls");
+    fn row(&self, ui: &mut Ui, bar: egui::Id) -> Option<ChatVoiceRequest> {
+        let id = bar.with("controls");
         let known: Option<f32> = crate::common::memory::load(ui.ctx(), id);
         let taken = known.unwrap_or_default();
         let room = ui.available_rect_before_wrap();
@@ -101,15 +103,16 @@ impl<'a> ChatVoiceBar<'a> {
         let column = Rect::from_min_size(room.min, vec2(left, f32::INFINITY));
         let words = ui.scope_builder(crate::common::column_in(column), |ui| {
             ui.set_width(left);
-            self.words(ui, id, false);
+            self.words(ui, bar, false);
         });
         let tall = words.response.rect.height().max(height);
         let at = pos2(room.right() - taken, room.top() + (tall - height) / 2.0);
         let place = Rect::from_min_size(at, vec2(taken, height));
         let builder = UiBuilder::new()
+            .scope_id(bar.with("buttons"))
             .max_rect(place)
             .layout(Layout::left_to_right(Align::Center));
-        let controls = ui.scope_builder(builder, |ui| self.controls(ui));
+        let controls = ui.scope_builder(builder, |ui| self.controls(ui, bar));
         let measured = controls.response.rect.width();
         if (measured - taken).abs() > 0.5 {
             crate::common::memory::store(ui.ctx(), id, measured);
@@ -221,21 +224,14 @@ impl<'a> ChatVoiceBar<'a> {
         }
     }
 
-    fn controls(&self, ui: &mut Ui) -> Option<ChatVoiceRequest> {
+    /// The controls. Each has its own place among them, taken or not, so one that comes or goes
+    /// moves the focus of no other; the last one takes it from one that goes.
+    fn controls(&self, ui: &mut Ui, id: egui::Id) -> Option<ChatVoiceRequest> {
         // `gap: 2px` between small ghost buttons, as in a toolbar.
         ui.spacing_mut().item_spacing.x = 2.0;
         let status = self.voice.status;
         let state = status.state;
-        let mut request = None;
-        if !state.is_active() {
-            if state != ChatVoiceState::Off {
-                let why = self.voice.setup.unavailable.as_deref();
-                let again = labelled(Glyph::ArrowPath, strings::VOICE_TRY_AGAIN);
-                request = press(ui, again, why, self.enabled, ChatVoiceRequest::Retry);
-            }
-            let dismiss = labelled(Glyph::XMark, strings::VOICE_DISMISS);
-            return press(ui, dismiss, None, true, ChatVoiceRequest::DismissError).or(request);
-        }
+        let active = state.is_active();
         let offered = &self.voice.setup.capabilities;
         let muted = status.microphone == ChatVoiceMicrophone::Muted;
         let (glyph, label) = if muted {
@@ -246,11 +242,11 @@ impl<'a> ChatVoiceBar<'a> {
         let ending = (state == ChatVoiceState::Ending).then_some(strings::VOICE_NOT_CONNECTED);
         let open = muted || status.microphone == ChatVoiceMicrophone::Capturing;
         let closed = (!open).then(|| words::closed_microphone(status));
+        let mut places = Places::default();
         let mut control = |ui: &mut Ui, support: &ChatVoiceSupport, button, why, asks| {
-            if support.is_shown() {
-                let why = support.reason().or(ending).or(why);
-                request = press(ui, button, why, self.enabled, asks).or(request.take());
-            }
+            let why = support.reason().or(ending).or(why);
+            let shown = active && support.is_shown();
+            places.press(ui, shown.then_some(button), why, self.enabled, asks);
         };
         control(
             ui,
@@ -279,23 +275,79 @@ impl<'a> ChatVoiceBar<'a> {
             (!status.assistant_speaking).then_some(strings::VOICE_NOT_SPEAKING),
             ChatVoiceRequest::Interrupt,
         );
-        if state == ChatVoiceState::Reconnecting {
-            let now = labelled(Glyph::ArrowPath, strings::VOICE_RECONNECT);
-            request =
-                press(ui, now, None, self.enabled, ChatVoiceRequest::Retry).or(request.take());
+        let (retry, why) = match state {
+            ChatVoiceState::Reconnecting => (Some(strings::VOICE_RECONNECT), None),
+            ChatVoiceState::Disconnected | ChatVoiceState::Failed => (
+                Some(strings::VOICE_TRY_AGAIN),
+                self.voice.setup.unavailable.as_deref(),
+            ),
+            ChatVoiceState::Off
+            | ChatVoiceState::Connecting
+            | ChatVoiceState::Live
+            | ChatVoiceState::Standby
+            | ChatVoiceState::Ending => (None, None),
+        };
+        let retry = retry.map(|label| labelled(Glyph::ArrowPath, label));
+        places.press(ui, retry, why, self.enabled, ChatVoiceRequest::Retry);
+        if active {
+            places.drawn.push(ui.next_auto_id());
+            let menu = ChatVoiceMenu::new(self.voice).enabled(self.enabled);
+            places.request = menu.show(ui).or(places.request.take());
+        } else {
+            ui.skip_ahead_auto_ids(1);
         }
-        request = ChatVoiceMenu::new(self.voice)
-            .enabled(self.enabled)
-            .show(ui)
-            .or(request);
-        if status.error.is_some() {
-            let dismiss = labelled(Glyph::XMark, strings::VOICE_DISMISS);
-            request = press(ui, dismiss, None, true, ChatVoiceRequest::DismissError).or(request);
+        let dismiss = (!active || status.error.is_some())
+            .then(|| labelled(Glyph::XMark, strings::VOICE_DISMISS));
+        places.press(ui, dismiss, None, true, ChatVoiceRequest::DismissError);
+        let end = active.then(|| {
+            labelled(glyphs::HANG_UP, strings::VOICE_END)
+                .content_color(Tone::Danger.color(&Theme::of(ui)))
+                .pending(state == ChatVoiceState::Ending)
+        });
+        places.press(ui, end, None, true, ChatVoiceRequest::End);
+        places.keep_focus(ui, id.with("focus"));
+        places.request
+    }
+}
+
+/// The places of the bar's controls: which are taken this frame, and what was asked for in one.
+#[derive(Default)]
+struct Places {
+    drawn: Vec<egui::Id>,
+    request: Option<ChatVoiceRequest>,
+}
+
+impl Places {
+    /// Draws `button` in the next place, or leaves the place empty.
+    fn press(
+        &mut self,
+        ui: &mut Ui,
+        button: Option<Button>,
+        why: Option<&str>,
+        enabled: bool,
+        asks: ChatVoiceRequest,
+    ) {
+        let Some(button) = button else {
+            ui.skip_ahead_auto_ids(1);
+            return;
+        };
+        self.drawn.push(ui.next_auto_id());
+        self.request = press(ui, button, why, enabled, asks).or(self.request.take());
+    }
+
+    /// Hands the focus of a control that went to the last one, unless something else took it.
+    fn keep_focus(&self, ui: &Ui, id: egui::Id) {
+        let focused = ui.memory(egui::Memory::focused);
+        let held: Option<egui::Id> = crate::common::memory::load(ui.ctx(), id).flatten();
+        let mut holds = focused.filter(|focused| self.drawn.contains(focused));
+        if let (Some(gone), Some(last)) = (held, self.drawn.last())
+            && !self.drawn.contains(&gone)
+            && focused.is_none_or(|focused| focused == gone)
+        {
+            ui.memory_mut(|memory| memory.request_focus(*last));
+            holds = Some(*last);
         }
-        let end = labelled(glyphs::HANG_UP, strings::VOICE_END)
-            .content_color(Tone::Danger.color(&Theme::of(ui)))
-            .pending(state == ChatVoiceState::Ending);
-        press(ui, end, None, true, ChatVoiceRequest::End).or(request)
+        crate::common::memory::store_if_changed(ui.ctx(), id, holds);
     }
 }
 

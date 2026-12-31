@@ -62,6 +62,8 @@ pub struct TranscriptMessage<'a> {
     pub steer: bool,
     /// It was said in a voice session: the view follows it only where it already follows the end.
     pub spoken: bool,
+    /// The reader heard it, so its arrival is not read out (RC-CHAT-VOICE-4.3).
+    pub(crate) heard: bool,
 }
 
 impl<'a> TranscriptMessage<'a> {
@@ -75,6 +77,7 @@ impl<'a> TranscriptMessage<'a> {
             error: None,
             steer: false,
             spoken: false,
+            heard: false,
         }
     }
 
@@ -1087,7 +1090,12 @@ impl<'a> ChatTranscript<'a> {
         quiet: bool,
         glide_from: Option<f64>,
     ) -> Vec<usize> {
-        if changes.older > 0 && !quiet {
+        // A late transcript can stand before its answer, the first message there was. That is no
+        // history that loaded.
+        let asked = memory.load_requested || memory.was_loading || self.loading_older;
+        let mut messages = self.entries.iter().filter_map(TranscriptEntry::message_ref);
+        let loaded = asked || !messages.by_ref().take(changes.older).all(|m| m.spoken);
+        if changes.older > 0 && loaded && !quiet {
             memory.load_requested = false;
             memory
                 .notices
@@ -1130,7 +1138,7 @@ impl<'a> ChatTranscript<'a> {
             }
             if let Some(error) = message.error.as_deref().filter(|e| !e.is_empty()) {
                 memory.notices.push(Notice::Status(error.to_owned()));
-            } else if message.status != ChatStatus::Streaming {
+            } else if message.status != ChatStatus::Streaming && !message.heard {
                 memory
                     .notices
                     .push(Notice::Message(self.announcement(index, message)));

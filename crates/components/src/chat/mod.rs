@@ -1626,6 +1626,7 @@ impl<'a> Chat<'a> {
         let empty = self.empty_state.take();
         let items = self.grouped(state);
         let turns = self.voice.map_or(&[][..], |voice| voice.turns);
+        let heard = (self.voice).is_some_and(|voice| voice::is_heard(voice.status));
         let entries: Vec<TranscriptEntry<'_>> = items
             .iter()
             .map(|item| match item {
@@ -1639,6 +1640,7 @@ impl<'a> Chat<'a> {
                         .error(m.error.as_deref())
                         .steer(m.steer)
                         .spoken(m.spoken);
+                    message.heard = m.spoken && heard;
                     if let Some(author) = m.author_id.as_deref() {
                         message = message.author(
                             self.participant(author)

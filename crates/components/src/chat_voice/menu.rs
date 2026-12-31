@@ -127,6 +127,8 @@ impl<'a> ChatVoiceMenu<'a> {
             && setup.privacy_note.is_none()
             && usage.is_empty()
         {
+            // What follows keeps its id, and the focus with it, when the menu comes or goes.
+            ui.skip_ahead_auto_ids(1);
             return None;
         }
         let button = Button::icon(Glyph::AdjustmentsHorizontal, strings::VOICE_OPTIONS)

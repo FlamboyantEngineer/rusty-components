@@ -38,6 +38,8 @@ impl<'a> ChatVoiceStart<'a> {
         let state = self.voice.status.state;
         let on = state.is_active() && state != ChatVoiceState::Ending;
         let chosen = if state.is_active() {
+            // The menu's place: the button keeps its id, and the focus with it.
+            ui.skip_ahead_auto_ids(1);
             None
         } else {
             ChatVoiceMenu::new(self.voice)

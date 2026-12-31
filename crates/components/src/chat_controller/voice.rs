@@ -101,9 +101,6 @@ impl Voice {
 
     fn follow_state(&mut self, state: ChatVoiceState) {
         if !state.is_active() {
-            if state == ChatVoiceState::Off {
-                self.status.error = None;
-            }
             self.finish(state);
         } else if self.status.state != ChatVoiceState::Ending {
             // A session the reader ended does not come back by itself.
@@ -262,6 +259,8 @@ impl ChatController {
             return false;
         }
         self.voice.status.state = ChatVoiceState::Ending;
+        // Only what goes wrong from here on is worth reading once voice is off.
+        self.voice.status.error = None;
         self.command_voice(ChatVoiceCommand::End);
         true
     }

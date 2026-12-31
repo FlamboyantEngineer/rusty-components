@@ -248,10 +248,11 @@ Not in ui-components. The controls are in [CHAT-VOICE.md](CHAT-VOICE.md).
 - **7.4** `start_voice` opens a session with what is chosen, unless voice is unavailable or on.
   `end_voice` puts it in `Ending`, where it still takes turns and metrics and no state but an end.
   `Off`, `Disconnected`, `Failed` and a fatal `Error` end it: the microphone and the activity are
-  then off, and the metrics and the error stay. Choosing another provider, model or voice while a
-  session is active sends `End`, the choice and a new `Start`, in that order, and the old context is
-  closed at once. Another provider clears the models and voices, which the host lists again.
-  `reset_conversation` and dropping the controller end the session the same way.
+  then off, and the metrics and the error stay. Ending voice puts an older error away. Choosing
+  another provider, model or voice while a session is active sends `End`, the choice and a new
+  `Start`, in that order, and the old context is closed at once. Another provider clears the models
+  and voices, which the host lists again. `reset_conversation` and dropping the controller end the
+  session the same way.
 - **7.5** `apply_voice(request)` does what a control reported, when the setup offers it and the
   session is there for it, and says whether it did. `apply` does so with `ChatResponse::voice`.
   Muting sends the command only. A device shows as chosen at once. Retry sends `Retry` while
@@ -272,13 +273,15 @@ Not in ui-components. The controls are in [CHAT-VOICE.md](CHAT-VOICE.md).
 - **8.3** `take_spoken_turns` gives each new spoken message once for the host to store, with its
   session and whether it was interrupted.
 - **8.4** `send_spoken(id)` runs the send function for a spoken message, once, without adding it
-  again. The reply follows the message, and the function gets the conversation up to it. While a reply
-  runs, the message steers it when the host takes steers. Otherwise it waits ahead of the queue, as it
-  does while a reply waits for the reader: speech approves, denies, answers and dismisses nothing.
-  `waiting_spoken` lists those that wait and `cancel_spoken` takes one back. Unknown, deleted, blank
-  and the assistant's messages are refused. A steer that `try_send_spoken` cannot prepare waits.
+  again. The reply follows the message, and the function gets the conversation up to it. While a
+  reply runs, the message steers it when the host takes steers. Otherwise it waits ahead of the
+  queue, as it does while a reply waits for the reader: speech approves, denies, answers and
+  dismisses nothing. `waiting_spoken` lists those that wait and `cancel_spoken` takes one back for
+  good. Unknown, deleted, blank and the assistant's messages are refused. A steer that
+  `try_send_spoken` cannot prepare waits.
 - **8.5** A typed message goes to the session instead of the send function only when `text_steering`
   is available, the session is live or on standby, nothing runs, waits or is queued, and the message
   is plain text without files, tokens or a quote. It joins the conversation, and `SendText` carries
   its id, which `send_spoken` takes. In every other case the send function gets it as before, so one
-  message never starts two answers.
+  message never starts two answers. What the session reported before the message counts first: its
+  turns stand before it, and a session that has ended takes no text.

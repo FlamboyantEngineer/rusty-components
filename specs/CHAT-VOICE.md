@@ -48,9 +48,10 @@ Not in ui-components.
   many more there are, and what is shared and used. Its controls are mute microphone, mute speaker,
   Interrupt speech, Reconnect now while reconnecting, the options, Dismiss voice error with an
   error, and End voice. After a disconnection or a failure they are Start voice again and Dismiss.
-  In less than 440 px the controls take a row of their own and the words wrap. The microphone's
-  glyph is struck through unless it captures. A microphone that was refused or is missing is said in
-  the danger color.
+  In less than 440 px the controls take a row of their own, which wraps where it is still too
+  narrow, and the words wrap. A control keeps the focus while others come and go. One that goes
+  hands it to the last control. The microphone's glyph is struck through unless it captures. A
+  microphone that was refused or is missing is said in the danger color.
 - **3.4** Only known usage shows: the times and the estimate on the bar, and every figure in the
   menu. A cost is called an estimate.
 - **3.5** `ChatVoiceMeter` draws a level from 0 to 1, or rest and full when only the activity is
@@ -74,7 +75,9 @@ Not in ui-components.
 - **4.2** Each turn being spoken shows under the messages, faded, with "Hearing you…" or
   "Speaking…". It is no message: it has no commands, announces nothing and marks nothing unread.
 - **4.3** A message with `spoken` says "Spoken" in its footer. A reader's spoken message does not
-  take the view to the top as a sent one does.
+  take the view to the top as a sent one does. An assistant's spoken message is not announced while
+  the session is on with its speaker unmuted, since the reader heard it. A turn whose transcript
+  comes after its answer is not announced as older history.
 - **4.4** Typed text can go into the session (`text_steering`, `SendText`) under the rule of
   RC-CHAT-CONTROLLER-8.5. Elsewhere it is answered by the text chat.
 - **4.5** When the bar goes while the focus is in it, the focus goes to the composer.

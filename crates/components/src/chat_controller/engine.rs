@@ -107,6 +107,8 @@ impl ChatController {
     /// files is dropped unless `options.allows_empty`. A voice session that takes text can take it
     /// instead (RC-CHAT-CONTROLLER-8.5).
     pub fn send(&mut self, message: ChatOutgoingMessage, options: ChatSendOptions) {
+        // What was said before stands before it, and a session that is over takes no text.
+        self.drain_voice();
         self.drain();
         let Some(outgoing) = self.take_outgoing(message, options) else {
             return;
@@ -181,6 +183,7 @@ impl ChatController {
         options: ChatSendOptions,
         prepare: impl FnOnce(&ChatQueuedMessage) -> Result<(), E>,
     ) -> Result<(), E> {
+        self.drain_voice();
         self.drain();
         if let Some(outgoing) = self.take_outgoing(message, options) {
             if self.delivers_steers()

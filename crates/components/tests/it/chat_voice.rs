@@ -1336,3 +1336,236 @@ fn a_message_with_files_is_the_text_chats() {
     assert_eq!(talk.calls.borrow().len(), 1);
     assert_eq!(talk.asked().len(), 1);
 }
+
+// RC-CHAT-CONTROLLER-8.5: a session that ended since the last poll takes no typed text, and what
+// was said before the text stands before it.
+#[test]
+fn typed_text_sees_what_the_session_reported_last() {
+    let mut talk = Talk::live(renewing());
+    let context = talk.context();
+    context.emit(user("u1", "Hello"));
+    context.emit(ChatVoiceEvent::State(ChatVoiceState::Disconnected));
+    talk.send("Is it far?");
+    assert_eq!(talk.calls.borrow().len(), 1, "the text chat answers");
+    assert_eq!(talk.asked().len(), 1, "no session is there to take it");
+    assert_eq!(talk.said()[..2], ["me: Hello", "me: Is it far?"]);
+
+    let mut talk = Talk::live(resting());
+    talk.context().emit(user("u1", "Hello"));
+    talk.controller
+        .send_now(typed("Is it far?"), ChatSendOptions::default());
+    assert_eq!(talk.said()[..2], ["me: Hello", "me: Is it far?"]);
+}
+
+// RC-CHAT-CONTROLLER-7.4, RC-CHAT-CONTROLLER-7.6: what went wrong is still there to read once the
+// session is over, and an older problem goes when the reader ends voice.
+#[test]
+fn an_error_outlives_its_session() {
+    let error = |talk: &Talk| talk.controller.voice_status().error.clone();
+    let over = || ChatVoiceEvent::State(ChatVoiceState::Off);
+    let mut talk = Talk::live(resting());
+    talk.report([failed("The quota is used up", false), over()]);
+    assert_eq!(talk.state(), ChatVoiceState::Off);
+    assert_eq!(error(&talk).as_deref(), Some("The quota is used up"));
+
+    let mut talk = Talk::live(resting());
+    talk.report([failed("Say that again?", false)]);
+    talk.controller.end_voice();
+    assert_eq!(error(&talk), None);
+    talk.report([failed("The last words are missing", false), over()]);
+    assert_eq!(error(&talk).as_deref(), Some("The last words are missing"));
+}
+
+// RC-CHAT-VOICE-3.3: a control that has the focus keeps it while others come and go around it, and
+// one that goes hands it to the last of those that stay.
+#[test]
+fn the_bar_keeps_the_focus() {
+    for width in [300.0, 700.0] {
+        let mut harness = window_of(vec2(width, 300.0), live(), |ui, status| {
+            ChatVoiceBar::new("bar", view(&resting(), status)).show(ui);
+        });
+        harness.run_steps(3);
+        harness.focus(Role::Button, "Voice options").run_steps(3);
+        *harness.state_mut() = ChatVoiceStatus {
+            state: ChatVoiceState::Reconnecting,
+            error: Some("The line is bad".to_owned()),
+            progress: vec![ChatVoiceProgress {
+                task: "tests".to_owned(),
+                text: "Running".to_owned(),
+            }],
+            ..live()
+        };
+        harness.run_steps(3);
+        assert!(harness.has_focus(Role::Button, "Voice options"), "{width}");
+        harness.focus(Role::Button, "End voice").run_steps(3);
+        *harness.state_mut() = live();
+        harness.run_steps(3);
+        assert!(harness.has_focus(Role::Button, "End voice"), "{width}");
+        *harness.state_mut() = ChatVoiceStatus {
+            state: ChatVoiceState::Failed,
+            ..ChatVoiceStatus::default()
+        };
+        harness.run_steps(4);
+        assert!(harness.has_focus(Role::Button, "Dismiss voice error"));
+        // Escape still lets go of it.
+        harness.press(Key::Escape).run_steps(4);
+        assert!(!harness.has_focus(Role::Button, "Dismiss voice error"));
+    }
+}
+
+// RC-CHAT-VOICE-3.2: the start button keeps the focus although the options leave its side and the
+// bar comes and goes above it.
+#[test]
+fn starting_by_keyboard_keeps_the_focus() {
+    let mut harness = chat(Talk::new(resting()), 720.0);
+    harness.focus(Role::Button, "Start voice").run_steps(3);
+    harness.press(Key::Enter).run_steps(4);
+    assert_eq!(harness.state().state(), ChatVoiceState::Connecting);
+    assert!(harness.has_focus(Role::Button, "Start voice"));
+    told(&mut harness, [ChatVoiceEvent::State(ChatVoiceState::Off)]);
+    assert!(!harness.shows(Role::Button, "End voice"));
+    assert!(harness.has_focus(Role::Button, "Start voice"));
+}
+
+// RC-CHAT-VOICE-3.3: the controls wrap where not even a row of their own holds them.
+#[test]
+fn a_tiny_bar_wraps_its_controls() {
+    let status = ChatVoiceStatus {
+        state: ChatVoiceState::Reconnecting,
+        error: Some("The line is bad".to_owned()),
+        ..live()
+    };
+    let harness = bar(resting(), status, 180.0);
+    for name in ["Mute microphone", "Dismiss voice error", "End voice"] {
+        let control = harness.rect_of(Role::Button, name);
+        assert!(control.right() <= 180.0, "{name} is inside: {control}");
+    }
+}
+
+// RC-CHAT-VOICE-3.8: a disabled chat still lets the reader end voice.
+#[test]
+fn a_disabled_bar_can_still_end_voice() {
+    let mut harness = window_of(vec2(700.0, 300.0), Vec::new(), |ui, asked| {
+        let (setup, status) = (resting(), live());
+        let bar = ChatVoiceBar::new("bar", view(&setup, &status)).enabled(false);
+        asked.extend(bar.show(ui).request);
+    });
+    harness.run_steps(3);
+    assert!(harness.is_disabled(Role::Button, "Mute microphone"));
+    harness.click(Role::Button, "End voice").run_steps(3);
+    assert_eq!(*harness.state(), [ChatVoiceRequest::End]);
+}
+
+/// Everything read out while `steps` frames go by.
+fn read_out(harness: &mut Harness<'_, Talk>, steps: usize) -> String {
+    let mut heard = String::new();
+    for _ in 0..steps {
+        harness.run_steps(1);
+        for (_, text) in spoken(harness) {
+            heard.push_str(&text);
+            heard.push('\n');
+        }
+    }
+    heard
+}
+
+// RC-CHAT-VOICE-4.2, RC-CHAT-VOICE-4.3: what the reader just heard is not read out over the next
+// words, a turn being spoken never is, and with the speaker muted its message is.
+#[test]
+fn heard_speech_is_not_read_out() {
+    let mut harness = chat(Talk::live(resting()), 720.0);
+    harness.state_mut().report([user("u1", "Which way?")]);
+    let _ = read_out(&mut harness, 90);
+    let half = piece("a1", ChatVoiceRole::Assistant, "Half a word");
+    harness.state_mut().report([half]);
+    assert!(!read_out(&mut harness, 90).contains("Half"));
+    harness.state_mut().report([assistant("a1", "Northward.")]);
+    assert!(!read_out(&mut harness, 90).contains("Northward"));
+    harness.state_mut().report([
+        ChatVoiceEvent::SpeakerMuted(true),
+        assistant("a2", "Then east."),
+    ]);
+    assert!(read_out(&mut harness, 90).contains("Then east."));
+}
+
+// RC-CHAT-VOICE-4.3, RC-CHAT-CONTROLLER-8.2: a transcript that comes after its answer is no older
+// message that loaded.
+#[test]
+fn a_late_transcript_is_no_older_history() {
+    let mut harness = chat(Talk::live(resting()), 720.0);
+    harness.state_mut().report([
+        piece("u1", ChatVoiceRole::User, "Which"),
+        assistant("a1", "Northward."),
+    ]);
+    let _ = read_out(&mut harness, 90);
+    harness.state_mut().report([user("u1", "Which way?")]);
+    let heard = read_out(&mut harness, 90);
+    assert_eq!(harness.state().said()[0], "me: Which way?");
+    assert!(!heard.contains("older"), "{heard}");
+}
+
+// RC-CHAT-VOICE-4.3: a spoken message joins at the end of the view, where a sent one goes to its
+// top.
+#[test]
+fn a_spoken_message_does_not_take_the_view() {
+    let mut talk = Talk::live(resting());
+    let turns: Vec<_> = (0..30)
+        .map(|turn| assistant(&format!("a{turn}"), &format!("Sentence {turn}")))
+        .collect();
+    talk.report(turns);
+    let mut harness = chat(talk, 720.0);
+    harness.run_steps(60);
+    harness.state_mut().report([user("u1", "Which way?")]);
+    harness.run_steps(60);
+    let said = harness.rect_of_label("Which way?");
+    assert!(said.top() > 200.0, "it stands at the end: {said}");
+    harness.state_mut().send("And back?");
+    harness.run_steps(60);
+    let sent = harness.rect_of_label("And back?");
+    assert!(sent.top() < 200.0, "it goes to the top: {sent}");
+}
+
+// RC-CHAT-CONTROLLER-8.4: a request taken back does not run when it is handed on again.
+#[test]
+fn a_cancelled_request_stays_cancelled() {
+    let mut talk = Talk::live(resting());
+    talk.report([user("u1", "Plan it"), user("u2", "And hurry")]);
+    talk.send_spoken("u1");
+    talk.send_spoken("u2");
+    assert!(talk.controller.cancel_spoken("u2"));
+    assert!(!talk.send_spoken("u2"));
+    talk.reply(0, [ChatStreamEvent::Finish]);
+    assert_eq!(talk.calls.borrow().len(), 1);
+}
+
+// RC-CHAT-VOICE-4.1: the composer keeps its voice controls inside a narrow chat.
+#[test]
+fn a_narrow_chat_holds_the_voice_controls() {
+    for talk in [Talk::new(resting()), Talk::live(resting())] {
+        let harness = chat(talk, 280.0);
+        for button in harness.query_all_by_role(Role::Button) {
+            let (rect, name) = (button.rect(), button.accesskit_node().label());
+            assert!(
+                rect.left() >= 0.0 && rect.right() <= 280.0,
+                "{name:?}: {rect}"
+            );
+        }
+    }
+}
+
+// RC-CHAT-PARTS-2.1, RC-CHAT-VOICE-4.3: the bubble of a wrapped spoken message settles: its lines
+// do not break again once it closed around them.
+#[test]
+fn a_wrapped_bubble_settles() {
+    let words = "The coastal path starts at the harbour and follows the cliffs to the second cove, \
+                 where a boat goes back in the evening";
+    for width in [333.0, 401.0, 577.0] {
+        let mut talk = Talk::live(resting());
+        talk.report([user("u1", words)]);
+        let mut harness = chat(talk, width);
+        let first = harness.rect_of_label(words);
+        harness.run_steps(5);
+        assert_eq!(harness.rect_of_label(words), first);
+        assert!(first.width() > width * 0.5, "{first}");
+    }
+}

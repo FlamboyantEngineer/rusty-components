@@ -82,7 +82,7 @@ impl ChatController {
     /// where they are.
     ///
     /// Says whether the message runs or waits: `false` for one that is unknown, deleted, not the
-    /// reader's, blank (unless `options.allows_empty`) or has run.
+    /// reader's, blank (unless `options.allows_empty`), taken back or has run.
     pub fn send_spoken(&mut self, id: &str, options: ChatSendOptions) -> bool {
         let Ok(sent) = self.try_send_spoken(id, options, |_| Ok::<_, std::convert::Infallible>(()));
         sent
