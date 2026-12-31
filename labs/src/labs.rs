@@ -90,6 +90,7 @@ pub struct State {
     pub emoji: EmojiState,
     pub overlay: OverlayState,
     pub git_graph: crate::git_graph_lab::GitGraphState,
+    pub view_overlay: crate::view_overlay_lab::ViewOverlayLab,
     pub voice_orb: crate::voice_orb_lab::VoiceOrbLab,
 }
 

@@ -107,6 +107,9 @@ same pull request.
 | [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [VOICE-ORB.md](VOICE-ORB.md) | Voice orb: an animated picture of a voice, and reading a level |
+| [LEGEND.md](LEGEND.md) | Legend: marks, texts and values |
+| [VIEW-OVERLAY.md](VIEW-OVERLAY.md) | Controls and notes over a canvas, a 3D view, a map or a picture |
+| [TOOL-CARD.md](TOOL-CARD.md) | A card over a view for a tool in use |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |
 | [SPLIT.md](SPLIT.md) | Resize handle, split view, fixed split |
 | [SPLIT-TABS.md](SPLIT-TABS.md) | Split tabs: tabs in views side by side or stacked, dragged between views |

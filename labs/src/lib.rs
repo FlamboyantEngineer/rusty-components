@@ -59,6 +59,7 @@ mod settings_labs;
 mod signal_labs;
 mod simple_field_labs;
 mod text_labs;
+mod view_overlay_lab;
 mod voice_orb_lab;
 #[cfg(target_arch = "wasm32")]
 mod web_address;

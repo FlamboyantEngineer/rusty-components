@@ -41,6 +41,7 @@
 //! | Lists and trees | [`ListRow`], [`ListView`], [`Tree`], [`Card`], [`CardGrid`], [`StepListEditor`] |
 //! | Display and feedback | [`Badge`], [`Avatar`], [`Banner`], [`EmptyState`], [`ProgressBar`], [`Steps`], [`Skeleton`] |
 //! | Overlays | [`Popover`], [`HoverCard`], [`Dialog`], [`ConfirmDialog`], [`Drawer`], [`ToastQueue`], [`Tour`], [`tooltip()`] |
+//! | Over a view | [`ViewOverlay`], [`ToolCard`], [`Legend`] |
 //! | Charts (`charts`) | [`BarChart`], [`LineChart`], [`ScatterChart`], [`DonutChart`], [`EventChart`], [`LinkedLineChart`], [`CalendarHeatmap`], [`Sparkline`], [`ColorLegend`] |
 //! | Data views (`data-views`) | [`Table`], [`PivotTable`], [`Timeline`], [`CalendarView`], [`Board`], [`DashboardGrid`], [`FilterBar`], [`ConditionBuilder`] |
 //! | Canvases (`canvas`) | [`DiagramCanvas`], [`StateMachineGraph`], [`AnnotationLayer`], [`ImageHotspots`], [`SignaturePad`] |
@@ -221,6 +222,7 @@ mod input_group;
 mod json;
 mod layered_layout;
 mod layout;
+mod legend;
 #[cfg(any(feature = "compare", feature = "pdf"))]
 mod link_address;
 mod list_row;
@@ -331,6 +333,7 @@ mod time_zone_field;
 #[cfg(feature = "data-views")]
 mod timeline;
 mod token_text;
+mod tool_card;
 mod tooltip;
 mod trace;
 #[cfg(feature = "data-views")]
@@ -338,6 +341,7 @@ mod transfer_list;
 mod tree;
 #[cfg(feature = "compare")]
 mod tree_compare;
+mod view_overlay;
 mod voice_orb;
 mod wizard;
 mod zoom_control;
@@ -690,6 +694,7 @@ pub use layout::{
     BarUi, Cluster, Columns, Grid, GridUi, Space, Stack, StatusBar, ToolbarItem, ToolbarOverflow,
     ToolbarRow, toolbar_separator,
 };
+pub use legend::{Legend, LegendItem, LegendLayout};
 pub use list_row::{
     Leading, LeadingVariant, List, ListLoading, ListResponse, ListRow, ListRowContent, ListUi,
     RowVariant,
@@ -926,6 +931,7 @@ pub use timeline::{
     Timeline, TimelineChange, TimelineChangeKind, TimelineDependency, TimelineItem,
     TimelineItemKind, TimelineResponse, TimelineRow, TimelineScale, TimelineView,
 };
+pub use tool_card::{ToolCard, ToolCardResponse};
 pub use tooltip::{TooltipExt, TooltipVariant, tooltip, tooltip_with};
 pub use trace::{Trace, TraceCollapsibleResponse, TraceIcon, TraceLine, TraceStatus, TraceUi};
 #[cfg(feature = "data-views")]
@@ -941,6 +947,7 @@ pub use tree::{
 pub use tree_compare::{
     TreeCompare, TreeCompareEqual, TreeCompareLabel, TreeCompareResponse, TreeCompareSide,
 };
+pub use view_overlay::{ViewOverlay, ViewOverlayItem};
 pub use voice_orb::{
     AudioLevel, AudioLevelOptions, VoiceOrb, VoiceOrbPattern, VoiceOrbSize, VoiceOrbState,
     measure_level,
