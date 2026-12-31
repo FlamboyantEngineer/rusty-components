@@ -18,7 +18,8 @@ impl ChatController {
     pub(super) fn current_reply(&self) -> Option<&ChatMessageData> {
         match &self.reply_id {
             Some(id) => self.message(id),
-            None => self.messages.last(),
+            // Speech answers nothing: a restored reply stays the last one under it.
+            None => self.messages.iter().rev().find(|message| !message.spoken),
         }
     }
 
@@ -103,14 +104,19 @@ impl ChatController {
 
     /// Sends the reader's message, or queues it while a reply runs, quoting the message it
     /// replies to (RC-CHAT-CONTROLLER-1.1, RC-CHAT-CONTROLLER-1.5). A blank message without
-    /// files is dropped unless `options.allows_empty`.
+    /// files is dropped unless `options.allows_empty`. A voice session that takes text can take it
+    /// instead (RC-CHAT-CONTROLLER-8.5).
     pub fn send(&mut self, message: ChatOutgoingMessage, options: ChatSendOptions) {
         self.drain();
         let Some(outgoing) = self.take_outgoing(message, options) else {
             return;
         };
+        if self.voice_takes(&outgoing) {
+            self.send_voice_text(outgoing);
+            return;
+        }
         self.dismiss_waiting();
-        if self.run.is_none() && self.queue.is_empty() {
+        if self.run.is_none() && self.queue.is_empty() && self.voice.waiting.is_empty() {
             self.start_turn(outgoing);
             return;
         }
@@ -121,7 +127,7 @@ impl ChatController {
     }
 
     /// A steer goes into the running reply now rather than waiting in the queue.
-    fn delivers_steers(&self) -> bool {
+    pub(super) fn delivers_steers(&self) -> bool {
         self.run
             .as_ref()
             .is_some_and(|run| run.shared.takes_steers())
@@ -366,10 +372,12 @@ impl ChatController {
 
     /// Replaces the conversation, such as to clear it or load another one, and drops at once
     /// what the old one owned: the running reply, its waiters, the queue and its edit, the
-    /// composer's files and their uploads, the retry record and the tools always allowed
+    /// composer's files and their uploads, the retry record, the tools always allowed and the voice
+    /// session with the spoken turns not taken yet
     /// (`resetConversation`, RC-CHAT-CONTROLLER-3.3).
     pub fn reset_conversation(&mut self, messages: Vec<ChatMessageData>) {
         self.abandon_run();
+        self.reset_voice();
         self.abort_uploads();
         self.requests.clear();
         reply::remember_requests(&mut self.requests, &messages);

@@ -138,16 +138,18 @@ fn unfinished_starts(
 
 impl ChatController {
     /// Folds every event the running reply streamed since the last poll into it, ends it when
-    /// it finished or failed, and applies what the uploads reported (RC-CHAT-CONTROLLER-1.1);
+    /// it finished or failed, and applies what the voice session and the uploads reported
+    /// (RC-CHAT-CONTROLLER-1.1, 7.3);
     /// from now on, every event and upload report wakes `ctx`, from any thread. It also frees the
     /// pasted pictures no file shows any more (RC-CHAT-CONTROLLER-3.7). Call it once a
     /// frame, before drawing the chat. Returns whether anything arrived.
     pub fn poll(&mut self, ctx: &egui::Context) -> bool {
         self.wake.set(ctx);
         let streamed = self.drain();
+        let spoke = self.drain_voice();
         let uploaded = self.drain_uploads();
         self.forget_released_pictures(ctx);
-        streamed || uploaded
+        streamed || spoke || uploaded
     }
 
     /// Applies the events the run has received, in order (`flushRun` and the stream loop).
@@ -465,7 +467,12 @@ impl ChatController {
 
     /// Streams the host's reply to the first `count` messages into the conversation's reply
     /// `reply_id`; `base_parts` are its parts before, when the run continues it.
-    fn start_run(&mut self, reply_id: String, count: usize, base_parts: Option<Vec<ChatPart>>) {
+    pub(super) fn start_run(
+        &mut self,
+        reply_id: String,
+        count: usize,
+        base_parts: Option<Vec<ChatPart>>,
+    ) {
         self.last_run = Some(LastRun {
             reply_id: reply_id.clone(),
             base_parts,
@@ -562,7 +569,7 @@ impl ChatController {
     }
 
     /// A new, empty reply by the assistant, streaming.
-    fn create_reply(&mut self) -> ChatMessageData {
+    pub(super) fn create_reply(&mut self) -> ChatMessageData {
         let id = self.new_id();
         ChatMessageData::streaming_reply(id, &self.assistant, self.now().to_string())
     }
@@ -643,8 +650,12 @@ impl ChatController {
         self.start_run(reply_id, index, None);
     }
 
-    /// Sends the first queued message, or waits while the reader edits it.
+    /// Runs a spoken request that waits, else sends the first queued message, or waits while the
+    /// reader edits it.
     pub(super) fn send_next_queued(&mut self) {
+        if self.start_spoken() {
+            return;
+        }
         let Some(next) = self.queue.first() else {
             self.held_for_edit = false;
             return;

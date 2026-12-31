@@ -2511,3 +2511,7 @@ pub fn view_image(description: &str) -> String {
         format!("View image: {description}")
     }
 }
+
+/// What a voice session that failed says when the host gives no reason.
+#[cfg(feature = "conversation")]
+pub const VOICE_FAILED: &str = "Voice stopped working.";

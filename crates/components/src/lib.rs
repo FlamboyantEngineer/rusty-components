@@ -119,6 +119,8 @@ mod chat_text_tokens;
 mod chat_tool_call;
 #[cfg(feature = "conversation")]
 mod chat_transcript;
+#[cfg(feature = "conversation")]
+mod chat_voice;
 mod choice;
 mod choice_group;
 #[cfg(feature = "code")]
@@ -412,7 +414,7 @@ pub use chat_approval_picker::{ChatApprovalLevel, ChatApprovalPicker, ChatApprov
 pub use chat_controller::{
     ChatController, ChatControllerReaction, ChatFile, ChatReaderResponse, ChatReplyEnded,
     ChatSendContext, ChatSendFn, ChatSendOptions, ChatUploadContext, ChatUploadFn,
-    ChatUploadResult, ChatWaiter, is_awaiting_reader,
+    ChatUploadResult, ChatVoiceContext, ChatWaiter, is_awaiting_reader,
 };
 #[cfg(feature = "conversation")]
 pub use chat_conversation::{ChatMessageData, set_message_reaction};
@@ -475,6 +477,13 @@ pub use chat_transcript::{
     EntryKind, GroupOptions, GroupPosition, GroupableMessage, ScrollMode, TimePlacement,
     TranscriptEntry, TranscriptMessage, TranscriptPresentation, TranscriptResponse, TranscriptRow,
     chat_day_label, group_chat_messages,
+};
+#[cfg(feature = "conversation")]
+pub use chat_voice::{
+    ChatSpokenTurn, ChatVoiceCapabilities, ChatVoiceChoices, ChatVoiceCommand, ChatVoiceCost,
+    ChatVoiceEvent, ChatVoiceMetrics, ChatVoiceMicrophone, ChatVoiceOption, ChatVoiceProgress,
+    ChatVoiceRequest, ChatVoiceRole, ChatVoiceSetup, ChatVoiceState, ChatVoiceStatus,
+    ChatVoiceSupport, ChatVoiceTurn, ChatVoiceView,
 };
 pub use choice::{Checkbox, Radio, SegmentedChoice, Switch};
 pub use choice_group::{Choice, ChoiceGroup, ChoiceOrientation, MultiChoiceGroup, RadioGroup};

@@ -101,6 +101,8 @@ pub struct ChatResponse {
     pub attachment_removed: Option<String>,
     /// A failed composer file whose Retry was pressed, by id (`onRetryAttachment`).
     pub attachment_retried: Option<String>,
+    /// What the reader asked for in a voice control ([`Chat::voice`]).
+    pub voice: Option<crate::ChatVoiceRequest>,
     /// The queued message the reader began editing, or `None` when the edit ended
     /// (`onQueuedEditChange`): a host holds that message back meanwhile, from the queue and
     /// from Steer (RC-CHAT-4.5). An edit that another conversation ended is reported in that
@@ -185,6 +187,7 @@ impl ChatResponse {
             pasted_files: Vec::new(),
             attachment_removed: None,
             attachment_retried: None,
+            voice: None,
             queued_edit_changed: None,
             menu: None,
             load_older: false,
@@ -602,6 +605,7 @@ pub struct Chat<'a> {
     start_controls: Option<Controls<'a>>,
     end_controls: Option<Controls<'a>>,
     approval: Option<ChatApproval<'a>>,
+    voice: Option<crate::ChatVoiceView<'a>>,
     disclaimer: Option<String>,
     searchable: bool,
     header_buttons: header::HeaderButtons,
@@ -712,6 +716,7 @@ impl<'a> Chat<'a> {
             start_controls: None,
             end_controls: None,
             approval: None,
+            voice: None,
             disclaimer: None,
             searchable: false,
             header_buttons: header::HeaderButtons::default(),
@@ -1285,6 +1290,10 @@ impl<'a> Chat<'a> {
         /// The approval picker at the end of the composer's start controls, over the host's levels
         /// (RC-CHAT-4.15); none without levels.
         approval(approval: ChatApproval<'a>) = Some(approval);
+        /// Voice beside the text chat (RC-CHAT-VOICE-4): a start button among the composer's
+        /// controls, the session's bar above the composer and the turns being spoken under the
+        /// messages. [`crate::ChatController::chat`] gives the controller's; none shows nothing.
+        voice(voice: Option<crate::ChatVoiceView<'a>>) = voice;
         /// A quiet line under the composer, such as "AI can make mistakes." (`disclaimer`).
         disclaimer(disclaimer: impl Into<String>) =
             Some(disclaimer.into()).filter(|text| !text.trim().is_empty());
