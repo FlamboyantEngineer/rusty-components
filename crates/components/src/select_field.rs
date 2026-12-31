@@ -919,10 +919,12 @@ impl Run {
     fn follow_keyboard(&mut self, ui: &Ui, search_id: Id, trigger_id: Id) {
         let open = self.memory.open;
         let kept = self.memory.keyboard.filter(|_| open);
+        if self.focus_trigger {
+            crate::common::focus_in_place(ui.ctx(), trigger_id);
+        }
         ui.memory_mut(|m| {
-            if self.focus_trigger {
-                m.request_focus(trigger_id);
-            } else if let Some(kept) = kept
+            if !self.focus_trigger
+                && let Some(kept) = kept
                 && m.focused().is_none()
             {
                 m.request_focus(kept);

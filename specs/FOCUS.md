@@ -14,7 +14,9 @@
   for Tab and `focus()`. A control focused by a press on it stays where it is. So does the page
   when a control takes focus by itself as it first appears (a field that asks for focus on mount):
   a page opens at its top. A control that a press or a key brought up within the last second, such
-  as the field of a new row, scrolls into view.
+  as the field of a new row, scrolls into view. Focus that goes back to what opened a menu, a list, a
+  picker or another overlay as it closes scrolls nothing either (`focus({ preventScroll: true })`):
+  the reader opened it there.
 - **1.4** A held Enter or Space presses the focused control once, when the key goes down: its
   repeats press nothing. A number field's steps repeat while their key or button is held.
 - **1.5** A widget that takes away the control the reader pressed (a restore or reset button, a

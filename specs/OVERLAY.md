@@ -55,6 +55,7 @@ The shared behaviour of popovers, hover cards, dialogs, drawers and tours. ui-co
   focus the reader moved elsewhere stays there. Closing a dialog opened from a dialog returns focus
   into the one beneath. An opener that cannot take it, because what the reader did disabled or
   removed it, hands it to the next control after it in its layer, else to the nearest before it.
+  The page stays where it is (RC-FOCUS-1.3).
 - **3.4** For assistive technology the overlay is one node with its role and name that holds
   everything in it, marked modal when it blocks the page; the page beneath a modal overlay is then
   hidden, but for the messages of live regions.
