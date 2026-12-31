@@ -42,7 +42,7 @@ and the stream adapter examples of UIC-CHAT-15.2.
   files sends nothing unless `ChatSendOptions { allows_empty: true }`, which the chat's composer
   sends with. New message ids are a counter after 16 random hexadecimal digits, unique across
   sessions, also on the web, where they come from the time the session starts at; an id the
-  conversation or the queue already holds is skipped.
+  conversation, the queue or a turn still being spoken already holds is skipped.
 - **1.2** Status line (UIC-CHAT-12.2): while a reply runs, `status_text` is its status line,
   which `Status` events set; none once it ends.
 - **1.3** Stop (UIC-CHAT-12.3): `stop()` ends the reply at once as `Cancelled`, keeping what it
@@ -234,17 +234,21 @@ model is sent; the controller tells it when, and marks where in the chat.
 Not in ui-components. The controls are in [CHAT-VOICE.md](CHAT-VOICE.md).
 
 - **7.1** `voice(handler)` offers live voice. The handler gets each `ChatVoiceCommand` with the
-  `ChatVoiceContext` of its session. Without a handler nothing of voice shows, starts or is sent. The
-  session is separate from the text chat: muting, interrupting, ending, losing or failing voice
-  leaves the running reply, its calls, its approvals and the queue alone, and Stop leaves voice alone.
+  `ChatVoiceContext` of its session. Without a handler nothing of voice shows, starts or is sent, and
+  `apply_voice` refuses requests without changing the setup. Muting, interrupting, ending, losing
+  or failing voice leaves the running reply, its calls, its approvals and the queue alone, and Stop
+  leaves voice alone.
 - **7.2** `set_voice_setup` replaces what is on offer at any time and sends no command.
   `voice_setup().*.selected` holds what the reader chose, for the host to store.
 - **7.3** `ChatVoiceContext` goes to any thread. `emit` reports to its own session only: once that
-  has ended or was replaced it returns false and changes nothing. Between two polls only the newest
-  state, level, activity, devices and metrics are kept, the pieces of a turn are joined, and at most
-  1024 turns and tasks wait: a further new one is refused with false. A turn being spoken keeps its
-  last 64 KiB. Dropping every clone of the context disconnects the session, or ends it when the
-  reader had ended it.
+  has ended or was replaced it returns false and changes nothing. Between two polls the controller
+  keeps the last two distinct active states and any terminal event, so a transition back to the
+  starting state still clears an error. It keeps the newest level, activity, devices and metrics,
+  joins the pieces of a turn, and accepts at most
+  1024 turns and tasks wait. State and meter events take none of those places. A further new turn
+  or task is refused with false. A partial transcript keeps up to 64 KiB of its latest text,
+  including the first piece and replacements waiting for a poll. Final words stay whole. Dropping
+  every clone of the context disconnects the session, or ends it when the reader had ended it.
 - **7.4** `start_voice` opens a session with what is chosen, unless voice is unavailable or on.
   `end_voice` puts it in `Ending`, where it still takes turns and metrics and no state but an end.
   `Off`, `Disconnected`, `Failed` and a fatal `Error` end it: the microphone and the activity are
@@ -267,8 +271,9 @@ Not in ui-components. The controls are in [CHAT-VOICE.md](CHAT-VOICE.md).
 ## RC-CHAT-CONTROLLER-8 Spoken turns
 
 - **8.1** A final turn becomes one message with the turn's id, `spoken` and plain text, by the reader
-  or the assistant. A second final of the same id, a late piece, and an id the conversation already
-  holds change nothing. A blank one leaves no message. A turn still being spoken is not in
+  or the assistant. A second final of the same id and a late piece change nothing. A turn using an
+  existing message or queue id shows no partial transcript and grants no right to send that message
+  through voice. A blank final leaves no message. A turn still being spoken is not in
   `messages()`, and goes with its session.
 - **8.2** Turns stand in the order they began, also when they overlap or a transcript comes late.
   A turn a session left unsaid holds no place once it ended, so a later session may use its id.
@@ -279,7 +284,8 @@ Not in ui-components. The controls are in [CHAT-VOICE.md](CHAT-VOICE.md).
   reply runs, the message steers it when the host takes steers. Otherwise it waits ahead of the
   queue, as it does while a reply waits for the reader: speech approves, denies, answers and
   dismisses nothing. `waiting_spoken` lists those that wait and `cancel_spoken` takes one back for
-  good. Unknown, deleted, blank and the assistant's messages are refused. A steer that
+  good. The message must still be the reader's, present, undeleted and eligible for voice when it
+  leaves the queue. Blank text requires `allows_empty` on the original request. A steer that
   `try_send_spoken` cannot prepare waits.
 - **8.5** A typed message goes to the session instead of the send function only when `text_steering`
   is available, the session is live or on standby, nothing runs, waits or is queued, and the message

@@ -77,8 +77,9 @@ pub fn inline_edit(ui: &mut Ui, state: &mut EditingState) {
     section(
         ui,
         "Inline edit",
-        "A value read in place: a press, Enter, Space or F2 opens its editor; Enter or leaving \
-         saves, Escape cancels. A save may take a while, and a failed one keeps the editor open.",
+        "A press, Enter, Space or F2 opens the editor. Enter in the text box or leaving the edit \
+         saves. Escape cancels. Try Tab to move to Cancel and Enter to discard the draft. \
+         A save may take a while, and a failed one keeps the editor open.",
         |ui| {
             row(ui, |ui| {
                 column(ui, 300.0, |ui| {

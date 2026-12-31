@@ -50,14 +50,15 @@ Not in ui-components.
   error, and End voice. After a disconnection or a failure they are Start voice again and Dismiss.
   In less than 440 px the controls take a row of their own, which wraps where it is still too
   narrow, and the words wrap, under the meters in less than 200 px. A control keeps the focus while
-  others come and go. One that goes hands it to the last control. The microphone's glyph is struck
+  others come and go. One that goes, including a menu left without any options, hands it to the
+  last visible control. The microphone's glyph is struck
   through unless it captures. A microphone that was refused or is missing is said in the danger
   color.
 - **3.4** Only known usage shows: the times and the estimate on the bar, and every figure in the
   menu. A cost is called an estimate.
 - **3.5** `ChatVoiceMeter` draws a level from 0 to 1, or rest and full when only the activity is
   known. A bad number is silence. Under reduced motion it does not pulse by itself. Assistive
-  technology reads whether the side speaks, not the level.
+  technology can read each meter's description, "Speaking" or "Silent", without reading a level.
 - **3.6** A change of the state, the microphone, the speaker, sharing or the error is announced
   politely, at most once every two seconds. Who speaks, the levels, the work and the usage are not,
   so nothing is read over the voices.
@@ -81,7 +82,8 @@ Not in ui-components.
   comes after its answer is not announced as older history.
 - **4.4** Typed text can go into the session (`text_steering`, `SendText`) under the rule of
   RC-CHAT-CONTROLLER-8.5. Elsewhere it is answered by the text chat.
-- **4.5** When the bar goes while the focus is in it, the focus goes to the composer.
+- **4.5** When the bar goes while the focus is in it, the focus goes to the composer, including when
+  the host removes the voice view altogether. Focus that moved elsewhere stays there.
 
 ## Using it
 

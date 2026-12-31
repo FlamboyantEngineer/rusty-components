@@ -298,9 +298,10 @@ impl<'a> ChatVoiceBar<'a> {
         let retry = retry.map(|label| labelled(Glyph::ArrowPath, label));
         places.press(ui, retry, why, self.enabled, ChatVoiceRequest::Retry);
         if active {
-            places.drawn.push(ui.next_auto_id());
             let menu = ChatVoiceMenu::new(self.voice).enabled(self.enabled);
-            places.request = menu.show(ui).or(places.request.take());
+            let (trigger, request) = menu.show_with_trigger(ui);
+            places.drawn.extend(trigger);
+            places.request = request.or(places.request.take());
         } else {
             ui.skip_ahead_auto_ids(1);
         }

@@ -156,7 +156,7 @@ impl<'a> GitGraph<'a> {
     /// Draws the toolbar over the graph, when it has a control or the spinner to show, and the
     /// graph in the rest of the space left in `ui`.
     pub fn show(self, ui: &mut Ui) -> GitGraphResponse {
-        let area = ui.available_rect_before_wrap();
+        let area = crate::layout::finite_area(ui);
         let height = if self.has_toolbar() { TOOLBAR } else { 0.0 };
         let bar = Rect::from_min_size(area.min, vec2(area.width(), height));
         let mut bar_ui = ui.new_child(
@@ -190,10 +190,10 @@ impl<'a> GitGraph<'a> {
         })
     }
 
-    fn status(&self, ui: &mut Ui, actions: &mut ToolbarActions) -> bool {
+    fn status(&self, ui: &mut Ui, actions: &mut ToolbarActions) {
         let empty = self.commits.is_empty() && !self.loading;
         if !self.failed && !empty {
-            return false;
+            return;
         }
         let theme = Theme::of(ui);
         egui::Frame::NONE
@@ -229,12 +229,10 @@ impl<'a> GitGraph<'a> {
                     }
                 }
             });
-        true
     }
 
     fn body(self, ui: &mut Ui, mut actions: ToolbarActions) -> GitGraphResponse {
-        let shown_status = self.status(ui, &mut actions);
-        let laid = self.laid(ui);
+        self.status(ui, &mut actions);
         let list_id = self.id.with("list");
         let builder = UiBuilder::new()
             .id_salt(list_id)
@@ -242,9 +240,10 @@ impl<'a> GitGraph<'a> {
             .accessibility_label(self.label.clone());
         let mut opened = None;
         let shown = crate::common::access::scope(ui, builder, |ui| {
-            if shown_status && self.failed {
+            if self.failed {
                 return;
             }
+            let laid = self.laid(ui);
             egui::ScrollArea::vertical()
                 .id_salt(list_id.with("scroll"))
                 .auto_shrink([false, false])
@@ -279,13 +278,9 @@ impl<'a> GitGraph<'a> {
             let row_id = self.id.with(("row", &commit.hash));
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
             let response = ui.interact(rect, row_id, Sense::click());
-            let name = row_name(commit);
-            crate::common::access::info_labeled(
-                &response,
-                egui::accesskit::Role::Button,
-                true,
-                &name,
-            );
+            crate::common::access::widget_info(&response, &|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, true, row_name(commit))
+            });
             if response.clicked() {
                 opened = Some(commit.hash.clone());
                 response.request_focus();

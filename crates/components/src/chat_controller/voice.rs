@@ -5,8 +5,8 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Weak};
 
-use super::ChatController;
 use super::voice_context::{ChatVoiceContext, Hold, VoiceShared, add_partial};
+use super::{ChatController, ChatSendOptions};
 use crate::{
     ChatSpokenTurn, ChatVoiceCommand, ChatVoiceEvent, ChatVoiceMetrics, ChatVoiceMicrophone,
     ChatVoiceProgress, ChatVoiceRequest, ChatVoiceRole, ChatVoiceSetup, ChatVoiceState,
@@ -16,10 +16,19 @@ use crate::{
 /// Does what the reader asks of a voice session.
 type VoiceHandler = Box<dyn FnMut(ChatVoiceCommand, ChatVoiceContext)>;
 
-/// Where a turn stands in the order the turns began, and whether it is a message already.
+/// Only typed messages explicitly handed to the voice session can come back as requests.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum TurnState {
+    Speaking,
+    Blank,
+    Finished,
+    Typed,
+}
+
+/// Where a turn stands in the order the turns began, and how it reached the session.
 pub(super) struct TurnPlace {
     pub(super) place: usize,
-    pub(super) settled: bool,
+    pub(super) state: TurnState,
 }
 
 /// What a controller keeps for voice.
@@ -38,13 +47,13 @@ pub(super) struct Voice {
     /// Every turn of the conversation that is a message, and those of the running session.
     pub(super) places: HashMap<String, TurnPlace>,
     /// The place the next turn to begin takes.
-    next_place: usize,
+    pub(super) next_place: usize,
     /// The turns the host has not taken yet.
     pub(super) spoken: Vec<ChatSpokenTurn>,
     /// The messages [`ChatController::send_spoken`] ran.
     pub(super) ran: HashSet<String>,
     /// Those it runs once nothing holds them any more, in order.
-    pub(super) waiting: VecDeque<String>,
+    pub(super) waiting: VecDeque<(String, ChatSendOptions)>,
 }
 
 impl Voice {
@@ -55,7 +64,7 @@ impl Voice {
             self.next_place += 1;
             TurnPlace {
                 place,
-                settled: false,
+                state: TurnState::Speaking,
             }
         })
     }
@@ -70,26 +79,6 @@ impl Voice {
         self.waiting.clear();
     }
 
-    /// The turn as it is being spoken, begun now when it is new; none once it is a message.
-    fn turn_mut(&mut self, turn: &str, role: ChatVoiceRole) -> Option<&mut ChatVoiceTurn> {
-        if self.place(turn).settled {
-            return None;
-        }
-        let at = self
-            .turns
-            .iter()
-            .position(|known| known.id == turn)
-            .unwrap_or_else(|| {
-                self.turns.push(ChatVoiceTurn {
-                    id: turn.to_owned(),
-                    role,
-                    text: String::new(),
-                });
-                self.turns.len() - 1
-            });
-        self.turns.get_mut(at)
-    }
-
     /// The session is over, as `state` says: nothing is captured, heard or half said any more.
     /// What it used and what went wrong stay.
     fn finish(&mut self, state: ChatVoiceState) {
@@ -98,7 +87,8 @@ impl Voice {
         }
         self.turns.clear();
         // A turn the session left unsaid never ends now: a later session may use its id again.
-        self.places.retain(|_, known| known.settled);
+        self.places
+            .retain(|_, known| matches!(known.state, TurnState::Finished | TurnState::Typed));
         self.status = ChatVoiceStatus {
             state,
             metrics: std::mem::take(&mut self.status.metrics),
@@ -299,6 +289,9 @@ impl ChatController {
     /// Does what the reader asked for in a voice control (RC-CHAT-CONTROLLER-7.5), if the setup
     /// offers it and the session is there for it. Says whether it did.
     pub fn apply_voice(&mut self, request: &ChatVoiceRequest) -> bool {
+        if self.voice.handler.is_none() {
+            return false;
+        }
         self.drain_voice();
         let offered = &self.voice.setup.capabilities;
         // A session that connects or reconnects can be muted; one that ends is let be.
@@ -436,6 +429,27 @@ impl ChatController {
         any
     }
 
+    /// A host turn cannot reuse a message id, even one still waiting in the queue.
+    pub(super) fn turn_id_taken(&self, turn: &str) -> bool {
+        self.message(turn).is_some() || self.queue.iter().any(|row| row.id == turn)
+    }
+
+    /// Find an ongoing turn without allocating another id for each piece.
+    fn turn_mut(&mut self, turn: String, role: ChatVoiceRole) -> Option<&mut ChatVoiceTurn> {
+        if let Some(at) = self.voice.turns.iter().position(|known| known.id == turn) {
+            return self.voice.turns.get_mut(at);
+        }
+        if self.turn_id_taken(&turn) || self.voice.place(&turn).state != TurnState::Speaking {
+            return None;
+        }
+        self.voice.turns.push(ChatVoiceTurn {
+            id: turn,
+            role,
+            text: String::new(),
+        });
+        self.voice.turns.last_mut()
+    }
+
     fn follow_voice(&mut self, event: ChatVoiceEvent) {
         let voice = &mut self.voice;
         let status = &mut voice.status;
@@ -459,14 +473,14 @@ impl ChatController {
                 status.assistant_speaking = assistant_speaking;
             }
             ChatVoiceEvent::TurnDelta { turn, role, text } => {
-                if let Some(turn) = voice.turn_mut(&turn, role) {
+                if let Some(turn) = self.turn_mut(turn, role) {
                     add_partial(&mut turn.text, &text);
                 }
             }
             ChatVoiceEvent::TurnText { turn, role, text } => {
-                if let Some(turn) = voice.turn_mut(&turn, role) {
-                    turn.text.clear();
-                    add_partial(&mut turn.text, &text);
+                if let Some(turn) = self.turn_mut(turn, role) {
+                    // Replacements were already bounded on the way into the mailbox.
+                    turn.text = text;
                 }
             }
             ChatVoiceEvent::TurnFinal {

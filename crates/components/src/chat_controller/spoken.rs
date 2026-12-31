@@ -3,11 +3,11 @@
 //! (RC-CHAT-CONTROLLER-8).
 
 use super::reply::{create_outgoing_message, is_awaiting_reader};
-use super::voice::TurnPlace;
+use super::voice::TurnState;
 use super::{ChatController, ChatSendOptions};
 use crate::{
-    ChatMessageData, ChatPart, ChatQueuedMessage, ChatSpokenTurn, ChatStatus, ChatTextFormat,
-    ChatTextPart, ChatVoiceCommand, ChatVoiceRole,
+    ChatMessageData, ChatPart, ChatQueuedMessage, ChatSpokenTurn, ChatTextFormat, ChatTextPart,
+    ChatVoiceCommand, ChatVoiceRole,
 };
 
 impl ChatController {
@@ -22,11 +22,18 @@ impl ChatController {
         interrupted: bool,
     ) {
         self.voice.turns.retain(|known| known.id != turn);
-        let known = self.message(&turn).is_some();
-        let place = self.voice.place(&turn);
-        if std::mem::replace(&mut place.settled, true) || known || text.trim().is_empty() {
+        if self.turn_id_taken(&turn) {
             return;
         }
+        let place = self.voice.place(&turn);
+        if place.state != TurnState::Speaking {
+            return;
+        }
+        if text.trim().is_empty() {
+            place.state = TurnState::Blank;
+            return;
+        }
+        place.state = TurnState::Finished;
         let place = place.place;
         let author = match role {
             ChatVoiceRole::User => &self.current_user,
@@ -43,13 +50,28 @@ impl ChatController {
             ChatMessageData::new(turn.clone(), Some(author), created_at.clone(), vec![said]);
         message.spoken = true;
         let places = &self.voice.places;
-        let later = |message: &ChatMessageData| {
-            let known: Option<&TurnPlace> = places.get(&message.id);
-            known.is_some_and(|known| known.place > place)
+        // The newest turn can simply be appended. Only late transcripts need to find a
+        // later turn among the conversation's messages.
+        let at = if place + 1 == self.voice.next_place {
+            None
+        } else {
+            self.messages.iter().position(|message| {
+                places
+                    .get(&message.id)
+                    .is_some_and(|known| known.place > place)
+            })
         };
-        let at = self.messages.iter().position(later);
-        self.messages
-            .insert(at.unwrap_or(self.messages.len()), message);
+        if let Some(at) = at {
+            self.messages.insert(at, message);
+            if role == ChatVoiceRole::User {
+                self.refresh_history();
+            }
+        } else {
+            if role == ChatVoiceRole::User {
+                self.history.extend(crate::chat::read_prompt(&message));
+            }
+            self.messages.push(message);
+        }
         self.voice.spoken.push(ChatSpokenTurn {
             id: turn,
             session: self.voice.serial,
@@ -58,9 +80,6 @@ impl ChatController {
             interrupted,
             created_at,
         });
-        if role == ChatVoiceRole::User {
-            self.refresh_history();
-        }
     }
 
     /// Takes the spoken turns that became messages since the last call, for the host to store
@@ -101,21 +120,24 @@ impl ChatController {
     ) -> Result<bool, E> {
         self.drain_voice();
         self.drain();
-        if !self.can_run_spoken(id, options) {
+        if self.voice.ran.contains(id) {
             return Ok(false);
         }
+        let Some(at) = self.spoken_position(id, options) else {
+            return Ok(false);
+        };
         self.voice.ran.insert(id.to_owned());
         if self.delivers_steers()
-            && let Some(message) = self.message(id)
+            && let Some(message) = self.messages.get(at)
         {
             if let Err(error) = prepare(message) {
-                self.voice.waiting.push_back(id.to_owned());
+                self.voice.waiting.push_back((id.to_owned(), options));
                 return Err(error);
             }
-            self.steer_spoken(id);
+            self.steer_spoken(at);
             return Ok(true);
         }
-        self.voice.waiting.push_back(id.to_owned());
+        self.voice.waiting.push_back((id.to_owned(), options));
         if self.run.is_none() && !self.waits_for_reader() {
             self.start_spoken();
         }
@@ -125,38 +147,43 @@ impl ChatController {
     /// The messages [`ChatController::send_spoken`] has yet to run, in order: they wait for the
     /// running reply to end or for the reader.
     pub fn waiting_spoken(&self) -> impl Iterator<Item = &str> {
-        self.voice.waiting.iter().map(String::as_str)
+        self.voice.waiting.iter().map(|(id, _)| id.as_str())
     }
 
     /// Lets a message that waits not run after all, as when the reader takes the request back. It
     /// stays in the conversation. Says whether it was waiting.
     pub fn cancel_spoken(&mut self, id: &str) -> bool {
         let before = self.voice.waiting.len();
-        self.voice.waiting.retain(|waiting| waiting != id);
+        self.voice.waiting.retain(|(waiting, _)| waiting != id);
         self.voice.waiting.len() < before
     }
 
     /// Whether the message is the reader's, came through voice and has no reply of its own yet:
     /// one restored with its reply right after it ran before.
-    fn can_run_spoken(&self, id: &str, options: ChatSendOptions) -> bool {
-        if self.voice.ran.contains(id) {
-            return false;
-        }
-        let Some(message) = self.index_of(id).and_then(|at| self.messages.get(at..)) else {
-            return false;
-        };
-        let [message, rest @ ..] = message else {
-            return false;
-        };
+    fn spoken_position(&self, id: &str, options: ChatSendOptions) -> Option<usize> {
+        let at = self.index_of(id)?;
+        let (message, rest) = self.messages.get(at..)?.split_first()?;
         let answered = rest.first().is_some_and(|next| {
             !next.spoken && next.author_id.as_deref() == Some(self.assistant.as_str())
         });
-        let through_voice = message.spoken || self.voice.places.contains_key(id);
-        through_voice
+        let through_voice = message.spoken
+            || self
+                .voice
+                .places
+                .get(id)
+                .is_some_and(|place| place.state == TurnState::Typed);
+        let has_text = || {
+            message
+                .parts
+                .iter()
+                .any(|part| matches!(part, ChatPart::Text(part) if !part.text.trim().is_empty()))
+        };
+        (through_voice
             && !answered
             && !message.deleted
             && message.author_id.as_deref() == Some(self.current_user.as_str())
-            && (options.allows_empty || crate::chat::read_prompt(message).is_some())
+            && (options.allows_empty || has_text()))
+        .then_some(at)
     }
 
     /// Whether a reply that does not run waits for the reader's decision or answers.
@@ -182,12 +209,9 @@ impl ChatController {
 
     /// Runs the first message that waits and is still there. Says whether one runs now.
     pub(super) fn start_spoken(&mut self) -> bool {
-        while let Some(id) = self.voice.waiting.pop_front() {
-            let at = self.index_of(&id);
-            let there = at
-                .and_then(|at| self.messages.get(at))
-                .is_some_and(|message| !message.deleted);
-            if let (Some(at), true) = (at, there) {
+        while let Some((id, options)) = self.voice.waiting.pop_front() {
+            // The host may have edited the message while it waited.
+            if let Some(at) = self.spoken_position(&id, options) {
                 let reply = self.reply_after(at);
                 self.start_run(reply, at + 1, None);
                 return true;
@@ -198,28 +222,16 @@ impl ChatController {
 
     /// Steers the running reply with a message already in the conversation: as
     /// [`ChatController::insert_steer`], without adding it.
-    fn steer_spoken(&mut self, id: &str) {
-        let Some(earlier) = self.run.as_ref().map(|run| run.reply_id.clone()) else {
+    fn steer_spoken(&mut self, at: usize) {
+        let Some(run) = &self.run else {
             return;
         };
-        let (Some(at), running) = (self.index_of(id), self.index_of(&earlier)) else {
-            return;
-        };
-        if let Some(reply) = self.message_mut(&earlier) {
-            reply.status = ChatStatus::Complete;
-            reply.status_text = None;
-        }
+        let running = self.index_of(&run.reply_id);
         if let Some(message) = self.messages.get_mut(at) {
             message.steer = true;
         }
         let reply = self.reply_after(running.map_or(at, |running| running.max(at)));
-        self.reply_id = Some(reply.clone());
-        let Some(run) = self.run.as_mut() else { return };
-        run.earlier.push(earlier);
-        run.reply_id = reply;
-        if let Some(message) = self.messages.get(at) {
-            run.shared.steer(message);
-        }
+        self.deliver_steer(at, reply);
     }
 
     /// Whether a typed message goes to the voice session rather than to the send function
@@ -242,9 +254,9 @@ impl ChatController {
     pub(super) fn send_voice_text(&mut self, outgoing: ChatQueuedMessage) {
         let (message_id, text) = (outgoing.id.clone(), outgoing.text.clone());
         let message = create_outgoing_message(outgoing, &self.current_user, self.now().to_string());
-        self.voice.place(&message_id).settled = true;
+        self.voice.place(&message_id).state = TurnState::Typed;
+        self.history.extend(crate::chat::read_prompt(&message));
         self.messages.push(message);
-        self.refresh_history();
         self.command_voice(ChatVoiceCommand::SendText { message_id, text });
     }
 }

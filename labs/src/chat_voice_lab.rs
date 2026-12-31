@@ -725,7 +725,7 @@ pub fn chat_voice(ui: &mut Ui, lab: &mut Option<VoiceLab>) {
     section(
         ui,
         "The bar alone",
-        "ChatVoiceBar draws a status any host holds, without a chat or a controller. In a narrow place its controls take a row of their own, which wraps where even that is too narrow.",
+        "ChatVoiceBar draws a status any host holds, without a chat or a controller. In a narrow place its controls wrap under the words. Each meter tells a screen reader whether its side is speaking. In the chat above, focus End voice and press Enter to return to the composer.",
         bars,
     );
     section(
@@ -809,13 +809,14 @@ fn samples() -> Vec<(ChatVoiceSetup, ChatVoiceStatus)> {
 }
 
 fn bars(ui: &mut Ui) {
+    let examples = samples();
     for (salt, width) in [
         ("lab-voice-wide", 620.0),
         ("lab-voice-narrow", 260.0),
         ("lab-voice-tiny", 130.0),
     ] {
         column(ui, width, |ui| {
-            for (index, (setup, status)) in samples().iter().enumerate() {
+            for (index, (setup, status)) in examples.iter().enumerate() {
                 let view = ChatVoiceView {
                     setup,
                     status,

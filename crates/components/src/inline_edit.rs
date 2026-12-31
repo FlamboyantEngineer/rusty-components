@@ -389,10 +389,11 @@ impl<'a> InlineEdit<'a> {
 
         // Enter and Escape, read before the text box sees them, against last frame's focus:
         // egui drops focus on Escape before the frame starts.
-        let text_focused_before = ui.memory(|m| m.has_focus(control_id)) || had_focus;
-        let CommitKeys { mut enter, escape } = commit_keys(
+        let focused = ui.memory(egui::Memory::focused);
+        let text_focused = focused == Some(control_id);
+        let CommitKeys { enter, escape } = commit_keys(
             ui,
-            text_focused_before,
+            text_focused || (had_focus && focused.is_none()),
             &mut memory.composing,
             CommitRule {
                 plain_enter: true,
@@ -400,13 +401,10 @@ impl<'a> InlineEdit<'a> {
                 ..CommitRule::default()
             },
         );
-        // An Enter on the save or cancel button is the button's own press.
-        let on_button = ui.memory(|m| m.has_focus(save_id) || m.has_focus(cancel_id));
-        if on_button {
-            enter = false;
-        }
-        // A held Enter's repeats neither save nor take the focus from the text box.
-        let takes_enter = enter || text_focused_before && !on_button && !memory.composing;
+        // Enter belongs to the focused control. The action buttons have their own ids
+        // inside the save and cancel scopes, and must receive their own key presses.
+        let enter = enter && text_focused;
+        let takes_enter = enter || (text_focused && !memory.composing);
         if takes_enter || escape {
             ui.input_mut(|input| {
                 if takes_enter {

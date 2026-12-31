@@ -6,6 +6,7 @@ use rusty_theme::{Theme, Weight};
 
 use crate::common::access::Adjustable;
 use crate::common::{focus_visible, galley, memory, paint_focus_inset, setters};
+use crate::layout::{finite_area, length_or};
 use crate::split::{Moves, describe_separator, resize};
 
 /// The sash straddling the top edge (`inset-block-start: -3px; height: 5px`).
@@ -90,12 +91,11 @@ impl<'a> DockSegment<'a> {
 
     /// The smallest and largest height (120 and 480 by default).
     pub fn size_range(mut self, range: std::ops::RangeInclusive<f32>) -> Self {
-        if range.start().is_finite() && *range.start() >= 0.0 {
-            self.min_size = *range.start();
-        }
+        self.min_size = length_or(*range.start(), self.min_size);
         if range.end().is_finite() {
-            self.max_size = range.end().max(self.min_size);
+            self.max_size = *range.end();
         }
+        self.max_size = self.max_size.max(self.min_size);
         self
     }
 
@@ -117,7 +117,7 @@ impl<'a> DockSegment<'a> {
     /// Puts the segment at the bottom of the space left in `ui`, which it takes whole; lay what
     /// goes above it out in the response's `rest`.
     pub fn show(self, ui: &mut Ui) -> DockSegmentResponse {
-        let area = ui.available_rect_before_wrap();
+        let area = finite_area(ui);
         let response = self.show_at(ui, area);
         ui.allocate_rect(area, Sense::hover());
         response
@@ -127,13 +127,14 @@ impl<'a> DockSegment<'a> {
     pub(crate) fn show_at(mut self, ui: &mut Ui, area: Rect) -> DockSegmentResponse {
         let theme = Theme::of(ui);
         let loaded: Option<f32> = memory::load_kept(ui.ctx(), self.id);
-        let kept = loaded.unwrap_or(self.default_size);
+        let preferred = length_or(loaded.unwrap_or(self.default_size), self.default_size)
+            .clamp(self.min_size, self.max_size);
         let max = self
             .max_size
             .min(area.height() - REST_MIN)
             .max(self.min_size.min(area.height()));
         let min = self.min_size.min(max);
-        let drawn = kept.clamp(min, max);
+        let drawn = preferred.clamp(min, max);
         let sash = Rect::from_x_y_ranges(
             area.x_range(),
             area.max.y - drawn - SASH / 2.0..=area.max.y - drawn + SASH / 2.0,
@@ -160,8 +161,10 @@ impl<'a> DockSegment<'a> {
             size_changed = true;
         }
         let size_changed_end = handle.drag_stopped() || (size_changed && !handle.dragged());
-        if loaded.is_none() || size_changed || (kept - drawn).abs() > f32::EPSILON {
-            memory::store_kept(ui.ctx(), self.id, size, self.persist);
+        // A short window limits what fits, without changing the reader's choice.
+        let kept = if size_changed { size } else { preferred };
+        if loaded != Some(kept) {
+            memory::store_kept(ui.ctx(), self.id, kept, self.persist);
         }
         let rect = Rect::from_min_max(pos2(area.min.x, area.max.y - size), area.max);
         let above = Rect::from_min_max(area.min, pos2(area.max.x, rect.min.y));

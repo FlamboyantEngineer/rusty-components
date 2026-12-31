@@ -12,8 +12,8 @@ use egui_kittest::{
 };
 
 use rusty_components::{
-    ChatController, ChatFile, ChatMessageData, ChatOutgoingMessage, ChatParticipant, ChatPreset,
-    ChatRequestTarget, ChatSendContext, ChatSendOptions, ChatSpokenTurn, ChatStatus,
+    ChatController, ChatFile, ChatMessageData, ChatOutgoingMessage, ChatPart, ChatParticipant,
+    ChatPreset, ChatRequestTarget, ChatSendContext, ChatSendOptions, ChatSpokenTurn, ChatStatus,
     ChatStreamEvent, ChatVoiceBar, ChatVoiceCapabilities, ChatVoiceChoices, ChatVoiceCommand,
     ChatVoiceContext, ChatVoiceCost, ChatVoiceEvent, ChatVoiceMenu, ChatVoiceMetrics,
     ChatVoiceMicrophone, ChatVoiceOption, ChatVoiceProgress, ChatVoiceRequest, ChatVoiceRole,
@@ -275,6 +275,9 @@ fn voice_is_opt_in() {
     controller.set_voice_setup(resting());
     assert!(!controller.start_voice());
     assert!(!controller.apply_voice(&ChatVoiceRequest::Start));
+    assert!(!controller.apply_voice(&ChatVoiceRequest::OpenSettings));
+    assert!(!controller.apply_voice(&ChatVoiceRequest::SelectProvider("fresh".to_owned())));
+    assert_eq!(controller.voice_setup(), &resting());
     assert!(controller.voice_view().is_none());
     assert_eq!(controller.voice_state(), ChatVoiceState::Off);
     let people = people();
@@ -585,10 +588,86 @@ fn a_turn_becomes_one_message_when_it_ends() {
     talk.report([
         piece("u1", ChatVoiceRole::User, " again"),
         user("u1", "Once more"),
+        user("u3", "A second final"),
     ]);
     assert_eq!(talk.said(), ["me: Good morning.", "me: Which *routes*?"]);
     assert_eq!(talk.controller.voice_turns(), []);
     assert!(talk.controller.messages().iter().all(|said| said.spoken));
+    // A blank final reserves its id until the end of this session only.
+    assert!(talk.controller.end_voice());
+    talk.report([ChatVoiceEvent::State(ChatVoiceState::Off)]);
+    assert!(talk.controller.start_voice());
+    talk.report([ChatVoiceEvent::State(ChatVoiceState::Live)]);
+    talk.report([user("u3", "Back")]);
+    assert_eq!(
+        talk.said(),
+        ["me: Good morning.", "me: Which *routes*?", "me: Back"]
+    );
+}
+
+// RC-CHAT-CONTROLLER-7.3: a partial transcript keeps a continuous suffix across polls, even
+// when a burst of deltas or one large piece overflows the mailbox. A final turn stays whole.
+#[test]
+fn a_trimmed_transcript_does_not_keep_words_from_before_the_cut() {
+    let mut talk = Talk::live(resting());
+    let delta = |words| piece("u1", ChatVoiceRole::User, words);
+    let words = "x".repeat(40_000);
+    talk.report([delta("old")]);
+    talk.report([delta(&words), delta(&words)]);
+    let suffix = &talk.controller.voice_turns()[0].text;
+    assert!(suffix.starts_with('x') && suffix.ends_with('x'));
+    let final_words = "y".repeat(80_000);
+    talk.report([delta(&final_words)]);
+    let suffix = &talk.controller.voice_turns()[0].text;
+    assert!(suffix.starts_with('y') && suffix.ends_with('y'));
+    talk.report([user("u1", &final_words)]);
+    assert_eq!(talk.controller.take_spoken_turns()[0].text, final_words);
+}
+
+// RC-CHAT-CONTROLLER-8.1, RC-CHAT-CONTROLLER-8.4: reusing an id cannot make a typed message
+// into a spoken request or duplicate a row waiting in the queue.
+#[test]
+fn voice_leaves_existing_message_and_queue_ids_alone() {
+    let mut talk = Talk::live(resting());
+    talk.controller.update_messages(|messages| {
+        messages.push(ChatMessageData::new(
+            "typed",
+            Some("me"),
+            "2026-03-02T10:00:00Z",
+            vec![ChatPart::text("Keep this")],
+        ));
+    });
+    talk.report([piece("typed", ChatVoiceRole::User, "Wait")]);
+    assert_eq!(talk.controller.voice_turns(), []);
+    talk.report([user("typed", "Go")]);
+    assert!(!talk.send_spoken("typed"));
+    assert_eq!(talk.said(), ["me: Keep this"]);
+
+    talk.send("First");
+    talk.send("Later");
+    let queued = talk.controller.queue()[0].id.clone();
+    talk.report([guess(&queued, ChatVoiceRole::User, "Wait")]);
+    assert_eq!(talk.controller.voice_turns(), []);
+    talk.report([user(&queued, "Go")]);
+    assert_eq!(talk.controller.take_spoken_turns(), []);
+    talk.reply(0, [ChatStreamEvent::Finish]);
+    let sent = talk.calls.borrow()[1].0.last().map(line);
+    assert_eq!(sent.as_deref(), Some("me: Later"));
+}
+
+// RC-CHAT-CONTROLLER-1.1, RC-CHAT-CONTROLLER-8.1: a partial turn reserves its eventual id.
+#[test]
+fn typed_messages_skip_ids_of_turns_still_being_spoken() {
+    let mut talk = Talk::live(resting());
+    talk.send("First");
+    let id = &talk.controller.messages().last().expect("reply").id;
+    let (prefix, count) = id.rsplit_once('-').expect("counted id");
+    let turn = format!("{prefix}-{}", count.parse::<u64>().expect("counter") + 1);
+    talk.report([piece(&turn, ChatVoiceRole::User, "Ask")]);
+    talk.send("Later");
+    assert_ne!(talk.controller.queue()[0].id, turn);
+    talk.report([user(&turn, "Ask now")]);
+    assert_eq!(talk.controller.take_spoken_turns()[0].id, turn);
 }
 
 // RC-CHAT-CONTROLLER-8.2: turns that overlap stand in the order they began.
@@ -605,6 +684,27 @@ fn turns_stand_in_the_order_they_began() {
         talk.said(),
         ["me: What about Sunday?", "bot: It is open.", "me: Thanks"]
     );
+    assert_eq!(
+        talk.controller.history(),
+        rusty_components::chat_prompts(talk.controller.messages(), "me")
+    );
+}
+
+// RC-CHAT-CONTROLLER-8.2, RC-CHAT-CONTROLLER-8.5: late words go before text the session took,
+// in the transcript and when recalled.
+#[test]
+fn a_late_turn_precedes_typed_text_in_prompt_history() {
+    let mut talk = Talk::live(renewing());
+    talk.report([piece("u1", ChatVoiceRole::User, "What")]);
+    talk.send("And Sunday?");
+    talk.report([user("u1", "What about Saturday?")]);
+    let prompts: Vec<_> = talk
+        .controller
+        .history()
+        .iter()
+        .map(|message| message.text.as_str())
+        .collect();
+    assert_eq!(prompts, ["What about Saturday?", "And Sunday?"]);
 }
 
 // RC-CHAT-CONTROLLER-8.3: the host gets each turn once to store.
@@ -756,6 +856,45 @@ fn a_waiting_request_can_be_taken_back() {
     assert!(talk.send_spoken("u3"));
     assert_eq!(talk.controller.waiting_spoken().count(), 1);
     assert_eq!(talk.calls.borrow().len(), 1, "speech is no answer");
+}
+
+// RC-CHAT-CONTROLLER-8.4: edits while a spoken request waits must still meet the conditions
+// under which the reader sent it.
+#[test]
+fn waiting_spoken_requests_are_checked_again_after_edits() {
+    let mut talk = Talk::live(resting());
+    talk.send("First");
+    talk.report([
+        user("other", "Do this"),
+        user("blank", "And this"),
+        user("typed", "Also this"),
+        user("context", "With context"),
+        user("last", "Finally"),
+    ]);
+    for id in ["other", "blank", "typed", "context", "last"] {
+        let options = ChatSendOptions {
+            allows_empty: id == "context",
+        };
+        assert!(talk.controller.send_spoken(id, options), "{id} should wait");
+    }
+    talk.controller.update_messages(|messages| {
+        for message in messages {
+            match message.id.as_str() {
+                "other" => message.author_id = Some("other".to_owned()),
+                "blank" | "context" => message.parts = vec![ChatPart::text("  ")],
+                "typed" => message.spoken = false,
+                _ => {}
+            }
+        }
+    });
+    talk.reply(0, [ChatStreamEvent::Finish]);
+    assert_eq!(
+        talk.calls.borrow()[1].0.last().expect("request").id,
+        "context"
+    );
+    talk.reply(1, [ChatStreamEvent::Finish]);
+    assert_eq!(talk.calls.borrow()[2].0.last().expect("request").id, "last");
+    assert_eq!(talk.controller.waiting_spoken().count(), 0);
 }
 
 // RC-CHAT-CONTROLLER-8.4: a request said during a reply runs before what was typed for later.
@@ -940,6 +1079,28 @@ fn the_chat_starts_and_ends_voice() {
     assert!(!harness.is_disabled(Role::Button, "Start voice"));
 }
 
+// RC-CHAT-VOICE-4.5: a host may remove voice altogether while the bar has focus.
+#[test]
+fn removing_the_voice_view_hands_focus_to_the_composer() {
+    let people = people();
+    let talk = Talk::live(resting());
+    let mut harness = window_of(vec2(720.0, 560.0), true, move |ui, shown| {
+        let voice = talk.controller.voice_view().filter(|_| *shown);
+        talk.controller
+            .chat("chat", &people)
+            .preset(ChatPreset::Assistant)
+            .height(540.0)
+            .voice(voice)
+            .show(ui);
+    });
+    harness.run_steps(4);
+    harness.focus(Role::Button, "End voice").run_steps(3);
+    assert!(harness.has_focus(Role::Button, "End voice"));
+    *harness.state_mut() = false;
+    harness.run_steps(4);
+    assert!(harness.has_focus(Role::MultilineTextInput, INPUT));
+}
+
 // RC-CHAT-VOICE-4.2, RC-CHAT-VOICE-4.3, RC-CHAT-PARTS-2.1: a turn being spoken shows without being a message, and
 // its message says that it was spoken.
 #[test]
@@ -1006,7 +1167,8 @@ fn the_composer_talks_to_the_session() {
     assert!(talk.calls.borrow().is_empty());
 }
 
-// RC-CHAT-VOICE-3.6: a change of the session is announced, the speakers and levels are not.
+// RC-CHAT-VOICE-3.5, RC-CHAT-VOICE-3.6: a meter describes its side's activity when queried.
+// A change of the session is announced, the speakers and levels are not.
 #[test]
 fn the_session_is_announced_and_the_speakers_are_not() {
     let mut harness = chat(Talk::live(resting()), 720.0);
@@ -1014,6 +1176,13 @@ fn the_session_is_announced_and_the_speakers_are_not() {
         spoken(harness).iter().any(|(_, text)| text.contains(words))
     };
     assert!(heard(&harness, "Listening"));
+    let activity = |harness: &Harness<'_, Talk>, label: &str| {
+        harness
+            .get_by_role_and_label(Role::Image, label)
+            .accesskit_node()
+            .description()
+    };
+    assert_eq!(activity(&harness, "Your voice").as_deref(), Some("Silent"));
     told(
         &mut harness,
         [
@@ -1028,6 +1197,9 @@ fn the_session_is_announced_and_the_speakers_are_not() {
         ],
     );
     assert!(harness.shows_label("You and the assistant are speaking"));
+    for label in ["Your voice", "Assistant's voice"] {
+        assert_eq!(activity(&harness, label).as_deref(), Some("Speaking"));
+    }
     assert!(!heard(&harness, "speaking"));
     told(&mut harness, [failed("The line dropped", true)]);
     let mut steps = 0;
@@ -1413,6 +1585,21 @@ fn the_bar_keeps_the_focus() {
     }
 }
 
+// RC-CHAT-VOICE-3.3, RC-CHAT-VOICE-3.7: losing the last option removes the menu button too.
+#[test]
+fn a_voice_menu_that_disappears_hands_focus_to_end() {
+    let mut harness = window_of(vec2(700.0, 300.0), resting(), |ui, setup| {
+        ChatVoiceBar::new("bar", view(setup, &live())).show(ui);
+    });
+    harness.run_steps(3);
+    harness.focus(Role::Button, "Voice options").run_steps(3);
+    assert!(harness.has_focus(Role::Button, "Voice options"));
+    *harness.state_mut() = ChatVoiceSetup::default();
+    harness.run_steps(4);
+    assert!(!harness.shows(Role::Button, "Voice options"));
+    assert!(harness.has_focus(Role::Button, "End voice"));
+}
+
 // RC-CHAT-VOICE-3.2: the start button keeps the focus although the options leave its side and the
 // bar comes and goes above it.
 #[test]
@@ -1584,6 +1771,17 @@ fn the_same_state_told_again_keeps_the_error() {
     assert_eq!(error(&talk).as_deref(), Some("Say that again?"));
     talk.report([ChatVoiceEvent::State(ChatVoiceState::Standby)]);
     assert_eq!(error(&talk), None);
+
+    // The same rules apply when all three events arrive between polls.
+    let live = ChatVoiceEvent::State(ChatVoiceState::Live);
+    talk.report([live.clone(), failed("Speak", false), live.clone()]);
+    assert_eq!(error(&talk).as_deref(), Some("Speak"));
+    talk.report([
+        failed("Again", false),
+        ChatVoiceEvent::State(ChatVoiceState::Standby),
+        live,
+    ]);
+    assert_eq!(error(&talk), None);
 }
 
 // RC-CHAT-CONTROLLER-8.2: a turn an earlier session left unsaid holds no place, so a later
@@ -1605,9 +1803,19 @@ fn a_later_session_may_use_the_id_of_an_unsaid_turn() {
     );
     assert!(talk.controller.start_voice());
     talk.report([ChatVoiceEvent::State(ChatVoiceState::Live)]);
+    // The abandoned turn left a gap in the turn numbers. Even when its id is
+    // reused, a late transcript still belongs before its own answer.
+    talk.report([piece("t1", ChatVoiceRole::User, "Second")]);
+    talk.report([assistant("a1", "Answer")]);
     talk.report([user("t1", "Second session")]);
     assert_eq!(
         talk.said(),
-        ["me: First", "me: Typed", "bot: Done", "me: Second session"]
+        [
+            "me: First",
+            "me: Typed",
+            "bot: Done",
+            "me: Second session",
+            "bot: Answer"
+        ]
     );
 }

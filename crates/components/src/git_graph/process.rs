@@ -52,6 +52,8 @@ impl GitProcessRunner {
     fn start(&self, repository: &str, args: &[String]) -> Receiver<Result<String, String>> {
         let (send, receive) = channel();
         let mut command = Command::new(&self.program);
+        // The log reader parses Git's English --shortstat summary.
+        command.env("LC_ALL", "C");
         command.arg("-C").arg(repository).args(args);
         let repaint = self.repaint.clone();
         std::thread::spawn(move || {

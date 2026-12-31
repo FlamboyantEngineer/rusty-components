@@ -35,7 +35,7 @@ value drawing (`renderValue`), and values other than text. The caller saves: a p
   is the message of a failure without one.
 - **1.7** `show_actions` draws two small secondary icon buttons after the editor: save (check,
   "Save"), pending while a save runs, and cancel (close, "Cancel"), disabled while a save runs.
-  Focus moving to them does not save, and cancel never saves.
+  Focus moving to them does not save. Enter activates the focused button, and cancel never saves.
 - **1.8** `enabled(false)` makes the read view a disabled button without the pencil that never
   opens. An open editor stays open with its draft, saves nothing and takes no typing; Escape still
   closes it.

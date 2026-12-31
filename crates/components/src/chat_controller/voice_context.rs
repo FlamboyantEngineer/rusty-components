@@ -5,7 +5,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, Weak};
 
 use super::transport::{Wake, lock};
-use crate::ChatVoiceEvent;
+use crate::{ChatVoiceEvent, ChatVoiceState};
 
 /// The most turns and tasks that wait for a poll.
 const MOST_WAITING: usize = 1024;
@@ -17,15 +17,36 @@ const MOST_PARTIAL: usize = 64 * 1024;
 /// Adds `more` to the text of a turn being spoken, and lets its start go once it is too long.
 pub(super) fn add_partial(text: &mut String, more: &str) {
     text.push_str(more);
+    trim_partial(text);
+}
+
+fn trim_partial(text: &mut String) {
     if text.len() > MOST_PARTIAL {
         // Half goes at once, so a long turn is not moved with every word.
-        let from = text.len() - MOST_PARTIAL / 2;
-        let cut = text
-            .char_indices()
-            .map(|(at, _)| at)
-            .find(|at| *at >= from)
-            .unwrap_or(text.len());
-        text.drain(..cut);
+        let cut = text.ceil_char_boundary(text.len() - MOST_PARTIAL / 2);
+        // A large replacement should not keep its original allocation in the mailbox.
+        if text.capacity() > 2 * MOST_PARTIAL {
+            *text = text.split_off(cut);
+        } else {
+            text.drain(..cut);
+        }
+    }
+}
+
+/// Once a delta loses its beginning it replaces the transcript. Appending the suffix to words
+/// kept from the previous poll would leave a gap in the middle of the turn.
+fn bound_partial(event: &mut ChatVoiceEvent) {
+    if let ChatVoiceEvent::TurnDelta { turn, role, text } = event
+        && text.len() > MOST_PARTIAL
+    {
+        *event = ChatVoiceEvent::TurnText {
+            turn: std::mem::take(turn),
+            role: *role,
+            text: std::mem::take(text),
+        };
+    }
+    if let ChatVoiceEvent::TurnText { text, .. } = event {
+        trim_partial(text);
     }
 }
 
@@ -93,25 +114,68 @@ fn ends(event: &ChatVoiceEvent) -> bool {
     }
 }
 
-/// The events that wait for a poll, one for each thing they are about.
+/// The events that wait for a poll, coalesced by subject.
 #[derive(Default)]
 struct Mailbox {
     closed: bool,
+    turns_and_tasks: usize,
     waiting: Vec<ChatVoiceEvent>,
 }
 
 impl Mailbox {
+    /// Keep the last two distinct states. Going away and coming back still clears
+    /// an error, while repeating a state must not move it past a newer error.
+    fn state(&mut self, event: ChatVoiceEvent) {
+        use ChatVoiceEvent::{Renewed, State};
+        use ChatVoiceState::{Ending, Live, Reconnecting};
+
+        if ends(&event) {
+            self.closed = true;
+            self.waiting.push(event);
+            return;
+        }
+        let mut states = self.waiting.iter().enumerate().rev().filter_map(|(i, e)| {
+            if let State(state) = e {
+                Some((i, *state))
+            } else {
+                None
+            }
+        });
+        let latest = states.next().map(|(_, state)| state);
+        let next = if let State(next) = event {
+            next
+        } else if latest == Some(Reconnecting) {
+            Live
+        } else {
+            // With no state in this batch the controller decides whether it was reconnecting.
+            if latest.is_none() && !self.waiting.contains(&Renewed) {
+                self.waiting.push(Renewed);
+            }
+            return;
+        };
+        if latest == Some(next) || latest == Some(Ending) {
+            return;
+        }
+        if let Some((older, _)) = states.next() {
+            self.waiting.remove(older);
+        }
+        self.waiting.push(State(next));
+    }
+
     fn take_in(&mut self, event: ChatVoiceEvent) -> bool {
         if self.closed {
             return false;
         }
-        let place = {
-            let about_new = about(&event);
-            self.waiting
-                .iter()
-                .position(|waiting| about(waiting) == about_new)
-        };
-        let by_id = matches!(about(&event), About::Turn(_) | About::Task(_));
+        if matches!(event, ChatVoiceEvent::State(_) | ChatVoiceEvent::Renewed) {
+            self.state(event);
+            return true;
+        }
+        let subject = about(&event);
+        let place = self
+            .waiting
+            .iter()
+            .position(|waiting| about(waiting) == subject);
+        let by_id = matches!(subject, About::Turn(_) | About::Task(_));
         match place {
             // A turn or a task keeps its place among the others.
             Some(place) if by_id => {
@@ -119,7 +183,13 @@ impl Mailbox {
                     merge(waiting, event);
                 }
             }
-            None if by_id && self.waiting.len() >= MOST_WAITING => return false,
+            None if by_id => {
+                if self.turns_and_tasks >= MOST_WAITING {
+                    return false;
+                }
+                self.turns_and_tasks += 1;
+                self.waiting.push(event);
+            }
             place => {
                 if let Some(place) = place {
                     self.waiting.remove(place);
@@ -140,7 +210,10 @@ fn merge(waiting: &mut ChatVoiceEvent, event: ChatVoiceEvent) {
         (
             ChatVoiceEvent::TurnDelta { text, .. } | ChatVoiceEvent::TurnText { text, .. },
             ChatVoiceEvent::TurnDelta { text: more, .. },
-        ) => add_partial(text, &more),
+        ) => {
+            text.push_str(&more);
+            bound_partial(waiting);
+        }
         // What was dropped is replaced, not gone on with.
         (ChatVoiceEvent::TurnDropped { .. }, ChatVoiceEvent::TurnDelta { turn, role, text }) => {
             *waiting = ChatVoiceEvent::TurnText { turn, role, text };
@@ -167,7 +240,9 @@ impl VoiceShared {
 
     /// Takes what waits, in order.
     pub(super) fn take(&self) -> Vec<ChatVoiceEvent> {
-        std::mem::take(&mut lock(&self.mailbox).waiting)
+        let mut mailbox = lock(&self.mailbox);
+        mailbox.turns_and_tasks = 0;
+        std::mem::take(&mut mailbox.waiting)
     }
 
     /// Takes nothing more and lets go of what waits: the session is over.
@@ -229,9 +304,11 @@ impl ChatVoiceContext {
     /// Reports `event` to the session. `false` when it was not taken: the session has ended or
     /// another one replaced it, or, for a new turn or task, 1024 of them wait for a poll.
     ///
-    /// Only the newest state, level, activity, device list and metrics are kept, and what a turn
-    /// says is put together, so a host may report as often as it likes.
-    pub fn emit(&self, event: ChatVoiceEvent) -> bool {
+    /// State transitions and the newest level, activity, device list and metrics are kept.
+    /// The pieces of a turn are joined, so a host may report as often as it likes.
+    pub fn emit(&self, mut event: ChatVoiceEvent) -> bool {
+        // Bound the first piece and each replacement too, before other threads need the lock.
+        bound_partial(&mut event);
         let taken = lock(&self.shared.mailbox).take_in(event);
         if taken {
             self.shared.wake.wake();
@@ -248,7 +325,7 @@ impl ChatVoiceContext {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ChatVoiceRole, ChatVoiceState};
+    use crate::ChatVoiceRole;
 
     fn context() -> (Arc<VoiceShared>, ChatVoiceContext) {
         let shared = VoiceShared::new(1, Wake::default());
@@ -281,7 +358,7 @@ mod tests {
         };
         assert!(waiting.contains(&level));
         let text = waiting.iter().find_map(|event| {
-            if let ChatVoiceEvent::TurnDelta { text, .. } = event {
+            if let ChatVoiceEvent::TurnText { text, .. } = event {
                 Some(text.len())
             } else {
                 None
@@ -294,7 +371,12 @@ mod tests {
     #[test]
     fn a_full_mailbox_refuses_new_turns_and_takes_them_after_a_poll() {
         let (shared, context) = context();
-        for turn in 0..MOST_WAITING {
+        assert!(context.emit(ChatVoiceEvent::State(ChatVoiceState::Live)));
+        assert!(context.emit(ChatVoiceEvent::Progress {
+            task: "reading".to_owned(),
+            text: Some("Reading".to_owned()),
+        }));
+        for turn in 0..MOST_WAITING - 1 {
             assert!(context.emit(delta(&turn.to_string(), "hi")));
         }
         assert!(!context.emit(delta("late", "hi")));
@@ -305,19 +387,51 @@ mod tests {
         assert!(context.emit(delta("late", "hi")));
     }
 
+    // RC-CHAT-CONTROLLER-7.3: even a single piece must fit while the host is away.
+    #[test]
+    fn large_first_and_replacement_transcripts_are_bounded_before_polling() {
+        let (shared, context) = context();
+        let long = format!("{}end", "é".repeat(MOST_PARTIAL * 2));
+        assert!(context.emit(delta("a", &long)));
+        assert!(context.emit(delta("b", "first guess")));
+        assert!(context.emit(ChatVoiceEvent::TurnText {
+            turn: "b".to_owned(),
+            role: ChatVoiceRole::User,
+            text: long,
+        }));
+        let waiting = shared.take();
+        let [
+            ChatVoiceEvent::TurnText { text: first, .. },
+            ChatVoiceEvent::TurnText {
+                text: replacement, ..
+            },
+        ] = waiting.as_slice()
+        else {
+            panic!("the first piece and the replacement should wait separately");
+        };
+        assert_eq!(first, replacement);
+        assert!(first.starts_with('é') && first.ends_with("end"));
+        assert!(first.len() <= MOST_PARTIAL);
+        assert!(first.capacity() <= MOST_PARTIAL && replacement.capacity() <= MOST_PARTIAL);
+    }
+
     // RC-CHAT-CONTROLLER-7.3: the newest state stands after what came before it, and an end is
     // the last thing taken.
     #[test]
     fn an_end_is_the_last_event_taken() {
         let (shared, context) = context();
-        context.emit(ChatVoiceEvent::State(ChatVoiceState::Reconnecting));
+        for _ in 0..100 {
+            context.emit(ChatVoiceEvent::State(ChatVoiceState::Live));
+            context.emit(ChatVoiceEvent::State(ChatVoiceState::Reconnecting));
+        }
         context.emit(ChatVoiceEvent::Renewed);
         context.emit(ChatVoiceEvent::State(ChatVoiceState::Off));
         assert!(!context.emit(ChatVoiceEvent::State(ChatVoiceState::Live)));
         assert_eq!(
             shared.take(),
             [
-                ChatVoiceEvent::Renewed,
+                ChatVoiceEvent::State(ChatVoiceState::Reconnecting),
+                ChatVoiceEvent::State(ChatVoiceState::Live),
                 ChatVoiceEvent::State(ChatVoiceState::Off)
             ]
         );

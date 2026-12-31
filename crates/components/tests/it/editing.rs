@@ -63,13 +63,33 @@ fn open(harness: &mut Harness<'_, Host>, name: &str) {
     harness.click(Role::Button, name).run();
 }
 
+fn open_editor(host: Host) -> Harness<'static, Host> {
+    let name = format!("Edit Title {}", host.value);
+    let mut harness = harness(host);
+    harness.run();
+    open(&mut harness, &name);
+    harness
+}
+
+fn slow_editor() -> Harness<'static, Host> {
+    open_editor(Host {
+        slow: true,
+        ..Host::new("Plan")
+    })
+}
+
+fn editor_with_actions() -> Harness<'static, Host> {
+    open_editor(Host {
+        actions: true,
+        ..Host::new("Plan")
+    })
+}
+
 // RC-INLINE-EDIT-1.1, 1.2, 1.4: the read view is named by "Edit", the label and the value; a
 // press opens the editor with its text selected, and Enter saves and returns focus.
 #[test]
 fn inline_edit_opens_saves_and_returns_focus() {
-    let mut harness = harness(Host::new("Plan"));
-    harness.run();
-    open(&mut harness, "Edit Title Plan");
+    let mut harness = open_editor(Host::new("Plan"));
     let text = harness.get_by_role_and_label(Role::TextInput, "Title");
     assert!(text.is_focused());
     text.type_text("Roadmap");
@@ -102,9 +122,7 @@ fn inline_edit_opens_on_f2() {
 // RC-INLINE-EDIT-1.4: Enter on an unchanged value closes without saving.
 #[test]
 fn inline_edit_unchanged_enter_only_closes() {
-    let mut harness = harness(Host::new("Plan"));
-    harness.run();
-    open(&mut harness, "Edit Title Plan");
+    let mut harness = open_editor(Host::new("Plan"));
     harness.press(Key::Enter).run();
     assert_eq!(harness.state().saves.len(), 0, "nothing saves");
     assert!(!harness.shows(Role::TextInput, "Title"));
@@ -113,9 +131,7 @@ fn inline_edit_unchanged_enter_only_closes() {
 // RC-INLINE-EDIT-1.5: Escape closes without saving, discards the draft and returns focus.
 #[test]
 fn inline_edit_escape_cancels() {
-    let mut harness = harness(Host::new("Plan"));
-    harness.run();
-    open(&mut harness, "Edit Title Plan");
+    let mut harness = open_editor(Host::new("Plan"));
     harness.type_in(Role::TextInput, "Title", "Other").run();
     harness.press(Key::Escape).run();
     harness.run();
@@ -127,9 +143,7 @@ fn inline_edit_escape_cancels() {
 // RC-INLINE-EDIT-1.4: focus leaving the editor saves it, and focus stays where it went.
 #[test]
 fn inline_edit_saves_when_focus_leaves() {
-    let mut harness = harness(Host::new("Plan"));
-    harness.run();
-    open(&mut harness, "Edit Title Plan");
+    let mut harness = open_editor(Host::new("Plan"));
     harness.type_in(Role::TextInput, "Title", "Draft").run();
     harness.press(Key::Tab).run();
     harness.run();
@@ -141,11 +155,7 @@ fn inline_edit_saves_when_focus_leaves() {
 // cancel it; once the host stores the value the editor closes.
 #[test]
 fn inline_edit_waits_for_a_pending_save() {
-    let mut host = Host::new("Plan");
-    host.slow = true;
-    let mut harness = harness(host);
-    harness.run();
-    open(&mut harness, "Edit Title Plan");
+    let mut harness = slow_editor();
     harness.type_in(Role::TextInput, "Title", "Later").run();
     harness.press(Key::Enter).run_steps(3);
     assert!(harness.query_all_by_label("Saving").next().is_some());
@@ -162,11 +172,7 @@ fn inline_edit_waits_for_a_pending_save() {
 // RC-INLINE-EDIT-1.6: a failed save keeps the editor open with the draft and its message.
 #[test]
 fn inline_edit_keeps_a_failed_save_open() {
-    let mut host = Host::new("Plan");
-    host.slow = true;
-    let mut harness = harness(host);
-    harness.run();
-    open(&mut harness, "Edit Title Plan");
+    let mut harness = slow_editor();
     harness.type_in(Role::TextInput, "Title", "Broken").run();
     harness.press(Key::Enter).run_steps(2);
     harness.state_mut().pending = false;
@@ -192,11 +198,7 @@ fn inline_edit_keeps_a_failed_save_open() {
 // RC-INLINE-EDIT-1.7: the save button saves and the cancel button cancels.
 #[test]
 fn inline_edit_action_buttons() {
-    let mut host = Host::new("Plan");
-    host.actions = true;
-    let mut harness = harness(host);
-    harness.run();
-    open(&mut harness, "Edit Title Plan");
+    let mut harness = editor_with_actions();
     harness.type_in(Role::TextInput, "Title", "Saved").run();
     harness.click(Role::Button, "Save").run();
     harness.run();
@@ -207,6 +209,27 @@ fn inline_edit_action_buttons() {
     harness.run();
     assert_eq!(harness.state().saves.len(), 1, "cancel saves nothing");
     assert_eq!(harness.state().value, "Saved");
+}
+
+// RC-INLINE-EDIT-1.7: Enter follows the focus to the action, including Cancel.
+#[test]
+fn inline_edit_enter_activates_the_focused_action() {
+    for action in ["Save", "Cancel"] {
+        let mut harness = editor_with_actions();
+        harness.type_in(Role::TextInput, "Title", "Draft").run();
+        harness.focus(Role::Button, action).run();
+        assert_eq!(harness.state().saves.len(), 0, "focus alone must not save");
+        harness.press(Key::Enter).run();
+        if action == "Cancel" {
+            assert_eq!(harness.state().cancels, 1);
+            assert_eq!(harness.state().saves.len(), 0, "cancel must not save");
+            assert!(harness.has_focus(Role::Button, "Edit Title Plan"));
+        } else {
+            assert_eq!(harness.state().cancels, 0);
+            assert_eq!(harness.state().saves, ["Draft"]);
+            assert!(harness.has_focus(Role::Button, "Edit Title Draft"));
+        }
+    }
 }
 
 // RC-INLINE-EDIT-1.8: a disabled inline edit never opens.
@@ -519,11 +542,7 @@ fn inline_edit_closes_after_a_save_the_host_drops() {
 // as another text, and saves in its turn.
 #[test]
 fn inline_edit_keeps_what_was_typed_during_a_save() {
-    let mut host = Host::new("Plan");
-    host.slow = true;
-    let mut harness = harness(host);
-    harness.run();
-    open(&mut harness, "Edit Title Plan");
+    let mut harness = slow_editor();
     let title = |harness: &mut Harness<'_, Host>, text: &str| {
         harness.type_in(Role::TextInput, "Title", text);
     };
@@ -576,9 +595,7 @@ fn tags_input_keeps_tags_that_differ_in_punctuation() {
 // the inline edit until saved.
 #[test]
 fn inline_edit_starts_each_opening_at_the_saved_value() {
-    let mut harness = harness(Host::new("Plan"));
-    harness.run();
-    open(&mut harness, "Edit Title Plan");
+    let mut harness = open_editor(Host::new("Plan"));
     harness.type_in(Role::TextInput, "Title", "Draft").run();
     assert_eq!(harness.state().value, "Plan", "the draft reached the host");
     assert_eq!(harness.state().saves, Vec::<String>::new());
@@ -592,11 +609,7 @@ fn inline_edit_starts_each_opening_at_the_saved_value() {
 // after a failed save.
 #[test]
 fn inline_edit_text_box_says_busy_and_invalid() {
-    let mut host = Host::new("Plan");
-    host.slow = true;
-    let mut harness = harness(host);
-    harness.run();
-    open(&mut harness, "Edit Title Plan");
+    let mut harness = slow_editor();
     let text = harness.get_by_role_and_label(Role::TextInput, "Title");
     assert!(!text.accesskit_node().is_busy());
     assert!(text.accesskit_node().data().invalid().is_none());

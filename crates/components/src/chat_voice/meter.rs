@@ -62,6 +62,8 @@ impl Widget for ChatVoiceMeter {
         let size = vec2(count * BAR + (count - 1.0) * BAR, tall);
         let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
         info_labeled(&response, Role::Image, true, &self.label);
+        let activity = if self.speaking { "Speaking" } else { "Silent" };
+        crate::common::access::describe_node(ui.ctx(), response.id, activity);
         let reduced = crate::motion::reduced(ui.ctx());
         let target = self.height(reduced);
         let level = if reduced {
