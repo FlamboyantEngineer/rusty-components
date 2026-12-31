@@ -480,9 +480,10 @@ pub use chat_transcript::{
 };
 #[cfg(feature = "conversation")]
 pub use chat_voice::{
-    ChatSpokenTurn, ChatVoiceCapabilities, ChatVoiceChoices, ChatVoiceCommand, ChatVoiceCost,
-    ChatVoiceEvent, ChatVoiceMetrics, ChatVoiceMicrophone, ChatVoiceOption, ChatVoiceProgress,
-    ChatVoiceRequest, ChatVoiceRole, ChatVoiceSetup, ChatVoiceState, ChatVoiceStatus,
+    ChatSpokenTurn, ChatVoiceBar, ChatVoiceBarResponse, ChatVoiceCapabilities, ChatVoiceChoices,
+    ChatVoiceCommand, ChatVoiceCost, ChatVoiceEvent, ChatVoiceMenu, ChatVoiceMeter,
+    ChatVoiceMetrics, ChatVoiceMicrophone, ChatVoiceOption, ChatVoiceProgress, ChatVoiceRequest,
+    ChatVoiceRole, ChatVoiceSetup, ChatVoiceStart, ChatVoiceState, ChatVoiceStatus,
     ChatVoiceSupport, ChatVoiceTurn, ChatVoiceView,
 };
 pub use choice::{Checkbox, Radio, SegmentedChoice, Switch};

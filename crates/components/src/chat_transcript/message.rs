@@ -281,6 +281,7 @@ pub struct ChatMessage<'a> {
     error: Option<Cow<'a, str>>,
     retry: bool,
     edited: bool,
+    spoken: bool,
     deleted: bool,
     quote: Option<ChatQuoteData>,
     variant: ChatVariant,
@@ -331,6 +332,7 @@ impl<'a> ChatMessage<'a> {
             error: None,
             retry: false,
             edited: false,
+            spoken: false,
             deleted: false,
             quote: None,
             variant: ChatVariant::Bubble,
@@ -380,6 +382,8 @@ impl<'a> ChatMessage<'a> {
         retry(retry: bool) = retry;
         /// Marks it edited (RC-CHAT-TRANSCRIPT-2.10).
         edited(edited: bool) = edited;
+        /// Marks it as said in a voice session (RC-CHAT-VOICE-4.3).
+        spoken(spoken: bool) = spoken;
         /// Replaces its content with "Message deleted" (RC-CHAT-TRANSCRIPT-2.10).
         deleted(deleted: bool) = deleted;
         /// A quoted message before the content (RC-CHAT-TRANSCRIPT-2.11).
@@ -889,7 +893,7 @@ impl<'a> ChatMessage<'a> {
         });
     }
 
-    /// The footer: a time placed there, the edited and stopped markers, the delivery and its
+    /// The footer: a time placed there, the spoken, edited and stopped markers, the delivery and its
     /// Retry (RC-CHAT-TRANSCRIPT-2.8, 2.10, 2.13). True when Retry was pressed.
     fn footer(&self, ui: &mut Ui, theme: &Theme, open: bool, sent: bool) -> bool {
         let tokens = theme.tokens;
@@ -898,6 +902,8 @@ impl<'a> ChatMessage<'a> {
             .as_deref()
             .filter(|_| self.time_placement == TimePlacement::Footer);
         let edited = self.edited && !self.deleted;
+        let spoken = self.spoken && !self.deleted;
+        let marked = edited || spoken;
         let stopped = self.status == ChatStatus::Cancelled && !self.deleted;
         let delivery = self.delivery.filter(|_| sent && !self.deleted).filter(|d| {
             !(*d == ChatDelivery::Sending
@@ -907,8 +913,8 @@ impl<'a> ChatMessage<'a> {
             && self.error.is_none()
             && self.delivery == Some(ChatDelivery::Failed)
             && !self.deleted;
-        let time_only = time.is_some() && !edited && !stopped && delivery.is_none() && !retry_here;
-        if time.is_none() && !edited && !stopped && delivery.is_none() && !retry_here {
+        let time_only = time.is_some() && !marked && !stopped && delivery.is_none() && !retry_here;
+        if time.is_none() && !marked && !stopped && delivery.is_none() && !retry_here {
             return false;
         }
         if time_only && self.collapse_footer_time && !open {
@@ -958,7 +964,11 @@ impl<'a> ChatMessage<'a> {
                     false
                 }));
             }
-            for (on, words) in [(edited, strings::EDITED), (stopped, strings::CHAT_STOPPED)] {
+            for (on, words) in [
+                (spoken, strings::CHAT_SPOKEN),
+                (edited, strings::EDITED),
+                (stopped, strings::CHAT_STOPPED),
+            ] {
                 if on {
                     let font = font.clone();
                     parts.push(Box::new(move |ui: &mut Ui| {

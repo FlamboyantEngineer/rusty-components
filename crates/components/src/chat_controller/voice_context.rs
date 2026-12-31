@@ -209,13 +209,13 @@ impl fmt::Debug for ChatVoiceContext {
 impl ChatVoiceContext {
     /// A context for the session of `shared`, held as the earlier ones are: `hold` follows it.
     pub(super) fn new(shared: &Arc<VoiceShared>, hold: &mut Weak<Hold>) -> Self {
-        let held = hold
+        let kept = hold
             .upgrade()
             .unwrap_or_else(|| Arc::new(Hold(shared.wake.clone())));
-        *hold = Arc::downgrade(&held);
+        *hold = Arc::downgrade(&kept);
         Self {
             shared: Arc::clone(shared),
-            _hold: held,
+            _hold: kept,
         }
     }
 
@@ -275,15 +275,19 @@ mod tests {
         }
         let waiting = shared.take();
         assert_eq!(waiting.len(), 2);
-        assert!(waiting.iter().all(|event| match event {
-            ChatVoiceEvent::TurnDelta { text, .. } => text.len() <= MOST_PARTIAL,
-            other =>
-                *other
-                    == ChatVoiceEvent::Level {
-                        input: 0.99,
-                        output: 0.0
-                    },
-        }));
+        let level = ChatVoiceEvent::Level {
+            input: 0.99,
+            output: 0.0,
+        };
+        assert!(waiting.contains(&level));
+        let text = waiting.iter().find_map(|event| {
+            if let ChatVoiceEvent::TurnDelta { text, .. } = event {
+                Some(text.len())
+            } else {
+                None
+            }
+        });
+        assert!(text.is_some_and(|length| length <= MOST_PARTIAL));
     }
 
     // RC-CHAT-CONTROLLER-7.3: turns are never dropped in silence.

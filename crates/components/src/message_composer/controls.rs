@@ -560,6 +560,18 @@ impl ComposerControls<'_> {
         out
     }
 
+    /// Starts voice, with the voice menu before it while no session runs (RC-CHAT-VOICE-3.2).
+    pub fn voice(
+        &mut self,
+        ui: &mut Ui,
+        voice: crate::ChatVoiceView<'_>,
+    ) -> Option<crate::ChatVoiceRequest> {
+        crate::ChatVoiceStart::new(voice)
+            .enabled(self.enabled)
+            .round(self.chat)
+            .show(ui)
+    }
+
     /// A toggle (RC-MESSAGE-COMPOSER-8): pressed while on; its icon alone while the row is
     /// compact, when it has one.
     pub fn toggle(&mut self, ui: &mut Ui, toggle: ComposerToggle<'_>) -> Response {

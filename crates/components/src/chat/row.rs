@@ -94,6 +94,7 @@ pub(super) fn draw(
         .status(message.status)
         .awaiting_response(waiting)
         .edited(message.edited)
+        .spoken(message.spoken)
         .deleted(message.deleted)
         .error(message.error.as_deref())
         .variant(variant)

@@ -60,6 +60,8 @@ pub struct TranscriptMessage<'a> {
     /// The reader sent it into a reply that runs on after it (a steer): the view stays where it
     /// is instead of gliding it to the top.
     pub steer: bool,
+    /// It was said in a voice session: the view follows it only where it already follows the end.
+    pub spoken: bool,
 }
 
 impl<'a> TranscriptMessage<'a> {
@@ -72,6 +74,7 @@ impl<'a> TranscriptMessage<'a> {
             text: text.into(),
             error: None,
             steer: false,
+            spoken: false,
         }
     }
 
@@ -84,6 +87,8 @@ impl<'a> TranscriptMessage<'a> {
         error(error: Option<impl Into<Cow<'a, str>>>) = error.map(Into::into);
         /// It steers a reply that runs on after it.
         steer(steer: bool) = steer;
+        /// It was said rather than sent (RC-CHAT-VOICE-4.3).
+        spoken(spoken: bool) = spoken;
     }
 }
 
@@ -1090,6 +1095,14 @@ impl<'a> ChatTranscript<'a> {
             let Some(message) = entry.message_ref() else {
                 continue;
             };
+            if message.spoken && message.origin == ChatOrigin::Sent {
+                // Speech goes on: no turn of it comes to the top, and a reply keeps its view.
+                if !memory.was_replying && memory.feed.following {
+                    memory.feed.anchor = None;
+                    memory.glide = None;
+                }
+                continue;
+            }
             if message.origin == ChatOrigin::Sent {
                 memory.sent = Some(entry.key.to_string());
                 memory.feed.following = true;

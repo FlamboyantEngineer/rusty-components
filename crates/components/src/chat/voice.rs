@@ -1,0 +1,94 @@
+//! Voice in the chat: the turns being spoken under the messages and the session's bar over the
+//! composer (RC-CHAT-VOICE-4).
+
+use egui::Ui;
+use rusty_theme::{Theme, Weight};
+
+use super::{Chat, ChatResponse, State, row};
+use crate::{
+    ChatAuthor, ChatMessage, ChatOrigin, ChatVoiceBar, ChatVoiceRole, ChatVoiceTurn, TimePlacement,
+    TranscriptEntry, strings,
+};
+
+/// The transcript's row for a turn being spoken: no message, so nothing announces, counts or
+/// answers it.
+pub(super) fn entry(turn: &ChatVoiceTurn) -> TranscriptEntry<'static> {
+    TranscriptEntry::part(format!("voice-turn:{}", turn.id))
+}
+
+/// Draws a turn being spoken where its message will stand: faded, with a line under it saying
+/// that it goes on (RC-CHAT-VOICE-4.2).
+pub(super) fn turn(chat: &Chat<'_>, ui: &mut Ui, turn: &ChatVoiceTurn) {
+    let sent = turn.role == ChatVoiceRole::User;
+    let (origin, note) = if sent {
+        (ChatOrigin::Sent, strings::VOICE_HEARING)
+    } else {
+        (ChatOrigin::Received, strings::VOICE_SPEAKING)
+    };
+    let (variant, width) = row::message_look(chat, origin);
+    let id = format!("voice-turn:{}", turn.id);
+    let mut view = ChatMessage::new(id)
+        .origin(origin)
+        .variant(variant)
+        .show_avatar(false)
+        .show_author_name(false)
+        .time_placement(TimePlacement::None);
+    if let Some(width) = width {
+        view = view.width(width);
+    }
+    let author = if sent {
+        chat.participant(chat.current_user)
+    } else {
+        let mut others = chat.participants.iter();
+        others.find(|other| other.kind == super::ParticipantKind::Assistant)
+    };
+    if let Some(author) = author {
+        view = view.author(ChatAuthor::new(author.name.clone()));
+    }
+    view.show(ui, |ui| {
+        let theme = Theme::of(ui);
+        let tokens = theme.tokens;
+        ui.spacing_mut().item_spacing.y = 2.0;
+        let ink = ui
+            .visuals()
+            .override_text_color
+            .unwrap_or_else(|| theme.text());
+        let line = |ui: &mut Ui, text: &str, size: f32, italic: bool| {
+            let font = theme.font(size, Weight::Regular);
+            let mut text = crate::common::rich(&theme, text, font).color(ink.gamma_multiply(0.7));
+            if italic {
+                text = text.italics();
+            }
+            ui.add(egui::Label::new(text).wrap());
+        };
+        if !turn.text.trim().is_empty() {
+            line(ui, turn.text.trim(), tokens.font_size, false);
+        }
+        line(ui, note, tokens.font_size_xs, true);
+    });
+}
+
+impl Chat<'_> {
+    /// The voice session's bar. When it goes with the focus in it, the composer takes the focus.
+    pub(super) fn voice_bar(&self, ui: &mut Ui, state: &mut State, out: &mut ChatResponse) {
+        let Some(voice) = self.voice else {
+            return;
+        };
+        let bar = ChatVoiceBar::new(self.id_salt_for("voice"), voice)
+            .enabled(self.enabled)
+            .show(ui);
+        out.voice = bar.request;
+        let shown = bar.response.is_some();
+        let within = bar
+            .response
+            .is_some_and(|bar| crate::focus::inside(ui, Some(bar.rect)));
+        if state.voice_focused
+            && !shown
+            && self.composer
+            && let Some(text) = state.text_id
+        {
+            ui.memory_mut(|memory| memory.request_focus(text));
+        }
+        state.voice_focused = within;
+    }
+}

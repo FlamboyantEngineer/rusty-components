@@ -8,6 +8,7 @@ mod model;
 mod queue;
 mod row;
 mod search;
+mod voice;
 
 use std::collections::HashMap;
 use std::hash::{Hash as _, Hasher as _};
@@ -321,6 +322,8 @@ struct State {
     jump: Option<(String, f64)>,
     /// The grouped messages, kept while their grouping inputs stay the same.
     grouped: Option<Grouped>,
+    /// The voice bar held the focus last frame.
+    voice_focused: bool,
     /// The conversation whose draft was last reported.
     draft_reported: Option<u64>,
 }
@@ -1499,6 +1502,7 @@ impl<'a> Chat<'a> {
         if !names.is_empty() {
             column.add(ChatTypingIndicator::new(names));
         }
+        self.voice_bar(&mut column, &mut state, &mut out);
         if self.composer {
             let now = ui.input(|i| i.time);
             progress_line(&mut column, state.progress, now, self.progress_spinner);
@@ -1621,6 +1625,7 @@ impl<'a> Chat<'a> {
     ) {
         let empty = self.empty_state.take();
         let items = self.grouped(state);
+        let turns = self.voice.map_or(&[][..], |voice| voice.turns);
         let entries: Vec<TranscriptEntry<'_>> = items
             .iter()
             .map(|item| match item {
@@ -1632,7 +1637,8 @@ impl<'a> Chat<'a> {
                     let mut message = TranscriptMessage::new(self.origin_of(m), "")
                         .status(m.status)
                         .error(m.error.as_deref())
-                        .steer(m.steer);
+                        .steer(m.steer)
+                        .spoken(m.spoken);
                     if let Some(author) = m.author_id.as_deref() {
                         message = message.author(
                             self.participant(author)
@@ -1645,6 +1651,7 @@ impl<'a> Chat<'a> {
                     TranscriptEntry::part(other.key())
                 }
             })
+            .chain(turns.iter().map(|turn| voice::entry(turn)))
             .collect();
         let label = self
             .label
@@ -1699,7 +1706,13 @@ impl<'a> Chat<'a> {
         let this = &*self;
         let shown = transcript.show(ui, |ui, transcript_row| {
             match items.get(transcript_row.index) {
-                None => {}
+                None => {
+                    // The turns being spoken follow the messages.
+                    let turn = transcript_row.index.checked_sub(items.len());
+                    if let Some(turn) = turn.and_then(|turn| turns.get(turn)) {
+                        voice::turn(this, ui, turn);
+                    }
+                }
                 Some(ChatSequenceItem::Date { date, .. }) => {
                     ui.add(
                         crate::ChatDateSeparator::new(date.clone(), this.now.unwrap_or_default())
@@ -1974,8 +1987,17 @@ impl<'a> Chat<'a> {
                 *approval_level = chosen.or(approval_level.take());
             }
         });
-        if let Some(end) = self.end_controls.as_mut() {
-            composer = composer.end_controls(|ui, controls| end(ui, controls));
+        let (mut end, voice) = (self.end_controls.as_mut(), self.voice);
+        let asked = &mut out.voice;
+        if end.is_some() || voice.is_some() {
+            composer = composer.end_controls(move |ui, controls| {
+                if let Some(end) = end.as_mut() {
+                    end(ui, controls);
+                }
+                if let Some(voice) = voice {
+                    *asked = controls.voice(ui, voice).or(asked.take());
+                }
+            });
         }
         let shown = composer
             .paste_hooks(self.clipboard_files.take(), self.composer_paste.take())

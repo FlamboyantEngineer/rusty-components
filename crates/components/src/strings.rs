@@ -2512,6 +2512,125 @@ pub fn view_image(description: &str) -> String {
     }
 }
 
+/// Marks a message that was said in a voice session.
+#[cfg(feature = "conversation")]
+pub const CHAT_SPOKEN: &str = "Spoken";
 /// What a voice session that failed says when the host gives no reason.
 #[cfg(feature = "conversation")]
 pub const VOICE_FAILED: &str = "Voice stopped working.";
+/// Starts a voice session.
+#[cfg(feature = "conversation")]
+pub const VOICE_START: &str = "Start voice";
+/// Why the start button rests during a session.
+#[cfg(feature = "conversation")]
+pub const VOICE_IS_ON: &str = "Voice is on";
+/// Ends the voice session.
+#[cfg(feature = "conversation")]
+pub const VOICE_END: &str = "End voice";
+/// The menu of providers, voices, devices and sharing.
+#[cfg(feature = "conversation")]
+pub const VOICE_OPTIONS: &str = "Voice options";
+/// Starts a new session after one that ended by itself.
+#[cfg(feature = "conversation")]
+pub const VOICE_TRY_AGAIN: &str = "Start voice again";
+/// Tries a lost connection again without waiting.
+#[cfg(feature = "conversation")]
+pub const VOICE_RECONNECT: &str = "Reconnect now";
+/// Puts the voice error away.
+#[cfg(feature = "conversation")]
+pub const VOICE_DISMISS: &str = "Dismiss voice error";
+/// Mutes the microphone.
+#[cfg(feature = "conversation")]
+pub const VOICE_MUTE_MICROPHONE: &str = "Mute microphone";
+/// Opens the muted microphone.
+#[cfg(feature = "conversation")]
+pub const VOICE_UNMUTE_MICROPHONE: &str = "Unmute microphone";
+/// Mutes what the assistant says.
+#[cfg(feature = "conversation")]
+pub const VOICE_MUTE_SPEAKER: &str = "Mute speaker";
+/// Lets the assistant be heard again.
+#[cfg(feature = "conversation")]
+pub const VOICE_UNMUTE_SPEAKER: &str = "Unmute speaker";
+/// Cuts the assistant's speech short, and nothing else.
+#[cfg(feature = "conversation")]
+pub const VOICE_INTERRUPT: &str = "Interrupt speech";
+/// What the interrupt button does not do.
+#[cfg(feature = "conversation")]
+pub const VOICE_INTERRUPT_NOTE: &str = "Interrupt speech. Work in progress goes on.";
+/// Why the interrupt button rests.
+#[cfg(feature = "conversation")]
+pub const VOICE_NOT_SPEAKING: &str = "The assistant is not speaking";
+/// Why a control rests while the session is not connected.
+#[cfg(feature = "conversation")]
+pub const VOICE_NOT_CONNECTED: &str = "Voice is not connected";
+/// The meter of the reader's voice.
+#[cfg(feature = "conversation")]
+pub const VOICE_INPUT_METER: &str = "Your voice";
+/// The meter of the assistant's voice.
+#[cfg(feature = "conversation")]
+pub const VOICE_OUTPUT_METER: &str = "Assistant's voice";
+/// What a turn of the reader's says while it is spoken.
+#[cfg(feature = "conversation")]
+pub const VOICE_HEARING: &str = "Hearing you\u{2026}";
+/// What a turn of the assistant's says while it is spoken.
+#[cfg(feature = "conversation")]
+pub const VOICE_SPEAKING: &str = "Speaking\u{2026}";
+/// The camera is shared.
+#[cfg(feature = "conversation")]
+pub const VOICE_CAMERA_SHARED: &str = "Camera shared";
+/// The screen is shared.
+#[cfg(feature = "conversation")]
+pub const VOICE_SCREEN_SHARED: &str = "Screen shared";
+/// What the voice menu's choices and entries are called.
+#[cfg(feature = "conversation")]
+pub const VOICE_PROVIDER: &str = "Provider";
+/// The provider's models.
+#[cfg(feature = "conversation")]
+pub const VOICE_MODEL: &str = "Voice model";
+/// The voices.
+#[cfg(feature = "conversation")]
+pub const VOICE_VOICE: &str = "Voice";
+/// The microphones.
+#[cfg(feature = "conversation")]
+pub const VOICE_MICROPHONE: &str = "Microphone";
+/// The speakers.
+#[cfg(feature = "conversation")]
+pub const VOICE_SPEAKER: &str = "Speaker";
+/// Shares the camera.
+#[cfg(feature = "conversation")]
+pub const VOICE_CAMERA: &str = "Share camera";
+/// Shares the screen.
+#[cfg(feature = "conversation")]
+pub const VOICE_SCREEN: &str = "Share screen";
+/// Opens the host's voice settings.
+#[cfg(feature = "conversation")]
+pub const VOICE_SETTINGS: &str = "Voice settings";
+/// Heads what the session used.
+#[cfg(feature = "conversation")]
+pub const VOICE_USAGE: &str = "This session";
+/// What another provider, model or voice does to a session.
+#[cfg(feature = "conversation")]
+pub const VOICE_RESTARTS: &str = "Changing this ends the session and starts a new one.";
+
+/// How much more work goes on than the line names.
+#[cfg(feature = "conversation")]
+pub fn voice_more_tasks(count: usize) -> String {
+    format!("and {} more", grouped(count))
+}
+
+/// An estimated cost: always said to be one.
+#[cfg(feature = "conversation")]
+pub fn voice_cost(amount: &str, currency: &str) -> String {
+    format!("Estimate {amount} {currency}")
+}
+
+/// Tokens of one kind, in and out, as far as they are known.
+#[cfg(feature = "conversation")]
+pub fn voice_tokens(kind: &str, input: Option<u64>, output: Option<u64>) -> Option<String> {
+    let sides = [(input, "in"), (output, "out")];
+    let known: Vec<String> = sides
+        .into_iter()
+        .filter_map(|(count, side)| Some(format!("{} {side}", grouped(count?))))
+        .collect();
+    (!known.is_empty()).then(|| format!("{kind} tokens: {}", known.join(", ")))
+}
