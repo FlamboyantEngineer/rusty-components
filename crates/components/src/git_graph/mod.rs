@@ -21,25 +21,27 @@ pub use log::{
     GitGraphSource, GitLogSource, GitRead, GitReadOptions, read_git_branches, read_git_log,
 };
 pub use model::{
-    GitCommit, GitGraphLine, GitGraphRow, GitLineKind, GitPerson, GitRef, GitRefKind,
-    layout_git_graph, order_git_commits,
+    GitChangeStats, GitCommit, GitCommitLink, GitGraphLine, GitGraphRow, GitLineKind, GitPerson,
+    GitRef, GitRefKind, layout_git_graph, order_git_commits,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use process::GitProcessRunner;
 pub use toolbar::GitRepository;
 
 use crate::HoverCard;
-use crate::common::{focus_visible, galley, paint_focus_inset, setters};
+use crate::common::{focus_visible, paint_focus_inset, setters};
 use crate::dock_segment::DockSegmentUi;
 use crate::fit::Arrows;
 use rows::{
-    ROW, cell_width, chips_width, cut_galley, lane_color, paint_cell, paint_chips, row_name,
-    share_text,
+    ROW, cell_width, chips_width, cut_galley, lane_fill, paint_cell, paint_chips, row_name,
 };
 use toolbar::{Toolbar, ToolbarActions};
 
 /// The toolbar's height when it heads the graph.
 const TOOLBAR: f32 = 30.0;
+
+/// Gives the page a commit's card links to, if any ([`GitGraph::commit_links`]).
+pub type GitCommitLinks = dyn Fn(&GitCommit) -> Option<GitCommitLink>;
 
 /// What a [`GitGraph`] did this frame.
 #[derive(Debug)]
@@ -65,7 +67,7 @@ struct Laid {
 }
 
 /// A commit history after the source control graph of a code editor: one row per commit with
-/// colored lanes that fork and merge, a node, its subject, author and ref chips. Hovering or
+/// colored lanes that fork and merge, a node, its subject and ref badges. Hovering or
 /// focusing a row opens its card; a toolbar picks a repository and a branch, and refreshes
 /// (RC-GIT-GRAPH-1). It fills the space it is given; in a [`DockSegment`] its toolbar draws in
 /// the segment's header ([`Self::show_in`]).
@@ -85,6 +87,7 @@ pub struct GitGraph<'a> {
     failed: bool,
     now: f64,
     color_count: usize,
+    links: Option<&'a GitCommitLinks>,
 }
 
 impl<'a> GitGraph<'a> {
@@ -107,6 +110,7 @@ impl<'a> GitGraph<'a> {
             failed: false,
             now: 0.0,
             color_count: 10,
+            links: None,
         }
     }
 
@@ -129,6 +133,8 @@ impl<'a> GitGraph<'a> {
         now(now: f64) = now;
         /// How many lane colors there are before they repeat (10 by default).
         color_count(count: usize) = count.max(1);
+        /// The page each commit's card links to, such as the commit on the remote's site.
+        commit_links(links: &'a GitCommitLinks) => links = Some(links);
     }
 
     fn toolbar(&self) -> Toolbar<'a> {
@@ -292,7 +298,8 @@ impl<'a> GitGraph<'a> {
             HoverCard::new(("git-graph-card", &commit.hash))
                 .label(commit.subject.clone())
                 .show(&response, |ui| {
-                    card::card_ui(ui, commit, (self.now, row.color % self.color_count));
+                    let link = self.links.and_then(|links| links(commit));
+                    card::card_ui(ui, commit, (self.now, row.color % self.color_count, link));
                 });
         }
         if let Some(target) = move_to
@@ -333,58 +340,27 @@ impl<'a> GitGraph<'a> {
         let chips = if refs.is_empty() {
             0.0
         } else {
-            chips_width(ui, &refs, &theme)
+            chips_width(ui, &refs, &theme) + rows::GAP
         };
-        let end = rect.max.x - rows::PAD_END;
-        let chips_start = (end - chips).max(text_start);
-        let room = chips_start - text_start - if refs.is_empty() { 0.0 } else { rows::GAP };
+        // The subject gives way to the badges, which follow it.
+        let room = (rect.max.x - rows::PAD_END - text_start - chips).max(0.0);
         let weight = if head {
             Weight::Medium
         } else {
             Weight::Regular
         };
-        let subject_font = theme.font(theme.tokens.font_size, weight);
-        let author_font = theme.font(theme.tokens.font_size_sm, Weight::Regular);
-        let (subject_width, author_width) = (
-            galley(ui, commit.subject.as_str(), subject_font.clone())
-                .size()
-                .x,
-            galley(ui, commit.author.name.as_str(), author_font.clone())
-                .size()
-                .x,
-        );
-        let (subject_room, author_room) = share_text(room, subject_width, author_width);
+        let font = theme.font(theme.tokens.font_size, weight);
         let middle = rect.center().y;
-        let subject = cut_galley(
-            ui,
-            &commit.subject,
-            subject_font,
-            theme.text(),
-            subject_room,
-        );
+        let subject = cut_galley(ui, &commit.subject, font, theme.text(), room);
+        let subject_end = text_start + subject.size().x;
         painter.galley(
             pos2(text_start, middle - subject.size().y / 2.0),
-            subject.clone(),
+            subject,
             theme.text(),
         );
-        if author_room > 8.0 {
-            let author = cut_galley(
-                ui,
-                &commit.author.name,
-                author_font,
-                theme.muted(),
-                author_room,
-            );
-            let x = text_start + subject.size().x + rows::GAP;
-            painter.galley(
-                pos2(x, middle - author.size().y / 2.0),
-                author,
-                theme.muted(),
-            );
-        }
         if !refs.is_empty() {
-            let lane = lane_color(&theme, row.color % self.color_count);
-            paint_chips(ui, &painter, (chips_start, middle), &refs, lane);
+            let fill = lane_fill(&theme, row.color % self.color_count);
+            paint_chips(ui, &painter, (subject_end + rows::GAP, middle), &refs, fill);
         }
     }
 }

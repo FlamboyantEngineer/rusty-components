@@ -94,6 +94,22 @@ pub(crate) fn instant_seconds(text: &str) -> Option<i64> {
     }
 }
 
+/// `value` as a long date and time on UTC's clock, `December 1, 2026 at 5:56 PM`, or the long
+/// date alone for a date; `None` for an unreadable value.
+pub(crate) fn long_date_time(text: &str) -> Option<String> {
+    let (seconds, timed) = match parse(text)? {
+        Value::Date(date) => (date.days() * 86_400, false),
+        Value::DateTime { seconds, .. } => (seconds, true),
+    };
+    let (year, month, day) = crate::date::Date::of_seconds(seconds).ymd();
+    let date = format!("{} {day}, {year}", crate::date::month_name(month));
+    Some(if timed {
+        format!("{date} at {}", clock(seconds))
+    } else {
+        date
+    })
+}
+
 /// Whether a value lies before, at or after now (`data-relation`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Relation {

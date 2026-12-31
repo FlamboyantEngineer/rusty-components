@@ -6,7 +6,7 @@ use rusty_components::{
     GitRepository, Glyph, Theme, read_git_log,
 };
 
-use crate::git_graph_samples::{SampleRunner, lab_now, linear};
+use crate::git_graph_samples::{SampleRunner, lab_now, linear, link_commit};
 use crate::section::{caption, section};
 
 type Controller = GitGraphController<GitLogSource<SampleRunner>>;
@@ -64,6 +64,7 @@ fn on_page(ui: &mut Ui, state: &mut GitGraphState) {
             .page
             .graph("lab-page", "History of the app")
             .now(lab_now())
+            .commit_links(&|commit| Some(link_commit(commit)))
             .show(ui);
         state.page.apply(&response);
         if let Some(hash) = response.opened {
@@ -92,6 +93,7 @@ fn in_dock(ui: &mut Ui, state: &mut GitGraphState) {
             let response = dock
                 .graph("lab-dock", "History")
                 .now(lab_now())
+                .commit_links(&|commit| Some(link_commit(commit)))
                 .show_in(segment);
             dock.apply(&response);
         })

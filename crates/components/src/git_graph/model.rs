@@ -104,6 +104,28 @@ pub struct GitCommit {
     pub date: String,
     /// The branches and tags at it.
     pub refs: Vec<GitRef>,
+    /// How much it changed against its first parent, when known (`--shortstat`).
+    pub stats: Option<GitChangeStats>,
+}
+
+/// How much a commit changed, as `git log --shortstat` counts it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct GitChangeStats {
+    /// The files changed.
+    pub files: u32,
+    /// The lines added.
+    pub insertions: u32,
+    /// The lines removed.
+    pub deletions: u32,
+}
+
+/// A page about a commit that its card links to, such as the commit on the remote's site.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GitCommitLink {
+    /// Where it goes.
+    pub url: String,
+    /// The link's text, such as `Open on example.com`.
+    pub label: String,
 }
 
 impl GitCommit {

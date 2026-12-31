@@ -653,11 +653,11 @@ pub use four_side_property_strip::{
 #[cfg(not(target_arch = "wasm32"))]
 pub use git_graph::GitProcessRunner;
 pub use git_graph::{
-    GIT_GRAPH_BRANCH_FORMAT, GIT_GRAPH_LOG_FORMAT, GitBranch, GitBranchKind, GitCommandRunner,
-    GitCommit, GitGraph, GitGraphController, GitGraphLine, GitGraphResponse, GitGraphRow,
-    GitGraphSource, GitLineKind, GitLogSource, GitPerson, GitRead, GitReadOptions, GitRef,
-    GitRefKind, GitRepository, layout_git_graph, order_git_commits, read_git_branches,
-    read_git_log,
+    GIT_GRAPH_BRANCH_FORMAT, GIT_GRAPH_LOG_FORMAT, GitBranch, GitBranchKind, GitChangeStats,
+    GitCommandRunner, GitCommit, GitCommitLink, GitCommitLinks, GitGraph, GitGraphController,
+    GitGraphLine, GitGraphResponse, GitGraphRow, GitGraphSource, GitLineKind, GitLogSource,
+    GitPerson, GitRead, GitReadOptions, GitRef, GitRefKind, GitRepository, layout_git_graph,
+    order_git_commits, read_git_branches, read_git_log,
 };
 pub use glyph::{AnimatedGlyph, Glyph, GlyphStroke};
 pub use grid_size_picker::{GridSize, GridSizePicker, GridSizeResponse, move_grid_size};

@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use rusty_components::{Date, GitCommandRunner, GitRead};
+use rusty_components::{Date, GitCommandRunner, GitCommit, GitCommitLink, GitRead};
 
 /// A person of the sample histories.
 #[derive(Clone, Copy, Debug)]
@@ -45,6 +45,8 @@ struct Commit {
     body: String,
     author: Person,
     seconds: i64,
+    /// What `--shortstat` prints: nothing for a merge, as Git prints by default.
+    stat: String,
 }
 
 /// What a commit adds beside its branch, subject and author.
@@ -54,6 +56,38 @@ struct Extra {
     merge: Option<&'static str>,
     body: &'static str,
     minutes: Option<i64>,
+}
+
+/// `count` and `word`, with an `s` past one.
+fn plural(count: usize, word: &str) -> String {
+    if count == 1 {
+        format!("{count} {word}")
+    } else {
+        format!("{count} {word}s")
+    }
+}
+
+/// A `--shortstat` summary that varies with the commit's number, the same on every run.
+fn sample_stat(seed: usize) -> String {
+    let files = 1 + seed % 4;
+    let insertions = 1 + (seed * 13) % 40;
+    let deletions = (seed * 7) % 15;
+    let mut parts = vec![
+        format!(" {} changed", plural(files, "file")),
+        format!("{}(+)", plural(insertions, "insertion")),
+    ];
+    if deletions > 0 {
+        parts.push(format!("{}(-)", plural(deletions, "deletion")));
+    }
+    parts.join(", ")
+}
+
+/// Each card links to the commit's page on the sample remote.
+pub fn link_commit(commit: &GitCommit) -> GitCommitLink {
+    GitCommitLink {
+        url: format!("https://example.com/app/commit/{}", commit.hash),
+        label: "Open on example.com".to_owned(),
+    }
 }
 
 /// A 40 digit hex hash from a counter, the same on every run.
@@ -128,8 +162,14 @@ impl Repository {
             .filter(|part| !part.is_empty())
             .collect::<Vec<_>>()
             .join("\n\n");
+        let stat = if extra.merge.is_some() {
+            String::new()
+        } else {
+            sample_stat(self.commits.len() + 1)
+        };
         self.commits.push(Commit {
             hash: hash.clone(),
+            stat,
             parents,
             subject,
             body,
@@ -239,6 +279,11 @@ impl Repository {
                     self.decorate(&commit.hash),
                     commit.subject.to_owned(),
                     commit.body.clone(),
+                    if commit.stat.is_empty() {
+                        String::new()
+                    } else {
+                        format!("\n\n{}\n", commit.stat)
+                    },
                 ]
                 .join("\u{1f}")
             })

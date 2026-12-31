@@ -1,15 +1,16 @@
-//! A commit's card: who contributed, when, the whole message, the refs and the hash to copy
-//! (RC-GIT-GRAPH-1.3).
+//! A commit's card, laid out as a code editor's graph hover: the author and when, the co-authors
+//! and the committer, the whole message, how much it changed, the refs, and the hash to copy with
+//! a link to the commit's page (RC-GIT-GRAPH-1.3).
 
-use egui::{Align, Layout, Stroke, Ui, vec2};
+use egui::{Stroke, Ui, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
-use super::model::{GitCommit, GitPerson};
-use super::rows::{chips_width, lane_color, paint_chips};
-use crate::common::{galley, text};
-use crate::{Avatar, CopyButton, RelativeTime};
+use super::model::{GitChangeStats, GitCommit, GitCommitLink, GitPerson};
+use super::rows::{chips_width, lane_fill, paint_chips};
+use crate::common::text;
+use crate::{Avatar, CopyButton, Glyph, Link, RelativeTime, Underline};
 
-/// What one person did for a commit (`gitGraphRole`).
+/// What one person did for a commit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Role {
     Author,
@@ -17,15 +18,10 @@ pub(crate) enum Role {
     Committer,
 }
 
-impl Role {
-    fn words(self) -> &'static str {
-        match self {
-            Self::Author => "Author",
-            Self::CoAuthor => "Co-author",
-            Self::Committer => "Committer",
-        }
-    }
-}
+/// The card's width (`.ui-git-graph-card { width: 420px }`) less the hover card's padding.
+const WIDTH: f32 = 396.0;
+/// The date reads relative to now for this many days, as `30 days ago`, before the full date.
+const RELATIVE_DAYS: u32 = 3650;
 
 /// The author, the co-authors and the committer, each person once, in their first role.
 pub(crate) fn contributors(commit: &GitCommit) -> Vec<(&GitPerson, Role)> {
@@ -67,117 +63,143 @@ fn rule(ui: &mut Ui, theme: &Theme) {
     ui.add_space(8.0);
 }
 
-fn summary(ui: &mut Ui, commit: &GitCommit, others: usize, now: f64) {
-    let theme = Theme::of(ui);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 8.0;
-        ui.add(avatar(&commit.author, Size::Sm));
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            let headline =
-                crate::strings::git_graph_contributor_summary(&commit.author.name, others);
+/// The person's name: a `mailto:` link where the address is known.
+fn name(ui: &mut Ui, person: &GitPerson, theme: &Theme) {
+    let size = theme.tokens.font_size_sm;
+    match &person.email {
+        Some(email) => {
+            ui.add(
+                Link::new(person.name.clone())
+                    .url(format!("mailto:{email}"))
+                    .underline(Underline::Hover)
+                    .standalone(true)
+                    .font_size(size),
+            );
+        }
+        None => {
             text(
                 ui,
-                &headline,
-                theme.font(theme.tokens.font_size, Weight::Strong),
+                &person.name,
+                theme.font(size, Weight::Strong),
                 theme.text(),
             );
-            ui.visuals_mut().override_text_color = Some(theme.muted());
-            ui.add(
-                RelativeTime::new(commit.date.clone(), now).font_size(theme.tokens.font_size_sm),
-            );
-        });
+        }
+    }
+}
+
+/// When the author made the change: a clock, relative to now, then the full date.
+fn author_date(ui: &mut Ui, date: &str, now: f64, theme: &Theme) {
+    let size = theme.tokens.font_size_sm;
+    let (glyph, _) = ui.allocate_exact_size(vec2(12.0, 12.0), egui::Sense::hover());
+    Glyph::Clock.paint(ui.painter(), glyph, theme.muted());
+    ui.visuals_mut().override_text_color = Some(theme.muted());
+    ui.add(
+        RelativeTime::new(date.to_owned(), now)
+            .fallback_after_days(RELATIVE_DAYS)
+            .show_tooltip(false)
+            .font_size(size),
+    );
+    if let Some(long) = crate::relative_time::long_date_time(date) {
+        let note = crate::strings::git_graph_date(&long);
+        text(ui, &note, theme.font(size, Weight::Regular), theme.muted());
+    }
+}
+
+fn contributor_row(ui: &mut Ui, (person, role): (&GitPerson, Role), date: &str, now: f64) {
+    let theme = Theme::of(ui);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
+        ui.add(avatar(person, Size::Xs));
+        name(ui, person, &theme);
+        match role {
+            Role::Author => author_date(ui, date, now, &theme),
+            Role::CoAuthor | Role::Committer => {
+                let note = crate::strings::git_graph_role_note(role == Role::CoAuthor);
+                let font = egui::FontId::new(
+                    theme.tokens.font_size_sm,
+                    theme
+                        .font(theme.tokens.font_size_sm, Weight::Regular)
+                        .family,
+                );
+                ui.label(
+                    egui::RichText::new(note)
+                        .font(font)
+                        .italics()
+                        .color(theme.muted()),
+                );
+            }
+        }
     });
 }
 
-fn contributor_row(ui: &mut Ui, person: &GitPerson, role: Role) {
-    let theme = Theme::of(ui);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 8.0;
-        ui.add(avatar(person, Size::Xs));
-        let role_text = galley(
-            ui,
-            role.words(),
-            theme.font(theme.tokens.font_size_sm, Weight::Regular),
-        );
-        let room = ui.available_width() - role_text.size().x - 8.0;
-        ui.allocate_ui_with_layout(
-            vec2(room.max(0.0), 0.0),
-            Layout::top_down(Align::Min),
-            |ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                text(
-                    ui,
-                    &person.name,
-                    theme.font(theme.tokens.font_size, Weight::Regular),
-                    theme.text(),
-                );
-                if let Some(email) = &person.email {
-                    text(
-                        ui,
-                        email,
-                        theme.font(theme.tokens.font_size_sm, Weight::Regular),
-                        theme.muted(),
-                    );
-                }
-            },
-        );
-        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-            text(
-                ui,
-                role.words(),
-                theme.font(theme.tokens.font_size_sm, Weight::Regular),
-                theme.muted(),
+/// `3 files changed, 12 insertions(+), 1 deletion(-)`, the lines in the colors of a diff.
+fn change_stats(ui: &mut Ui, stats: GitChangeStats, theme: &Theme) {
+    let font = theme.font(theme.tokens.font_size_sm, Weight::Regular);
+    let mut parts = vec![(
+        crate::strings::git_graph_files_changed(stats.files),
+        theme.text(),
+    )];
+    if stats.insertions > 0 {
+        parts.push((
+            crate::strings::git_graph_insertions(stats.insertions),
+            theme.tokens.success.color(),
+        ));
+    }
+    if stats.deletions > 0 {
+        parts.push((
+            crate::strings::git_graph_deletions(stats.deletions),
+            theme.tokens.danger.color(),
+        ));
+    }
+    let mut job = egui::text::LayoutJob::default();
+    for (index, (words, color)) in parts.into_iter().enumerate() {
+        if index > 0 {
+            job.append(
+                ", ",
+                0.0,
+                egui::TextFormat::simple(font.clone(), theme.text()),
             );
-        });
-    });
+        }
+        job.append(&words, 0.0, egui::TextFormat::simple(font.clone(), color));
+    }
+    ui.label(job);
 }
 
 /// Draws the card's content (`.ui-git-graph-card`).
-pub(crate) fn card_ui(ui: &mut Ui, commit: &GitCommit, (now, color): (f64, usize)) {
+pub(crate) fn card_ui(
+    ui: &mut Ui,
+    commit: &GitCommit,
+    (now, color, link): (f64, usize, Option<GitCommitLink>),
+) {
     let theme = Theme::of(ui);
-    ui.set_width(276.0);
+    ui.set_width(WIDTH);
     ui.spacing_mut().item_spacing.y = 4.0;
-    let people = contributors(commit);
-    summary(ui, commit, people.len().saturating_sub(1), now);
-    ui.add_space(8.0);
-    text(
-        ui,
-        &commit.subject,
-        theme.font(theme.tokens.font_size, Weight::Medium),
-        theme.text(),
-    );
-    if let Some(body) = &commit.body {
-        text(
-            ui,
-            body,
-            theme.font(theme.tokens.font_size_sm, Weight::Regular),
-            theme.muted(),
-        );
-    }
-    rule(ui, &theme);
-    let title = crate::strings::GIT_GRAPH_CONTRIBUTORS.to_uppercase();
-    text(
-        ui,
-        &title,
-        theme.font(theme.tokens.font_size_xs, Weight::Medium),
-        theme.muted(),
-    );
-    let group = egui::UiBuilder::new()
-        .accessibility_role(egui::accesskit::Role::Group)
+    let people = egui::UiBuilder::new()
+        .accessibility_role(egui::accesskit::Role::List)
         .accessibility_label(crate::strings::GIT_GRAPH_CONTRIBUTORS);
-    crate::common::access::scope(ui, group, |ui| {
-        for (person, role) in &people {
-            contributor_row(ui, person, *role);
+    crate::common::access::scope(ui, people, |ui| {
+        for person in contributors(commit) {
+            contributor_row(ui, person, &commit.date, now);
         }
     });
+    ui.add_space(8.0);
+    let font = theme.font(theme.tokens.font_size_sm, Weight::Regular);
+    text(ui, &commit.subject, font.clone(), theme.text());
+    if let Some(body) = &commit.body {
+        ui.add_space(4.0);
+        text(ui, body, font, theme.text());
+    }
+    if let Some(stats) = commit.stats {
+        rule(ui, &theme);
+        change_stats(ui, stats, &theme);
+    }
     let refs = commit.ordered_refs();
     if !refs.is_empty() {
         ui.add_space(4.0);
         let width = chips_width(ui, &refs, &theme);
         let (rect, _) = ui.allocate_exact_size(vec2(width, 18.0), egui::Sense::hover());
-        let lane = lane_color(&theme, color);
-        paint_chips(ui, ui.painter(), (rect.min.x, rect.center().y), &refs, lane);
+        let fill = lane_fill(&theme, color);
+        paint_chips(ui, ui.painter(), (rect.min.x, rect.center().y), &refs, fill);
     }
     rule(ui, &theme);
     ui.horizontal(|ui| {
@@ -195,5 +217,20 @@ pub(crate) fn card_ui(ui: &mut Ui, commit: &GitCommit, (now, color): (f64, usize
                 .id_salt(("git-graph-copy", &commit.hash))
                 .show(ui),
         );
+        if let Some(link) = link {
+            let (bar, _) = ui.allocate_exact_size(vec2(9.0, 16.0), egui::Sense::hover());
+            ui.painter().vline(
+                bar.center().x,
+                bar.y_range(),
+                Stroke::new(1.0, theme.border()),
+            );
+            ui.add(
+                Link::new(link.label)
+                    .url(link.url)
+                    .external(true)
+                    .underline(Underline::Hover)
+                    .font_size(theme.tokens.font_size_sm),
+            );
+        }
     });
 }

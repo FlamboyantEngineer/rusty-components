@@ -4,9 +4,10 @@
 use egui::{Key, Role, vec2};
 use egui_kittest::kittest::Queryable as _;
 use rusty_components::{
-    DockPane, DockPanel, DockSegment, GitBranchKind, GitCommit, GitGraph, GitGraphController,
-    GitLineKind, GitLogSource, GitPerson, GitRead, GitReadOptions, GitRef, GitRefKind,
-    GitRepository, layout_git_graph, order_git_commits, read_git_branches, read_git_log,
+    DockPane, DockPanel, DockSegment, GitBranchKind, GitChangeStats, GitCommit, GitCommitLink,
+    GitGraph, GitGraphController, GitLineKind, GitLogSource, GitPerson, GitRead, GitReadOptions,
+    GitRef, GitRefKind, GitRepository, layout_git_graph, order_git_commits, read_git_branches,
+    read_git_log,
 };
 
 use super::support::{Drive as _, window_of};
@@ -33,7 +34,7 @@ fn fork_and_merge() -> Vec<GitCommit> {
     ]
 }
 
-fn record(fields: [&str; 10]) -> String {
+fn record(fields: [&str; 11]) -> String {
     format!("\u{1e}{}", fields.join("\u{1f}"))
 }
 
@@ -54,6 +55,7 @@ fn sample_log() -> String {
             "HEAD -> refs/heads/main, refs/remotes/origin/main, refs/remotes/origin/HEAD, tag: refs/tags/v1.0",
             "Merge branch feature",
             "Brings the feature in.\n\nCo-authored-by: Kenji Watanabe <kenji@example.com>",
+            "",
         ]),
         record([
             HASH_B,
@@ -66,6 +68,7 @@ fn sample_log() -> String {
             "refs/heads/feature",
             "Add the feature",
             "",
+            "\n\n 3 files changed, 12 insertions(+), 1 deletion(-)\n",
         ]),
         record([
             HASH_A,
@@ -78,6 +81,7 @@ fn sample_log() -> String {
             "",
             "Start",
             "",
+            "\n\n 1 file changed, 4 insertions(+)\n",
         ]),
     ]
     .join("\n")
@@ -136,6 +140,22 @@ fn reads_git_log_and_branch_output() {
         ]
     );
     assert_eq!(merge.body.as_deref(), Some("Brings the feature in."));
+    assert_eq!(merge.stats, None, "a merge has no counts");
+    let counts = |files, insertions, deletions| {
+        Some(GitChangeStats {
+            files,
+            insertions,
+            deletions,
+        })
+    };
+    assert_eq!(
+        commits.get(1).and_then(|commit| commit.stats),
+        counts(3, 12, 1)
+    );
+    assert_eq!(
+        commits.get(2).and_then(|commit| commit.stats),
+        counts(1, 4, 0)
+    );
     assert_eq!(
         merge.co_authors,
         [GitPerson::new("Kenji Watanabe").email("kenji@example.com")]
@@ -184,6 +204,7 @@ fn asks_git_for_one_branch_or_all() {
         .collect();
     assert_eq!(tail, ["--end-of-options", "--output=x", "--"]);
     assert!(args.contains(&"--max-count=50".to_owned()));
+    assert!(args.contains(&"--shortstat".to_owned()));
     let all = GitReadOptions {
         branch: None,
         limit: 0,
@@ -199,12 +220,20 @@ struct Shown {
 
 fn graph_window(commits: Vec<GitCommit>) -> egui_kittest::Harness<'static, Shown> {
     window_of(vec2(720.0, 640.0), Shown::default(), move |ui, shown| {
-        let response = GitGraph::new("test-graph", "History", &commits).show(ui);
+        let links = |commit: &GitCommit| {
+            Some(GitCommitLink {
+                url: format!("https://example.com/commit/{}", commit.hash),
+                label: "Open on example.com".to_owned(),
+            })
+        };
+        let response = GitGraph::new("test-graph", "History", &commits)
+            .commit_links(&links)
+            .show(ui);
         shown.opened.extend(response.opened);
     })
 }
 
-// RC-GIT-GRAPH-1.2: a button per row named by its subject, author, merge and refs; a press opens
+// RC-GIT-GRAPH-1.2: a button per row named by its subject, merge and refs; a press opens
 // the commit; Down and Up move between rows.
 #[test]
 fn names_rows_and_moves_between_them() {
@@ -212,43 +241,42 @@ fn names_rows_and_moves_between_them() {
     harness.run();
     let list = harness.get_by_role_and_label(Role::List, "History");
     assert!(list.rect().width() > 0.0);
-    let merge = "Merge branch feature, Maria Santos, Merge, Current branch main, Remote branch origin/main, Tag v1.0";
+    let merge =
+        "Merge branch feature, Merge, Current branch main, Remote branch origin/main, Tag v1.0";
     assert!(harness.shows(Role::Button, merge));
     harness
-        .click(
-            Role::Button,
-            "Add the feature, Amara Okafor, Branch feature",
-        )
+        .click(Role::Button, "Add the feature, Branch feature")
         .run();
     assert_eq!(harness.state().opened, [HASH_B]);
     harness.press(Key::ArrowDown).run();
-    assert!(harness.has_focus(Role::Button, "Start, Maria Santos"));
+    assert!(harness.has_focus(Role::Button, "Start"));
     harness.press(Key::ArrowUp).run();
     harness.press(Key::ArrowUp).run();
     assert!(harness.has_focus(Role::Button, merge));
 }
 
-// RC-GIT-GRAPH-1.3: hovering a row opens its card: the contributors, each once, and a button
-// that copies the hash.
+// RC-GIT-GRAPH-1.3: hovering a row opens its card: the people, each once, the author with the
+// full date, the change counts, a button that copies the hash and the commit's link.
 #[test]
 fn opens_a_card_with_the_contributors_and_the_hash() {
     let mut harness = graph_window(read_git_log(&sample_log()));
     harness.run();
     harness
-        .get_by_role_and_label(
-            Role::Button,
-            "Add the feature, Amara Okafor, Branch feature",
-        )
+        .get_by_role_and_label(Role::Button, "Add the feature, Branch feature")
         .hover();
     for _ in 0..6 {
         harness.step();
     }
     harness.run();
-    let people = harness.get_by_role_and_label(Role::Group, "Contributors");
+    let people = harness.get_by_role_and_label(Role::List, "Contributors");
     assert!(people.rect().height() > 0.0);
-    assert!(harness.shows_label("Amara Okafor and 1 other"));
-    assert!(harness.shows_label("Committer"));
+    assert!(harness.shows(Role::Link, "Amara Okafor"));
+    assert!(harness.shows_label("(February 2, 2026 at 10:00 AM)"));
+    assert!(harness.shows(Role::Link, "Jonas Berg"));
+    assert!(harness.shows_label("(Committer)"));
+    assert!(harness.shows_label("3 files changed, 12 insertions(+), 1 deletion(-)"));
     assert!(harness.shows_label("bbbbbbb"));
+    assert!(harness.shows(Role::Link, "Open on example.com (opens in a new tab)"));
     harness.click(Role::Button, "Copy commit hash").step();
     assert_eq!(super::support::copied_texts(&harness), [HASH_B]);
 }

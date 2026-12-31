@@ -2551,13 +2551,33 @@ pub fn git_graph_ref(kind: &str, name: &str) -> String {
     format!("{kind} {name}")
 }
 
-/// `gitGraphContributorSummary`: the author and how many more people contributed.
-pub fn git_graph_contributor_summary(name: &str, others: usize) -> String {
-    match others {
-        0 => name.to_owned(),
-        1 => format!("{name} and 1 other"),
-        _ => format!("{name} and {others} others"),
+/// Says after a co-author's or committer's name in a commit's card what they did.
+pub fn git_graph_role_note(co_author: bool) -> &'static str {
+    if co_author {
+        "(Co-author)"
+    } else {
+        "(Committer)"
     }
+}
+
+/// The long date after the relative one in a commit's card.
+pub fn git_graph_date(date: &str) -> String {
+    format!("({date})")
+}
+
+/// How many files a commit changed.
+pub fn git_graph_files_changed(count: u32) -> String {
+    counted(count, "file changed", "files changed")
+}
+
+/// How many lines a commit added.
+pub fn git_graph_insertions(count: u32) -> String {
+    counted(count, "insertion(+)", "insertions(+)")
+}
+
+/// How many lines a commit removed.
+pub fn git_graph_deletions(count: u32) -> String {
+    counted(count, "deletion(-)", "deletions(-)")
 }
 
 /// `resizeSegment`: names the separator above a dock panel segment.

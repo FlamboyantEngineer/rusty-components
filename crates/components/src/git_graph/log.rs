@@ -1,6 +1,6 @@
 //! Reading a history from Git's own output, through any source (RC-GIT-GRAPH-2).
 
-use super::model::{GitCommit, GitPerson, GitRef, GitRefKind};
+use super::model::{GitChangeStats, GitCommit, GitPerson, GitRef, GitRefKind};
 
 /// Starts each commit record.
 const RECORD: char = '\u{1e}';
@@ -8,9 +8,10 @@ const RECORD: char = '\u{1e}';
 const FIELD: char = '\u{1f}';
 
 /// The `git log --format` that [`read_git_log`] reads: hash, parents, author name, address and
-/// date, committer name and address, full ref names (with `--decorate=full`), subject and body.
+/// date, committer name and address, full ref names (with `--decorate=full`), subject and body,
+/// then a last field that `--shortstat` writes its summary into.
 pub const GIT_GRAPH_LOG_FORMAT: &str =
-    "%x1e%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%cn%x1f%ce%x1f%D%x1f%s%x1f%b";
+    "%x1e%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%cn%x1f%ce%x1f%D%x1f%s%x1f%b%x1f";
 
 /// The `git for-each-ref --format` that [`read_git_branches`] reads: the full name, then `*` when
 /// it is checked out.
@@ -129,6 +130,7 @@ impl<R: GitCommandRunner> GitLogSource<R> {
             "log".to_owned(),
             "--date-order".to_owned(),
             "--decorate=full".to_owned(),
+            "--shortstat".to_owned(),
             format!("--format={GIT_GRAPH_LOG_FORMAT}"),
             format!("--max-count={}", options.limit.max(1)),
         ]
@@ -217,7 +219,7 @@ fn read_record(record: &str) -> Option<GitCommit> {
     }
     let (parents, author_name, author_email, date) = (next(), next(), next(), next());
     let (committer_name, committer_email, refs, subject) = (next(), next(), next(), next());
-    let rest = fields.collect::<Vec<_>>().join("\u{1f}");
+    let (rest, stat) = (next(), next());
     let author = read_person(author_name, author_email);
     let committer = read_person(committer_name, committer_email);
     let mut co_authors = Vec::new();
@@ -246,11 +248,39 @@ fn read_record(record: &str) -> Option<GitCommit> {
             .split(", ")
             .filter_map(|item| read_ref(item.trim()))
             .collect(),
+        stats: read_stats(stat),
     })
 }
 
-/// Reads the output of `git log --decorate=full --format=<GIT_GRAPH_LOG_FORMAT>` into commits,
-/// in the order Git wrote them. A record without a hash is skipped (RC-GIT-GRAPH-2.1).
+/// The summary `--shortstat` writes (`3 files changed, 12 insertions(+), 1 deletion(-)`), or
+/// `None` without one, as for a merge or an empty commit.
+fn read_stats(text: &str) -> Option<GitChangeStats> {
+    let mut stats = GitChangeStats::default();
+    let mut changed = false;
+    for part in text.trim().split(',') {
+        let part = part.trim();
+        let Some(count) = part
+            .split_whitespace()
+            .next()
+            .and_then(|word| word.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        if part.ends_with("changed") {
+            stats.files = count;
+            changed = true;
+        } else if part.ends_with("(+)") {
+            stats.insertions = count;
+        } else if part.ends_with("(-)") {
+            stats.deletions = count;
+        }
+    }
+    changed.then_some(stats)
+}
+
+/// Reads the output of `git log --decorate=full --shortstat --format=<GIT_GRAPH_LOG_FORMAT>` into
+/// commits, in the order Git wrote them, with their change counts where Git wrote them. A record
+/// without a hash is skipped (RC-GIT-GRAPH-2.1).
 pub fn read_git_log(output: &str) -> Vec<GitCommit> {
     output.split(RECORD).filter_map(read_record).collect()
 }
