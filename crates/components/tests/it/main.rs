@@ -233,6 +233,7 @@ mod tree;
 mod tree_compare;
 #[cfg(feature = "code")]
 mod typing;
+mod value_select;
 mod voice_orb;
 mod widget_drawing;
 mod widgets;
