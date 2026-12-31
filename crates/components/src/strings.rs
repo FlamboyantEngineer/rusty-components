@@ -2512,6 +2512,79 @@ pub fn view_image(description: &str) -> String {
     }
 }
 
+/// `gitGraphRepository`: names the menu that picks one of the open repositories.
+pub const GIT_GRAPH_REPOSITORY: &str = "Repository";
+
+/// `gitGraphBranch`: names the menu that picks the branch whose history shows.
+pub const GIT_GRAPH_BRANCH: &str = "Branch";
+
+/// `gitGraphAllBranches`: the branch menu's choice that shows every branch.
+pub const GIT_GRAPH_ALL_BRANCHES: &str = "All branches";
+
+/// `gitGraphLocalBranches`: heads the branch menu's local branches.
+pub const GIT_GRAPH_LOCAL_BRANCHES: &str = "Local";
+
+/// `gitGraphRemoteBranches`: heads the branch menu's remote branches.
+pub const GIT_GRAPH_REMOTE_BRANCHES: &str = "Remote";
+
+/// `gitGraphRefresh`: reads the history again.
+pub const GIT_GRAPH_REFRESH: &str = "Refresh";
+
+/// `gitGraphEmpty`: shown while a repository has no commits to show.
+pub const GIT_GRAPH_EMPTY: &str = "No commits";
+
+/// `gitGraphLoadFailed`: shown when the history could not be read.
+pub const GIT_GRAPH_LOAD_FAILED: &str = "The history could not be read.";
+
+/// `gitGraphContributors`: heads the people in a commit's card.
+pub const GIT_GRAPH_CONTRIBUTORS: &str = "Contributors";
+
+/// `gitGraphCopyHash`: names the button that copies a commit's full hash.
+pub const GIT_GRAPH_COPY_HASH: &str = "Copy commit hash";
+
+/// `gitGraphMerge`: names a merge commit for a reader who cannot see the graph.
+pub const GIT_GRAPH_MERGE: &str = "Merge";
+
+/// `gitGraphRef`: names a ref by its kind's words (`Current branch`, `Branch`, `Remote branch`,
+/// `Tag`) and its name.
+pub fn git_graph_ref(kind: &str, name: &str) -> String {
+    format!("{kind} {name}")
+}
+
+/// Says after a co-author's or committer's name in a commit's card what they did.
+pub fn git_graph_role_note(co_author: bool) -> &'static str {
+    if co_author {
+        "(Co-author)"
+    } else {
+        "(Committer)"
+    }
+}
+
+/// The long date after the relative one in a commit's card.
+pub fn git_graph_date(date: &str) -> String {
+    format!("({date})")
+}
+
+/// How many files a commit changed.
+pub fn git_graph_files_changed(count: u32) -> String {
+    counted(count, "file changed", "files changed")
+}
+
+/// How many lines a commit added.
+pub fn git_graph_insertions(count: u32) -> String {
+    counted(count, "insertion(+)", "insertions(+)")
+}
+
+/// How many lines a commit removed.
+pub fn git_graph_deletions(count: u32) -> String {
+    counted(count, "deletion(-)", "deletions(-)")
+}
+
+/// `resizeSegment`: names the separator above a dock panel segment.
+pub fn resize_segment(segment: &str) -> String {
+    format!("Resize {segment}")
+}
+
 /// Marks a message that was said in a voice session.
 #[cfg(feature = "conversation")]
 pub const CHAT_SPOKEN: &str = "Spoken";

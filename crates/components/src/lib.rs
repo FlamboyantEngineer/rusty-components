@@ -178,6 +178,7 @@ mod diagram_canvas;
 #[cfg(feature = "compare")]
 mod diff;
 mod dock;
+mod dock_segment;
 mod dock_user_menu;
 mod drag_handle;
 mod emoji_picker;
@@ -203,6 +204,7 @@ mod form;
 mod form_layout;
 pub mod format;
 mod four_side_property_strip;
+mod git_graph;
 pub mod glyph;
 mod grid_size_picker;
 pub mod heading;
@@ -597,6 +599,7 @@ pub use diff::{
     DiffKind, LineDiffHunk, SequenceDiffHunk, WordDiffHunk, diff_lines, diff_sequences, diff_words,
 };
 pub use dock::{DockPane, DockPaneUi, DockPanel, DockPosition, DockResponse, DockState};
+pub use dock_segment::{DockSegment, DockSegmentResponse, DockSegmentUi};
 pub use dock_user_menu::{AppearanceMode, DockUserAppearance, DockUserMenu};
 pub use drag_handle::DragHandle;
 pub use emoji_picker::{
@@ -656,6 +659,15 @@ pub use form_layout::{
 };
 pub use four_side_property_strip::{
     BoxSide, FourSideLink, FourSidePropertyStrip, FourSideResponse, FourSideValueAlign, FourSides,
+};
+#[cfg(not(target_arch = "wasm32"))]
+pub use git_graph::GitProcessRunner;
+pub use git_graph::{
+    GIT_GRAPH_BRANCH_FORMAT, GIT_GRAPH_LOG_FORMAT, GitBranch, GitBranchKind, GitChangeStats,
+    GitCommandRunner, GitCommit, GitCommitLink, GitCommitLinks, GitGraph, GitGraphController,
+    GitGraphLine, GitGraphResponse, GitGraphRow, GitGraphSource, GitLineKind, GitLogSource,
+    GitPerson, GitRead, GitReadOptions, GitRef, GitRefKind, GitRepository, layout_git_graph,
+    order_git_commits, read_git_branches, read_git_log,
 };
 pub use glyph::{AnimatedGlyph, Glyph, GlyphStroke};
 pub use grid_size_picker::{GridSize, GridSizePicker, GridSizeResponse, move_grid_size};

@@ -11,6 +11,7 @@ use rusty_theme::{Size, Theme, Weight, radius};
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::rove::Group;
 use crate::common::{focus_visible, galley, memory, paint_focus_inset};
+use crate::dock_segment::DockSegment;
 use crate::dock_user_menu::{DockUserMenu, FOOT, Placement, RAIL_FOOT};
 use crate::fit::Arrows;
 use crate::glyph::Glyph;
@@ -211,6 +212,7 @@ pub struct DockPanel<'a> {
     resizable_while_collapsed: bool,
     persist: bool,
     user_menu: Option<DockUserMenu<'a>>,
+    segment: Option<DockSegment<'a>>,
 }
 
 impl<'a> DockPanel<'a> {
@@ -233,6 +235,7 @@ impl<'a> DockPanel<'a> {
             resizable_while_collapsed: true,
             persist: false,
             user_menu: None,
+            segment: None,
         }
     }
 
@@ -279,6 +282,10 @@ impl<'a> DockPanel<'a> {
         resizable_while_collapsed(resizable: bool) = resizable;
         /// The signed-in person's menu at the panel's foot, in both states (RC-DOCK-PANEL-5).
         user_menu(menu: DockUserMenu<'a>) = Some(menu);
+        /// A band under the panes, above the user menu, resized from its top edge and never
+        /// collapsed, such as a commit graph (RC-DOCK-PANEL-6). It shows while the panel is
+        /// docked and expanded.
+        segment(segment: DockSegment<'a>) = Some(segment);
         /// Keeps the state across runs in egui's persisted memory (needs the `persistence` feature).
         persist(persist: bool) = persist;
     }
@@ -368,6 +375,19 @@ impl<'a> DockPanel<'a> {
         let (inner, foot) = match &user_menu {
             Some(_) => split_foot(rect, self.position, docked_expanded),
             None => (rect, None),
+        };
+        let inner = match (self.segment.take(), docked_expanded) {
+            (Some(segment), true) => {
+                // The segment stays off the separator's inner half, as the panes do.
+                let area = off_edge(
+                    inner,
+                    self.position,
+                    if handle { HANDLE / 2.0 } else { 1.0 },
+                );
+                let shown = segment.show_at(ui, area);
+                Rect::from_min_max(inner.min, pos2(inner.max.x, shown.rect.min.y))
+            }
+            _ => inner,
         };
         let mut panel_ui = ui.new_child(crate::common::column_in(inner).id_salt(self.id));
         panel_ui.set_clip_rect(inner.intersect(ui.clip_rect()));

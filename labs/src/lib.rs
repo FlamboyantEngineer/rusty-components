@@ -33,6 +33,8 @@ mod expression_labs;
 mod field_labs;
 mod file_labs;
 mod form_labs;
+mod git_graph_lab;
+mod git_graph_samples;
 mod glyph_labs;
 mod lab_groups;
 mod labs;
