@@ -13,8 +13,11 @@ mod context;
 mod engine;
 mod reply;
 mod run;
+mod spoken;
 mod transport;
 mod uploads;
+mod voice;
+mod voice_context;
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -26,6 +29,7 @@ pub use transport::{
     ChatFile, ChatReaderResponse, ChatReplyEnded, ChatSendContext, ChatSendFn, ChatUploadContext,
     ChatUploadFn, ChatUploadResult, ChatWaiter,
 };
+pub use voice_context::ChatVoiceContext;
 
 use crate::{
     AttachmentData, ChatMessageData, ChatQueuedMessage, ChatReplyOutcome, ComposerMessage,
@@ -177,6 +181,7 @@ pub struct ChatController {
     own_allowed: Vec<String>,
     approval: approval::Levels,
     context: context::Room,
+    voice: voice::Voice,
     history: Vec<ComposerMessage>,
 
     run: Option<Run>,
@@ -203,6 +208,7 @@ impl fmt::Debug for ChatController {
             .field("pending", &self.pending)
             .field("queue", &self.queue)
             .field("attachments", &self.attachments)
+            .field("voice", self.voice_status())
             .finish_non_exhaustive()
     }
 }
@@ -241,6 +247,7 @@ impl ChatController {
             own_allowed: Vec::new(),
             approval: approval::Levels::default(),
             context: context::Room::default(),
+            voice: voice::Voice::default(),
             history: Vec::new(),
             run: None,
             requests: Requests::new(),
@@ -405,7 +412,7 @@ impl ChatController {
 }
 
 impl Drop for ChatController {
-    /// Stops the running reply and the uploads, as when the hook's component unmounts.
+    /// Stops the running reply and the uploads and ends the voice session, as when the hook's component unmounts.
     #[expect(
         clippy::iter_over_hash_type,
         reason = "every upload stops; the order they stop in is not observable"
@@ -417,6 +424,7 @@ impl Drop for ChatController {
         for upload in self.uploads.values() {
             upload.attempt.stop();
         }
+        self.abandon_voice();
     }
 }
 

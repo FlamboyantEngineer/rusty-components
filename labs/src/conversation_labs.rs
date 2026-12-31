@@ -64,6 +64,7 @@ pub struct ConversationState {
     chat_lists: Option<ChatListSamples>,
     pub(crate) approval: Option<crate::chat_approval_lab::ApprovalLab>,
     pub(crate) controller: Option<crate::chat_controller_lab::ControllerLab>,
+    pub(crate) voice: Option<crate::chat_voice_lab::VoiceLab>,
     pub(crate) reply_scroll: Option<crate::chat_reply_scroll_lab::ReplyScrollLab>,
     pub(crate) seen: Option<crate::chat_seen_lab::SeenLab>,
     chat_lab: crate::chat_lab::ChatLab,
@@ -1202,7 +1203,7 @@ pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
     section(
         ui,
         "Follow and anchor",
-        "The read position advances after half a second in view or in focus. Hiding the conversation restarts the wait. Follow keeps the bottom in view as the reply streams in. Anchor holds your message at the top. Scroll up to pause.",
+        "The read position advances after half a second in view or in focus. Scroll this section out of sight to restart the wait. Follow keeps the bottom in view as the reply streams in. Anchor holds your message at the top. Scroll up to pause.",
         |ui| {
             ui.add(Switch::new(&mut samples.anchor, "Anchor the sent message"));
             ui.add_space(8.0);
@@ -1284,7 +1285,7 @@ pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
                     if samples.escape {
                         "Escape left the transcript."
                     } else {
-                        "Tab into the feed and use the arrow keys, Enter and Escape."
+                        "Tab into the feed and move with the arrow keys. Tab out and back to return to the same message."
                     }
                 ),
             );

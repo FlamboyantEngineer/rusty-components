@@ -13,10 +13,9 @@ use crate::common::keys::{removal_pressed, take_exact};
 use crate::common::memory;
 use crate::common::part::str_part;
 use crate::{
-    Date, FieldReport, Issue, Placement, PlacementAlign, Validation, Validity,
+    Date, Issue, Placement, PlacementAlign, Validation, Validity,
     common::{focus_visible, galley, paint_focus_halo, press::pressed_within, setters},
     date_time_field::page_header,
-    field::FrameState,
     field_value::{self, FieldOptions, field_option_setters},
     overlay::left_popup,
     picker::{self, field_popup, paint_trigger},
@@ -237,23 +236,7 @@ impl<'a> PeriodField<'a> {
         error(message: Option<&str>) = message.map(str::to_owned);
     }
 
-    /// Draws the field.
-    pub fn show(mut self, ui: &mut Ui) -> PeriodFieldResponse {
-        let (field, salt) = self.options.field(ui);
-        let read_only = self.options.read_only;
-        field
-            .show(ui, salt, |ui, context| {
-                let (out, actual) = self.control(ui, context.id, context.control_id);
-                let report = FieldReport::of(
-                    context.control_id,
-                    out.validation.clone(),
-                    read_only,
-                    actual,
-                );
-                (out, report)
-            })
-            .inner
-    }
+    crate::field_value::show_field_control!(PeriodFieldResponse);
 
     fn bounds(&self) -> (Option<i64>, Option<i64>) {
         let read = |text: &Option<String>| {
@@ -590,13 +573,8 @@ impl<'a> PeriodField<'a> {
             ui,
             frame_shape,
             trigger_rect,
-            FrameState {
-                focused,
-                dirty: false,
-                status: validation.status,
-                read_only: self.options.read_only,
-                disabled,
-            },
+            self.options
+                .trigger_frame(focused, validation.status, disabled),
             (galley(ui, shown.as_str(), font), color),
             trigger_rect.right() - 9.0,
         );

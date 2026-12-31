@@ -310,15 +310,15 @@ the reader has not seen, filtered to messages, tool calls or both, with the noti
 - **46.3** With `seen(position)`, the chat reports in `ChatResponse::seen` the position it moves on
   to whenever the reader sees more: the newest message the transcript has in view
   (RC-CHAT-TRANSCRIPT-4.7) with everything it holds now, so a reply streaming at the bottom of a
-  drawn chat stays seen. On a frame the host does not draw the chat, or while it is minimized,
-  nothing is marked, so what arrives counts as unseen until the reader shows it again.
+  drawn chat stays seen. When the host omits the chat, measures it invisibly or clips it out,
+  or while the window is minimized, arrivals stay unseen until the reader shows the chat again.
 - **46.4** `ChatSeenTracker` keeps the position for a host: `seen()` to pass to the chat,
   `apply(response.seen)`, `count(messages, current_user)` for a tab's count (a dock pane's
   `count`), `unseen(..)` to filter by kind, and `mark_all_seen(messages)`. `new()` counts the first
   messages it gets (the history) as seen; `starting_at(stored)` starts from a stored position, or
-  from nothing seen with `None`. `update(messages, current_user)`, called every frame whether or
-  not the chat was drawn, returns what has just arrived unseen, oldest first and each item once,
-  as a hook for a notification: an item is reported at the second update that finds it unseen,
-  so what a drawn chat sees on its first frame is never reported, and what was unseen when the
-  tracker started is not. If the host reorders or removes messages between updates, only
-  items still unseen are reported, in the current transcript order.
+  from nothing seen with `None`. Call `update(messages, current_user)` once per frame, even when
+  the chat is hidden. Skip passes where `Context::will_discard()` is true. The tracker returns
+  fresh unseen items for notifications, oldest first and each item once. An item must remain
+  unseen for two consecutive updates. The tracker skips items visible on their first frame and
+  items already unseen when the tracker started. If the host reorders or removes messages
+  between updates, only items still unseen are reported, in the current transcript order.

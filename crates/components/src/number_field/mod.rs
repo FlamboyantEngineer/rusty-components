@@ -24,10 +24,7 @@ use crate::common::{
     setters,
 };
 use crate::{
-    field::{
-        Density, FieldReport, FrameState, Issue, LabelLayout, Validation, Validity,
-        set_control_frame,
-    },
+    field::{Density, FrameState, Issue, LabelLayout, Validation, Validity, set_control_frame},
     field_value::{FieldOptions, Saved},
     strings,
 };
@@ -235,22 +232,7 @@ impl<'a> NumberField<'a> {
         width(width: f32) => options.width = crate::layout::bound(width);
     }
 
-    /// Draws the field.
-    pub fn show(mut self, ui: &mut Ui) -> NumberFieldResponse {
-        let (field, salt) = self.options.field(ui);
-        field
-            .show(ui, salt, |ui, context| {
-                let (out, actual) = self.control(ui, context.id, context.control_id);
-                let report = FieldReport::of(
-                    context.control_id,
-                    out.validation.clone(),
-                    self.options.read_only,
-                    actual,
-                );
-                (out, report)
-            })
-            .inner
-    }
+    crate::field_value::show_field_control!(NumberFieldResponse);
 
     /// The number that `text` spells, by itself or as the caller's expression, and what the caller
     /// says is wrong with it.

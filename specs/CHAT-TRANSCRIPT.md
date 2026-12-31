@@ -121,8 +121,9 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
 
 ## RC-CHAT-TRANSCRIPT-3 Navigation and announcements
 
-- **3.1** The feed is one tab stop: the newest message, or the message focus last held while it
-  stays in the feed. When the message that holds focus, or that opened the overlay holding it,
+- **3.1** The feed is one tab stop. It starts at the newest message. Returning from a control
+  outside the feed restores the last focused message while that message remains. When the
+  message that holds focus, or that opened the overlay holding it,
   leaves and focus is lost with it, focus moves to the message now in its place, else to the one
   before it. Each message carries its position among the messages and their count (unknown while
   `has_older`).
@@ -158,7 +159,8 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   feed, holding a spinner named "Loading older messages" while loading; the feed is busy then.
   Arrived older messages are announced as "N older messages loaded".
 - **4.2** While the reader is away from the bottom and nothing is anchored, the first message in
-  view keeps its place as rows above it are added or resized.
+  view keeps its place as rows above it are added or resized, even with a divider at the top of
+  the view.
 - **4.3** `highlighted` scrolls that message to the middle of the view (its top to the top when
   taller), focuses it (unless a text box has focus, as a search box stepping through matches
   does) and tints it with the warning fill at the tint amount on the canvas, with
@@ -173,12 +175,13 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
 - **4.6** `read` reports the newest message at least half in view (or half the view for a taller
   one) or holding focus, once it stayed the newest seen for 500 ms. A message that lost focus
   can remain the tab stop without counting as focused. A frame with no such message, a hidden
-  or inert transcript or a minimized window restarts the wait. Only a newer message reports again.
+  or inert transcript or a minimized window restarts the wait. Discarded layout passes within a
+  frame do not interrupt the wait. Only a newer message reports again.
 - **4.7** `in_view` reports, on every frame the transcript is drawn, the newest message at least
-  half in view (or half the view for a taller one), without the read delay: none while it is
-  inert or the window is minimized, and nothing at all on a frame the host does not draw it (a tab
-  or dock pane not selected, a collapsed panel). A [chat](CHAT.md) moves its seen position on from
-  it (RC-CHAT-46.3).
+  half in view (or half the view for a taller one), without the read delay. Both reports count
+  the row area visible through the parent panel, excluding the feed's side padding. A hidden,
+  fully clipped or inert feed, an invisible sizing pass and a minimized window report nothing.
+  A [chat](CHAT.md) advances its seen position from this report (RC-CHAT-46.3).
 
 ## RC-CHAT-TRANSCRIPT-5 Conversation parts
 

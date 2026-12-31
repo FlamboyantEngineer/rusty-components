@@ -27,6 +27,8 @@ pub struct ChatMessageData {
     /// The reader sent it into a reply that ran on after it (a steer), as the controller inserts
     /// it when the host takes steers: the transcript keeps the view where it is.
     pub steer: bool,
+    /// It was said in a voice session rather than written.
+    pub spoken: bool,
     /// It was deleted.
     pub deleted: bool,
     /// The id of the message it replies to.

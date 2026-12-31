@@ -838,7 +838,9 @@ fn plain_text(
     }
     job.wrap.max_width = width;
     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-    let (rect, response) = ui.allocate_exact_size(vec2(width, galley.size().y), Sense::hover());
+    // As wide as its words, so a bubble closes around them as it does around Markdown.
+    let size = vec2(galley.size().x.min(width), galley.size().y);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     let id = response.id;
     paint_spans(ui, &theme, &galley, rect.min, &chip.spans);
     let followed = interact_chip(ui, &theme, &galley, rect.min, &chip, id);

@@ -1,0 +1,234 @@
+//! The menu of what a voice session uses: provider, model, voice, devices, sharing, settings and
+//! what it used so far (RC-CHAT-VOICE-3.7).
+
+use egui::Ui;
+use rusty_theme::Size;
+
+use super::words::usage_details;
+use super::{ChatVoiceChoices, ChatVoiceRequest, ChatVoiceSupport, ChatVoiceView};
+use crate::{Button, DropdownMenu, Glyph, Menu, MenuItem, common::setters, strings};
+
+/// A choice of the menu: what it is called, what there is, whether it can be made and whether
+/// making it starts the session over.
+struct Choice<'a> {
+    label: &'static str,
+    choices: &'a ChatVoiceChoices,
+    support: &'a ChatVoiceSupport,
+    restarts: bool,
+    request: fn(String) -> ChatVoiceRequest,
+}
+
+/// An icon button that opens the menu of what the host offers for voice. Without anything to
+/// offer it draws nothing. A choice is reported; it shows once the view holds it.
+#[must_use = "show it with `.show(ui)`"]
+pub struct ChatVoiceMenu<'a> {
+    voice: ChatVoiceView<'a>,
+    enabled: bool,
+    round: bool,
+}
+
+impl<'a> ChatVoiceMenu<'a> {
+    /// The menu of `voice`.
+    pub fn new(voice: ChatVoiceView<'a>) -> Self {
+        Self {
+            voice,
+            enabled: true,
+            round: false,
+        }
+    }
+
+    setters! {
+        /// Whether it can be used.
+        enabled(enabled: bool) = enabled;
+        /// Fully rounded, as a chat's composer has its buttons.
+        round(round: bool) = round;
+    }
+
+    fn choices(&self) -> Vec<Choice<'a>> {
+        let setup = self.voice.setup;
+        let offered = &setup.capabilities;
+        let restarts = self.voice.status.state.is_active();
+        let always = &ChatVoiceSupport::Available;
+        let mut choices = vec![
+            Choice {
+                label: strings::VOICE_PROVIDER,
+                choices: &setup.providers,
+                support: always,
+                restarts,
+                request: ChatVoiceRequest::SelectProvider,
+            },
+            Choice {
+                label: strings::VOICE_MODEL,
+                choices: &setup.models,
+                support: always,
+                restarts,
+                request: ChatVoiceRequest::SelectModel,
+            },
+            Choice {
+                label: strings::VOICE_VOICE,
+                choices: &setup.voices,
+                support: always,
+                restarts,
+                request: ChatVoiceRequest::SelectVoice,
+            },
+            Choice {
+                label: strings::VOICE_MICROPHONE,
+                choices: &setup.inputs,
+                support: &offered.input_devices,
+                restarts: false,
+                request: ChatVoiceRequest::SelectInput,
+            },
+            Choice {
+                label: strings::VOICE_SPEAKER,
+                choices: &setup.outputs,
+                support: &offered.output_devices,
+                restarts: false,
+                request: ChatVoiceRequest::SelectOutput,
+            },
+        ];
+        choices.retain(|choice| {
+            choice.support.reason().is_some()
+                || (choice.support.is_available() && !choice.choices.options.is_empty())
+        });
+        choices
+    }
+
+    /// What can be turned on and off, with whether it is on.
+    fn sharing(&self) -> [(&'static str, &'a ChatVoiceSupport, bool, ChatVoiceRequest); 2] {
+        let (offered, status) = (&self.voice.setup.capabilities, self.voice.status);
+        [
+            (
+                strings::VOICE_CAMERA,
+                &offered.camera,
+                status.camera,
+                ChatVoiceRequest::Camera(!status.camera),
+            ),
+            (
+                strings::VOICE_SCREEN,
+                &offered.screen_share,
+                status.screen_share,
+                ChatVoiceRequest::ScreenShare(!status.screen_share),
+            ),
+        ]
+    }
+
+    /// Draws the button, and the menu while open. Returns what the reader asked for.
+    pub fn show(self, ui: &mut Ui) -> Option<ChatVoiceRequest> {
+        let choices = self.choices();
+        let setup = self.voice.setup;
+        let usage = usage_details(&self.voice.status.metrics);
+        let shares = self
+            .sharing()
+            .iter()
+            .any(|(_, support, ..)| support.is_shown());
+        if choices.is_empty()
+            && !shares
+            && !setup.capabilities.settings.is_shown()
+            && setup.privacy_note.is_none()
+            && usage.is_empty()
+        {
+            // What follows keeps its id, and the focus with it, when the menu comes or goes.
+            ui.skip_ahead_auto_ids(1);
+            return None;
+        }
+        let button = Button::icon(Glyph::AdjustmentsHorizontal, strings::VOICE_OPTIONS)
+            .size(Size::Sm)
+            .round(self.round)
+            .enabled(self.enabled);
+        let (_, asked) = DropdownMenu::from_button(button).show(ui, |menu| {
+            let mut asked = None;
+            for choice in &choices {
+                asked = submenu(menu, choice).or(asked);
+            }
+            asked = self.extras(menu).or(asked);
+            if !usage.is_empty() {
+                menu.separator();
+                menu.section(strings::VOICE_USAGE);
+                for line in &usage {
+                    menu.description(line.clone());
+                }
+            }
+            if let Some(note) = &setup.privacy_note {
+                menu.separator();
+                menu.description(note.clone());
+            }
+            asked
+        });
+        asked.flatten()
+    }
+
+    /// Sharing and the settings.
+    fn extras(&self, menu: &mut Menu<'_>) -> Option<ChatVoiceRequest> {
+        let mut asked = None;
+        let open = self.voice.status.state.is_active();
+        for (label, support, on, request) in self.sharing() {
+            if !support.is_shown() {
+                continue;
+            }
+            let why = support
+                .reason()
+                .or((!open).then_some(strings::VOICE_NOT_CONNECTED));
+            let row = MenuItem::new(label)
+                .checked(on)
+                .enabled(why.is_none())
+                .focusable_when_disabled(true)
+                .details(None, why, None);
+            if menu.add(row).clicked() && why.is_none() {
+                asked = Some(request);
+            }
+        }
+        let settings = &self.voice.setup.capabilities.settings;
+        if settings.is_shown() {
+            let why = settings.reason();
+            let row = MenuItem::new(strings::VOICE_SETTINGS)
+                .enabled(why.is_none())
+                .focusable_when_disabled(true)
+                .details(Some(Glyph::Cog6Tooth), why, None);
+            if menu.add(row).clicked() && why.is_none() {
+                asked = Some(ChatVoiceRequest::OpenSettings);
+            }
+        }
+        asked
+    }
+}
+
+/// A choice as a submenu, or as a disabled row that says why it cannot be made.
+fn submenu(menu: &mut Menu<'_>, choice: &Choice<'_>) -> Option<ChatVoiceRequest> {
+    let row = MenuItem::new(choice.label);
+    if let Some(reason) = choice.support.reason() {
+        menu.add(
+            row.enabled(false)
+                .focusable_when_disabled(true)
+                .description(reason),
+        );
+        return None;
+    }
+    let current = choice.choices.current();
+    let row = match current {
+        Some(current) => row.description(current.label.clone()),
+        None => row,
+    };
+    let (_, picked) = menu.submenu(row, |menu| {
+        if choice.restarts {
+            menu.description(strings::VOICE_RESTARTS);
+        }
+        let mut picked = None;
+        for option in &choice.choices.options {
+            let why = option.disabled_reason.as_deref();
+            let row = MenuItem::new(option.label.clone())
+                .checked(current.is_some_and(|current| current.id == option.id))
+                .check_at_end(true)
+                .enabled(why.is_none())
+                .focusable_when_disabled(true)
+                .details(None, why, None);
+            if menu.add(row).clicked() && why.is_none() {
+                picked = Some(option.id.clone());
+            }
+        }
+        picked
+    });
+    picked
+        .flatten()
+        .filter(|id| current.is_none_or(|current| current.id != *id))
+        .map(choice.request)
+}

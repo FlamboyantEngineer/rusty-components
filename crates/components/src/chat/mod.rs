@@ -8,6 +8,7 @@ mod model;
 mod queue;
 mod row;
 mod search;
+mod voice;
 
 use std::collections::HashMap;
 use std::hash::{Hash as _, Hasher as _};
@@ -101,6 +102,8 @@ pub struct ChatResponse {
     pub attachment_removed: Option<String>,
     /// A failed composer file whose Retry was pressed, by id (`onRetryAttachment`).
     pub attachment_retried: Option<String>,
+    /// What the reader asked for in a voice control ([`Chat::voice`]).
+    pub voice: Option<crate::ChatVoiceRequest>,
     /// The queued message the reader began editing, or `None` when the edit ended
     /// (`onQueuedEditChange`): a host holds that message back meanwhile, from the queue and
     /// from Steer (RC-CHAT-4.5). An edit that another conversation ended is reported in that
@@ -185,6 +188,7 @@ impl ChatResponse {
             pasted_files: Vec::new(),
             attachment_removed: None,
             attachment_retried: None,
+            voice: None,
             queued_edit_changed: None,
             menu: None,
             load_older: false,
@@ -318,6 +322,8 @@ struct State {
     jump: Option<(String, f64)>,
     /// The grouped messages, kept while their grouping inputs stay the same.
     grouped: Option<Grouped>,
+    /// The voice bar held the focus last frame.
+    voice_focused: bool,
     /// The conversation whose draft was last reported.
     draft_reported: Option<u64>,
 }
@@ -602,6 +608,7 @@ pub struct Chat<'a> {
     start_controls: Option<Controls<'a>>,
     end_controls: Option<Controls<'a>>,
     approval: Option<ChatApproval<'a>>,
+    voice: Option<crate::ChatVoiceView<'a>>,
     disclaimer: Option<String>,
     searchable: bool,
     header_buttons: header::HeaderButtons,
@@ -712,6 +719,7 @@ impl<'a> Chat<'a> {
             start_controls: None,
             end_controls: None,
             approval: None,
+            voice: None,
             disclaimer: None,
             searchable: false,
             header_buttons: header::HeaderButtons::default(),
@@ -1285,6 +1293,10 @@ impl<'a> Chat<'a> {
         /// The approval picker at the end of the composer's start controls, over the host's levels
         /// (RC-CHAT-4.15); none without levels.
         approval(approval: ChatApproval<'a>) = Some(approval);
+        /// Voice beside the text chat (RC-CHAT-VOICE-4): a start button among the composer's
+        /// controls, the session's bar above the composer and the turns being spoken under the
+        /// messages. [`crate::ChatController::chat`] gives the controller's; none shows nothing.
+        voice(voice: Option<crate::ChatVoiceView<'a>>) = voice;
         /// A quiet line under the composer, such as "AI can make mistakes." (`disclaimer`).
         disclaimer(disclaimer: impl Into<String>) =
             Some(disclaimer.into()).filter(|text| !text.trim().is_empty());
@@ -1490,6 +1502,7 @@ impl<'a> Chat<'a> {
         if !names.is_empty() {
             column.add(ChatTypingIndicator::new(names));
         }
+        self.voice_bar(&mut column, &mut state, &mut out);
         if self.composer {
             let now = ui.input(|i| i.time);
             progress_line(&mut column, state.progress, now, self.progress_spinner);
@@ -1612,6 +1625,8 @@ impl<'a> Chat<'a> {
     ) {
         let empty = self.empty_state.take();
         let items = self.grouped(state);
+        let turns = self.voice.map_or(&[][..], |voice| voice.turns);
+        let heard = (self.voice).is_some_and(|voice| voice::is_heard(voice.status));
         let entries: Vec<TranscriptEntry<'_>> = items
             .iter()
             .map(|item| match item {
@@ -1623,7 +1638,9 @@ impl<'a> Chat<'a> {
                     let mut message = TranscriptMessage::new(self.origin_of(m), "")
                         .status(m.status)
                         .error(m.error.as_deref())
-                        .steer(m.steer);
+                        .steer(m.steer)
+                        .spoken(m.spoken);
+                    message.heard = m.spoken && heard;
                     if let Some(author) = m.author_id.as_deref() {
                         message = message.author(
                             self.participant(author)
@@ -1636,6 +1653,7 @@ impl<'a> Chat<'a> {
                     TranscriptEntry::part(other.key())
                 }
             })
+            .chain(turns.iter().map(|turn| voice::entry(turn)))
             .collect();
         let label = self
             .label
@@ -1690,7 +1708,13 @@ impl<'a> Chat<'a> {
         let this = &*self;
         let shown = transcript.show(ui, |ui, transcript_row| {
             match items.get(transcript_row.index) {
-                None => {}
+                None => {
+                    // The turns being spoken follow the messages.
+                    let turn = transcript_row.index.checked_sub(items.len());
+                    if let Some(turn) = turn.and_then(|turn| turns.get(turn)) {
+                        voice::turn(this, ui, turn);
+                    }
+                }
                 Some(ChatSequenceItem::Date { date, .. }) => {
                     ui.add(
                         crate::ChatDateSeparator::new(date.clone(), this.now.unwrap_or_default())
@@ -1965,8 +1989,17 @@ impl<'a> Chat<'a> {
                 *approval_level = chosen.or(approval_level.take());
             }
         });
-        if let Some(end) = self.end_controls.as_mut() {
-            composer = composer.end_controls(|ui, controls| end(ui, controls));
+        let (mut end, voice) = (self.end_controls.as_mut(), self.voice);
+        let asked = &mut out.voice;
+        if end.is_some() || voice.is_some() {
+            composer = composer.end_controls(move |ui, controls| {
+                if let Some(end) = end.as_mut() {
+                    end(ui, controls);
+                }
+                if let Some(voice) = voice {
+                    *asked = controls.voice(ui, voice).or(asked.take());
+                }
+            });
         }
         let shown = composer
             .paste_hooks(self.clipboard_files.take(), self.composer_paste.take())

@@ -50,6 +50,8 @@ mod chat_stream;
 mod chat_tool_call;
 #[cfg(feature = "conversation")]
 mod chat_transcript;
+#[cfg(feature = "conversation")]
+mod chat_voice;
 #[cfg(feature = "code")]
 mod code_block;
 #[cfg(feature = "code")]

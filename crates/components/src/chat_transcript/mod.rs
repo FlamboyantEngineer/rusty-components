@@ -60,6 +60,10 @@ pub struct TranscriptMessage<'a> {
     /// The reader sent it into a reply that runs on after it (a steer): the view stays where it
     /// is instead of gliding it to the top.
     pub steer: bool,
+    /// It was said in a voice session: the view follows it only where it already follows the end.
+    pub spoken: bool,
+    /// The reader heard it, so its arrival is not read out (RC-CHAT-VOICE-4.3).
+    pub(crate) heard: bool,
 }
 
 impl<'a> TranscriptMessage<'a> {
@@ -72,6 +76,8 @@ impl<'a> TranscriptMessage<'a> {
             text: text.into(),
             error: None,
             steer: false,
+            spoken: false,
+            heard: false,
         }
     }
 
@@ -84,6 +90,8 @@ impl<'a> TranscriptMessage<'a> {
         error(error: Option<impl Into<Cow<'a, str>>>) = error.map(Into::into);
         /// It steers a reply that runs on after it.
         steer(steer: bool) = steer;
+        /// It was said rather than sent (RC-CHAT-VOICE-4.3).
+        spoken(spoken: bool) = spoken;
     }
 }
 
@@ -175,8 +183,8 @@ pub struct TranscriptResponse {
     /// The newest message the reader has seen, once settled (`onRead`).
     pub read: Option<String>,
     /// The newest message the reader can see now, at least half in view (or half the view for a
-    /// taller one), on every frame the transcript is drawn: none while it is inert or the window
-    /// minimized, and nothing at all while the host does not draw it (`onViewChange`,
+    /// taller one), accounting for clipping by a parent. None while the transcript is hidden,
+    /// inert or the window minimized (`onViewChange`,
     /// RC-CHAT-TRANSCRIPT-4.7).
     pub in_view: Option<String>,
     /// Escape on a focused message (`onEscape`), as for moving to a composer.
@@ -369,7 +377,7 @@ impl<'a> ChatTranscript<'a> {
             .take()
             .unwrap_or_else(|| strings::CONVERSATION.to_owned());
 
-        self.begin(&mut memory, &ctx, now);
+        let message_keys = self.begin(&mut memory, &ctx, now);
 
         self.follow_loading(&mut memory);
 
@@ -378,13 +386,6 @@ impl<'a> ChatTranscript<'a> {
 
         // Which message has focus, and the keyboard model (RC-CHAT-TRANSCRIPT-3).
         let focused = ctx.memory(egui::Memory::focused);
-        let message_keys: Vec<usize> = self
-            .entries
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| e.message_ref().is_some())
-            .map(|(i, _)| i)
-            .collect();
         let focused_row = focused.and_then(|f| {
             message_keys
                 .iter()
@@ -462,7 +463,6 @@ impl<'a> ChatTranscript<'a> {
         let entry_key = memory
             .focus_key
             .as_deref()
-            .filter(|key| memory.seen.contains_key(*key))
             .or_else(|| message_keys.last().and_then(|&i| self.key_at(i)));
         let set_size = if self.has_older {
             None
@@ -651,8 +651,10 @@ impl<'a> ChatTranscript<'a> {
             memory.kept_space = glide::trim(memory.kept_space, next + viewport, feed_end, PADDING);
         }
         // The first message in view, to keep the reader's place (RC-CHAT-TRANSCRIPT-4.2).
-        let keys = self.entries.iter().map(|entry| Some(entry.key.as_ref()));
-        (memory.feed).keep_place(keys.zip(measured.iter().copied()), next, next + PADDING);
+        let messages = message_keys
+            .iter()
+            .map(|&i| (self.key_at(i), measured_at(i)));
+        memory.feed.keep_place(messages, next, next + PADDING);
 
         if !self.inert
             && let Some(last) = last_focused
@@ -700,20 +702,31 @@ impl<'a> ChatTranscript<'a> {
         }
 
         // What the reader read and sees (RC-CHAT-TRANSCRIPT-4.6, 4.7).
-        if self.inert || ctx.input(|i| i.viewport().minimized == Some(true)) {
-            memory.candidate = None;
-        } else {
+        let row_view = log_rect.shrink2(vec2(PADDING, 0.0));
+        let clip = row_view.intersect(ui.clip_rect());
+        if !self.inert
+            && clip.is_positive()
+            && ui.is_visible()
+            && !ui.is_sizing_pass()
+            && !ctx.input(|i| i.viewport().minimized == Some(true))
+        {
+            let start = next + (clip.top() - log_rect.top());
+            let end = next + (clip.bottom() - log_rect.top());
             let visible = message_keys.iter().rev().copied().find(|&index| {
                 let Some((top, height)) = measured_at(index) else {
                     return false;
                 };
-                let overlap = (top + height).min(next + viewport) - top.max(next);
-                overlap > 0.0 && overlap >= height.min(viewport) / 2.0
+                let overlap = (top + height).min(end) - top.max(start);
+                let area = height.min(viewport) * row_view.width();
+                overlap > 0.0 && overlap * clip.width() >= area / 2.0
             });
             out.in_view = visible.and_then(|i| self.key_owned(i));
             // The tab stop survives loss of focus. Only actual focus counts for reading.
             let focused = holding_focus.filter(|&i| measured_at(i).is_some());
             out.read = self.read_position(&ctx, &mut memory, visible.max(focused), now);
+        } else if !ctx.will_discard() {
+            // A discarded layout pass neither starts nor interrupts a read.
+            memory.candidate = None;
         }
 
         // Announcements, at most one a second (RC-CHAT-TRANSCRIPT-3.6).
@@ -727,8 +740,8 @@ impl<'a> ChatTranscript<'a> {
     }
 
     /// Starts a frame: a new conversation starts everything over (RC-CHAT-TRANSCRIPT-3.7), and
-    /// the entries' changes since last frame are recorded.
-    fn begin(&self, memory: &mut Memory, ctx: &egui::Context, now: f64) {
+    /// the entries' changes since last frame are recorded. Returns the message row indices.
+    fn begin(&self, memory: &mut Memory, ctx: &egui::Context, now: f64) -> Vec<usize> {
         if self.conversation.is_some() && self.conversation != memory.conversation {
             *memory = Memory::fresh(self.conversation);
         }
@@ -771,11 +784,12 @@ impl<'a> ChatTranscript<'a> {
                 .map(|(entry, _)| entry.key.to_string());
         }
         let glides = !motion::reduced(ctx);
-        self.track_changes(memory, &changes, quiet, glides.then_some(now));
+        let messages = self.track_changes(memory, &changes, quiet, glides.then_some(now));
         memory.was_replying = self.replying;
         if !self.loading_initial {
             memory.started = true;
         }
+        messages
     }
 
     /// Announces history loading, and lets a new load be asked for once it ends
@@ -811,9 +825,8 @@ impl<'a> ChatTranscript<'a> {
         highlighted
     }
 
-    /// Remembers the focused message, and forgets it once focus leaves the transcript; and the
-    /// message focus goes from when it leaves, which keeps it while an overlay it opened has
-    /// focus.
+    /// Remember the tab stop while its message remains. An overlay can keep the message as
+    /// the owner of focus for recovery, but only focus in the row itself counts for reading.
     fn follow_focus_key(
         &self,
         memory: &mut Memory,
@@ -823,10 +836,12 @@ impl<'a> ChatTranscript<'a> {
         let ctx = ui.ctx();
         let holding =
             focused_row.or_else(|| focused.and_then(|focused| self.row_holding(ctx, focused)));
-        if let Some(index) = focused_row {
+        if let Some(index) = holding {
             memory.focus_key = self.key_owned(index);
-        } else if focused.is_some() && holding.is_none() {
-            memory.focus_key = None;
+        } else {
+            memory
+                .focus_key
+                .take_if(|key| !memory.seen.contains_key(key));
         }
         memory.last_focused = focused;
         let kept = self.kept.filter(|kept| self.holds(kept)).map(str::to_owned);
@@ -1066,15 +1081,21 @@ impl<'a> ChatTranscript<'a> {
     }
 
     /// Records arrivals, older history, completions and failures (RC-CHAT-TRANSCRIPT-3.6, 4.4);
-    /// a sent message glides to the top from `glide_from`'s time, or jumps without one.
+    /// a sent message glides to the top from `glide_from`'s time, or jumps without one. Keep the
+    /// row indices in the same order as the message positions assigned here.
     fn track_changes(
         &self,
         memory: &mut Memory,
         changes: &state::Changes,
         quiet: bool,
         glide_from: Option<f64>,
-    ) {
-        if changes.older > 0 && !quiet {
+    ) -> Vec<usize> {
+        // A late transcript can stand before its answer, the first message there was. That is no
+        // history that loaded.
+        let asked = memory.load_requested || memory.was_loading || self.loading_older;
+        let mut messages = self.entries.iter().filter_map(TranscriptEntry::message_ref);
+        let loaded = asked || !messages.by_ref().take(changes.older).all(|m| m.spoken);
+        if changes.older > 0 && loaded && !quiet {
             memory.load_requested = false;
             memory
                 .notices
@@ -1090,6 +1111,14 @@ impl<'a> ChatTranscript<'a> {
             let Some(message) = entry.message_ref() else {
                 continue;
             };
+            if message.spoken && message.origin == ChatOrigin::Sent {
+                // Speech goes on: no turn of it comes to the top, and a reply keeps its view.
+                if !memory.was_replying && memory.feed.following {
+                    memory.feed.anchor = None;
+                    memory.glide = None;
+                }
+                continue;
+            }
             if message.origin == ChatOrigin::Sent {
                 memory.sent = Some(entry.key.to_string());
                 memory.feed.following = true;
@@ -1109,7 +1138,7 @@ impl<'a> ChatTranscript<'a> {
             }
             if let Some(error) = message.error.as_deref().filter(|e| !e.is_empty()) {
                 memory.notices.push(Notice::Status(error.to_owned()));
-            } else if message.status != ChatStatus::Streaming {
+            } else if message.status != ChatStatus::Streaming && !message.heard {
                 memory
                     .notices
                     .push(Notice::Message(self.announcement(index, message)));
@@ -1123,9 +1152,9 @@ impl<'a> ChatTranscript<'a> {
         let Memory { seen, notices, .. } = &mut *memory;
         let messages = self.entries.iter().enumerate();
         let messages = messages.filter_map(|(index, e)| Some((index, e, e.message_ref()?)));
-        let mut count = 0;
+        let mut indices = Vec::with_capacity(self.entries.len());
         for (place, (index, entry, message)) in messages.enumerate() {
-            count = place + 1;
+            indices.push(index);
             let error = message.error.as_deref().filter(|e| !e.is_empty());
             let Some(before) = seen.get_mut(entry.key.as_ref()) else {
                 let now = Seen {
@@ -1153,9 +1182,10 @@ impl<'a> ChatTranscript<'a> {
                 before.error = error.map(str::to_owned);
             }
         }
-        if seen.len() != count {
+        if seen.len() != indices.len() {
             memory.forget_left(self.entries);
         }
+        indices
     }
 
     /// The row drawn last frame that holds the focused control, if any; not one an overlay over
@@ -1433,8 +1463,11 @@ impl<'a> ChatTranscript<'a> {
             return None;
         };
         let key = self.key_at(newest)?;
-        if let Some(reported) = memory.reported.as_deref()
-            && (reported == key || self.index_of(reported).is_some_and(|r| r > newest))
+        if let Some(reported) = memory.reported.as_ref().and_then(|id| memory.seen.get(id))
+            && memory
+                .seen
+                .get(key)
+                .is_some_and(|seen| seen.place <= reported.place)
         {
             memory.candidate = None;
             return None;

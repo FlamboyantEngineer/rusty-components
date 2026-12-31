@@ -1399,7 +1399,11 @@ impl<'a> MessageComposer<'a> {
         };
         let (row, _) =
             inner.allocate_exact_size(vec2(inner_rect.width(), row_height), Sense::hover());
-        let mut start_ui = inner.new_child(crate::common::row_in(row));
+        // Ids of their own: what comes or goes above the composer, such as the bar of a voice
+        // session, takes no focus from a control and closes no menu.
+        let ids = pass.ids.control;
+        let mut start_ui =
+            inner.new_child(crate::common::row_in(row).scope_id(ids.with("start controls")));
         start_ui.spacing_mut().item_spacing = vec2(GAP, 0.0);
         if own_menu {
             controls.menu(&mut start_ui, &[]);
@@ -1411,10 +1415,9 @@ impl<'a> MessageComposer<'a> {
         let start_width = start_ui.min_rect().width();
         let start_saved = controls.saved;
         let end_left = (row.right() - memory.end_width).max(row.left());
-        let mut end_ui = inner.new_child(crate::common::row_in(Rect::from_min_max(
-            egui::pos2(end_left, row.top()),
-            row.max,
-        )));
+        let end_row = Rect::from_min_max(egui::pos2(end_left, row.top()), row.max);
+        let mut end_ui =
+            inner.new_child(crate::common::row_in(end_row).scope_id(ids.with("end controls")));
         end_ui.spacing_mut().item_spacing = vec2(GAP, 0.0);
         if let Some(end) = self.end.as_mut() {
             end(&mut end_ui, &mut controls);

@@ -30,7 +30,7 @@ pub type ChatSendFn = Box<dyn FnMut(&[ChatMessageData], ChatSendContext)>;
 pub type ChatUploadFn = Box<dyn FnMut(ChatFile, ChatUploadContext)>;
 
 /// Locks a mutex whose holder never panics mid-update: the data stays whole either way.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -46,7 +46,7 @@ impl Wake {
         }
     }
 
-    fn wake(&self) {
+    pub(super) fn wake(&self) {
         if let Some(ctx) = lock(&self.0).as_ref() {
             ctx.request_repaint();
         }
