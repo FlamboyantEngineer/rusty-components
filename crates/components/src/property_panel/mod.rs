@@ -26,14 +26,14 @@ pub use row::{
 };
 pub(crate) use row::{letter_size, paint_letter_at};
 
-use crate::common::memory;
 use crate::common::{
     access::{name_node, widget_info},
     setters,
 };
+use crate::common::{memory, reveal::RevealingScroll as _};
 use crate::{
-    Button, EmptyState, SearchField, TextMatch, TextMatchQuery, Variant, common::live_region,
-    strings, with_text_match,
+    Button, EmptyState, Label, SearchField, TextMatch, TextMatchQuery, Variant,
+    common::live_region, strings, with_text_match,
 };
 
 /// Content or buttons drawn into a part.
@@ -596,6 +596,9 @@ pub struct PropertyPanel<'a> {
     accordion: bool,
     expanded_keys: Option<&'a mut Vec<String>>,
     header: Option<Actions<'a>>,
+    title: Option<String>,
+    fill: bool,
+    to_top: bool,
 }
 
 impl fmt::Debug for PropertyPanel<'_> {
@@ -636,6 +639,9 @@ impl<'a> PropertyPanel<'a> {
             accordion: false,
             expanded_keys: None,
             header: None,
+            title: None,
+            fill: false,
+            to_top: false,
         }
     }
 
@@ -662,7 +668,16 @@ impl<'a> PropertyPanel<'a> {
         /// The keys of the open sections, held by the caller: the panel opens and closes its
         /// sections (RC-PROPERTY-PANEL-2.4).
         expanded_keys(keys: &'a mut Vec<String>) = Some(keys);
-        /// Content drawn in the header, before the search box.
+        /// The name of what the panel describes: a large heading on a line of its own at the top of
+        /// the header, cut with an ellipsis where it is too long (RC-PROPERTY-PANEL-1.4).
+        title(title: impl Into<String>) = Some(title.into());
+        /// Fills the height it is given: the header stays in place and the parts under it scroll
+        /// (RC-PROPERTY-PANEL-1.5). How far they are scrolled is kept under the panel's id.
+        fill(fill: bool) = fill;
+        /// Scrolls a [`PropertyPanel::fill`] panel to its first part in this pass: set it in the
+        /// pass the panel shows another subject (RC-PROPERTY-PANEL-1.6).
+        scroll_to_top(to_top: bool) => to_top = to_top;
+        /// Content drawn in the header, under the title and before the search box.
         header(header: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(header));
     }
 
@@ -718,6 +733,10 @@ impl<'a> PropertyPanel<'a> {
         let placeholder = self.placeholder;
         let header = self.header;
         let filter = self.filter;
+        let title = self.title;
+        // A title is a heading over the sections, which stand one level under it.
+        let level = crate::heading::section_level(ui).map_or(2, |level| (level + 1).min(6));
+        let (fill, to_top) = (self.fill, self.to_top);
         let inner = ui.scope_builder(
             UiBuilder::new()
                 .id_salt(id)
@@ -727,11 +746,11 @@ impl<'a> PropertyPanel<'a> {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ui.set_width(width);
                 let mut search_id = None;
-                if header.is_some() || searchable {
+                if title.is_some() || header.is_some() || searchable {
                     search_id = panel_header(
                         ui,
                         &theme,
-                        header,
+                        (title.as_deref().map(|title| (title, level)), header),
                         searchable.then(|| {
                             let name = label
                                 .as_deref()
@@ -741,22 +760,40 @@ impl<'a> PropertyPanel<'a> {
                         query,
                     );
                 }
-                // `.ui-property-panel__body { padding-block: 4px }`, its rows on one grid.
-                ui.add_space(4.0);
-                let body = Level::begin(ui, id.with("body"), None, Columns::Own(width - 20.0));
                 let typed = query.clone();
+                let titled = title.is_some();
                 let mut cleared = false;
                 let mut filter = filter;
-                body.draw(ui, id.with("body"), true, &mut |ui| {
-                    if has_scope {
-                        cleared =
-                            scope_level(ui, id.with("scope"), &typed, filter.take(), true, content);
-                    } else {
-                        content(ui);
+                let mut parts = |ui: &mut Ui| {
+                    // `.ui-property-panel__body { padding-block: 4px }`, its rows on one grid.
+                    ui.add_space(4.0);
+                    // A scroll bar with a place of its own takes it from the parts.
+                    let width = width.min(ui.available_width());
+                    let body = Level::begin(ui, id.with("body"), None, Columns::Own(width - 20.0));
+                    body.draw(ui, id.with("body"), true, &mut |ui| {
+                        if has_scope {
+                            let (scope, filter) = (id.with("scope"), filter.take());
+                            cleared = scope_level(ui, scope, &typed, filter, true, content);
+                        } else if titled {
+                            crate::heading::with_section_level(ui, level, |ui| content(ui));
+                        } else {
+                            content(ui);
+                        }
+                    });
+                    let _ = body.finish(ui);
+                    ui.add_space(4.0);
+                };
+                if fill {
+                    let mut page = egui::ScrollArea::vertical()
+                        .id_salt(id.with("scroll"))
+                        .auto_shrink([false, false]);
+                    if to_top {
+                        page = page.vertical_scroll_offset(0.0);
                     }
-                });
-                let _ = body.finish(ui);
-                ui.add_space(4.0);
+                    page.show_revealing(ui, |ui| parts(ui));
+                } else {
+                    parts(ui);
+                }
                 if cleared {
                     query.clear();
                     if let Some(search) = search_id {
@@ -823,12 +860,12 @@ impl<'a> PropertyPanel<'a> {
     }
 }
 
-/// `.ui-property-panel__header`: the caller's header content, then the search box; returns the
-/// search box's id.
+/// `.ui-property-panel__header`: the title, the caller's header content, then the search box;
+/// returns the search box's id.
 fn panel_header(
     ui: &mut Ui,
     theme: &Theme,
-    header: Option<Actions<'_>>,
+    (title, header): (Option<(&str, u8)>, Option<Actions<'_>>),
     search: Option<(String, Option<String>, Id)>,
     query: &mut String,
 ) -> Option<Id> {
@@ -838,6 +875,13 @@ fn panel_header(
         .inner_margin(egui::Margin::symmetric(10, 8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 8.0;
+            if let Some((title, level)) = title {
+                panel_title(ui, theme, title, level);
+            }
+            if header.is_none() && search.is_none() {
+                return;
+            }
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
                 if let Some(header) = header {
@@ -868,6 +912,21 @@ fn panel_header(
         Stroke::new(1.0, theme.border()),
     );
     search_id
+}
+
+/// The panel's title: one line, its full text in a tooltip while it is cut.
+fn panel_title(ui: &mut Ui, theme: &Theme, title: &str, level: u8) {
+    let text = Label::new(title)
+        .font_size(theme.tokens.font_size_xl)
+        .weight(Weight::Strong)
+        .truncate(true);
+    let response = ui.add(text);
+    widget_info(&response, &|| {
+        WidgetInfo::labeled(egui::Role::Heading, true, title)
+    });
+    crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
+        crate::common::access::set_level(node, usize::from(level));
+    });
 }
 
 /// A run of rows under an optional title, as ui-components' `PropertyGroup`: a query hides it

@@ -881,6 +881,9 @@ struct PropertyLabState {
     shadow: String,
     offset: [String; 2],
     narrow_query: String,
+    /// Which box the filling panel shows, and whether it goes to its top.
+    subject: usize,
+    to_top: bool,
     filtered_query: String,
     margin: [String; 4],
     margin_linked: [bool; 2],
@@ -906,6 +909,8 @@ impl Default for PropertyLabState {
             shadow: text("4"),
             offset: [text("0"), text("2")],
             narrow_query: String::new(),
+            subject: 0,
+            to_top: false,
             filtered_query: text("size"),
             margin: [text("8"), text("8"), text("16"), text("16")],
             margin_linked: [true, false],
@@ -1050,6 +1055,42 @@ fn property_sections(ui: &mut Ui, values: &mut PropertyLabState) {
         });
 }
 
+/// A panel as tall as its place, on one of several boxes.
+fn filling_panel(ui: &mut Ui, values: &mut PropertyLabState) {
+    at_width(ui, 420.0, |ui| {
+        ui.allocate_ui_with_layout(
+            egui::vec2(420.0, 280.0),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.set_min_height(280.0);
+                let title = format!("Text box {}", values.subject + 1);
+                let to_top = std::mem::take(&mut values.to_top);
+                let mut next = None;
+                let _ = PropertyPanel::new("filling")
+                    .label("Box properties")
+                    .title(title)
+                    .header(|ui| {
+                        if ui.add(Button::new("Next").size(Size::Sm)).clicked() {
+                            next = Some(false);
+                        }
+                        let top = Button::new("Next, from the top").size(Size::Sm);
+                        if ui.add(top).clicked() {
+                            next = Some(true);
+                        }
+                    })
+                    .fill(true)
+                    .scroll_to_top(to_top)
+                    .show(ui, |ui| property_sections(ui, values));
+                if let Some(to_top) = next {
+                    values.subject = (values.subject + 1) % 3;
+                    values.to_top = to_top;
+                    ui.ctx().request_repaint();
+                }
+            },
+        );
+    });
+}
+
 /// The property panel lab.
 pub fn property_panel(ui: &mut Ui, state: &mut FormState) {
     section(
@@ -1111,6 +1152,12 @@ pub fn property_panel(ui: &mut Ui, state: &mut FormState) {
                 state.property.narrow_query = query;
             });
         },
+    );
+    section(
+        ui,
+        "A panel that fills its place",
+        "The title and the actions stay while the sections scroll. Next shows other values where the panel stands; Next, from the top goes back to the first one.",
+        |ui| filling_panel(ui, &mut state.property),
     );
     section(
         ui,
