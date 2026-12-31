@@ -403,7 +403,7 @@ labs! {
         "The library spinner and determinate and indeterminate progress bars.";
 
     VoiceOrb "voice-orb" "Voice orb" FeedbackAndStatus voice_orb_lab::voice_orb(ui, &mut state.voice_orb),
-        "A round, animated picture of a voice that swells with how loud it is, in four patterns and four states, with colors a host sets.";
+        "A flat disc of drifting clouds that draws in while the reader speaks and swells while the assistant speaks, in four patterns and four states, with colors a host sets.";
 
     Shortcut "shortcut" "Shortcut" Display labs::shortcut(ui),
         "Keyboard shortcuts as keycaps or quiet text.";
