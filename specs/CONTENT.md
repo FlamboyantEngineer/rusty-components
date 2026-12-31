@@ -28,6 +28,8 @@
   line to line of the row. The lines align as the layout around places its widgets.
 - **1.10** `selectable(true)` lets the reader select and copy the text with the pointer; the label is
   still no tab stop.
+- **1.11** `heading(level)` makes the text a heading of that level to assistive technology, whatever its
+  style; a label with a spinner stays a status.
 
 ## RC-META-LINE-1 Meta line
 

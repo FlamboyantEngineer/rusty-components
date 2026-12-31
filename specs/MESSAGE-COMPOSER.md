@@ -130,7 +130,8 @@ attributes.
   reads the bytes as a dropped file's (`bytes_async`, `web_file`) and the page's `web_sys::File` in
   `data`. They have no thumbnail. Files win over text pasted with them, which goes nowhere else.
   They stay with the draft they were pasted in: when the composer shows another conversation in the
-  next pass, `pasted_elsewhere` reports them with the one they belong to. A paste without files, or
+  next pass, `pasted_elsewhere` reports them with the one they belong to. So does the composer drawn in
+  place of the one they were pasted in, such as one with an `input_id` for each conversation. A paste without files, or
   while the composer takes none (3.11), goes on as before. `paste_files(ctx, files)` hands files of
   the host's own, such as those of a Paste command, to the composer in focus the same way, on every
   platform, and tells whether one took them.

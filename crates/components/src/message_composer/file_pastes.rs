@@ -45,6 +45,10 @@ type Queue = Arc<Mutex<Vec<Batch>>>;
 /// A paste its composer did not draw to take within this many passes went nowhere.
 const FRESH_PASSES: u64 = 60;
 
+/// A composer that is still drawn takes its paste within this many passes; after them the paste
+/// goes to the composer drawn in its place.
+const OWN_PASSES: u64 = 2;
+
 fn target_id() -> Id {
     Id::unique("rusty-components-file-paste-target")
 }
@@ -122,9 +126,12 @@ pub(super) fn take(
     let mut waiting = Vec::new();
     for batch in batches.drain(..) {
         let conversation = &batch.target.conversation;
-        if batch.target.control != control {
-            if pass.saturating_sub(batch.pass) <= FRESH_PASSES {
+        let age = pass.saturating_sub(batch.pass);
+        if batch.target.control != control && (age <= OWN_PASSES || conversation.is_none()) {
+            // One without a name has no draft that another composer could tell its host.
+            if age <= FRESH_PASSES {
                 waiting.push(batch);
+                ctx.request_repaint();
             }
         } else if conversation.as_deref() == shown {
             here.extend(batch.files);

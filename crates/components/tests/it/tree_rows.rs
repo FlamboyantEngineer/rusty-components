@@ -14,7 +14,9 @@ use rusty_components::{
 };
 
 use super::drawing::{circles, text_boxes};
-use super::support::{Drive as _, focused_label, names_down, page_of, right_click, window_of};
+use super::support::{
+    Drive as _, focused_label, names_down, page_of, press_at, right_click, window_of,
+};
 
 /// Passes a draft or a menu takes to settle at most.
 const PASSES: usize = 16;
@@ -443,4 +445,31 @@ fn a_draft_started_from_a_menu_takes_the_focus() {
     // It asks no more once it had the focus.
     harness.press(Key::Tab).run_steps(PASSES);
     assert!(!harness.has_focus(FIELD.0, FIELD.1));
+}
+
+// RC-TREE-4.5: a tree over a picture takes the pointer where its rows are, not in all the height it
+// may have.
+#[test]
+fn a_short_tree_leaves_what_lies_under_it_in_reach() {
+    let mut harness = window_of(egui::vec2(400.0, 500.0), 0, |ui, clicks: &mut usize| {
+        let picture = ui.max_rect();
+        let under = ui.interact(picture, ui.id().with("picture"), egui::Sense::click());
+        *clicks += usize::from(under.clicked());
+        let over = rusty_components::ViewOverlay::new(ui, "view", picture);
+        over.at(egui::Align2::LEFT_TOP, "list").show(ui, |ui| {
+            ui.set_width(200.0);
+            Tree::new("garden", "Garden")
+                .virtualized(Some(true))
+                .max_height(400.0)
+                .show(ui, &garden(), &mut TreeState::default(), |_, _| {});
+        });
+    });
+    harness.run_steps(3);
+    let last = harness.rect_of(Role::TreeItem, "Pond");
+    let tree = harness.rect_of(Role::Tree, "Garden");
+    assert!(tree.bottom() < last.bottom() + 10.0, "{tree:?} {last:?}");
+    let below = last.center_bottom() + egui::vec2(0.0, 100.0);
+    press_at(&mut harness, below, true);
+    press_at(&mut harness, below, false);
+    assert_eq!(*harness.state(), 1);
 }

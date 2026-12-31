@@ -1323,3 +1323,17 @@ fn a_selectable_label_can_be_copied() {
     harness.press(egui::Key::Tab).run();
     assert!(harness.has_focus(Role::Button, "Next"));
 }
+
+// RC-LABEL-1.11: a label can be a heading, read as it was given though it draws capitals.
+#[test]
+fn a_label_can_be_a_heading() {
+    let harness = page_of((), |ui, ()| {
+        let label = rusty_components::Label::new("Rules");
+        ui.add(
+            label
+                .style(rusty_components::LabelStyle::Overline)
+                .heading(3),
+        );
+    });
+    assert!(harness.shows(Role::Heading, "Rules"));
+}

@@ -129,3 +129,38 @@ fn files_stay_with_the_conversation_they_were_pasted_in() {
         )]
     );
 }
+
+// RC-MESSAGE-COMPOSER-3.13: with a text box of its own for each conversation, the composer drawn in
+// place of the one the files were pasted in reports them.
+#[test]
+fn files_reach_the_composer_drawn_in_place_of_their_own() {
+    let mut harness = window_of(egui::vec2(600.0, 500.0), host(), |ui, host| {
+        rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        between_passes(ui, host);
+        let messages: [ChatMessageData; 0] = [];
+        let people = [ChatParticipant::new("me", "Sam Rivera")];
+        let out = Chat::new("chat", &messages, &people, "me")
+            .conversation(host.conversation)
+            .now(1_772_445_600.0)
+            .composer(true)
+            .composer_input_id(egui::Id::new(("message", host.conversation)))
+            .accepts_files(true)
+            .pastes_original_files(true)
+            .show(ui);
+        host.here.extend(names(&out.pasted_files));
+        host.elsewhere.extend(
+            out.pasted_elsewhere
+                .map(|p| (p.conversation, names(&p.files))),
+        );
+    });
+    harness.run_steps(3);
+    harness.click(MESSAGE.0, MESSAGE.1).run_steps(3);
+    harness.state_mut().paste = files();
+    harness.state_mut().then = Some("second");
+    harness.run_steps(8);
+    assert_eq!(harness.state().here, Vec::<String>::new());
+    assert_eq!(
+        harness.state().elsewhere,
+        [(Some("first".to_owned()), names(&files()))]
+    );
+}

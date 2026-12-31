@@ -887,7 +887,12 @@ impl<'a> Tree<'a> {
             area = crate::scroll_region::grow_in_row(ui, area);
         }
         let members = crate::common::access::Members::of(ui);
-        let outer = area.show_revealing(ui, |ui| draw(ui, &mut pass)).inner_rect;
+        let shown = area.show_revealing(ui, |ui| draw(ui, &mut pass));
+        // What lies under a tree shorter than its bound stays in reach (RC-TREE-4.5).
+        let rows_end = shown.inner_rect.top() + shown.content_size.y;
+        let outer = shown
+            .inner_rect
+            .with_max_y(shown.inner_rect.bottom().min(rows_end));
         let tallest = pass.tallest;
         let leading_drawn = std::mem::take(&mut pass.leading_drawn);
         // Keys of the focused row (RC-TREE-3.1, 5.2, 6.2, 7.1).
