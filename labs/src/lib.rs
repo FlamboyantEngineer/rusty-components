@@ -19,6 +19,7 @@ mod chat_controller_lab;
 mod chat_lab;
 mod chat_reply_scroll_lab;
 mod chat_seen_lab;
+mod chat_voice_lab;
 mod code_editor_labs;
 mod code_labs;
 mod collection_labs;

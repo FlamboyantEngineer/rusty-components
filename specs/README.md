@@ -97,7 +97,8 @@ same pull request.
 | [CHAT-APPROVAL-PICKER.md](CHAT-APPROVAL-PICKER.md) | Choosing how much an assistant may do without asking |
 | [CHAT-MODEL-PICKER.md](CHAT-MODEL-PICKER.md) | Choosing the model and reasoning effort in a composer |
 | [CHAT-STREAM.md](CHAT-STREAM.md) | Chat messages as data, and the reducer folding a streamed reply |
-| [CHAT-CONTROLLER.md](CHAT-CONTROLLER.md) | The chat controller: sending, streaming, queue, responses, history, uploads |
+| [CHAT-CONTROLLER.md](CHAT-CONTROLLER.md) | The chat controller: sending, streaming, queue, responses, history, uploads, voice |
+| [CHAT-VOICE.md](CHAT-VOICE.md) | Live voice in a chat: session, start button, bar, meter, options, spoken turns |
 | [CHAT.md](CHAT.md) | The chat: header, transcript, thinking line, composer and disclaimer |
 | [CHAT-PARTS.md](CHAT-PARTS.md) | A message's parts: text, agent steps, sources, files, code, diffs |
 | [MESSAGE-REFERENCE.md](MESSAGE-REFERENCE.md) | A record's chip: host content, label link, icon links, removal |
