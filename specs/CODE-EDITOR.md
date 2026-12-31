@@ -65,6 +65,9 @@ paragraphs that changed).
   in view keeps its steps, and so does one hidden for a shorter while. Editors under ever new ids
   so leave nothing behind but what egui keeps for a text edit and a scroll area. A code field does
   the same and keeps its committed value while its text differs from it.
+- **1.14** `height` gives a multiline source its height, at least 72, in place of its size's
+  starting height, as a document that fills the room it is in does. With a grip it is where the
+  reader starts from; with `CodeResize::None` the source keeps to it as it changes.
 
 ## RC-CODE-EDITOR-2 Line numbers
 
