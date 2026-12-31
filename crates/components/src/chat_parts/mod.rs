@@ -137,6 +137,7 @@ pub struct ChatParts<'a> {
     streaming: bool,
     updates: bool,
     text_format: ChatTextFormat,
+    italic: bool,
     expands_activity: bool,
     animated_tool_glyphs: bool,
     approve: bool,
@@ -175,6 +176,7 @@ impl<'a> ChatParts<'a> {
             streaming: false,
             updates: true,
             text_format: ChatTextFormat::Markdown,
+            italic: false,
             expands_activity: true,
             animated_tool_glyphs: true,
             approve: false,
@@ -241,6 +243,8 @@ impl<'a> ChatParts<'a> {
         math_renderer(renderer: crate::MathRenderer<'a>) = Some(renderer);
         /// How text parts without their own format draw; Markdown by default.
         text_format(format: ChatTextFormat) = format;
+        /// Draws plain text parts in italics, as a spoken message's (RC-CHAT-VOICE-4.3).
+        italic(italic: bool) = italic;
         /// Whether the assistant's updates between its steps draw ([`ChatTextPart::update`],
         /// RC-CHAT-PARTS-1.2), as they do by default.
         updates(shown: bool) = shown;
@@ -533,7 +537,8 @@ impl Drawer<'_, '_> {
         let format = part.format.unwrap_or(self.view.text_format);
         let response = match format {
             ChatTextFormat::Plain => {
-                let (response, followed) = plain_text(ui, part, self.view.references);
+                let (response, followed) =
+                    plain_text(ui, part, self.view.references, self.view.italic);
                 self.follow(followed);
                 response
             }
@@ -790,6 +795,7 @@ fn plain_text(
     ui: &mut Ui,
     part: &ChatTextPart,
     references: Option<MessageReferenceResolver<'_>>,
+    italic: bool,
 ) -> (Response, Option<String>) {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
@@ -801,6 +807,7 @@ fn plain_text(
         .unwrap_or_else(|| theme.text());
     let mut plain = TextFormat::simple(theme.font(size, Weight::Regular), color);
     plain.line_height = Some(size * 1.5);
+    plain.italics = italic;
     let listed = list_text_tokens(&part.text, &part.tokens);
     let mut chip = ChipLayout::default();
     let mut chars = 0;

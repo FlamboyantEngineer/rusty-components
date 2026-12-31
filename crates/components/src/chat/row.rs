@@ -143,6 +143,7 @@ pub(super) fn draw(
             .streaming(streaming)
             .updates(chat.updates)
             .text_format(chat.text_format)
+            .italic(message.spoken && !message.deleted)
             .math(chat.math)
             .images(chat.images)
             .approvable(chat.commands.approve && chat.drives_assistant())
