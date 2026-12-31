@@ -259,7 +259,8 @@ Not in ui-components. The controls are in [CHAT-VOICE.md](CHAT-VOICE.md).
   reconnecting and starts a new session after a disconnection or a failure.
 - **7.6** `Renewed` tells that another connection took over. The session, its turns and its number
   stay, and a session that was reconnecting is live. `Interrupted` tells that speech stopped, and
-  only that. An `Error` that is not fatal shows until the next state or until it is dismissed.
+  only that. An `Error` that is not fatal shows until the state changes or it is dismissed;
+  the same state told again leaves it.
 - **7.7** `Progress` sets the words of a task that goes on, or removes it without words. The bar shows
   them, and they end with the session.
 
@@ -270,6 +271,7 @@ Not in ui-components. The controls are in [CHAT-VOICE.md](CHAT-VOICE.md).
   holds change nothing. A blank one leaves no message. A turn still being spoken is not in
   `messages()`, and goes with its session.
 - **8.2** Turns stand in the order they began, also when they overlap or a transcript comes late.
+  A turn a session left unsaid holds no place once it ended, so a later session may use its id.
 - **8.3** `take_spoken_turns` gives each new spoken message once for the host to store, with its
   session and whether it was interrupted.
 - **8.4** `send_spoken(id)` runs the send function for a spoken message, once, without adding it

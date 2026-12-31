@@ -1573,3 +1573,41 @@ fn a_wrapped_bubble_settles() {
         assert!(first.width() > width * 0.5, "{first}");
     }
 }
+
+// RC-CHAT-CONTROLLER-7.6: a host that tells the same state again leaves the error up.
+#[test]
+fn the_same_state_told_again_keeps_the_error() {
+    let mut talk = Talk::live(resting());
+    talk.report([failed("Say that again?", false)]);
+    talk.report([ChatVoiceEvent::State(ChatVoiceState::Live)]);
+    let error = |talk: &Talk| talk.controller.voice_status().error.clone();
+    assert_eq!(error(&talk).as_deref(), Some("Say that again?"));
+    talk.report([ChatVoiceEvent::State(ChatVoiceState::Standby)]);
+    assert_eq!(error(&talk), None);
+}
+
+// RC-CHAT-CONTROLLER-8.2: a turn an earlier session left unsaid holds no place, so a later
+// session that uses its id again puts it after everything before.
+#[test]
+fn a_later_session_may_use_the_id_of_an_unsaid_turn() {
+    let mut talk = Talk::live(resting());
+    talk.report([piece("t1", ChatVoiceRole::User, "Half")]);
+    talk.report([user("t0", "First")]);
+    assert!(talk.controller.end_voice());
+    talk.report([ChatVoiceEvent::State(ChatVoiceState::Off)]);
+    talk.send("Typed");
+    talk.reply(
+        0,
+        [
+            ChatStreamEvent::TextDelta("Done".to_owned()),
+            ChatStreamEvent::Finish,
+        ],
+    );
+    assert!(talk.controller.start_voice());
+    talk.report([ChatVoiceEvent::State(ChatVoiceState::Live)]);
+    talk.report([user("t1", "Second session")]);
+    assert_eq!(
+        talk.said(),
+        ["me: First", "me: Typed", "bot: Done", "me: Second session"]
+    );
+}
