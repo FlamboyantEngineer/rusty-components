@@ -20,9 +20,12 @@ loads, right-to-left mirroring and locales other than English.
   ellipsis), or the placeholder ("Select an option"). A path id whose option is not known shows
   as itself. A disabled trigger is disabled; a read-only one stays focusable but opens nothing.
 - **1.2** Ids are compared within their level, so two levels can reuse an id. A disabled option
-  is marked disabled, skipped by the arrow keys and never chosen or opened. Each option shows its
-  icon, label and description; a branch also shows a forward glyph and is described as "Opens
-  more options", outside its name.
+  is marked disabled, skipped by the arrow keys and never chosen or opened. A stored path still
+  displays its labels but stops before a disabled option when opened, without loading it. If
+  the focused option or an ancestor becomes disabled while open, focus moves to the closest
+  enabled parent or the first enabled top-level option. Each option shows its icon, label and
+  description. A branch also shows a forward glyph and is described as "Opens more options",
+  outside its name.
 - **1.3** Delete or Backspace on the focused trigger clears an optional value; a required field
   ignores them.
 

@@ -186,6 +186,23 @@ pub(super) fn page_of<'a, S>(state: S, page: impl FnMut(&mut Ui, &mut S) + 'a) -
     Harness::new_ui_state(page, state)
 }
 
+/// Replacing the displayed items with fresh ids must stop growing egui's state after warm-up.
+#[track_caller]
+pub(super) fn assert_stable_state<S>(harness: &mut Harness<'_, S>, replace: impl Fn(&mut S, u32)) {
+    let mut show = |topics: std::ops::Range<u32>| {
+        for topic in topics {
+            replace(harness.state_mut(), topic);
+            harness.run_steps(4);
+        }
+        harness.ctx.data(egui::util::IdTypeMap::len)
+    };
+    assert_eq!(
+        show(0..3),
+        show(3..9),
+        "replacing items should not grow egui state after warm-up"
+    );
+}
+
 /// A window of 900 by 700 built by `builder` whose page is a zoomed layer: `draw` at most `inner`
 /// large, where `to_screen` puts it.
 pub(super) fn zoomed_scene<S: 'static>(
@@ -443,6 +460,17 @@ pub(super) fn test_images(uri: &str) -> ImageLoadResult {
     }
 }
 
+/// Download addresses for both attachments and the viewer. Only a web page resolves a
+/// relative address (RC-ATTACHMENT-1.6, RC-MEDIA-VIEWER-4.2).
+pub(super) const DOWNLOAD_URLS: [(&str, bool); 6] = [
+    ("https://example.com/page.html", true),
+    ("http://example.com/page.html", true),
+    ("/files/page.html", cfg!(target_arch = "wasm32")),
+    ("data:text/html,<p>Hello</p>", false),
+    ("blob:https://example.com/1", false),
+    ("bytes://page", false),
+];
+
 /// 9:30 UTC on 5 March 2026, in seconds since 1970.
 pub(super) fn now() -> f64 {
     let day = Date::new(2026, 3, 5).map_or(0, Date::days);
@@ -563,6 +591,45 @@ pub(super) fn key_up(key: Key, modifiers: Modifiers) -> Event {
         repeat: false,
         modifiers,
     }
+}
+
+/// Accept a suggestion and continue typing. The harness normally draws a frame per queued
+/// event, so use the raw input to deliver all three events in one frame.
+#[cfg(feature = "conversation")]
+pub(super) fn choose_then_type<S>(harness: &mut Harness<'_, S>, text: &str, one_frame: bool) {
+    let events = [
+        key_held(Key::Enter, Modifiers::NONE, 0),
+        key_up(Key::Enter, Modifiers::NONE),
+        Event::Text(text.to_owned()),
+    ];
+    if one_frame {
+        harness.input_mut().events.extend(events);
+    } else {
+        for event in events {
+            harness.event(event);
+        }
+    }
+}
+
+/// Open a composer's mention list and leave it for the preceding control.
+#[cfg(feature = "conversation")]
+#[track_caller]
+pub(super) fn assert_shift_tab_leaves_mentions<S>(
+    harness: &mut Harness<'_, S>,
+    label: &str,
+    open: impl Fn(&Harness<'_, S>) -> bool,
+) {
+    harness.run();
+    harness.focus(Role::MultilineTextInput, label).run_steps(3);
+    harness.event(Event::Text("@".to_owned()));
+    harness.run_steps(4);
+    assert!(open(harness), "typing @ should open mentions in {label}");
+    harness.press_with(Modifiers::SHIFT, Key::Tab).run_steps(6);
+    assert!(
+        harness.has_focus(Role::Button, "Before"),
+        "Shift+Tab should move focus before {label}"
+    );
+    assert!(!open(harness), "leaving {label} should close mentions");
 }
 
 /// Holds `key` for five frames, one press and four repeats, and gives `read` after each.

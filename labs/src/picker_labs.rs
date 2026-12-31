@@ -811,8 +811,15 @@ pub fn relative_date_field(ui: &mut Ui, state: &mut PickerState) {
                     .show(ui);
                 RelativeDateField::date_range("Report window", &mut state.relative_ranges[1])
                     .now(now)
+                    .presets([
+                        RelativePreset::new(0, DateUnit::Week),
+                        RelativePreset::new(-1, DateUnit::Week),
+                        RelativePreset::new(1, DateUnit::Week),
+                    ])
                     .show_calendar(true)
                     .show(ui);
+                let mut fixed = Some("2026-03-05T07:10".to_owned());
+                RelativeDateField::date_time("Without a clock", &mut fixed).show(ui);
             });
         },
     );
@@ -1192,7 +1199,7 @@ pub fn cascader_field(ui: &mut Ui, state: &mut PickerState) {
         if let Some(islands) = state
             .places
             .iter_mut()
-            .find(|option| path == [option.id.clone()])
+            .find(|option| path.as_slice() == std::slice::from_ref(&option.id))
         {
             if state.failed_once {
                 islands.children = Some(island_children());
@@ -1206,7 +1213,6 @@ pub fn cascader_field(ui: &mut Ui, state: &mut PickerState) {
     if !state.loads.is_empty() {
         ui.ctx().request_repaint();
     }
-    let places = state.places.clone();
     section(
         ui,
         "Choosing a place",
@@ -1214,7 +1220,7 @@ pub fn cascader_field(ui: &mut Ui, state: &mut PickerState) {
         |ui| {
             row(ui, |ui| {
                 let response = CascaderField::new("Place", &mut state.paths[0])
-                    .options(&places)
+                    .options(&state.places)
                     .show(ui);
                 if response.changed {
                     log(ui, format!("place: {:?}", state.paths[0]));
@@ -1224,14 +1230,14 @@ pub fn cascader_field(ui: &mut Ui, state: &mut PickerState) {
                     if let Some(islands) = state
                         .places
                         .iter_mut()
-                        .find(|option| path == [option.id.clone()])
+                        .find(|option| path.as_slice() == std::slice::from_ref(&option.id))
                     {
                         islands.load_failed = false;
                     }
                     state.loads.push((path, now));
                 }
                 CascaderField::new("Shipping town", &mut state.paths[1])
-                    .options(&places)
+                    .options(&state.places)
                     .description("Two towns share a name; the path tells them apart.")
                     .show(ui);
             });
@@ -1244,20 +1250,20 @@ pub fn cascader_field(ui: &mut Ui, state: &mut PickerState) {
         |ui| {
             row(ui, |ui| {
                 CascaderField::new("Required", &mut state.paths[2])
-                    .options(&places)
+                    .options(&state.places)
                     .required(true)
                     .show(ui);
                 CascaderField::new("Unknown", &mut state.paths[3])
-                    .options(&places)
+                    .options(&state.places)
                     .show(ui);
             });
             row(ui, |ui| {
                 CascaderField::new("Read only", &mut state.paths[4])
-                    .options(&places)
+                    .options(&state.places)
                     .read_only(true)
                     .show(ui);
                 CascaderField::new("Disabled", &mut state.paths[5])
-                    .options(&places)
+                    .options(&state.places)
                     .enabled(false)
                     .show(ui);
             });

@@ -22,7 +22,7 @@ fetch), caller attributes and hook classes.
   middle across and its top down. `dimensions` give the shape before the image loads. With
   `previews(true)` the image is a button named `viewAttachment`; without, an image named by the
   file name. An address that fails to load gives way to the chip; only that address does, so a
-  replaced address shows again.
+  replaced address shows again. Failed addresses expire when their attachments stop drawing.
 - **1.3** Any other attachment is a chip (220px, `padding: 6px 6px 6px 10px`, surface, border,
   `--ref-radius`): its type glyph (PDFs in the danger tone, archives in the warning tone, images
   in the accent ink, others muted: the PDF document, the archive box, the text document, else the
@@ -52,7 +52,8 @@ fetch), caller attributes and hook classes.
   in reading order. An empty list draws nothing.
 - **2.2** Each image that shows a thumbnail is a preview button; pressing it reports the
   attachment's id in `previewed` and opens a `MediaViewer` on that image, with every listed image
-  that shows a thumbnail, in order, to page through. The viewer shows an image's safe `url`, else
+  that shows a thumbnail, in order, to page through. This includes images identified by extension
+  when the media type is `application/octet-stream`. The viewer shows an image's safe `url`, else
   its thumbnail, uses the thumbnail in its strip and offers Download for a complete attachment
   with a `url` (reported in `downloaded` with `host_downloads`). The viewer follows the list: when
   its image leaves, it shows the image now at its place, else the last; an empty gallery ends it.
@@ -66,8 +67,10 @@ fetch), caller attributes and hook classes.
   list, else to `final_focus`.
 
 - **2.5** A list of more than 100 attachments draws only those in view, the one with the focus and
-  its neighbours; the others keep last frame's size and are left out of the accessibility tree. Tab
-  still walks through every attachment, and the viewer still pages through every image.
+  its neighbours. The others keep last frame's size and are left out of the accessibility tree.
+  A change to the list's layout, allowed schemes or an attachment's size or status refreshes
+  affected rows, including off-screen thumbnails. Tab still walks through every attachment, and
+  the viewer still pages through every image.
 - **2.6** In a message composer's attachments (RC-MESSAGE-COMPOSER-1.5) a list keeps its
   attachments in one row: its chips share the room its pictures leave, from 220 down to 180 points
   wide, cutting their names and sizes short, and past that the row scrolls sideways instead of

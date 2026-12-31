@@ -150,10 +150,18 @@ fn tells_new_messages_from_new_tool_calls() {
     assert_eq!(count_chat_items(&tools), count(0, 1));
 }
 
+#[derive(Clone, Copy)]
+enum Pane {
+    Shown,
+    Hidden,
+    Measuring,
+    Settling,
+}
+
 /// A host that shows a chat in a tab it can hide, with a tracker for the tab's count.
 struct Host {
     messages: Vec<ChatMessageData>,
-    shown: bool,
+    pane: Pane,
     tracker: ChatSeenTracker,
     notified: Vec<ChatUnseenItem>,
 }
@@ -161,7 +169,7 @@ struct Host {
 fn host(tracker: ChatSeenTracker) -> Host {
     Host {
         messages: history(),
-        shown: true,
+        pane: Pane::Shown,
         tracker,
         notified: Vec::new(),
     }
@@ -169,7 +177,14 @@ fn host(tracker: ChatSeenTracker) -> Host {
 
 fn harness(host: Host) -> egui_kittest::Harness<'static, Host> {
     window_of(vec2(480.0, 400.0), host, |ui, host| {
-        if host.shown {
+        let settling = matches!(host.pane, Pane::Settling) && ui.ctx().current_pass_index() < 2;
+        if settling {
+            ui.ctx().request_discard("settling the chat panel");
+        }
+        if !matches!(host.pane, Pane::Hidden) {
+            if matches!(host.pane, Pane::Measuring) {
+                ui.set_invisible();
+            }
             let people = [
                 ChatParticipant::new("me", "Sam Rivera"),
                 ChatParticipant::new("ana", "Ana Lopez"),
@@ -179,10 +194,22 @@ fn harness(host: Host) -> egui_kittest::Harness<'static, Host> {
                 .composer(false)
                 .seen(host.tracker.seen())
                 .show(ui);
+            if settling {
+                assert!(
+                    ui.ctx().will_discard(),
+                    "the chat should get another layout pass"
+                );
+                assert!(
+                    out.seen.is_none(),
+                    "a discarded pass advanced the seen position"
+                );
+            }
             host.tracker.apply(out.seen);
         }
-        let fresh = host.tracker.update(&host.messages, "me");
-        host.notified.extend(fresh);
+        if !ui.ctx().will_discard() {
+            host.notified
+                .extend(host.tracker.update(&host.messages, "me"));
+        }
     })
 }
 
@@ -191,24 +218,37 @@ fn unseen(harness: &egui_kittest::Harness<'_, Host>) -> ChatUnseenCount {
     host.tracker.count(&host.messages, "me")
 }
 
-// RC-CHAT-46.3, RC-CHAT-46.4, RC-CHAT-TRANSCRIPT-4.7: what arrives while the chat is not drawn counts, and is reported
-// once for a notification, until the chat shows again; what arrives in a shown chat is seen.
-#[test]
-fn counts_what_arrives_while_hidden() {
+fn assert_counts_while_hidden(pane: Pane) {
     let mut harness = harness(host(ChatSeenTracker::new()));
     harness.run_steps(4);
-    assert_eq!(unseen(&harness), count(0, 0));
-    harness.state_mut().shown = false;
+    assert_eq!(
+        unseen(&harness),
+        count(0, 0),
+        "initial messages should be read"
+    );
+    harness.state_mut().pane = pane;
     harness
         .state_mut()
         .messages
         .push(message("r1", Some("bot"), vec![tool("t1"), text("Booked")]));
     harness.run_steps(3);
-    assert_eq!(unseen(&harness), count(1, 1));
-    assert_eq!(harness.state().notified.len(), 2);
-    harness.state_mut().shown = true;
+    assert_eq!(
+        unseen(&harness),
+        count(1, 1),
+        "a hidden response and tool should stay unread"
+    );
+    assert_eq!(
+        harness.state().notified.len(),
+        2,
+        "notify once for the hidden response and its tool"
+    );
+    harness.state_mut().pane = Pane::Shown;
     harness.run_steps(4);
-    assert_eq!(unseen(&harness), count(0, 0));
+    assert_eq!(
+        unseen(&harness),
+        count(0, 0),
+        "showing chat should clear both badges"
+    );
     harness
         .state_mut()
         .messages
@@ -217,8 +257,43 @@ fn counts_what_arrives_while_hidden() {
         last.parts.push(tool("t2"));
     }
     harness.run_steps(4);
-    assert_eq!(unseen(&harness), count(0, 0));
-    assert_eq!(harness.state().notified.len(), 2);
+    assert_eq!(
+        unseen(&harness),
+        count(0, 0),
+        "visible arrivals should be marked read"
+    );
+    assert_eq!(
+        harness.state().notified.len(),
+        2,
+        "visible activity should not trigger another notification"
+    );
+}
+
+// RC-CHAT-46.3, RC-CHAT-46.4, RC-CHAT-TRANSCRIPT-4.7: what arrives while the chat is hidden
+// counts and is reported once, until the chat shows again.
+#[test]
+fn counts_what_arrives_while_hidden() {
+    assert_counts_while_hidden(Pane::Hidden);
+}
+
+// RC-CHAT-46.3, RC-CHAT-TRANSCRIPT-4.7: measuring the chat invisibly cannot clear a badge.
+#[test]
+fn measuring_a_hidden_chat_leaves_new_messages_and_tool_calls_unseen() {
+    assert_counts_while_hidden(Pane::Measuring);
+}
+
+// RC-CHAT-46.3, 46.4: extra layout passes cannot turn visible activity into a notification.
+#[test]
+fn a_visible_arrival_during_layout_does_not_notify() {
+    let mut h = harness(host(ChatSeenTracker::new()));
+    h.run_steps(4);
+    h.state_mut().pane = Pane::Settling;
+    h.state_mut()
+        .messages
+        .push(message("r1", Some("bot"), vec![tool("t1"), text("Booked")]));
+    h.run_steps(3);
+    assert_eq!(unseen(&h), count(0, 0));
+    assert_eq!(h.state().notified.len(), 0);
 }
 
 // RC-CHAT-46.2, RC-CHAT-46.4: notifications follow the latest transcript order, and a

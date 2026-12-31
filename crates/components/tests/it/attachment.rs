@@ -11,25 +11,28 @@ use rusty_components::{AttachmentData, AttachmentList, AttachmentListResponse, A
 use super::drawing::rects;
 #[cfg(feature = "conversation")]
 use super::support::window;
-use super::support::{Drive as _, Pictures, test_images, window_of};
+use super::support::{
+    DOWNLOAD_URLS, Drive as _, Pictures, assert_stable_state, test_images, window_of,
+};
 
 struct Host {
     files: Vec<AttachmentData>,
     events: Vec<AttachmentListResponse>,
+    schemes: Vec<String>,
 }
 
 fn harness(files: Vec<AttachmentData>) -> Harness<'static, Host> {
-    let schemes = vec!["test".to_owned()];
     window_of(
         egui::vec2(800.0, 500.0),
         Host {
             files,
             events: Vec::new(),
+            schemes: vec!["test".to_owned()],
         },
         move |ui, host| {
             ui.ctx().add_image_loader(Pictures::new(test_images));
             let response = AttachmentList::new(&host.files)
-                .schemes(&schemes)
+                .schemes(&host.schemes)
                 .removes(true)
                 .retries(true)
                 .host_downloads(true)
@@ -118,6 +121,24 @@ fn images_preview_and_fall_back_to_chips() {
     harness.get_by_label("trick.png");
 }
 
+// RC-ATTACHMENT-1.1, 1.2, 2.2: a replacement URL restores the tile and the gallery draws the
+// image even when only the file extension identifies it.
+#[test]
+fn a_repaired_picture_opens_by_its_extension() {
+    let mut h = harness(vec![AttachmentData {
+        media_type: "application/octet-stream".to_owned(),
+        ..image("a", "sky.PNG", "test://gone")
+    }]);
+    h.run();
+    h.get_by_label("sky.PNG");
+    assert!(!h.shows(Role::Button, "View sky.PNG"));
+    h.state_mut().files[0].url = Some("test://80x60".to_owned());
+    h.run();
+    h.click(Role::Button, "View sky.PNG").run();
+    h.get_by_role_and_label(Role::Dialog, "sky.PNG");
+    h.get_by_role_and_label(Role::Image, "sky.PNG");
+}
+
 // RC-ATTACHMENT-2.4: removing an attachment from its remove button moves focus to the next
 // remove button, else the previous one.
 #[test]
@@ -160,15 +181,7 @@ fn download_opens_web_addresses_only() {
         url: Some(url.to_owned()),
         ..AttachmentData::new("f", "page.html", "text/html")
     };
-    for (url, opens) in [
-        ("https://example.com/page.html", true),
-        ("http://example.com/page.html", true),
-        // Nothing but a web page resolves a relative address (RC-ATTACHMENT-1.6).
-        ("/files/page.html", cfg!(target_arch = "wasm32")),
-        ("data:text/html,<p>Hello</p>", false),
-        ("blob:https://example.com/1", false),
-        ("bytes://page", false),
-    ] {
+    for (url, opens) in DOWNLOAD_URLS {
         let mut own = Harness::new_ui(|ui| {
             let files = [file(url)];
             let _ = AttachmentList::new(&files).show(ui);
@@ -192,8 +205,8 @@ fn download_opens_web_addresses_only() {
 #[test]
 fn rc_attachment_2_files_shown_before_leave_no_state() {
     let mut harness = harness(Vec::new());
-    let mut kept = |topic: u32| {
-        harness.state_mut().files = (0..4)
+    assert_stable_state(&mut harness, |host, topic| {
+        host.files = (0..4)
             .map(|index| {
                 AttachmentData::new(
                     format!("{topic}-{index}"),
@@ -202,12 +215,18 @@ fn rc_attachment_2_files_shown_before_leave_no_state() {
                 )
             })
             .collect();
-        harness.run_steps(4);
-        harness.ctx.data(egui::util::IdTypeMap::len)
-    };
-    let first = (0..3).map(&mut kept).last();
-    let later = (3..9).map(&mut kept).last();
-    assert_eq!(first, later);
+    });
+}
+
+// RC-ATTACHMENT-1.2, 2.1: the failed address of each departed file leaves no permanent state.
+#[test]
+fn failed_pictures_leave_no_permanent_state() {
+    let mut h = harness(Vec::new());
+    assert_stable_state(&mut h, |host, topic| {
+        host.files = vec![image(&format!("a{topic}"), "missing.png", "test://gone")];
+    });
+    h.get_by_label("missing.png");
+    assert!(!h.shows(Role::Button, "View missing.png"));
 }
 
 type Parts = fn() -> rusty_components::AttachmentParts;
@@ -472,6 +491,11 @@ fn a_long_list_draws_the_attachments_in_view() {
     assert!((2.8..3.2).contains(&ratio), "{ratio}");
     long.click(Role::Button, "View 0.png").run_steps(4);
     assert!(long.query_by_label_contains("of 30").is_some());
+    // RC-ATTACHMENT-1.8: revoking an image scheme removes even off-screen thumbnails.
+    long.state_mut().schemes.clear();
+    long.run_steps(30);
+    assert!(long.query_by_role(Role::Dialog).is_none());
+    assert!(!long.shows(Role::Button, "View 0.png"));
 }
 
 /// A list whose host uploads again on Retry, and shows a field after it that takes over the focus.

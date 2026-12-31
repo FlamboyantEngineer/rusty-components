@@ -15,7 +15,9 @@ use rusty_components::{
 };
 
 use super::drawing::{rects, segments, texts};
-use super::support::{Drive as _, names_of, page_of, primary, window, window_of};
+use super::support::{
+    Drive as _, assert_stable_state, names_of, page_of, primary, window, window_of,
+};
 
 /// 2026-03-02 10:05 UTC.
 const NOW: f64 = 1_772_445_900.0;
@@ -2320,19 +2322,14 @@ fn rc_chat_4_6_progress_line_after_the_host_was_busy() {
 #[test]
 fn rc_chat_transcript_2_messages_shown_before_leave_no_state() {
     let mut harness = harness(host(conversation(), ChatPreset::Standard));
-    let mut kept = |topic: u32| {
-        harness.state_mut().messages = (0..6)
+    assert_stable_state(&mut harness, |host, topic| {
+        host.messages = (0..6)
             .map(|index| {
                 let id = format!("{topic}-{index}");
                 message(&id, Some("ana"), "2026-03-02T09:40:00Z", "Hello")
             })
             .collect();
-        harness.run_steps(4);
-        harness.ctx.data(egui::util::IdTypeMap::len)
-    };
-    let first = (0..3).map(&mut kept).last();
-    let later = (3..9).map(&mut kept).last();
-    assert_eq!(first, later);
+    });
 }
 
 /// A chat of `messages` among [`people`], read by "me", set up by `setup`; it notes Stop and

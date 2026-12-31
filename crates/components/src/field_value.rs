@@ -269,6 +269,22 @@ impl FieldOptions {
         }
     }
 
+    /// The frame of a trigger whose picks commit at once, without a dirty state.
+    pub fn trigger_frame(
+        &self,
+        focused: bool,
+        status: ValidationStatus,
+        disabled: bool,
+    ) -> crate::FrameState {
+        crate::FrameState {
+            focused,
+            dirty: false,
+            status,
+            read_only: self.read_only,
+            disabled,
+        }
+    }
+
     /// The field around the control, and the salt its ids derive from. Takes the lock of the
     /// form around `ui` into `read_only` first.
     pub fn field(&mut self, ui: &Ui) -> (crate::Field, egui::IdSalt) {
@@ -338,6 +354,32 @@ macro_rules! field_option_setters {
 }
 
 pub(crate) use field_option_setters;
+
+/// Draws a control with one focusable id and reports both its visible and its actual
+/// validation to its field. The form lock is applied before the control takes ownership.
+macro_rules! show_field_control {
+    ($response:ty) => {
+        /// Draws the field.
+        pub fn show(mut self, ui: &mut egui::Ui) -> $response {
+            let (field, salt) = self.options.field(ui);
+            let read_only = self.options.read_only;
+            field
+                .show(ui, salt, |ui, context| {
+                    let (out, actual) = self.control(ui, context.id, context.control_id);
+                    let report = $crate::FieldReport::of(
+                        context.control_id,
+                        out.validation.clone(),
+                        read_only,
+                        actual,
+                    );
+                    (out, report)
+                })
+                .inner
+        }
+    };
+}
+
+pub(crate) use show_field_control;
 
 /// What a field that commits on every pick reports (a boolean field, a choice group, a rating
 /// field).

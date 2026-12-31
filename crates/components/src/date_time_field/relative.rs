@@ -19,11 +19,9 @@ use crate::common::memory;
 use crate::common::{access::Describe as _, setters};
 use crate::fit::{Arrows, hold_arrows_along};
 use crate::{
-    Date, FieldReport, Glyph, Issue, PickerOption, Placement, PlacementAlign, Relation, Validation,
-    Validity,
+    Date, Glyph, Issue, PickerOption, Placement, PlacementAlign, Relation, Validation, Validity,
     common::galley,
     describe_relative_time,
-    field::FrameState,
     field_value::{self, FieldOptions, field_option_setters},
     overlay::left_popup,
     picker::{self, Row, RowKey, list, paint_trigger, step_key},
@@ -127,7 +125,10 @@ impl<'a> RelativePreset<'a> {
         let PresetKind::Offset { amount, unit } = self.kind else {
             return String::new();
         };
-        if range && amount != 0 {
+        if range {
+            if amount == 0 {
+                return "Today".to_owned();
+            }
             let count = count_of(amount.unsigned_abs(), unit.name());
             return if amount < 0 {
                 format!("Last {count}")
@@ -148,9 +149,7 @@ impl<'a> RelativePreset<'a> {
         let today = clock_date(now);
         let moved = unit.add(today, amount);
         let (first, last) = writable_days();
-        if !(first..=last).contains(&moved) {
-            return None;
-        }
+        let writable = first..=last;
         Some(match mode {
             DateTimeMode::DateRange => {
                 let (start, end) = match amount {
@@ -158,10 +157,22 @@ impl<'a> RelativePreset<'a> {
                     _ if amount < 0 => (moved.add_days(1), today),
                     _ => (today, moved.add_days(-1)),
                 };
+                // The exclusive boundary can fall one day beyond the writable calendar.
+                if !writable.contains(&start) || !writable.contains(&end) {
+                    return None;
+                }
                 PresetValue::Range(DateRange::new(start.to_string(), end.to_string()))
             }
-            DateTimeMode::DateTime => PresetValue::Single(with_time_of(moved, now)),
-            DateTimeMode::Date | DateTimeMode::Time => PresetValue::Single(moved.to_string()),
+            DateTimeMode::Date | DateTimeMode::Time | DateTimeMode::DateTime => {
+                if !writable.contains(&moved) {
+                    return None;
+                }
+                PresetValue::Single(if mode == DateTimeMode::DateTime {
+                    with_time_of(moved, now)
+                } else {
+                    moved.to_string()
+                })
+            }
         })
     }
 }
@@ -316,59 +327,45 @@ impl<'a> RelativeDateField<'a> {
         error(message: Option<&str>) = message.map(str::to_owned);
     }
 
-    /// Draws the field.
-    pub fn show(mut self, ui: &mut Ui) -> RelativeDateFieldResponse {
-        let (field, salt) = self.options.field(ui);
-        let read_only = self.options.read_only;
-        field
-            .show(ui, salt, |ui, context| {
-                let (out, actual) = self.control(ui, context.id, context.control_id);
-                let report = FieldReport::of(
-                    context.control_id,
-                    out.validation.clone(),
-                    read_only,
-                    actual,
-                );
-                (out, report)
-            })
-            .inner
-    }
+    crate::field_value::show_field_control!(RelativeDateFieldResponse);
 
     fn bounds(&self) -> (Option<Date>, Option<Date>) {
         date_bounds(self.min.as_deref(), self.max.as_deref())
     }
 
-    /// The days of a value: one, or a range's two; `None` when the mode cannot read it.
-    fn days_of(&self, value: &PresetValue) -> Option<Vec<Date>> {
-        let day = |text: &str| match self.mode {
-            DateTimeMode::DateTime => parse(text, DateTimeMode::DateTime)?.date,
-            DateTimeMode::Date | DateTimeMode::Time | DateTimeMode::DateRange => Date::parse(text),
-        };
-        match (value, self.mode) {
+    /// Both ends of a range, or the same day twice for a single value.
+    fn days_of(&self, value: &PresetValue) -> Option<(Date, Date)> {
+        let (start, end) = match (value, self.mode) {
             (PresetValue::Range(range), DateTimeMode::DateRange) => {
-                Some(vec![day(&range.start)?, day(&range.end)?])
+                (Date::parse(&range.start)?, Date::parse(&range.end)?)
             }
             (PresetValue::Single(text), DateTimeMode::Date | DateTimeMode::DateTime) => {
-                Some(vec![day(text)?])
+                let day = parse(text, self.mode)?.date?;
+                (day, day)
             }
-            _ => None,
-        }
+            _ => return None,
+        };
+        // Date also represents year zero. Stored and computed values share the calendar's limits.
+        let (first, last) = writable_days();
+        let writable = first..=last;
+        (writable.contains(&start) && writable.contains(&end)).then_some((start, end))
     }
 
-    /// The bounds' issue with `days` (RC-RELATIVE-DATE-FIELD-2.4).
-    fn bound_issue(&self, days: &[Date]) -> Option<Issue> {
-        if let Some(issue) = field_value::bound_issue(days, self.bounds(), Date::medium) {
-            return Some(issue);
-        }
-        if let [start, end] = days
-            && end < start
-        {
-            return Some(
+    /// The bounds' issue with the two ends (RC-RELATIVE-DATE-FIELD-2.4).
+    fn bound_issue(&self, (start, end): (Date, Date)) -> Option<Issue> {
+        field_value::bound_issue(&[start, end], self.bounds(), Date::medium).or_else(|| {
+            (end < start).then(|| {
                 Issue::error(strings::date_too_early(&start.medium()))
-                    .with_validity(Validity::RangeUnderflow),
-            );
-        }
-        None
+                    .with_validity(Validity::RangeUnderflow)
+            })
+        })
+    }
+
+    /// Apply the same checks when listing a preset and when picking it.
+    fn resolve_preset(&self, preset: &RelativePreset<'_>) -> Option<PresetValue> {
+        let value = preset.resolve(self.now?, self.mode)?;
+        let days = self.days_of(&value)?;
+        self.bound_issue(days).is_none().then_some(value)
     }
 
     fn current(&self) -> Option<PresetValue> {
@@ -379,63 +376,63 @@ impl<'a> RelativeDateField<'a> {
     }
 
     fn set(&mut self, value: PresetValue) -> bool {
-        if self.current().as_ref() == Some(&value) {
-            return false;
-        }
         match (&mut self.value, value) {
-            (Value::Single(slot), PresetValue::Single(text)) => **slot = Some(text),
-            (Value::Range(slot), PresetValue::Range(range)) => **slot = Some(range),
+            (Value::Single(slot), PresetValue::Single(text)) if slot.as_ref() != Some(&text) => {
+                **slot = Some(text);
+            }
+            (Value::Range(slot), PresetValue::Range(range)) if slot.as_ref() != Some(&range) => {
+                **slot = Some(range);
+            }
             _ => return false,
         }
         true
     }
 
     /// The trigger's words and the absolute preview, with the relation.
-    fn describe(&self, value: &PresetValue) -> Option<(String, String, Option<Relation>)> {
-        self.days_of(value)?;
-        let absolute = |text: &str| -> String {
-            match self.mode {
-                DateTimeMode::DateTime => self
-                    .now
-                    .and_then(|now| describe_relative_time(text, now, 0, 0))
-                    .map_or_else(|| text.to_owned(), |described| described.absolute),
-                DateTimeMode::Date | DateTimeMode::Time | DateTimeMode::DateRange => {
-                    Date::parse(text).map_or_else(|| text.to_owned(), Date::medium)
-                }
-            }
-        };
-        let words = |text: &str| -> (String, Option<Relation>) {
-            match self
-                .now
-                .and_then(|now| describe_relative_time(text, now, 0, self.fallback_after_days))
-            {
-                Some(described) => (described.text, Some(described.relation)),
-                None => (absolute(text), None),
+    fn describe(
+        &self,
+        value: &PresetValue,
+        (first, last): (Date, Date),
+    ) -> (String, String, Option<Relation>) {
+        let words = |text: &str| {
+            // The absolute description is independent of the clock.
+            let Some(description) = describe_relative_time(
+                text,
+                self.now.unwrap_or_default(),
+                0,
+                self.fallback_after_days,
+            ) else {
+                return (text.to_owned(), text.to_owned(), None);
+            };
+            if self.now.is_some() {
+                (
+                    description.text,
+                    description.absolute,
+                    Some(description.relation),
+                )
+            } else {
+                (description.absolute.clone(), description.absolute, None)
             }
         };
         match value {
-            PresetValue::Single(text) => {
-                let (relative, relation) = words(text);
-                Some((relative, absolute(text), relation))
-            }
+            PresetValue::Single(text) => words(text),
             PresetValue::Range(range) => {
-                let (start, _) = words(&range.start);
-                let (end, _) = words(&range.end);
-                let relation = self.now.map(clock_date).and_then(|today| {
-                    let (first, last) = (Date::parse(&range.start)?, Date::parse(&range.end)?);
-                    Some(if last < today {
+                let (start, start_date, _) = words(&range.start);
+                let (end, end_date, _) = words(&range.end);
+                let relation = self.now.map(clock_date).map(|today| {
+                    if last < today {
                         Relation::Past
                     } else if first > today {
                         Relation::Future
                     } else {
                         Relation::Present
-                    })
+                    }
                 });
-                Some((
+                (
                     format!("{start} – {end}"),
-                    format!("{} – {}", absolute(&range.start), absolute(&range.end)),
+                    format!("{start_date} – {end_date}"),
                     relation,
-                ))
+                )
             }
         }
     }
@@ -513,20 +510,12 @@ impl<'a> RelativeDateField<'a> {
                 .map(|(amount, unit)| RelativePreset::new(*amount, *unit))
                 .collect()
         });
-        let resolved: Vec<Option<PresetValue>> = presets
-            .iter()
-            .map(|preset| {
-                let value = preset.resolve(self.now?, self.mode)?;
-                let days = self.days_of(&value)?;
-                self.bound_issue(&days).is_none().then_some(value)
-            })
-            .collect();
         let options: Vec<PickerOption> = presets
             .iter()
-            .zip(&resolved)
             .enumerate()
-            .map(|(at, (preset, value))| {
-                PickerOption::new(at.to_string(), preset.text(range)).disabled(value.is_none())
+            .map(|(at, preset)| {
+                PickerOption::new(at.to_string(), preset.text(range))
+                    .disabled(self.resolve_preset(preset).is_none())
             })
             .collect();
         let rows: Vec<Row<'_>> = options.iter().map(Row::Option).collect();
@@ -538,14 +527,17 @@ impl<'a> RelativeDateField<'a> {
 
         // What the trigger reads (RC-RELATIVE-DATE-FIELD-1.2).
         let current = self.current();
-        let described = current.as_ref().and_then(|value| self.describe(value));
+        let selected = current.as_ref().and_then(|value| self.days_of(value));
         let placeholder = self
             .placeholder
-            .clone()
-            .unwrap_or_else(|| strings::SELECT_PLACEHOLDER.to_owned());
-        let (shown, preview, relation) = match &described {
-            Some((words, absolute, relation)) => (words.clone(), Some(absolute.clone()), *relation),
-            None => (placeholder.clone(), None, None),
+            .as_deref()
+            .unwrap_or(strings::SELECT_PLACEHOLDER);
+        let (shown, preview, relation) = match current.as_ref().zip(selected) {
+            Some((value, days)) => {
+                let (words, absolute, relation) = self.describe(value, days);
+                (words, Some(absolute), relation)
+            }
+            None => (placeholder.to_owned(), None, None),
         };
 
         // Keys on the trigger: Down, Up, Enter and Space open; in the open list Down and Up move
@@ -571,7 +563,7 @@ impl<'a> RelativeDateField<'a> {
         let widest = options
             .iter()
             .map(|option| option.label.as_str())
-            .chain([placeholder.as_str(), shown.as_str()])
+            .chain([placeholder, shown.as_str()])
             .map(|text| galley(ui, text, font.clone()).size().x)
             .fold(0.0, f32::max);
         // `.ui-relative-date-field__trigger { padding: 0 8px; gap: 6px }`, a 16 px chevron and
@@ -600,10 +592,8 @@ impl<'a> RelativeDateField<'a> {
         if memory.open && open_changed == Some(true) {
             memory.highlight = step_key(&navigable, None, 1);
             // The calendar opens on the value's first day, else on today.
-            let start = current
-                .as_ref()
-                .and_then(|value| self.days_of(value))
-                .and_then(|days| days.first().copied())
+            let start = selected
+                .map(|(first, _)| first)
                 .or_else(|| self.now.map(clock_date))
                 .or_else(|| self.bounds().0)
                 .unwrap_or_else(start_day);
@@ -639,10 +629,8 @@ impl<'a> RelativeDateField<'a> {
                 let allowed = |date: Date| {
                     min.is_none_or(|min| date >= min) && max.is_none_or(|max| date <= max)
                 };
-                let selected = current
-                    .as_ref()
-                    .and_then(|value| self.days_of(value))
-                    .and_then(|days| Some((*days.first()?, *days.last()?)));
+                // Bounds can change between the two clicks of a range.
+                memory.anchor = memory.anchor.filter(|&day| allowed(day));
                 let (first, last) = writable_days();
                 let shown_calendar = Calendar {
                     id: id.with("calendar"),
@@ -701,12 +689,7 @@ impl<'a> RelativeDateField<'a> {
             && let Ok(at) = at.parse::<usize>()
             && let Some(preset) = presets.get(at)
         {
-            let value = self.now.and_then(|now| preset.resolve(now, self.mode));
-            let accepted = value.filter(|value| {
-                self.days_of(value)
-                    .is_some_and(|days| self.bound_issue(&days).is_none())
-            });
-            if let Some(value) = accepted {
+            if let Some(value) = self.resolve_preset(preset) {
                 changed |= self.set(value);
             }
             set_open(&mut memory, false, &mut open_changed);
@@ -717,13 +700,13 @@ impl<'a> RelativeDateField<'a> {
         }
 
         // Validation (RC-RELATIVE-DATE-FIELD-1.3, RC-RELATIVE-DATE-FIELD-2.4).
-        let current = self.current();
-        let mut issues: Vec<Issue> = Vec::new();
-        if let Some(value) = &current {
-            match self.days_of(value) {
+        let mut issues = Vec::new();
+        // Every pick has already passed the mode and bounds checks.
+        if !changed && current.is_some() {
+            match selected {
                 None => issues
                     .push(Issue::error(strings::DATE_UNREADABLE).with_validity(Validity::BadInput)),
-                Some(days) => issues.extend(self.bound_issue(&days)),
+                Some(days) => issues.extend(self.bound_issue(days)),
             }
         }
         let (validation, actual) = field_value::settle(
@@ -731,7 +714,7 @@ impl<'a> RelativeDateField<'a> {
             &self.options,
             &mut memory.shown,
             (changed, trigger.lost_focus()),
-            current.is_none(),
+            !changed && current.is_none(),
             issues,
             self.error.as_ref(),
         );
@@ -744,7 +727,7 @@ impl<'a> RelativeDateField<'a> {
             pos2(trigger_rect.right() - 1.0 - 8.0 - 8.0, center),
             Vec2::splat(16.0),
         );
-        let color = if described.is_none() || disabled {
+        let color = if preview.is_none() || disabled {
             theme.muted()
         } else {
             theme.text()
@@ -753,13 +736,8 @@ impl<'a> RelativeDateField<'a> {
             ui,
             frame_shape,
             trigger_rect,
-            FrameState {
-                focused,
-                dirty: false,
-                status: validation.status,
-                read_only: self.options.read_only,
-                disabled,
-            },
+            self.options
+                .trigger_frame(focused, validation.status, disabled),
             (galley(ui, shown.as_str(), font), color),
             chevron.left() - 6.0,
         );
@@ -777,8 +755,7 @@ impl<'a> RelativeDateField<'a> {
             let rect = Rect::from_min_size(at, text.size());
             ui.painter().galley(at, text, theme.muted());
             let response = ui.interact(rect, id.with("preview"), Sense::hover());
-            let preview = preview.clone();
-            response.describe(&|| WidgetInfo::labeled(Role::Label, true, &preview));
+            response.describe(&|| WidgetInfo::labeled(Role::Label, true, preview));
             used = used.union(rect);
         }
         ui.allocate_rect(used, Sense::hover());

@@ -386,7 +386,7 @@ pub fn attachment(ui: &mut Ui, state: &mut TextState) {
     section(
         ui,
         "Images",
-        "One image as a large tile; several share a row height. A failed image becomes a chip.",
+        "A single image gets a large tile. Several share a row height. Open noon.png to preview a file identified by its extension. A failed image becomes a chip.",
         |ui| {
             let one = [scene("single", "evening-hills.png", 0)];
             let response = AttachmentList::new(&one)
@@ -399,7 +399,10 @@ pub fn attachment(ui: &mut Ui, state: &mut TextState) {
             ui.add_space(8.0);
             let gallery = [
                 scene("a", "morning.png", 1),
-                scene("b", "noon.png", 3),
+                AttachmentData {
+                    media_type: "application/octet-stream".to_owned(),
+                    ..scene("b", "noon.png", 3)
+                },
                 scene("c", "dusk.png", 5),
                 AttachmentData {
                     url: Some("lab://missing".to_owned()),

@@ -48,9 +48,9 @@ fn field(
             loads: Vec::new(),
         },
         move |ui, state| {
-            let options = state.options.clone();
             let response =
-                build(CascaderField::new("Place", &mut state.value).options(&options)).show(ui);
+                build(CascaderField::new("Place", &mut state.value).options(&state.options))
+                    .show(ui);
             state.changes += usize::from(response.changed);
             state.open = response.open;
             state.loads.extend(response.load_requested);
@@ -112,6 +112,57 @@ fn opens_at_the_chosen_value() {
         north.accesskit_node().description().as_deref(),
         Some("Opens more options")
     );
+}
+
+/// RC-CASCADER-FIELD-1.2, RC-CASCADER-FIELD-2.1, RC-CASCADER-FIELD-3.1.
+/// A stored path still displays its labels but never opens or loads a disabled branch.
+#[test]
+fn disabled_branches_in_a_saved_path_stay_closed() {
+    for (branch, leaf, label, fallback) in [
+        ("north", "moor", "North / Moor", "South"),
+        ("islands", "outer", "Islands / outer", "North"),
+    ] {
+        let mut harness = field(Some(&[branch, leaf]), |field| field);
+        for option in &mut harness.state_mut().options {
+            option.disabled |= option.id == branch;
+        }
+        open(&mut harness);
+        assert_eq!(
+            harness.value_of(Role::Button, "Place").as_deref(),
+            Some(label)
+        );
+        assert!(focused(&harness, fallback));
+        assert_eq!(harness.query_all_by_role(Role::ListBox).count(), 1);
+        assert_eq!(harness.state().loads.len(), 0);
+        assert_eq!(path(&harness), Some(vec![branch, leaf]));
+        assert_eq!(harness.state().changes, 0);
+    }
+}
+
+/// RC-CASCADER-FIELD-1.2, 2.1: an option or a parent disabled while the panels are open
+/// hands the keyboard back to an enabled option without committing a different path.
+#[test]
+fn disabling_the_focused_path_keeps_the_keys_working() {
+    let mut h = field(Some(&["north", "lakes", "tarn"]), |field| field);
+    open(&mut h);
+    assert!(focused(&h, "Tarn End"));
+    let north = &mut h.state_mut().options[0];
+    let lakes = &mut north.children.as_mut().expect("towns")[0];
+    lakes.children.as_mut().expect("lakes")[2].disabled = true;
+    h.run_steps(3);
+    assert!(focused(&h, "Lakes"));
+    press(&mut h, Key::ArrowRight);
+    assert!(focused(&h, "Mere"));
+
+    h.state_mut().options[0].disabled = true;
+    h.run_steps(3);
+    assert_eq!(h.query_all_by_role(Role::ListBox).count(), 1);
+    assert!(focused(&h, "South"));
+    press(&mut h, Key::ArrowDown);
+    assert!(focused(&h, "Islands"));
+    assert_eq!(path(&h), Some(vec!["north", "lakes", "tarn"]));
+    assert_eq!(h.state().changes, 0);
+    assert_eq!(h.state().loads.len(), 0);
 }
 
 /// RC-CASCADER-FIELD-2.1: Up and Down skip disabled options, Right opens a branch and moves into

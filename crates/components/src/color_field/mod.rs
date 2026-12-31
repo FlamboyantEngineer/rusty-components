@@ -16,14 +16,14 @@ use crate::common::memory;
 use crate::common::text_edit::BareText;
 use crate::common::{access::Describe as _, setters};
 use crate::{
-    FieldReport, Issue, Placement, PlacementAlign, Validation, Validity,
+    Issue, Placement, PlacementAlign, Validation, Validity,
     color_swatch::paint_swatch,
     common::{
         focus_visible, galley,
         keys::{CommitRule, commit_keys},
         press::pressed_within,
     },
-    field::{FrameState, set_control_frame},
+    field::set_control_frame,
     field_value::{self, FieldOptions, field_option_setters},
     overlay::left_popup,
     picker::field_popup,
@@ -200,23 +200,7 @@ impl<'a> ColorField<'a> {
         error(message: Option<&str>) = message.map(str::to_owned);
     }
 
-    /// Draws the field.
-    pub fn show(mut self, ui: &mut Ui) -> ColorFieldResponse {
-        let (field, salt) = self.options.field(ui);
-        let read_only = self.options.read_only;
-        field
-            .show(ui, salt, |ui, context| {
-                let (out, actual) = self.control(ui, context.id, context.control_id);
-                let report = FieldReport::of(
-                    context.control_id,
-                    out.validation.clone(),
-                    read_only,
-                    actual,
-                );
-                (out, report)
-            })
-            .inner
-    }
+    crate::field_value::show_field_control!(ColorFieldResponse);
 
     /// Writes a picked color in the stored format, and sets it when it differs.
     fn store(&mut self, color: Hsba) -> bool {
@@ -526,13 +510,8 @@ impl<'a> ColorField<'a> {
             &theme,
             frame_shape,
             frame_rect,
-            FrameState {
-                focused,
-                dirty: false,
-                status: validation.status,
-                read_only: self.options.read_only,
-                disabled,
-            },
+            self.options
+                .trigger_frame(focused, validation.status, disabled),
         );
         if self.allows_typing && focus_visible(&opener) && opener.has_focus() {
             crate::common::paint_focus_halo(

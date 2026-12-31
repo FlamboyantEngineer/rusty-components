@@ -16,7 +16,10 @@ use rusty_components::{
 use rusty_theme::Theme;
 
 use super::drawing::{rects, texts};
-use super::support::{Drive as _, assert_no_focus_frame, key_held, key_up, page_of, window_of};
+use super::support::{
+    Drive as _, assert_no_focus_frame, assert_shift_tab_leaves_mentions, choose_then_type,
+    key_held, key_up, page_of, window_of,
+};
 
 #[derive(Default)]
 struct Host {
@@ -545,15 +548,15 @@ fn mention_and_command_pills() {
 // in order: the pill, then the text.
 #[test]
 fn typing_after_a_choice_follows_the_pill() {
-    let mut harness = rich();
-    type_message(&mut harness, "Ask @be");
-    harness.run_steps(2);
-    harness.event(key_held(Key::Enter, Modifiers::NONE, 0));
-    harness.event(key_up(Key::Enter, Modifiers::NONE));
-    harness.event(egui::Event::Text("now".to_owned()));
-    harness.run_steps(3);
-    assert_eq!(harness.state().draft.text, "Ask @Ben Okafor now");
-    assert_eq!(harness.state().draft.tokens.len(), 1);
+    for one_frame in [false, true] {
+        let mut harness = rich();
+        type_message(&mut harness, "Ask @be");
+        harness.run_steps(2);
+        choose_then_type(&mut harness, "now", one_frame);
+        harness.run_steps(3);
+        assert_eq!(harness.state().draft.text, "Ask @Ben Okafor now");
+        assert_eq!(harness.state().draft.tokens.len(), 1);
+    }
 }
 
 // RC-MESSAGE-COMPOSER-4.6: Ctrl+B wraps the selection in `**`, keeping it selected.
@@ -1357,17 +1360,10 @@ fn shift_tab_goes_back_from_open_suggestions() {
             .mentions(&people)
             .show(ui);
     });
-    harness.run();
-    harness
-        .focus(Role::MultilineTextInput, "Message")
-        .run_steps(3);
-    harness.event(egui::Event::Text("@".to_owned()));
-    harness.run_steps(4);
-    assert!(harness.shows(Role::ListBox, "Suggestions"));
-    harness.press_with(Modifiers::SHIFT, Key::Tab).run_steps(6);
-    assert!(harness.has_focus(Role::Button, "Before"));
+    assert_shift_tab_leaves_mentions(&mut harness, "Message", |h| {
+        h.shows(Role::ListBox, "Suggestions")
+    });
     assert_eq!(harness.state().text, "@");
-    assert!(!harness.shows(Role::ListBox, "Suggestions"));
 }
 
 // RC-MESSAGE-COMPOSER-6.4: the host's controls run once a pass, so a panel the host holds open
