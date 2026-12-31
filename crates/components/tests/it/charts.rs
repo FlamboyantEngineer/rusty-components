@@ -7,13 +7,15 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    BarChart, BarOrientation, BarSeries, CalendarHeatmap, ChartEvent, Date, Dialog, DonutChart,
-    DonutSegment, EventChart, LineChart, LineSeries, Reference, ScatterChart, ScatterPoint,
-    ScatterSeries, Sparkline,
+    BarChart, BarOrientation, BarSeries, CalendarHeatmap, ChartEvent, ChartResponse, Date, Dialog,
+    DonutChart, DonutSegment, EventChart, LineChart, LineSeries, Reference, ScatterChart,
+    ScatterPoint, ScatterSeries, Sparkline,
 };
 
 use super::drawing::{circles, meshes, paths, rects, segments, texts};
-use super::support::{Drive as _, focused_label, names_of, page_of, primary, window, window_of};
+use super::support::{
+    Drive as _, drag, focused_label, names_of, page_of, press_at, primary, window, window_of,
+};
 
 /// What a test keeps of the chart's last response.
 #[derive(Default)]
@@ -131,6 +133,102 @@ fn last_point_stroke(harness: &Harness<'_>) -> Option<egui::Color32> {
     circles(&harness.output().shapes)
         .map(|circle| circle.stroke.color)
         .next_back()
+}
+
+/// The values a chart reports as clicked, one entry for each time.
+type Clicks = Vec<(String, usize)>;
+
+fn clicks_in(show: impl Fn(&mut egui::Ui) -> ChartResponse + 'static) -> Harness<'static, Clicks> {
+    let mut harness = window_of(vec2(640.0, 420.0), Clicks::new(), move |ui, clicks| {
+        clicks.extend(show(ui).clicked.map(|value| (value.series, value.index)));
+    });
+    harness.run();
+    harness
+}
+
+fn fruit_bars(ui: &mut egui::Ui) -> ChartResponse {
+    BarChart::new("fruit", "Crates sold")
+        .categories(["Q1", "Q2"])
+        .series(BarSeries::new("apples", "Apples", [42.0, 55.0]))
+        .series(BarSeries::new("pears", "Pears", [24.0, 31.0]))
+        .show(ui)
+}
+
+fn two_lines(ui: &mut egui::Ui) -> ChartResponse {
+    LineChart::new("rooms", "Room temperature")
+        .series(LineSeries::new(
+            "hall",
+            "Hall",
+            [(0.0, 10.0), (5.0, 12.0), (10.0, 14.0)],
+        ))
+        .series(LineSeries::new(
+            "attic",
+            "Attic",
+            [(0.0, 30.0), (5.0, 28.0), (10.0, 26.0)],
+        ))
+        .show(ui)
+}
+
+fn click_at(harness: &mut Harness<'_, Clicks>, at: egui::Pos2) {
+    press_at(harness, at, true);
+    press_at(harness, at, false);
+    harness.run();
+}
+
+// RC-CHART-4.8: a click on a value reports it once; the space beside the bars, the legend and the
+// view toggle report nothing, nor does a drag that ends on a value.
+#[test]
+fn a_clicked_bar_is_reported_once() {
+    let mut harness = clicks_in(fruit_bars);
+    let bar = harness.rect_of(Role::Image, "Pears, Q2: 31");
+    click_at(&mut harness, bar.center());
+    harness.run();
+    assert_eq!(harness.state(), &[("pears".to_owned(), 1)]);
+    click_at(&mut harness, egui::pos2(bar.center().x, bar.min.y - 20.0));
+    let first = harness.rect_of(Role::Image, "Apples, Q1: 42").center();
+    drag(&mut harness, first, bar.center(), 4);
+    harness.run();
+    harness.click(Role::Button, "Apples").run();
+    harness.click(Role::Button, "Show as table").run();
+    assert_eq!(harness.state().len(), 1, "{:?}", harness.state());
+}
+
+// RC-CHART-4.8: Enter and Space choose the focused value; with a modifier, or while focus is on the
+// legend, they do not.
+#[test]
+fn enter_and_space_choose_the_focused_value() {
+    let mut harness = clicks_in(fruit_bars);
+    harness.focus(Role::Image, "Apples, Q1: 42").run();
+    harness.press(Key::Enter).run();
+    harness.press(Key::ArrowRight).run();
+    harness.press(Key::Space).run();
+    let chosen = [("apples".to_owned(), 0), ("apples".to_owned(), 1)];
+    assert_eq!(harness.state(), &chosen);
+    harness.press_with(egui::Modifiers::SHIFT, Key::Enter).run();
+    assert_eq!(harness.state(), &chosen, "with Shift");
+    harness.focus(Role::Button, "Apples").run();
+    assert!(harness.has_focus(Role::Button, "Apples"));
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state(), &chosen, "on the legend");
+}
+
+// RC-CHART-4.8: a click between a line chart's points counts for the nearest one, and moves no
+// focus; one on its axis counts for none.
+#[test]
+fn a_click_on_a_line_chart_takes_the_nearest_value() {
+    let mut harness = clicks_in(two_lines);
+    let point = harness.rect_of(Role::Image, "Attic, 5: 28").center();
+    click_at(&mut harness, point + vec2(30.0, 25.0));
+    assert_eq!(harness.state(), &[("attic".to_owned(), 1)]);
+    assert!(!harness.has_focus(Role::Image, "Attic, 5: 28"));
+    let low = harness.rect_of(Role::Image, "Hall, 10: 14").center();
+    click_at(&mut harness, low - vec2(12.0, 0.0));
+    assert_eq!(harness.state().last(), Some(&("hall".to_owned(), 2)));
+    let axis = harness
+        .rect_of(Role::Figure, "Room temperature")
+        .left_center();
+    click_at(&mut harness, axis);
+    assert_eq!(harness.state().len(), 2);
 }
 
 // RC-CHART-2.4: hovering a series' legend item draws that series over the others, in its own

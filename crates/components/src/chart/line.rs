@@ -487,6 +487,7 @@ impl LineChart {
             plot,
             &describe,
         );
+        marks::click_nearest(ui, plot, &marks, memory);
         let painter = ui.painter_at(rect);
         if self.variant == LineVariant::Area {
             for (_, color, _, lines) in &drawn {

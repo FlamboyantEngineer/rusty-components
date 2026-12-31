@@ -99,6 +99,12 @@ view, the keyboard's value) and returns a `ChartResponse`.
   zero for a donut's segment. The index is the host's also when the chart draws the list in
   another order or leaves unreadable values out. A heatmap's is the day's offset from the first
   day drawn.
+- **4.8** `ChartResponse::clicked` names, as `active` does, the value the reader chose this frame: the
+  one the primary button clicked (pressed and lifted in one place), or the focused one when Enter or
+  Space goes down alone, a held key counting once. In a line chart a click anywhere on the plot counts
+  for the value drawn nearest to it, since a point is small to aim at; it moves no focus. In the other
+  charts a click beside the values reports nothing. The legend, the view toggle, the table and a
+  drag never count.
 
 ## RC-CHART-5 Bar chart
 
