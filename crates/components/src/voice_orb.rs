@@ -156,6 +156,8 @@ struct Light {
     radii: Vec2,
     color: Color32,
     strength: f32,
+    /// Whether it screens what is under it, so it only ever lightens, as the highlight does.
+    screen: bool,
 }
 
 impl Light {
@@ -183,8 +185,12 @@ fn disc(center: Pos2, radii: Vec2, ground: Color32, lights: &[Light]) -> Shape {
         for light in lights {
             let share = light.at(point).clamp(0.0, 1.0);
             let color = channels(light.color);
-            for (channel, light) in mixed.iter_mut().zip(color) {
-                *channel += (light - *channel) * share;
+            for (channel, tint) in mixed.iter_mut().zip(color) {
+                *channel = if light.screen {
+                    1.0 - (1.0 - *channel) * (1.0 - tint * share)
+                } else {
+                    *channel + (tint - *channel) * share
+                };
             }
         }
         let [r, g, b] = mixed.map(|channel| {
@@ -294,12 +300,14 @@ impl Frame {
                 radii: radii * 1.2,
                 color: second,
                 strength: 0.9,
+                screen: false,
             },
             Light {
                 center: center + radii * vec2(0.4, 0.5),
                 radii: radii * 1.3,
                 color: third,
                 strength: 0.9,
+                screen: false,
             },
         ];
         let blob = radii * 0.6 * (0.9 + 0.3 * self.level);
@@ -325,6 +333,7 @@ impl Frame {
                 radii: blob,
                 color,
                 strength: 0.85,
+                screen: false,
             });
         }
         lights.push(Light {
@@ -332,6 +341,7 @@ impl Frame {
             radii: radii * vec2(0.3, 0.2),
             color: highlight,
             strength: 0.55,
+            screen: true,
         });
         shapes.push(disc(center, radii, ground, &lights));
         self.rings(&mut shapes);

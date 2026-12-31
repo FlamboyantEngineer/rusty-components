@@ -15,7 +15,7 @@ opens no microphone.
 
 ## RC-VOICE-ORB-2 Drawing
 
-- **2.1** It draws a disc of three colors, a soft shape of each over it, and a highlight; the
+- **2.1** It draws a disc of three colors, a soft shape of each over it, and a highlight that only lightens the disc; the
   ripple pattern adds two rings (UIC-VOICE-ORB-2.1). The colors are the theme's category 0, 5 and 2 fills
   (blue, teal and violet) unless `colors` gives three, the first the disc's ground. An idle orb is
   paler.
