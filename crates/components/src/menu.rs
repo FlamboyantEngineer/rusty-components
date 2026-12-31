@@ -1,5 +1,9 @@
 //! Menu items, dropdown menu, context menu, menubar and select (`specs/MENU.md`).
 
+mod context;
+
+pub use context::{ContextMenu, ContextMenuRequest};
+
 use crate::common::memory;
 use crate::common::{
     access::{accesskit_node, info_labeled, widget_info},
@@ -1308,6 +1312,7 @@ fn close_out_of_sight(trigger: &Response) {
 fn show_context_dyn(
     response: &Response,
     popup: Popup<'_>,
+    size: Size,
     content: &mut dyn FnMut(&mut Menu<'_>),
 ) -> Option<Response> {
     let ctx = &response.ctx;
@@ -1321,7 +1326,7 @@ fn show_context_dyn(
     show_popup(trigger, true, popup, &mut |ui| {
         ui.set_min_width(180.0);
         ui.set_max_height(room);
-        scrolling_rows(ui, (room, 180.0), Some(level), Size::Md, &mut |menu| {
+        scrolling_rows(ui, (room, 180.0), Some(level), size, &mut |menu| {
             // Until its rows' owner names it.
             name_menu(menu, crate::strings::CONTEXT_MENU);
             content(menu);
@@ -1427,10 +1432,17 @@ pub(crate) fn pointer_context_menu<R>(
             |opening| opening.start = Some(Start::First),
         );
     }
-    show_context_dyn(response, Popup::context_menu(response), &mut |menu| {
+    let popup = Popup::context_menu(response);
+    show_context_dyn(response, popup, Size::Md, &mut |menu| {
         inner = content.take().map(|content| content(menu));
     })?;
     inner
+}
+
+/// Makes the open menu `popup` give the focus back to `widget` as it closes, for one that takes the
+/// focus only once its menu is open.
+pub(crate) fn give_back_to(ctx: &egui::Context, popup: Id, widget: Id) {
+    Opening::change(ctx, popup, |opening| opening.back = Some(widget));
 }
 
 /// Names a menu for assistive technology; called while its rows are drawn.
@@ -1476,7 +1488,7 @@ pub(crate) fn keyed_context_menu<R>(
             opening.start = Some(Start::First);
         });
     }
-    show_context_dyn(response, popup, &mut |menu| {
+    show_context_dyn(response, popup, Size::Md, &mut |menu| {
         inner = content.take().map(|content| content(menu));
     })?;
     inner

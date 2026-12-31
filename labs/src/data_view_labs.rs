@@ -1244,8 +1244,9 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
     section(
         ui,
         "Sort and search",
-        "Press a sortable header, or focus it and press Enter, to sort ascending, descending and back; empty values come first. This borderless grid keeps its height as you filter. Clear the search to restore the rows.",
+        "Press a sortable header, or focus it and press Enter, to sort ascending, descending and back; empty values come first. This borderless grid keeps its height as you filter. Clear the search to restore the rows. Right-click anywhere on it, or press Shift+F10 on a row, for its one menu.",
         |ui| {
+            let mut chosen = None;
             let _ = Table::new("Fruit", fruit, &columns, |row| row.id.clone())
                 .filterable(true)
                 .filter_label("Filter fruit")
@@ -1253,7 +1254,22 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
                 .fill_height(true)
                 .max_height(360.0)
                 .empty_text("")
+                .menu(|menu, row| {
+                    let name = row.map(|row| row.name.clone());
+                    let copy = name.as_ref().map(|name| format!("Copy {name}"));
+                    if let Some(copy) = copy
+                        && menu.item(copy).clicked()
+                    {
+                        chosen = name.map(|name| format!("copied {name}"));
+                    }
+                    if menu.item("Copy all rows").clicked() {
+                        chosen = Some("copied all rows".to_owned());
+                    }
+                })
                 .show(ui, &mut lab.sorted);
+            if let Some(chosen) = chosen {
+                log(ui, chosen);
+            }
             caption(ui, &format!("Sorted by {}.", sort_text(&lab.sorted)));
         },
     );

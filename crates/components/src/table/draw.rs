@@ -780,12 +780,12 @@ struct Presented<'a, T> {
     groups: Vec<GroupHead<'a, T>>,
 }
 
-struct Run<'r, 'a, T> {
-    table: &'r mut Table<'a, T>,
+pub(super) struct Run<'r, 'a, T> {
+    pub(super) table: &'r mut Table<'a, T>,
     state: &'r mut TableState,
     memory: &'r mut Memory,
     theme: Theme,
-    id: Id,
+    pub(super) id: Id,
     lanes: Vec<Lane>,
     /// Each lane's pinned edge.
     pins: Vec<Option<ColumnPin>>,
@@ -801,7 +801,7 @@ struct Run<'r, 'a, T> {
     /// The drawn rows of the current page.
     page: Arc<[Node]>,
     /// Every row given, nested ones included, by the place a node names.
-    rows: Vec<&'a T>,
+    pub(super) rows: Vec<&'a T>,
     /// The keys of every row the table presents, on any page, in order; empty where nothing reads
     /// them ([`reach`]).
     presented: Arc<[String]>,
@@ -838,6 +838,8 @@ struct Run<'r, 'a, T> {
     reveal_at: Option<(usize, Option<usize>)>,
     /// Where a table that scrolls with its page asks the page to scroll to (RC-TABLE-7.7).
     page_target: Cell<Option<Rect>>,
+    /// What this pass drew, in order, while the table has a menu (RC-TABLE-20.1).
+    pub(super) drawn: Vec<super::menu::Drawn>,
 }
 
 impl<'r, 'a, T> Run<'r, 'a, T> {
@@ -946,6 +948,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             groups: Vec::new(),
             reveal_at: None,
             page_target: Cell::new(None),
+            drawn: Vec::new(),
         };
         // A sort the table owns suspends reordering: it would sort a moved row straight back.
         let grouped = run.page.iter().any(|node| node.kind == NodeKind::Group);
@@ -1655,6 +1658,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 node.set_busy();
             }
         });
+        self.show_menu(&response);
         self.finish();
         response
     }
@@ -1795,11 +1799,13 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             };
             let rect = Rect::from_min_size(pos2(origin.x, top), vec2(width, height));
             let members = crate::common::access::Members::of(ui);
+            self.drawn.push((None, rect));
             self.footer_row(ui, rect);
             members.join_id(ui.ctx(), self.id.with("footer"));
         }
         // The header draws last, so it covers the rows scrolled under it (RC-TABLE-7.2).
         let members = crate::common::access::Members::of(ui);
+        self.drawn.push((None, header_rect));
         self.header_row(ui, header_rect);
         if let Some(row) = &header_row {
             members.join(row);
@@ -2490,6 +2496,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         else {
             return;
         };
+        if self.table.menu.is_some() {
+            let row = self.node(at).and_then(|node| node.row);
+            self.drawn.push((row, rect));
+        }
         let members = crate::common::access::Members::of(ui);
         match kind {
             NodeKind::Detail => self.detail_row(ui, at, rect, cell),

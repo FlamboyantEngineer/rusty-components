@@ -84,6 +84,7 @@ mod composer_hooks;
 mod composer_insertions;
 #[cfg(feature = "data-views")]
 mod condition_builder;
+mod context_menus;
 #[cfg(feature = "data-views")]
 mod dashboard_grid;
 mod date_time_field;
