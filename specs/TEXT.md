@@ -18,6 +18,8 @@ and `ui.add_enabled` disables a link.
   still reported.
 - **1.4** An external link opens in a new tab, and with a URL its name ends in "(opens in a new
   tab)"; a disabled one opens nothing and does not say so (UIC-LINK-2.2).
+- **1.5** A link is one line. With `.wrap(true)` it goes on over more lines where the room ends,
+  each underlined, the arrow of an external link after the last; the whole block takes the press.
 
 ## RC-LINK-2 Host links
 

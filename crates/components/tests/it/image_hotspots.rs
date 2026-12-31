@@ -357,3 +357,20 @@ fn only_the_primary_button_pans_the_zoomed_image() {
         },
     );
 }
+
+// RC-IMAGE-HOTSPOTS-1.2: the caller's own levels go past the default ones.
+#[test]
+fn the_callers_zoom_levels_are_stepped_through() {
+    let mut harness = window_of(vec2(600.0, 500.0), 400.0, |ui, zoom: &mut f64| {
+        ui.ctx().add_image_loader(Pictures::new(test_images));
+        ImageHotspots::new("test://image", "A test card", vec2(400.0, 200.0), &[])
+            .zoom(zoom)
+            .zoom_levels([100.0, 400.0, 1600.0])
+            .show(ui);
+    });
+    harness.run_steps(3);
+    harness.get_by_role(Role::Slider).focus();
+    harness.run_steps(3);
+    harness.press(egui::Key::ArrowRight).run_steps(3);
+    assert_eq!(*harness.state(), 1600.0);
+}

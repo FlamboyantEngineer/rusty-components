@@ -152,6 +152,7 @@ pub struct ImageHotspots<'a> {
     hotspots: &'a [Hotspot],
     label: String,
     zoom: Option<&'a mut f64>,
+    zoom_levels: Vec<f64>,
     show_zoom_reset: bool,
     zooms_on_wheel: bool,
     height: f32,
@@ -179,6 +180,7 @@ impl<'a> ImageHotspots<'a> {
             hotspots,
             label: String::new(),
             zoom: None,
+            zoom_levels: DEFAULT_ZOOM_LEVELS.to_vec(),
             show_zoom_reset: false,
             zooms_on_wheel: false,
             height: HEIGHT,
@@ -194,6 +196,10 @@ impl<'a> ImageHotspots<'a> {
         /// from 100%.
         #[must_use]
         zoom(zoom: &'a mut f64) = Some(zoom);
+        /// The zoom levels in percent that the control, the keys and the wheel step through, as
+        /// [`ZoomControl::levels`] takes them; [`DEFAULT_ZOOM_LEVELS`] without them.
+        #[must_use]
+        zoom_levels(levels: impl Into<Vec<f64>>) = levels.into();
         /// Adds the zoom control's reset button, which asks for 100%.
         #[must_use]
         show_zoom_reset(show: bool) = show;
@@ -233,10 +239,13 @@ impl<'a> ImageHotspots<'a> {
         let zooms_on_wheel = self.zooms_on_wheel;
         let height = self.height;
         let reset = self.show_zoom_reset;
+        let levels = self.zoom_levels;
         let inner = ui.vertical(|ui| {
             // `.ui-image-hotspots { gap: 8px }`.
             ui.spacing_mut().item_spacing.y = 8.0;
-            let mut control = ZoomControl::new(zoom).zooms_on_wheel(false);
+            let mut control = ZoomControl::new(zoom)
+                .levels(levels.as_slice())
+                .zooms_on_wheel(false);
             if reset {
                 control = control.reset(100.0);
             }
@@ -252,7 +261,7 @@ impl<'a> ImageHotspots<'a> {
                 id,
                 natural,
                 zoom: *zoom,
-                levels: &DEFAULT_ZOOM_LEVELS,
+                levels: &levels,
                 steps_on_wheel: zooms_on_wheel,
                 height,
                 label: &label,

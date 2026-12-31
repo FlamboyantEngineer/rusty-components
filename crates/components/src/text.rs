@@ -33,6 +33,7 @@ pub struct Link {
     standalone: bool,
     secondary: bool,
     external: bool,
+    wrap: bool,
     size: Option<f32>,
 }
 
@@ -46,6 +47,7 @@ impl Link {
             standalone: false,
             secondary: false,
             external: false,
+            wrap: false,
             size: None,
         }
     }
@@ -63,6 +65,8 @@ impl Link {
         /// Marks a link that leaves the app with a trailing arrow and opens it in a new tab, which its
         /// name says (RC-LINK-1.4).
         external(external: bool) = external;
+        /// Goes on over more lines where the room ends (RC-LINK-1.5); one line by default.
+        wrap(wrap: bool) = wrap;
         /// The type size; the body size by default.
         font_size(size: f32) => size = Some(size).filter(|size| size.is_finite() && *size > 0.0);
     }
@@ -85,9 +89,18 @@ impl Widget for Link {
         } else {
             Weight::Regular
         };
-        let label = galley(ui, self.text.as_str(), theme.font(size, weight));
         let arrow = if self.external { size * 0.9 } else { 0.0 };
         let gap = if self.external { 2.0 } else { 0.0 };
+        let mut label = galley(ui, self.text.as_str(), theme.font(size, weight));
+        let room = (ui.available_width() - gap - arrow).max(1.0);
+        if self.wrap && label.size().x > room {
+            label = egui::WidgetText::from(self.text.as_str()).into_galley(
+                ui,
+                Some(egui::TextWrapMode::Wrap),
+                room,
+                egui::FontSelection::FontId(theme.font(size, weight)),
+            );
+        }
         let (rect, response) = ui.allocate_exact_size(
             vec2(label.size().x + gap + arrow, label.size().y),
             crate::common::click_sense(enabled),
@@ -125,17 +138,19 @@ impl Widget for Link {
                     Underline::None => false,
                 };
             if underline {
-                // text-underline-offset: 2px under the baseline.
-                let y = rect.min.y + label.size().y - 1.5;
-                painter.hline(
-                    rect.min.x..=rect.min.x + label.size().x,
-                    y,
-                    Stroke::new(1.0, color),
-                );
+                // text-underline-offset: 2px under the baseline, on every line.
+                for row in &label.rows {
+                    let line = row.rect().translate(rect.min.to_vec2());
+                    painter.hline(line.x_range(), line.bottom() - 1.5, Stroke::new(1.0, color));
+                }
             }
             if self.external {
+                let last_line = label
+                    .rows
+                    .last()
+                    .map_or(rect, |row| row.rect().translate(rect.min.to_vec2()));
                 let glyph_rect = Rect::from_center_size(
-                    pos2(rect.max.x - arrow / 2.0, rect.center().y),
+                    last_line.right_center() + vec2(gap + arrow / 2.0, 0.0),
                     Vec2::splat(arrow),
                 );
                 Glyph::ArrowTopRightOnSquare.paint(painter, glyph_rect, color);

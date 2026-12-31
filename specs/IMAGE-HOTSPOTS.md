@@ -18,7 +18,8 @@ scroll bars (the viewport draws thin overlay bars that show where it is scrolled
   natural size (`natural`, in pixels); the zoom scales that fit. The zoom is the caller's
   (`.zoom(&mut f64)`) or the widget's own from 100%, which also shows for a zoom
   that is not finite and above 0, and every request shows in `zoom_requested`.
-  The zoom control steps through `DEFAULT_ZOOM_LEVELS`; while the viewport or one of its
+  The zoom control steps through `DEFAULT_ZOOM_LEVELS`, or the levels of `.zoom_levels(…)` for an
+  image that needs a closer look; while the viewport or one of its
   hotspots has focus, `+` or `=` asks for the next level up and `-` the next level down.
   `.show_zoom_reset(true)` adds the reset
   button (100%). A canvas narrower or shorter than the viewport is centred on that axis; a larger

@@ -372,6 +372,18 @@ pub fn link(ui: &mut Ui) {
             ui.label(".");
         });
     });
+    section(
+        ui,
+        "In a narrow place",
+        "A link that wraps goes on over more lines.",
+        |ui| {
+            ui.scope(|ui| {
+                ui.set_max_width(200.0);
+                let name = "Measured values of the second trial, with the notes of both readers";
+                let _ = ui.add(Link::new(name).wrap(true));
+            });
+        },
+    );
 }
 
 pub fn badge(ui: &mut Ui) {
