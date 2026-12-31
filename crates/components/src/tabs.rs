@@ -17,7 +17,7 @@ use crate::common::rove::{Group, focus_clicked};
 use crate::common::{Tone, keys::removal_pressed, setters};
 use crate::fit::Arrows;
 use crate::{
-    DropPosition, Glyph,
+    DropPosition, Glyph, StatusDot,
     common::{
         drag_dropped, focus_visible, galley, paint_focus_halo, paint_focus_inset,
         reorder::alt_step, touch,
@@ -42,7 +42,7 @@ pub struct TabMove<T> {
 /// Which tabs a close request names (`TabRemoval.type`, RC-TABS-3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TabRemovalKind {
-    /// The tab itself: its close mark, Delete, Backspace or Close in its menu.
+    /// The tab itself: its close mark, a middle click, Delete, Backspace or Close in its menu.
     Close,
     /// Every tab that can close but this one (Close others).
     CloseOthers,
@@ -105,6 +105,7 @@ pub struct Tabs<'a, T: PartialEq + Clone> {
     size: Size,
     icons: Vec<Option<Glyph>>,
     descriptions: Vec<Option<String>>,
+    statuses: Vec<Option<StatusDot>>,
     counts: Vec<u32>,
     count_tones: Vec<Tone>,
     count_max: u32,
@@ -149,6 +150,7 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
             size: Size::Md,
             icons: Vec::new(),
             descriptions: Vec::new(),
+            statuses: Vec::new(),
             counts: Vec::new(),
             count_tones: Vec::new(),
             count_max: 99,
@@ -177,6 +179,10 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
         icons(icons: Vec<Option<Glyph>>) = icons;
         /// Describes each tab to assistive technology, by position (RC-TABS-1.3).
         descriptions(descriptions: Vec<Option<String>>) = descriptions;
+        /// A dot before each tab's icon and label, by position, such as one for unsaved changes. It
+        /// stands in the tab's padding, so a dot that comes or goes moves nothing; its description
+        /// follows the tab's own (RC-TABS-1.13).
+        statuses(statuses: Vec<Option<StatusDot>>) = statuses;
         /// A count after each tab's label, by position, in a badge; zero shows nothing
         /// (`count`, RC-TABS-1.7).
         counts(counts: Vec<u32>) = counts;
@@ -191,7 +197,7 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
         /// Tabs drag to a new place and move with Alt+Left and Alt+Right, reported as
         /// [`TabsResponse::moved`] (`reorder`, RC-TABS-2). Off by default.
         reorder(reorder: bool) = reorder;
-        /// Each tab draws a close mark, closes with Delete or Backspace, and has a menu with Close,
+        /// Each tab draws a close mark, closes with a middle click, Delete or Backspace, and has a menu with Close,
         /// Close others and Close all, reported as [`TabsResponse::removal`] (`onRemoveTabs`,
         /// RC-TABS-3). Off by default.
         closable(closable: bool) = closable;
@@ -212,6 +218,7 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
             size,
             icons,
             descriptions,
+            statuses,
             counts,
             count_tones,
             count_max,
@@ -230,6 +237,7 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
             size,
             icons: &icons,
             descriptions: &descriptions,
+            statuses: &statuses,
             counts: &counts,
             count_tones: &count_tones,
             count_max,
@@ -353,6 +361,7 @@ struct Strip<'s> {
     size: Size,
     icons: &'s [Option<Glyph>],
     descriptions: &'s [Option<String>],
+    statuses: &'s [Option<StatusDot>],
     counts: &'s [u32],
     count_tones: &'s [Tone],
     count_max: u32,
@@ -487,6 +496,17 @@ impl Strip<'_> {
                 label.size().x + icon_room + count + close + padding * 2.0
             })
             .collect()
+    }
+
+    /// What describes the tab at `index`: the caller's description, then its status.
+    fn description(&self, index: usize, status: Option<&StatusDot>) -> Option<String> {
+        let own = self.descriptions.get(index).and_then(Option::as_deref);
+        let parts: Vec<&str> = own
+            .into_iter()
+            .chain(status.map(|status| status.description.as_str()))
+            .filter(|part| !part.is_empty())
+            .collect();
+        (!parts.is_empty()).then(|| parts.join(", "))
     }
 
     /// The badge after the tab's label, if it shows a count.
@@ -744,9 +764,16 @@ impl Strip<'_> {
                     );
                     let closes = self.closes(index) && enabled;
                     let has_menu = self.has_menu() && enabled;
-                    let description = self.descriptions.get(index).and_then(Option::as_ref);
+                    let status = self.statuses.get(index).and_then(Option::as_ref);
+                    let description = self.description(index, status);
                     if enabled || description.is_some() {
-                        describe_tab(ui, id, description, enabled, [closes, reorder, has_menu]);
+                        describe_tab(
+                            ui,
+                            id,
+                            description.as_deref(),
+                            enabled,
+                            [closes, reorder, has_menu],
+                        );
                     }
                     // The close mark sits over the tab, so a press on it never selects the tab. It is
                     // hidden from assistive technology: Delete does the same (RC-TABS-3.1).
@@ -761,8 +788,12 @@ impl Strip<'_> {
                         // `Sense::click()` would also make it a Tab stop.
                         ui.interact(mark_rect, id.with("close"), Sense::CLICK)
                     });
-                    if let Some(mark) = &mark
-                        && mark.clicked()
+                    // A middle click closes too, on the tab or on its mark (RC-TABS-3.6).
+                    let middle = closes && response.middle_clicked();
+                    if mark
+                        .as_ref()
+                        .is_some_and(|mark| mark.clicked() || mark.middle_clicked())
+                        || middle
                     {
                         removal = self.removal(TabRemovalKind::Close, index);
                     }
@@ -861,6 +892,11 @@ impl Strip<'_> {
                             ),
                             color,
                         );
+                    }
+                    if let Some(status) = status {
+                        // In the middle of the tab's padding, which is wider than the dot.
+                        let center = pos2(rect.min.x + padding / 2.0, rect.center().y);
+                        status.show(ui, &painter, center, id.with("status"));
                     }
                     let label_width = label.size().x;
                     painter.galley(pos2(start.x + icon_room, start.y), label, color);
@@ -1160,14 +1196,14 @@ fn tab_label(
 fn describe_tab(
     ui: &Ui,
     id: egui::Id,
-    description: Option<&String>,
+    description: Option<&str>,
     enabled: bool,
     [closes, reorder, has_menu]: [bool; 3],
 ) {
     let any_shortcut = closes || reorder || has_menu;
     crate::common::access::accesskit_node(ui.ctx(), id, &mut |node| {
         if let Some(description) = description {
-            node.set_description(description.clone());
+            node.set_description(description);
         }
         // Any tab, not only the Tab stop.
         if enabled {

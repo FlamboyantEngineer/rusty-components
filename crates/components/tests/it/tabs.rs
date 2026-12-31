@@ -1,10 +1,16 @@
 //! Tabs that reorder and close (`specs/CHOICE.md`, RC-TABS-2 and RC-TABS-3).
 
 use egui::{Event, Key, Modifiers, Pos2, Role, pos2};
-use egui_kittest::Harness;
-use rusty_components::{DropPosition, TabMove, TabRemoval, TabRemovalKind, Tabs};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+use rusty_components::{
+    DropPosition, Size, StatusDot, TabMove, TabRemoval, TabRemovalKind, Tabs, Theme, Tone,
+};
 
-use super::support::{Drive as _, drag, page_of, press_at, wheel_event, window_of};
+use super::drawing::circles;
+use super::support::{Drive as _, click_with, drag, page_of, press_at, wheel_event, window_of};
 
 struct Strip {
     tabs: Vec<&'static str>,
@@ -377,5 +383,109 @@ fn counts_group_their_thousands() {
     harness.run();
     for count in ["1,234", "9,999+"] {
         super::drawing::assert_painted(&harness, count);
+    }
+}
+
+// RC-TABS-3.6: a middle click on a tab, or on its mark, asks to close it as the mark does, and
+// selects nothing; a pinned tab stays.
+#[test]
+fn a_middle_click_closes_a_tab() {
+    let mut harness = harness(Strip {
+        pinned: vec![false, false, false, true],
+        ..Strip::new(false, true)
+    });
+    harness.run();
+    let middle = egui::PointerButton::Middle;
+    let pinned = harness.rect_of(Role::Tab, "Later").center();
+    click_with(&mut harness, middle, pinned);
+    let ideas = harness.rect_of(Role::Tab, "Ideas").left_center() + egui::vec2(20.0, 0.0);
+    click_with(&mut harness, middle, ideas);
+    let mark = close_mark(&harness, "Drafts");
+    click_with(&mut harness, middle, mark);
+    let close = |key| TabRemoval {
+        kind: TabRemovalKind::Close,
+        key,
+        keys: vec![key],
+    };
+    assert_eq!(harness.state().removals, [close("Ideas"), close("Drafts")]);
+    assert_eq!(harness.state().current, "Notes");
+    // The selected one hands the selection on, as with its mark.
+    let notes = harness.rect_of(Role::Tab, "Notes").left_center() + egui::vec2(20.0, 0.0);
+    click_with(&mut harness, middle, notes);
+    assert_eq!(harness.state().current, "Later");
+}
+
+// RC-TABS-3.6: tabs that do not close leave the middle click alone.
+#[test]
+fn a_middle_click_does_nothing_on_tabs_that_stay() {
+    let mut harness = harness(Strip::new(true, false));
+    harness.run();
+    let ideas = harness.rect_of(Role::Tab, "Ideas").center();
+    click_with(&mut harness, egui::PointerButton::Middle, ideas);
+    assert_eq!(harness.state().removals, []);
+    assert_eq!(harness.state().current, "Notes");
+}
+
+// RC-TABS-1.13, RC-STATUS-DOT-1.1, 1.2: a status draws a dot in the tab's padding that moves
+// nothing, described after the tab's own description.
+#[test]
+fn a_status_dot_shows_beside_a_label_that_stays() {
+    for size in [Size::Sm, Size::Md, Size::Lg] {
+        let mut harness = window_of(
+            egui::vec2(640.0, 120.0),
+            false,
+            move |ui, dirty: &mut bool| {
+                let mut current = "Notes";
+                let status = dirty.then(|| StatusDot::new(Tone::Warning, "Unsaved changes"));
+                Tabs::new(&mut current, [("Notes", "Notes"), ("Later", "Later")])
+                    .size(size)
+                    .descriptions(vec![Some("notes.txt".to_owned())])
+                    .statuses(vec![None, status.clone()])
+                    .show(ui);
+                Tabs::new(&mut current, [("Notes", "Third")])
+                    .descriptions(vec![Some("third.txt".to_owned())])
+                    .statuses(vec![status])
+                    .show(ui);
+            },
+        );
+        harness.run();
+        let described = |harness: &Harness<'_, bool>, tab: &str| {
+            let node = harness.get_by_role_and_label(Role::Tab, tab);
+            node.accesskit_node()
+                .data()
+                .description()
+                .map(str::to_owned)
+        };
+        let label_of = |harness: &Harness<'_, bool>| {
+            super::drawing::text_boxes(&harness.output().shapes)
+                .find(|(text, _, _)| *text == "Later")
+                .map(|(_, _, place)| place)
+        };
+        let gold = Tone::Warning.fill(&Theme::of_ctx(&harness.ctx));
+        let dots = |harness: &Harness<'_, bool>| -> Vec<egui::Rect> {
+            circles(&harness.output().shapes)
+                .filter(|circle| circle.fill == gold)
+                .map(egui::epaint::CircleShape::visual_bounding_rect)
+                .collect()
+        };
+        let before = (harness.rect_of(Role::Tab, "Later"), label_of(&harness));
+        assert!(before.1.is_some() && dots(&harness).is_empty());
+        assert_eq!(described(&harness, "Later"), None);
+        *harness.state_mut() = true;
+        harness.run();
+        let after = (harness.rect_of(Role::Tab, "Later"), label_of(&harness));
+        assert_eq!(before, after, "nothing moves");
+        assert_eq!(
+            described(&harness, "Later").as_deref(),
+            Some("Unsaved changes")
+        );
+        assert_eq!(
+            described(&harness, "Third").as_deref(),
+            Some("third.txt, Unsaved changes")
+        );
+        let found = dots(&harness);
+        assert_eq!(found.len(), 2);
+        let label = after.1.expect("the label is drawn");
+        assert!(after.0.contains_rect(found[0]) && found[0].right() <= label.left());
     }
 }

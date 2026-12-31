@@ -7,9 +7,9 @@ use rusty_components::{
     CalendarViewState, ColumnFilter, ConfirmDialog, ConfirmOutcome, Date, Dialog, DialogAction,
     DialogFocus, Drawer, FileField, FileFieldItem, FileUpload, FileUploadItem, FileUploadVariant,
     Glyph, HoverCard, InitialFocus, LoadingCard, LoadingRegion, MultipleFileBehavior, Popover,
-    SegmentedChoice, SelectionMode, Size, SortDescriptor, SortDirection, Switch, Table,
+    SegmentedChoice, SelectionMode, Size, SortDescriptor, SortDirection, StatusDot, Switch, Table,
     TableColumn, TableState, Tabs, Theme, Timeline, TimelineItem, TimelineRow, ToastContent,
-    ToastOptions, ToastQueue, Tree, TreeNode, TreeState, Variant,
+    ToastOptions, ToastQueue, Tone, Tree, TreeNode, TreeState, Variant,
 };
 
 use crate::section::{caption, log, row, section};
@@ -310,12 +310,18 @@ pub fn tabs(ui: &mut Ui) {
     section(
         ui,
         "Options",
-        "A glyph before each label, a count after it (Archive holds 140) and a description for assistive technology.",
+        "A glyph before each label, a count after it (Archive holds 140), a description for assistive technology and a dot for unsaved changes, which moves no label.",
         |ui| {
-            let [icons, counts, low, described] = switches(
+            let [icons, counts, low, described, unsaved] = switches(
                 ui,
                 "tabs",
-                ["Glyphs", "Counts", "Counts to 9", "Descriptions"],
+                [
+                    "Glyphs",
+                    "Counts",
+                    "Counts to 9",
+                    "Descriptions",
+                    "Unsaved draft",
+                ],
             );
             let mut current: usize = kept(ui.ctx(), "tab");
             let mut tabs = Tabs::new(&mut current, [(0, "Inbox"), (1, "Drafts"), (2, "Archive")]);
@@ -335,6 +341,10 @@ pub fn tabs(ui: &mut Ui) {
             if described {
                 tabs =
                     tabs.descriptions(vec![Some("Unread messages first".to_owned()), None, None]);
+            }
+            if unsaved {
+                let dot = StatusDot::new(Tone::Warning, "Unsaved changes");
+                tabs = tabs.statuses(vec![None, Some(dot)]);
             }
             let _ = ui.add(tabs);
             keep(ui.ctx(), "tab", current);

@@ -304,6 +304,7 @@ mod split;
 mod split_tabs;
 #[cfg(feature = "canvas")]
 mod state_machine_view;
+mod status_dot;
 mod step_list_editor;
 mod steps;
 pub mod strings;
@@ -888,6 +889,7 @@ pub use state_machine_view::{
     StateMachineSequenceResponse, StateMachineState, StateMachineTransition,
     StateMachineTransitionRequest,
 };
+pub use status_dot::StatusDot;
 pub use step_list_editor::{
     EditorStep, StepColumn, StepListEditor, StepListResponse, StepMove, is_step_dirty,
     is_step_list_dirty, move_step, resolve_step_drop, resolve_step_move,
