@@ -4,8 +4,10 @@
 //! (RC-FILE-UPLOAD-2.9).
 //!
 //! Backends report no pointer position during a system drag, and the pointer has often left the
-//! window to fetch the file: the target is then the only place in sight that takes files, else
-//! the one holding focus, else the one the pointer was last over.
+//! window to fetch the file: the target is then the place the pointer was over when it was last
+//! seen, else the only one in sight that takes files, else the one holding focus, else the one the
+//! pointer was over before. A place that asks for files only when it was pointed at is the target
+//! in the first case alone.
 
 use std::cmp::Ordering;
 
@@ -27,6 +29,8 @@ struct Zone {
     /// How many places that pass had registered before it. What a zone holds is drawn before the
     /// zone itself, so of two that cover the same area the inner one has the lower number.
     order: usize,
+    /// It takes files only under the pointer, or where the pointer was last seen.
+    only_pointed: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -34,6 +38,10 @@ struct Zones {
     places: Vec<Zone>,
     /// The zone the pointer was last over.
     last_over: Option<Id>,
+    /// The zone under the pointer where it was last seen; none when that was beside them.
+    pointed: Option<Id>,
+    /// The last pass in which a zone was the target of files dragged over the window.
+    hovered: Option<u64>,
     /// The last pass whose dropped files a zone took.
     taken: Option<u64>,
 }
@@ -45,6 +53,16 @@ fn zones_id(ctx: &Context) -> Id {
 /// Registers the widget `id`, drawn at `rect`, as one that takes files, and says whether it is
 /// the one a drag over the page or a drop on it goes to. Call it every pass it takes files.
 pub(crate) fn is_file_target(ui: &Ui, id: Id, rect: Rect) -> bool {
+    is_target(ui, id, rect, false)
+}
+
+/// [`is_file_target`] for a widget that leaves a drop to the rest of the window unless it is, or
+/// was last, pointed at (RC-FILE-UPLOAD-4.4).
+pub(crate) fn is_pointed_file_target(ui: &Ui, id: Id, rect: Rect) -> bool {
+    is_target(ui, id, rect, true)
+}
+
+fn is_target(ui: &Ui, id: Id, rect: Rect, only_pointed: bool) -> bool {
     let ctx = ui.ctx();
     let layer = ui.layer_id();
     let visible = on_screen(ctx, layer, rect.intersect(ui.clip_rect()));
@@ -69,11 +87,13 @@ pub(crate) fn is_file_target(ui: &Ui, id: Id, rect: Rect) -> bool {
         visible,
         pass,
         order,
+        only_pointed,
     });
     let pointer = ctx.input(|input| input.pointer.latest_pos());
     let target = match pointer {
         Some(pointer) => {
             let target = zone_at(ctx, &page.places, pointer);
+            page.pointed = target;
             if target.is_some() {
                 page.last_over = target;
             }
@@ -85,6 +105,9 @@ pub(crate) fn is_file_target(ui: &Ui, id: Id, rect: Rect) -> bool {
     if is_target && ctx.input(|input| !input.raw.dropped_files.is_empty()) {
         page.taken = Some(pass);
     }
+    if is_target && files_over(ctx) {
+        page.hovered = Some(pass);
+    }
     memory::store(ctx, zones_id, page);
     is_target
 }
@@ -93,6 +116,35 @@ pub(crate) fn is_file_target(ui: &Ui, id: Id, rect: Rect) -> bool {
 pub(crate) fn drop_taken(ctx: &Context) -> bool {
     let page: Option<Zones> = memory::load(ctx, zones_id(ctx));
     page.and_then(|page| page.taken) == Some(ctx.cumulative_pass_nr())
+}
+
+/// Whether files are dragged over the window.
+pub(crate) fn files_over(ctx: &Context) -> bool {
+    ctx.input(|input| !input.raw.hovered_files.is_empty())
+}
+
+/// Whether a zone drawn in this pass would take the files dragged over the window.
+pub(crate) fn hover_taken(ctx: &Context) -> bool {
+    let page: Option<Zones> = memory::load(ctx, zones_id(ctx));
+    page.and_then(|page| page.hovered) == Some(ctx.cumulative_pass_nr())
+}
+
+/// Takes this pass's dropped files for the window itself, where no zone took them and no modal
+/// layer covers the page.
+pub(crate) fn take_for_window(ctx: &Context) -> bool {
+    if drop_taken(ctx) || !window_takes(ctx) {
+        return false;
+    }
+    let zones_id = zones_id(ctx);
+    let mut page: Zones = memory::load(ctx, zones_id).unwrap_or_default();
+    page.taken = Some(ctx.cumulative_pass_nr());
+    memory::store(ctx, zones_id, page);
+    true
+}
+
+/// Whether the page is open to files: no modal layer covers it.
+pub(crate) fn window_takes(ctx: &Context) -> bool {
+    ctx.memory(|memory| memory.allows_interaction(LayerId::background()))
 }
 
 /// The zone under the pointer: in sight there, on the layer on top there, the innermost first.
@@ -122,6 +174,15 @@ fn zone_without_pointer(ctx: &Context, page: &Zones) -> Option<Id> {
         .filter(|zone| {
             zone.visible.is_positive() && ctx.memory(|memory| memory.allows_interaction(zone.layer))
         })
+        .collect();
+    if let Some(pointed) = page.pointed
+        && candidates.iter().any(|zone| zone.id == pointed)
+    {
+        return Some(pointed);
+    }
+    let candidates: Vec<&Zone> = candidates
+        .into_iter()
+        .filter(|zone| !zone.only_pointed)
         .collect();
     if let [only] = candidates.as_slice() {
         return Some(only.id);
