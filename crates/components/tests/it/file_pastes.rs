@@ -143,7 +143,7 @@ fn files_reach_the_composer_drawn_in_place_of_their_own() {
             .conversation(host.conversation)
             .now(1_772_445_600.0)
             .composer(true)
-            .composer_input_id(egui::Id::new(("message", host.conversation)))
+            .composer_input_id(egui::Id::unique(("message", host.conversation)))
             .accepts_files(true)
             .pastes_original_files(true)
             .show(ui);

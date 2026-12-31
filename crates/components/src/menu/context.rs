@@ -51,7 +51,7 @@ struct Opened<T> {
 ///
 /// ```no_run
 /// # let ctx = egui::Context::default();
-/// # egui::Area::new(egui::Id::new("a")).show(&ctx, |ui| {
+/// # egui::Area::new(egui::Id::unique("a")).show(&ctx, |ui| {
 /// # let (_, canvas) = ui.allocate_exact_size(egui::vec2(300.0, 200.0), egui::Sense::click());
 /// # let shape_at = |_: egui::Pos2| Some(7_u32);
 /// # let selected = Some(3_u32);

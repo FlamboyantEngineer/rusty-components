@@ -453,7 +453,7 @@ fn a_draft_started_from_a_menu_takes_the_focus() {
 fn a_short_tree_leaves_what_lies_under_it_in_reach() {
     let mut harness = window_of(egui::vec2(400.0, 500.0), 0, |ui, clicks: &mut usize| {
         let picture = ui.max_rect();
-        let under = ui.interact(picture, egui::Id::new("picture"), egui::Sense::click());
+        let under = ui.interact(picture, egui::Id::unique("picture"), egui::Sense::click());
         *clicks += usize::from(under.clicked());
         let over = rusty_components::ViewOverlay::new(ui, "view", picture);
         over.at(egui::Align2::LEFT_TOP, "list").show(ui, |ui| {
