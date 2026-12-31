@@ -451,3 +451,21 @@ fn a_legend_takes_a_menu() {
     harness.run();
     assert!(harness.shows(Role::MenuItem, "Other gestures"));
 }
+
+// RC-VIEW-OVERLAY-1.3: a frame that is laid out twice leaves the focus on a control of an overlay.
+#[test]
+fn a_repeated_layout_keeps_the_focus() {
+    let mut harness = window_of(vec2(400.0, 300.0), false, |ui, again: &mut bool| {
+        if std::mem::take(again) {
+            ui.ctx().request_discard("a test");
+        }
+        over(ui).at(Align2::LEFT_TOP, "tools").show(ui, |ui| {
+            let _ = ui.button("Fit");
+        });
+    });
+    harness.run_steps(3);
+    harness.focus_label("Fit").run_steps(2);
+    *harness.state_mut() = true;
+    harness.run_steps(2);
+    assert!(harness.has_focus(Role::Button, "Fit"));
+}

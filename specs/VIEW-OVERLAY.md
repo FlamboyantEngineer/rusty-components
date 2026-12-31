@@ -17,7 +17,8 @@ canvas, a 3D view, a map or a picture. An overlay is framed as the floating tool
 - **1.3** An overlay lies right above the layer its view is drawn on: a window over the view stays
   over the overlay, also after a press on it, and the overlays of a view in a window or a dialog
   move with that one. What shows of an overlay is cut off where its view is, such as in a page
-  that scrolls. It is disabled and hidden with its `ui`.
+  that scrolls. It is disabled and hidden with its `ui`, but keeps the focus in a frame that is laid
+  out twice.
 - **1.4** `label` names an overlay for assistive technology, as a group. `.controls(ui, …)` draws
   its content as a row 2 points apart that wraps in a narrow view: a toolbar named by the label,
   one Tab stop whose arrows walk its controls (RC-FOCUS-1.6).

@@ -282,7 +282,9 @@ impl ViewOverlayItem {
         });
         let under = ui.layer_id();
         let clip = layer::on_screen(ctx, under, ui.clip_rect());
-        let shown = ui.is_visible();
+        // A frame that egui lays out once more counts as shown: an invisible overlay is disabled,
+        // which would take the focus from its controls.
+        let shown = ui.is_visible() || ctx.will_discard();
         let area = Area::new(self.id)
             .order(under.order)
             .movable(false)
