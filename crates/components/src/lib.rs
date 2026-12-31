@@ -744,7 +744,9 @@ pub use navigation_rail::{
     NavigationRail, NavigationRailResponse, RailItem, RailUi, rail_count_text,
 };
 pub use number_field::{
-    CommitBehavior, Decimal, DecimalError, NumberField, NumberFieldResponse, Rounding, Stepper,
+    ANGLE_UNITS, CommitBehavior, Decimal, DecimalError, LENGTH_UNITS, NumberExpressionError,
+    NumberExpressionProblem, NumberField, NumberFieldResponse, NumberReader, NumberUnit,
+    NumberValue, Rounding, Stepper, read_number_expression,
 };
 pub use outline::{
     CurrentReason, NumberOptions, NumberStyle, Outline, OutlineHeading, OutlineResponse,

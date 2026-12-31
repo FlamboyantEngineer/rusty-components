@@ -104,7 +104,7 @@ same pull request.
 | [CHAT-PARTS.md](CHAT-PARTS.md) | A message's parts: text, agent steps, sources, files, code, diffs |
 | [MESSAGE-REFERENCE.md](MESSAGE-REFERENCE.md) | A record's chip: host content, label link, icon links, removal |
 | [CHAT-LIST.md](CHAT-LIST.md) | Conversations to open: rows, search, selection, loading, menus |
-| [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
+| [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field: exact decimals and numbers of any type, units, calculations |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [VOICE-ORB.md](VOICE-ORB.md) | Voice orb: an animated picture of a voice, and reading a level |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |

@@ -160,6 +160,7 @@ mod motion;
 mod multi_date_field;
 mod navigation;
 mod number_field;
+mod number_values;
 mod overlay_drawing;
 mod overlay_rules;
 mod overlays;

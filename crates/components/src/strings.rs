@@ -60,6 +60,36 @@ pub const DECIMAL_UNREADABLE: &str = "Enter a decimal number.";
 /// A number field whose bounds, step and scale leave no value.
 pub const DECIMAL_NO_VALUES: &str = "No value fits the configured range, step and precision.";
 
+/// A number with more digits than a number field, or the type it edits, holds.
+pub const NUMBER_TOO_LONG: &str = "This number is too large.";
+/// A typed calculation that ends where a number has to follow.
+pub const EXPRESSION_UNFINISHED: &str = "Something is missing at the end.";
+/// A typed calculation with an open bracket.
+pub const EXPRESSION_UNCLOSED: &str = "A bracket is not closed.";
+/// A typed calculation nested too deep.
+pub const EXPRESSION_TOO_DEEP: &str = "This has too many brackets or signs.";
+/// A typed calculation that divides by zero.
+pub const EXPRESSION_DIVIDED_BY_ZERO: &str = "This divides by zero.";
+/// A typed calculation that divides a plain number by an amount with a unit.
+pub const EXPRESSION_DIVIDED_BY_UNIT: &str = "A number cannot be divided by one with a unit.";
+/// A typed calculation that multiplies two amounts with a unit.
+pub const EXPRESSION_UNIT_TWICE: &str = "Only one side of a product can have a unit.";
+
+/// A typed calculation with something in it that is not understood.
+pub fn expression_unexpected(word: &str) -> String {
+    format!("“{word}” is not understood here.")
+}
+
+/// A typed calculation with a word that is none of the `known` units.
+pub fn expression_unknown_unit(word: &str, known: &str) -> String {
+    format!("“{word}” is not a unit here. Use {known}.")
+}
+
+/// A typed calculation with a unit that cannot be added up, such as a temperature's.
+pub fn expression_unit_alone(unit: &str) -> String {
+    format!("A number in {unit} cannot be part of a calculation.")
+}
+
 /// `rangeUnderflow`: a number below its minimum, given the formatted minimum.
 pub fn range_underflow(minimum: &str) -> String {
     format!("Enter {minimum} or more.")
