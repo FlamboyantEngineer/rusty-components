@@ -113,28 +113,25 @@ impl<R: GitCommandRunner> GitLogSource<R> {
 
     /// The arguments that read the branches.
     pub fn branch_args() -> Vec<String> {
-        [
-            "for-each-ref",
-            &format!("--format={GIT_GRAPH_BRANCH_FORMAT}"),
-            "refs/heads",
-            "refs/remotes",
+        vec![
+            "for-each-ref".to_owned(),
+            format!("--format={GIT_GRAPH_BRANCH_FORMAT}"),
+            "refs/heads".to_owned(),
+            "refs/remotes".to_owned(),
         ]
-        .map(str::to_owned)
-        .to_vec()
     }
 
     /// The arguments that read the commits `options` asks for. A branch name never starts an
     /// option, even one a reader typed.
     pub fn log_args(options: &GitReadOptions) -> Vec<String> {
-        let mut args: Vec<String> = [
+        let mut args = vec![
             "log".to_owned(),
             "--date-order".to_owned(),
             "--decorate=full".to_owned(),
             "--shortstat".to_owned(),
             format!("--format={GIT_GRAPH_LOG_FORMAT}"),
             format!("--max-count={}", options.limit.max(1)),
-        ]
-        .to_vec();
+        ];
         match &options.branch {
             None => args.push("--all".to_owned()),
             Some(branch) => args.extend(["--end-of-options".to_owned(), branch.clone()]),
@@ -234,7 +231,7 @@ fn read_record(record: &str) -> Option<GitCommit> {
         })
         .collect();
     let body = body.join("\n").trim().to_owned();
-    let other_committer = !committer_name.trim().is_empty() && committer != author;
+    let other_committer = !committer_name.trim().is_empty() && !committer.same_as(&author);
     Some(GitCommit {
         hash: hash.to_owned(),
         parents: parents.split_whitespace().map(str::to_owned).collect(),

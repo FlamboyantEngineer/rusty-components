@@ -322,8 +322,8 @@ struct State {
     jump: Option<(String, f64)>,
     /// The grouped messages, kept while their grouping inputs stay the same.
     grouped: Option<Grouped>,
-    /// The voice bar held the focus last frame.
-    voice_focused: bool,
+    /// The voice control that held focus last frame.
+    voice_focused: Option<egui::Id>,
     /// The conversation whose draft was last reported.
     draft_reported: Option<u64>,
 }

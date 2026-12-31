@@ -372,6 +372,7 @@ impl ChatController {
         self.ids.next(|id| {
             messages.iter().any(|message| message.id == id)
                 || queue.iter().any(|message| message.id == id)
+                || self.voice.places.contains_key(id)
         })
     }
 

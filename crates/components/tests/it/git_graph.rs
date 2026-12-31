@@ -122,6 +122,23 @@ fn orders_and_lays_out_a_fork_and_merge() {
     assert_eq!(root.width, 2);
 }
 
+// RC-GIT-GRAPH-1.1: at equal instants a tip already waiting precedes a newly available parent.
+#[test]
+fn keeps_equal_dates_stable_and_visits_each_parent_once() {
+    let ordered = order_git_commits(vec![
+        commit("base", &[], "2026-01-01T00:00:00Z"),
+        commit("first", &["base", "base"], "2026-01-02T00:00:00Z"),
+        commit("second", &[], "2026-01-01T01:00:00+01:00"),
+        commit("third", &[], "2026-01-01T00:00:00Z"),
+        commit("unknown", &[], ""),
+    ]);
+    let hashes: Vec<_> = ordered.iter().map(|commit| commit.hash.as_str()).collect();
+    assert_eq!(hashes, ["first", "second", "third", "base", "unknown"]);
+    let rows = layout_git_graph(&ordered);
+    let first = rows.first().expect("the first tip");
+    assert_eq!(first.lines.len(), 1, "one line to the repeated parent");
+}
+
 // RC-GIT-GRAPH-2.1: the log's records, refs, co-authors and committer, and the branches local
 // first without a remote's HEAD.
 #[test]
@@ -170,6 +187,12 @@ fn reads_git_log_and_branch_output() {
         Some("Jonas Berg")
     );
     assert_eq!(feature.body, None);
+    let same_address = sample_log()
+        .replace("Jonas Berg", "Amara")
+        .replace("jonas@example.com", "AMARA@example.com");
+    let history = read_git_log(&same_address);
+    let feature = history.get(1).expect("the feature");
+    assert!(feature.committer.is_none(), "one person with two names");
     let branches = read_git_branches(
         "refs/remotes/origin/HEAD\u{1f} \nrefs/remotes/origin/main\u{1f} \nrefs/heads/main\u{1f}*\nrefs/heads/feature\u{1f} ",
     );
@@ -303,15 +326,17 @@ fn runner(frames: u32) -> impl FnMut(&str, &[String]) -> GitRead<String> {
 type Runner = Box<dyn FnMut(&str, &[String]) -> GitRead<String>>;
 type TestController = GitGraphController<GitLogSource<Runner>>;
 
-fn controller(frames: u32) -> TestController {
+fn controlled_window(
+    frames: u32,
+    repositories: Vec<GitRepository>,
+) -> egui_kittest::Harness<'static, TestController> {
     let run: Runner = Box::new(runner(frames));
-    GitGraphController::new(
-        GitLogSource::new(run),
-        vec![
-            GitRepository::new("app", "app"),
-            GitRepository::new("broken", "broken"),
-        ],
-    )
+    let controller = GitGraphController::new(GitLogSource::new(run), repositories);
+    window_of(vec2(720.0, 360.0), controller, |ui, controller| {
+        controller.poll();
+        let response = controller.graph("test-controlled", "History").show(ui);
+        controller.apply(&response);
+    })
 }
 
 /// Runs frames until the controller has read what it shows.
@@ -329,11 +354,13 @@ fn settle(harness: &mut egui_kittest::Harness<'_, TestController>) {
 // branch and a repository; a failed read says so with a retry.
 #[test]
 fn reads_through_the_controller_and_the_toolbar() {
-    let mut harness = window_of(vec2(720.0, 360.0), controller(40), |ui, controller| {
-        controller.poll();
-        let response = controller.graph("test-controlled", "History").show(ui);
-        controller.apply(&response);
-    });
+    let mut harness = controlled_window(
+        40,
+        vec![
+            GitRepository::new("app", "app"),
+            GitRepository::new("broken", "broken"),
+        ],
+    );
     harness.step();
     assert!(harness.state().is_loading());
     assert!(harness.is_disabled(Role::Button, "Refresh"));
@@ -346,6 +373,7 @@ fn reads_through_the_controller_and_the_toolbar() {
         .run_steps(6);
     assert_eq!(harness.state().branch(), Some("feature"));
     harness.run();
+    settle(&mut harness);
     harness.click(Role::Button, "app").run();
     harness.click(Role::MenuItemCheckBox, "broken").run_steps(2);
     settle(&mut harness);
@@ -355,6 +383,99 @@ fn reads_through_the_controller_and_the_toolbar() {
         .query_all_by_role_and_label(Role::Button, "Refresh")
         .count();
     assert_eq!(refreshes, 2, "the toolbar's button and the retry");
+    harness.click(Role::Button, "broken").run();
+    harness.click(Role::MenuItemCheckBox, "app").run_steps(2);
+    assert_eq!(harness.state().branch(), Some("feature"));
+    assert!(
+        !harness.state().is_loading(),
+        "returning uses the saved history"
+    );
+    assert!(harness.shows(Role::Button, "Start"));
+}
+
+// RC-GIT-GRAPH-1.5, 2.3: without repositories there is no read under way or action to retry.
+#[test]
+fn an_empty_controller_shows_the_empty_history() {
+    let mut harness = controlled_window(0, Vec::new());
+    harness.run();
+    assert!(!harness.state().is_loading());
+    assert!(harness.shows_label("No commits"));
+    assert!(!harness.shows(Role::Button, "Refresh"));
+}
+
+fn scripted_controller<const N: usize>(
+    branches: [GitRead<String>; N],
+    mut history: impl FnMut(&[String]) -> GitRead<String> + 'static,
+) -> TestController {
+    let mut branches = branches.into_iter();
+    let run: Runner = Box::new(move |_, args| {
+        if args.first().is_some_and(|arg| arg == "for-each-ref") {
+            branches.next().expect("a branch read")
+        } else {
+            history(args)
+        }
+    });
+    GitGraphController::new(
+        GitLogSource::new(run),
+        vec![GitRepository::new("app", "app")],
+    )
+}
+
+// RC-GIT-GRAPH-2.3: a refresh or a retry while the old log is pending discards its answer.
+#[test]
+fn refresh_waits_for_a_fresh_pair_after_an_interrupted_read() {
+    for failed in [false, true] {
+        let first = if failed {
+            GitRead::Failed("unavailable".to_owned())
+        } else {
+            GitRead::Ready(String::new())
+        };
+        let branches = [first, GitRead::Ready("refs/heads/main".to_owned())];
+        let mut logs = [
+            GitRead::Pending,
+            GitRead::Ready(String::new()),
+            GitRead::Ready(sample_log()),
+        ]
+        .into_iter();
+        let mut controller =
+            scripted_controller(branches, move |_| logs.next().expect("a history read"));
+        controller.poll();
+        assert_eq!(controller.is_failed(), failed);
+        controller.refresh();
+        controller.poll();
+        assert!(!controller.is_loading() && !controller.is_failed());
+        assert_eq!(controller.commits().len(), 3, "the fresh history");
+        assert_eq!(controller.branches().len(), 1);
+    }
+}
+
+// RC-GIT-GRAPH-2.3: a slow history on one branch cannot hold up another branch.
+#[test]
+fn switches_branches_while_the_previous_history_is_pending() {
+    let branches = [
+        GitRead::Pending,
+        GitRead::Ready("refs/heads/old".to_owned()),
+        GitRead::Ready("refs/heads/main".to_owned()),
+    ];
+    let mut controller = scripted_controller(branches, |args| {
+        if args.iter().any(|arg| arg == "--all") {
+            GitRead::Pending
+        } else {
+            GitRead::Ready(sample_log())
+        }
+    });
+    controller.poll();
+    assert!(controller.is_loading());
+    controller.select_branch(Some("main".to_owned()));
+    controller.poll();
+    assert_eq!(controller.commits().len(), 3);
+    assert_eq!(
+        controller
+            .branches()
+            .first()
+            .map(|branch| branch.name.as_str()),
+        Some("main")
+    );
 }
 
 // RC-DOCK-PANEL-6.1, 6.2: a dock panel's segment sits under the panes with its title and the graph's
@@ -397,4 +518,14 @@ fn dock_segment_resizes_and_hosts_the_toolbar() {
     let after = DockSegment::size_of(&harness.ctx, "test-segment").expect("a kept height");
     assert!(after > before, "Up grows the segment");
     assert!(!harness.shows_label("Collapse Graph"));
+    harness.set_size(vec2(900.0, 240.0));
+    harness.run_steps(3);
+    assert!(harness.rect_of(Role::Region, "Graph").height() < after);
+    harness.set_size(vec2(900.0, 600.0));
+    harness.run_steps(3);
+    let restored = harness.rect_of(Role::Region, "Graph").height();
+    assert!(
+        (restored - after).abs() < 1.0,
+        "resizing the window preserves the chosen height"
+    );
 }

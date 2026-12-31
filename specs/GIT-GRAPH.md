@@ -8,8 +8,9 @@ names its refs itself).
 ## RC-GIT-GRAPH-1 Graph
 
 - **1.1** `order_git_commits` orders commits given in any order so that each comes before its
-  parents, newest first among those that may come next, as `git log --date-order` does; a commit
-  whose hash repeats keeps its first entry. `layout_git_graph` lays them out in lanes counted from
+  parents, newest first among those that may come next, as `git log --date-order` does. Equal
+  dates keep the order in which the commits became eligible. A repeated hash keeps its first
+  entry and a repeated parent gets one line. `layout_git_graph` lays them out in lanes counted from
   0 at the start edge: a commit takes the leftmost lane waiting for it, or the first free one;
   every other lane waiting for it ends in its node; its first parent continues its lane, and each
   other parent joins the lane already waiting for it or opens a new lane after the commit's, with
@@ -60,7 +61,8 @@ names its refs itself).
   `--shortstat`'s summary in the format's last field as `stats` (none for a merge): the refs (`HEAD ->
   refs/heads/x` the checked-out branch, `HEAD` a detached checkout, tags, local and remote
   branches, leaving out a remote's `HEAD`), the body without its `Co-authored-by:` trailers, which
-  become co-authors, and the committer when someone else than the author committed. A record
+  become co-authors, and the committer when someone else than the author committed. The same
+  address, ignoring case, identifies one person even if the recorded names differ. A record
   without a hash is skipped. `read_git_branches` reads `git for-each-ref
   --format=<GIT_GRAPH_BRANCH_FORMAT> refs/heads refs/remotes`, local branches first, marking the
   checked-out one (UIC-GIT-GRAPH-2.1).
@@ -73,6 +75,9 @@ names its refs itself).
   polled each frame (`poll`), and builds the graph (`graph`) with the repositories, the branches,
   the branch, the refresh button and whether it is reading or failed; `apply` takes the
   toolbar's picks. Each repository keeps its branch and history while another shows; picking a
-  branch or refreshing reads again. On the desktop, `GitProcessRunner` runs the `git` program in
+  branch or refreshing reads again. A refresh or retry discards pending results from the
+  previous read. A different branch can load while the previous history is still pending.
+  Without repositories the graph shows `No commits` and has no toolbar. On the desktop,
+  `GitProcessRunner` reads Git's English change counts under the C locale and runs `git` in
   the repository's directory on a thread of its own, so a read never holds a frame
   (UIC-GIT-GRAPH-2.3).

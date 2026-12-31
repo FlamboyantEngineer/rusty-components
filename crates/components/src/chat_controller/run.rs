@@ -600,18 +600,25 @@ impl ChatController {
     /// and reasoning going on there; the reader's message follows it, then a new reply the run
     /// streams on into, and the host's steer handler receives the message.
     pub(super) fn insert_steer(&mut self, outgoing: ChatQueuedMessage) {
-        let Some(earlier) = self.run.as_ref().map(|run| run.reply_id.clone()) else {
-            return;
-        };
-        if let Some(reply) = self.message_mut(&earlier) {
+        let (index, reply_id) = self.append_turn(outgoing, true);
+        self.deliver_steer(index, reply_id);
+    }
+
+    /// A spoken or typed steer splits the reply and reaches the same running handler.
+    pub(super) fn deliver_steer(&mut self, index: usize, reply_id: String) {
+        let Some(run) = self.run.as_mut() else { return };
+        let earlier = std::mem::replace(&mut run.reply_id, reply_id.clone());
+        if let Some(reply) = self
+            .messages
+            .iter_mut()
+            .rev()
+            .find(|message| message.id == earlier)
+        {
             reply.status = ChatStatus::Complete;
             reply.status_text = None;
         }
-        let (index, reply_id) = self.append_turn(outgoing, true);
-        self.reply_id = Some(reply_id.clone());
-        let Some(run) = self.run.as_mut() else { return };
+        self.reply_id = Some(reply_id);
         run.earlier.push(earlier);
-        run.reply_id = reply_id;
         if let Some(sent) = self.messages.get(index) {
             run.shared.steer(sent);
         }

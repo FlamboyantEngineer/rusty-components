@@ -1,6 +1,7 @@
 //! A commit history's data and its lanes (RC-GIT-GRAPH-1.1).
 
-use std::collections::{HashMap, HashSet};
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap, HashSet, hash_map::Entry};
 
 use crate::relative_time::instant_seconds;
 
@@ -129,6 +130,15 @@ pub struct GitCommitLink {
 }
 
 impl GitCommit {
+    /// Both ordering and lane placement visit a repeated parent only once.
+    fn distinct_parents(&self) -> impl Iterator<Item = &str> {
+        let mut seen = HashSet::new();
+        self.parents
+            .iter()
+            .map(String::as_str)
+            .filter(move |parent| self.parents.len() == 1 || seen.insert(*parent))
+    }
+
     /// Whether it has more than one parent.
     pub fn is_merge(&self) -> bool {
         self.parents.len() > 1
@@ -193,18 +203,18 @@ pub struct GitGraphRow {
 }
 
 #[derive(Clone, Debug)]
-struct Lane {
-    hash: String,
+struct Lane<'a> {
+    hash: &'a str,
     color: usize,
 }
 
 #[derive(Default)]
-struct Layout {
-    lanes: Vec<Option<Lane>>,
+struct Layout<'a> {
+    lanes: Vec<Option<Lane<'a>>>,
     next_color: usize,
 }
 
-impl Layout {
+impl<'a> Layout<'a> {
     fn new_color(&mut self) -> usize {
         let color = self.next_color;
         self.next_color += 1;
@@ -222,10 +232,7 @@ impl Layout {
         })
     }
 
-    fn set(&mut self, index: usize, lane: Lane) {
-        if self.lanes.len() <= index {
-            self.lanes.resize(index + 1, None);
-        }
+    fn set(&mut self, index: usize, lane: Lane<'a>) {
         if let Some(slot) = self.lanes.get_mut(index) {
             *slot = Some(lane);
         }
@@ -243,18 +250,12 @@ impl Layout {
     /// waiting for them or a new one after it.
     fn place_parents(
         &mut self,
-        commit: &GitCommit,
+        commit: &'a GitCommit,
         column: usize,
         color: usize,
-    ) -> Vec<GitGraphLine> {
-        let mut lines = Vec::new();
-        let mut seen = HashSet::new();
-        for (index, parent) in commit
-            .parents
-            .iter()
-            .filter(|parent| seen.insert(*parent))
-            .enumerate()
-        {
+        lines: &mut Vec<GitGraphLine>,
+    ) {
+        for (index, parent) in commit.distinct_parents().enumerate() {
             let out = |to, color| GitGraphLine {
                 kind: GitLineKind::Out,
                 from: column,
@@ -265,7 +266,7 @@ impl Layout {
                 self.set(
                     column,
                     Lane {
-                        hash: parent.clone(),
+                        hash: parent,
                         color,
                     },
                 );
@@ -278,14 +279,13 @@ impl Layout {
                 self.set(
                     slot,
                     Lane {
-                        hash: parent.clone(),
+                        hash: parent,
                         color,
                     },
                 );
                 lines.push(out(slot, color));
             }
         }
-        lines
     }
 
     fn trim(&mut self) {
@@ -294,35 +294,23 @@ impl Layout {
         }
     }
 
-    fn row(&mut self, commit: &GitCommit) -> GitGraphRow {
+    fn row(&mut self, commit: &'a GitCommit) -> GitGraphRow {
         let before = self.lanes.len();
-        let incoming: Vec<(usize, usize)> = self
-            .lanes
-            .iter()
-            .enumerate()
-            .filter_map(|(index, lane)| {
-                lane.as_ref()
-                    .filter(|lane| lane.hash == commit.hash)
-                    .map(|lane| (index, lane.color))
-            })
-            .collect();
-        let (column, color) = if let Some(&first) = incoming.first() {
-            first
-        } else {
+        let (column, color) = self.waiting_for(&commit.hash).unwrap_or_else(|| {
             let column = self.free_lane(0);
             (column, self.new_color())
-        };
-        let mut lines: Vec<GitGraphLine> = incoming
-            .iter()
-            .map(|&(from, color)| GitGraphLine {
-                kind: GitLineKind::In,
-                from,
-                to: column,
-                color,
-            })
-            .collect();
-        for &(index, _) in &incoming {
-            if let Some(slot) = self.lanes.get_mut(index) {
+        });
+        let mut lines = Vec::new();
+        for (from, slot) in self.lanes.iter_mut().enumerate() {
+            if let Some(lane) = slot
+                && lane.hash == commit.hash
+            {
+                lines.push(GitGraphLine {
+                    kind: GitLineKind::In,
+                    from,
+                    to: column,
+                    color: lane.color,
+                });
                 *slot = None;
             }
         }
@@ -334,7 +322,7 @@ impl Layout {
                 color: lane.color,
             })
         }));
-        lines.extend(self.place_parents(commit, column, color));
+        self.place_parents(commit, column, color, &mut lines);
         self.trim();
         GitGraphRow {
             column,
@@ -373,27 +361,20 @@ pub fn order_git_commits(commits: Vec<GitCommit>) -> Vec<GitCommit> {
 
 /// The places of the commits in [`order_git_commits`]'s order, each hash once.
 pub(crate) fn order_of(commits: &[GitCommit]) -> Vec<usize> {
-    let mut index: HashMap<&str, usize> = HashMap::new();
+    let mut index = HashMap::with_capacity(commits.len());
+    let mut unique = Vec::with_capacity(commits.len());
     for (at, commit) in commits.iter().enumerate() {
-        index.entry(commit.hash.as_str()).or_insert(at);
+        if let Entry::Vacant(slot) = index.entry(commit.hash.as_str()) {
+            slot.insert(at);
+            unique.push(at);
+        }
     }
-    let unique: Vec<usize> = (0..commits.len())
-        .filter(|&at| {
-            commits
-                .get(at)
-                .is_some_and(|commit| index.get(commit.hash.as_str()) == Some(&at))
-        })
-        .collect();
-    let parents_of = |at: usize| -> Vec<usize> {
-        let mut seen = HashSet::new();
-        commits.get(at).map_or_else(Vec::new, |commit| {
-            commit
-                .parents
-                .iter()
-                .filter(|parent| seen.insert(parent.as_str()))
-                .filter_map(|parent| index.get(parent.as_str()).copied())
-                .collect()
-        })
+    let parents_of = |at: usize| {
+        commits
+            .get(at)
+            .into_iter()
+            .flat_map(GitCommit::distinct_parents)
+            .filter_map(|parent| index.get(parent).copied())
     };
     let mut children = vec![0_usize; commits.len()];
     for &at in &unique {
@@ -403,30 +384,30 @@ pub(crate) fn order_of(commits: &[GitCommit]) -> Vec<usize> {
             }
         }
     }
-    let time = |at: usize| {
-        commits
+    // Parse a date once when its commit becomes available. Ties keep queue order,
+    // including parents added after tips that were already waiting.
+    let mut queued = 0;
+    let mut candidate = |at: usize| {
+        let time = commits
             .get(at)
             .and_then(|commit| instant_seconds(&commit.date))
-            .unwrap_or(i64::MIN)
+            .unwrap_or(i64::MIN);
+        queued += 1_usize;
+        (time, Reverse(queued), at)
     };
-    let mut ready: Vec<usize> = unique
-        .iter()
-        .copied()
-        .filter(|&at| children.get(at) == Some(&0))
-        .collect();
     let mut order = Vec::with_capacity(unique.len());
-    // The first of the newest: ties keep their given order.
-    while let Some(newest) = (0..ready.len()).reduce(|best, at| {
-        let pick = |place: usize| ready.get(place).map_or(i64::MIN, |&commit| time(commit));
-        if pick(at) > pick(best) { at } else { best }
-    }) {
-        let picked = ready.remove(newest);
+    let mut ready: BinaryHeap<_> = unique
+        .into_iter()
+        .filter(|&at| children.get(at) == Some(&0))
+        .map(&mut candidate)
+        .collect();
+    while let Some((_, _, picked)) = ready.pop() {
         order.push(picked);
         for parent in parents_of(picked) {
             if let Some(count) = children.get_mut(parent) {
                 *count = count.saturating_sub(1);
                 if *count == 0 {
-                    ready.push(parent);
+                    ready.push(candidate(parent));
                 }
             }
         }

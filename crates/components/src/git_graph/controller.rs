@@ -8,29 +8,88 @@ use super::model::GitCommit;
 use super::toolbar::GitRepository;
 use super::{GitGraph, GitGraphResponse};
 
+/// A branch list and a history read together. Only a complete pair updates the graph.
+#[derive(Debug)]
+struct Reading {
+    options: GitReadOptions,
+    branches: GitRead<Vec<GitBranch>>,
+    commits: GitRead<Vec<GitCommit>>,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+enum Status {
+    #[default]
+    Loading,
+    Ready,
+    Failed,
+}
+
 /// What one repository shows, and the read under way.
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 struct View {
     branch: Option<String>,
     branches: Vec<GitBranch>,
     commits: Vec<GitCommit>,
-    /// The read the view shows: its branch and refresh count.
-    read_for: Option<(Option<String>, u64)>,
-    refreshes: u64,
-    failed: bool,
-    /// The read under way, and its parts that are in.
-    reading: Option<(Option<String>, u64)>,
-    got_branches: Option<Vec<GitBranch>>,
-    got_commits: Option<Vec<GitCommit>>,
+    status: Status,
+    reading: Option<Reading>,
+    // Sources identify pending work by its arguments. Discard its answer before reusing
+    // those arguments, without making another branch wait for a superseded history.
+    stale_branches: bool,
+    stale_histories: Vec<GitReadOptions>,
 }
 
 impl View {
-    fn wanted(&self) -> (Option<String>, u64) {
-        (self.branch.clone(), self.refreshes)
+    fn refresh(&mut self) {
+        self.status = Status::Loading;
+        if let Some(reading) = self.reading.take() {
+            self.stale_branches |= matches!(reading.branches, GitRead::Pending);
+            if matches!(reading.commits, GitRead::Pending)
+                && !self.stale_histories.contains(&reading.options)
+            {
+                self.stale_histories.push(reading.options);
+            }
+        }
     }
 
-    fn loading(&self) -> bool {
-        self.read_for.as_ref() != Some(&self.wanted())
+    fn poll(&mut self, source: &mut impl GitGraphSource, key: &str, limit: usize) {
+        if self.stale_branches {
+            self.stale_branches = matches!(source.read_branches(key), GitRead::Pending);
+        }
+        self.stale_histories
+            .retain(|options| matches!(source.read_commits(key, options), GitRead::Pending));
+        let mut reading = self.reading.take().unwrap_or_else(|| Reading {
+            options: GitReadOptions {
+                branch: self.branch.clone(),
+                limit,
+            },
+            branches: GitRead::Pending,
+            commits: GitRead::Pending,
+        });
+        if matches!(reading.branches, GitRead::Pending) && !self.stale_branches {
+            reading.branches = source.read_branches(key);
+        }
+        if matches!(reading.commits, GitRead::Pending)
+            && !self.stale_histories.contains(&reading.options)
+        {
+            reading.commits = source.read_commits(key, &reading.options);
+        }
+        match (reading.branches, reading.commits) {
+            (GitRead::Ready(branches), GitRead::Ready(commits)) => {
+                self.branches = branches;
+                self.commits = commits;
+                self.status = Status::Ready;
+            }
+            (branches, commits) => {
+                if matches!(branches, GitRead::Failed(_)) || matches!(commits, GitRead::Failed(_)) {
+                    self.status = Status::Failed;
+                }
+                self.reading = Some(Reading {
+                    branches,
+                    commits,
+                    options: reading.options,
+                });
+            }
+        }
     }
 }
 
@@ -43,6 +102,7 @@ impl View {
 /// [`Self::apply`] takes what the reader did:
 ///
 /// ```ignore
+/// controller.poll();
 /// let response = controller.graph("history", "History").now(now).show(ui);
 /// controller.apply(&response);
 /// ```
@@ -100,15 +160,18 @@ impl<S: GitGraphSource> GitGraphController<S> {
 
     /// Shows the history of `branch` in the shown repository, `None` for every branch.
     pub fn select_branch(&mut self, branch: Option<String>) {
-        if let Some(view) = self.view_mut() {
+        if let Some(view) = self.view_mut()
+            && view.branch != branch
+        {
             view.branch = branch;
+            view.refresh();
         }
     }
 
     /// Reads the shown repository again.
     pub fn refresh(&mut self) {
         if let Some(view) = self.view_mut() {
-            view.refreshes += 1;
+            view.refresh();
         }
     }
 
@@ -138,63 +201,30 @@ impl<S: GitGraphSource> GitGraphController<S> {
 
     /// Whether the shown repository is being read.
     pub fn is_loading(&self) -> bool {
-        self.view().is_none_or(View::loading)
+        self.shown.is_some()
+            && self
+                .view()
+                .is_none_or(|view| view.status == Status::Loading)
     }
 
     /// Whether the shown repository's last read failed.
     pub fn is_failed(&self) -> bool {
         self.view()
-            .is_some_and(|view| view.failed && !view.loading())
+            .is_some_and(|view| view.status == Status::Failed)
     }
 
     /// Advances the shown repository's read: call it once a frame, before [`Self::graph`].
     pub fn poll(&mut self) {
-        let Some(key) = self.shown.clone() else {
+        let Some(key) = &self.shown else {
             return;
         };
-        let limit = self.limit;
-        let view = self.views.entry(key.clone()).or_default();
-        if !view.loading() {
+        if !self.is_loading() {
             return;
         }
-        let wanted = view.wanted();
-        if view.reading.as_ref() != Some(&wanted) {
-            view.reading = Some(wanted.clone());
-            view.got_branches = None;
-            view.got_commits = None;
-        }
-        let options = GitReadOptions {
-            branch: view.branch.clone(),
-            limit,
-        };
-        let mut failed = false;
-        if view.got_branches.is_none() {
-            match self.source.read_branches(&key) {
-                GitRead::Ready(branches) => view.got_branches = Some(branches),
-                GitRead::Failed(_) => failed = true,
-                GitRead::Pending => {}
-            }
-        }
-        if view.got_commits.is_none() {
-            match self.source.read_commits(&key, &options) {
-                GitRead::Ready(commits) => view.got_commits = Some(commits),
-                GitRead::Failed(_) => failed = true,
-                GitRead::Pending => {}
-            }
-        }
-        if failed {
-            view.got_branches = None;
-            view.got_commits = None;
-            view.failed = true;
-            view.read_for = Some(wanted);
-            return;
-        }
-        if view.got_branches.is_some() && view.got_commits.is_some() {
-            view.branches = view.got_branches.take().unwrap_or_default();
-            view.commits = view.got_commits.take().unwrap_or_default();
-            view.failed = false;
-            view.read_for = Some(wanted);
-        }
+        self.views
+            .entry(key.clone())
+            .or_default()
+            .poll(&mut self.source, key, self.limit);
     }
 
     /// A graph of the shown repository, with its toolbar's repositories, branches, refresh and
@@ -204,17 +234,18 @@ impl<S: GitGraphSource> GitGraphController<S> {
         id_salt: impl std::hash::Hash + std::fmt::Debug,
         label: impl Into<String>,
     ) -> GitGraph<'_> {
-        let mut graph = GitGraph::new(id_salt, label, self.commits())
+        let graph = GitGraph::new(id_salt, label, self.commits());
+        let Some(key) = self.repository() else {
+            return graph;
+        };
+        graph
             .repositories(&self.repositories)
+            .repository(key)
             .branches(self.branches())
             .branch(self.branch())
             .refreshable(true)
             .loading(self.is_loading())
-            .failed(self.is_failed());
-        if let Some(key) = self.repository() {
-            graph = graph.repository(key);
-        }
-        graph
+            .failed(self.is_failed())
     }
 
     /// Takes what the reader did in the graph's toolbar: a repository, a branch, a refresh.

@@ -146,5 +146,7 @@ ui-components `DockPanelUserMenu` and `DockPanelUserAppearance` (UIC-DOCK-PANEL-
   <label>`, invisible until hovered, focused or dragged, when it takes the accent color:
   dragging up or pressing Up grows the segment, by 10 px a key, between `size_range` (120 to
   480 by default) and the room its area leaves 60 px above it. It starts at `default_size` (240)
-  and keeps its height (`DockSegment::size_of`, `persist`). It has no collapse control.
+  and keeps its preferred height (`DockSegment::size_of`, `persist`). When the available space
+  shrinks temporarily, the segment returns to that height as space permits. It has no collapse
+  control.
 

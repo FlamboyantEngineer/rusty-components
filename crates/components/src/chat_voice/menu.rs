@@ -44,12 +44,12 @@ impl<'a> ChatVoiceMenu<'a> {
         round(round: bool) = round;
     }
 
-    fn choices(&self) -> Vec<Choice<'a>> {
+    fn choices(&self) -> impl Iterator<Item = Choice<'a>> {
         let setup = self.voice.setup;
         let offered = &setup.capabilities;
         let restarts = self.voice.status.state.is_active();
         let always = &ChatVoiceSupport::Available;
-        let mut choices = vec![
+        [
             Choice {
                 label: strings::VOICE_PROVIDER,
                 choices: &setup.providers,
@@ -85,12 +85,12 @@ impl<'a> ChatVoiceMenu<'a> {
                 restarts: false,
                 request: ChatVoiceRequest::SelectOutput,
             },
-        ];
-        choices.retain(|choice| {
+        ]
+        .into_iter()
+        .filter(|choice| {
             choice.support.reason().is_some()
                 || (choice.support.is_available() && !choice.choices.options.is_empty())
-        });
-        choices
+        })
     }
 
     /// What can be turned on and off, with whether it is on.
@@ -114,38 +114,49 @@ impl<'a> ChatVoiceMenu<'a> {
 
     /// Draws the button, and the menu while open. Returns what the reader asked for.
     pub fn show(self, ui: &mut Ui) -> Option<ChatVoiceRequest> {
-        let choices = self.choices();
+        self.show_with_trigger(ui).1
+    }
+
+    /// The bar tracks focus only on controls that actually drew a button.
+    pub(super) fn show_with_trigger(
+        self,
+        ui: &mut Ui,
+    ) -> (Option<egui::Id>, Option<ChatVoiceRequest>) {
+        let mut choices = self.choices().peekable();
         let setup = self.voice.setup;
-        let usage = usage_details(&self.voice.status.metrics);
+        // Format usage only if it might be the menu's sole content or the menu is open.
+        let details = || usage_details(&self.voice.status.metrics);
+        let mut usage = None;
         let shares = self
             .sharing()
             .iter()
             .any(|(_, support, ..)| support.is_shown());
-        if choices.is_empty()
+        if choices.peek().is_none()
             && !shares
             && !setup.capabilities.settings.is_shown()
             && setup.privacy_note.is_none()
-            && usage.is_empty()
+            && usage.get_or_insert_with(details).is_empty()
         {
             // What follows keeps its id, and the focus with it, when the menu comes or goes.
             ui.skip_ahead_auto_ids(1);
-            return None;
+            return (None, None);
         }
         let button = Button::icon(Glyph::AdjustmentsHorizontal, strings::VOICE_OPTIONS)
             .size(Size::Sm)
             .round(self.round)
             .enabled(self.enabled);
-        let (_, asked) = DropdownMenu::from_button(button).show(ui, |menu| {
+        let (trigger, asked) = DropdownMenu::from_button(button).show(ui, |menu| {
             let mut asked = None;
-            for choice in &choices {
-                asked = submenu(menu, choice).or(asked);
+            for choice in choices {
+                asked = submenu(menu, &choice).or(asked);
             }
             asked = self.extras(menu).or(asked);
+            let usage = usage.unwrap_or_else(details);
             if !usage.is_empty() {
                 menu.separator();
                 menu.section(strings::VOICE_USAGE);
-                for line in &usage {
-                    menu.description(line.clone());
+                for line in usage {
+                    menu.description(line);
                 }
             }
             if let Some(note) = &setup.privacy_note {
@@ -154,7 +165,7 @@ impl<'a> ChatVoiceMenu<'a> {
             }
             asked
         });
-        asked.flatten()
+        (Some(trigger.id), asked.flatten())
     }
 
     /// Sharing and the settings.

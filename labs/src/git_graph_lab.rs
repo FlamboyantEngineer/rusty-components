@@ -57,15 +57,17 @@ fn frame(ui: &mut Ui, (width, height): (f32, f32), content: impl FnOnce(&mut Ui)
     );
 }
 
+fn history<'a>(controller: &'a mut Controller, id: &str, label: &str) -> GitGraph<'a> {
+    controller.poll();
+    controller
+        .graph(id, label)
+        .now(lab_now())
+        .commit_links(&|commit| Some(link_commit(commit)))
+}
+
 fn on_page(ui: &mut Ui, state: &mut GitGraphState) {
     frame(ui, (760.0, 460.0), |ui| {
-        state.page.poll();
-        let response = state
-            .page
-            .graph("lab-page", "History of the app")
-            .now(lab_now())
-            .commit_links(&|commit| Some(link_commit(commit)))
-            .show(ui);
+        let response = history(&mut state.page, "lab-page", "History of the app").show(ui);
         state.page.apply(&response);
         if let Some(hash) = response.opened {
             state.opened = state
@@ -89,12 +91,7 @@ fn in_dock(ui: &mut Ui, state: &mut GitGraphState) {
     frame(ui, (980.0, 620.0), |ui| {
         let dock = &mut state.dock;
         let segment = DockSegment::new("lab-graph", "Graph", |segment| {
-            dock.poll();
-            let response = dock
-                .graph("lab-dock", "History")
-                .now(lab_now())
-                .commit_links(&|commit| Some(link_commit(commit)))
-                .show_in(segment);
+            let response = history(dock, "lab-dock", "History").show_in(segment);
             dock.apply(&response);
         })
         .default_size(300.0);
@@ -173,7 +170,7 @@ pub fn git_graph(ui: &mut Ui, state: &mut GitGraphState) {
     section(
         ui,
         "In the dock panel",
-        "The graph's default home: a segment under the panes, resized from its top edge and never collapsed. Its toolbar draws in the segment's header, beside the title.",
+        "Drag the segment’s top edge or focus it and press Up or Down. A smaller window limits its height until there is room for your choice again.",
         |ui| in_dock(ui, state),
     );
     section(
