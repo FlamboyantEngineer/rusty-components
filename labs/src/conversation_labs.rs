@@ -848,7 +848,7 @@ fn readers_clock(ui: &mut Ui) {
     section(
         ui,
         "In a time zone",
-        "Both comments were written at noon UTC. In Lisbon the winter one reads 12:00 PM and the summer one 1:00 PM; rest on a time to see it.",
+        "Both comments were written at noon UTC. In Lisbon the winter one reads 12:00 PM and the summer one 1:00 PM.",
         |ui| {
             let comments = [
                 ThreadComment::new(

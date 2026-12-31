@@ -463,7 +463,7 @@ impl<'a> MeasuredList<'a> {
         let to_bottom = view.bottom() - row.bottom;
         let delta = match goal.align {
             Some(Align::Min) => to_top,
-            Some(Align::Center) => (to_top + to_bottom) / 2.0,
+            Some(Align::Center) => f32::midpoint(to_top, to_bottom),
             Some(Align::Max) => to_bottom,
             // One taller than the view shows its start.
             None if to_top > 0.0 || to_bottom < to_top => to_top,

@@ -125,6 +125,7 @@ pub fn measured_list(ui: &mut Ui, state: &mut MeasuredState) {
 fn thread(ui: &mut Ui, index: usize, note: &Note, open: &mut Option<usize>) {
     Card::new(&note.key).show(ui, |ui| {
         let _ = CommentThread::new(&note.key, &note.comments).show(ui);
+        ui.add_space(8.0);
         let is_open = *open == Some(index);
         let name = if is_open { "Close" } else { "Open" };
         if ui.add(Button::new(name).size(Size::Sm)).clicked() {
