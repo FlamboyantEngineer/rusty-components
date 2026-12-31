@@ -321,6 +321,11 @@ pub const REPLACE_ALL: &str = "Replace all";
 /// `close`.
 pub const CLOSE: &str = "Close";
 
+/// Names the close button of a card over a view by the card's title.
+pub fn close_named(title: &str) -> String {
+    format!("{CLOSE} {title}")
+}
+
 /// `searchPrompt`: a search pane without a query.
 pub const SEARCH_PROMPT: &str = "Type to search.";
 

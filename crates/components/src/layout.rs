@@ -446,6 +446,8 @@ pub struct ToolbarRow {
     label: Option<String>,
     space: Space,
     surface: bool,
+    edge: bool,
+    size: Size,
     status: bool,
     overflow: ToolbarOverflow,
     scroll_buttons: bool,
@@ -459,6 +461,8 @@ impl ToolbarRow {
             label: None,
             space: Space::Md,
             surface: false,
+            edge: false,
+            size: Size::Md,
             status: false,
             overflow: ToolbarOverflow::Wrap,
             scroll_buttons: true,
@@ -472,6 +476,11 @@ impl ToolbarRow {
         label(label: impl Into<String>) = Some(label.into());
         /// Draws the row on the surface color with a border, as `variant="surface"` does.
         surface(surface: bool) = surface;
+        /// Draws the row as a strip along the top edge of the view under it: the surface color from
+        /// side to side with a line below, and no gap before the view (RC-LAYOUT-2.8).
+        edge(edge: bool) = edge;
+        /// The size of the controls it holds, which its height follows; [`Size::Md`] by default.
+        size(size: Size) = size;
         /// What happens to controls that do not fit; [`ToolbarOverflow::Wrap`] by default
         /// (RC-LAYOUT-2.3 to 2.5).
         overflow(overflow: ToolbarOverflow) = overflow;
@@ -497,7 +506,12 @@ impl ToolbarRow {
         // Its measures belong to its place, so `push_id` tells rows with one salt apart.
         self.id_salt = ui.make_persistent_id(self.id_salt);
         let theme = Theme::of(ui);
-        let frame = if self.surface || self.status {
+        let frame = if self.edge && !self.status {
+            // The surface variant's `padding: 4px 8px`, its border on the side of the view alone.
+            Frame::new()
+                .fill(theme.surface())
+                .inner_margin(Margin::symmetric(8, 4))
+        } else if self.surface || self.status {
             // `padding: 4px 8px` on the surface variant and the status bar.
             Frame::new()
                 .fill(theme.surface())
@@ -512,11 +526,12 @@ impl ToolbarRow {
         } else {
             self.overflow
         };
-        frame.show(ui, |ui| {
+        let edge = self.edge && !self.status;
+        let drawn = frame.show(ui, |ui| {
             ui.set_width(ui.available_width());
             // The row is as tall as a control, from the tokens: a host whose style keeps
             // egui's own interact size still lines its groups up (RC-LAYOUT-2.1).
-            let height = Size::Md.control_height(theme.tokens);
+            let height = self.size.control_height(theme.tokens);
             let layout = Layout::left_to_right(Align::Center);
             ui.allocate_ui_with_layout(vec2(ui.available_width(), height), layout, |ui| {
                 ui.spacing_mut().item_spacing.x = self.space.px();
@@ -545,6 +560,7 @@ impl ToolbarRow {
                         ui,
                         id: self.id_salt,
                         overflow,
+                        height,
                         row,
                         clip,
                     };
@@ -555,6 +571,15 @@ impl ToolbarRow {
                 }
             });
         });
+        if edge {
+            let strip = drawn.response.rect;
+            let line = Stroke::new(1.0, theme.border());
+            let y = strip.bottom() - 0.5;
+            ui.painter().hline(strip.x_range(), y, line);
+            if ui.layout().main_dir() == egui::Direction::TopDown {
+                ui.add_space(-ui.spacing().item_spacing.y);
+            }
+        }
     }
 
     /// The leading controls on one row that scrolls sideways, before the trailing group, with a
@@ -587,6 +612,7 @@ impl ToolbarRow {
                         ui,
                         id: self.id_salt,
                         overflow: ToolbarOverflow::Scroll,
+                        height: row.height(),
                         row,
                         clip,
                     };
@@ -674,6 +700,8 @@ pub struct BarUi<'a> {
     id: Id,
     /// What the row does with controls that do not fit.
     overflow: ToolbarOverflow,
+    /// The height of the row's controls.
+    height: f32,
     /// The row's first line, which the trailing group sits against.
     row: Rect,
     /// What the row itself may draw in, outside the strip its leading controls scroll in.
@@ -687,7 +715,7 @@ impl BarUi<'_> {
     /// [`ToolbarOverflow`] says otherwise.
     pub fn leading<R>(&mut self, content: impl FnOnce(&mut Ui) -> R) -> R {
         let item = self.ui.spacing().item_spacing.x;
-        let height = Size::Md.control_height(Theme::of(self.ui).tokens);
+        let height = self.height;
         if self.overflow != ToolbarOverflow::Wrap {
             // As high as the row: controls in a lower line would hang down from its top.
             let room = vec2(self.ui.available_width(), height);
@@ -739,7 +767,7 @@ impl BarUi<'_> {
             return None;
         }
         let width = (self.leading_end() - self.ui.cursor().min.x).max(0.0);
-        let height = Size::Md.control_height(Theme::of(self.ui).tokens);
+        let height = self.height;
         let gap = self.ui.spacing().item_spacing.x;
         let priorities: Vec<i32> = items.iter().map(|item| item.priority).collect();
         let id = self.id;

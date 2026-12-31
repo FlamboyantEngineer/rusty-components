@@ -12,7 +12,7 @@ use crate::{
     editing_labs, emoji_labs, expression_labs, field_labs, file_labs, form_labs, git_graph_lab,
     glyph_labs, labs, layout_labs, list_labs, motion_lab, navigation_labs, number_field_lab,
     overlay_labs, pdf_labs, people_labs, picker_labs, rich_text_labs, scroll_labs, settings_labs,
-    simple_field_labs, text_labs, voice_orb_lab,
+    simple_field_labs, text_labs, view_overlay_lab, voice_orb_lab,
 };
 
 /// Declares the labs: for each its variant, id, title, picker group and drawing, then one line on
@@ -416,6 +416,12 @@ labs! {
 
     ToolbarRow "toolbar-row" "Toolbar row and status bar" Actions layout_labs::toolbar_row(ui, &mut state.layout),
         "Rows of controls with leading and trailing groups, and status bars.";
+
+    ViewOverlay "view-overlay" "View overlay and tool card" Overlays view_overlay_lab::view_overlay(ui, &mut state.view_overlay),
+        "Controls, notes and tool cards over a map that keep clear of one another, in two views at once.";
+
+    Legend "legend" "Legend" Display view_overlay_lab::legend(ui),
+        "What marks, colors and gestures mean, in rows with values or on one line.";
 
     SplitView "split-view" "Split view" Layout layout_labs::split_view(ui, &mut state.layout),
         "Panes resized by window splitters, by pointer and keyboard; fixed ratios; the handle on its own.";

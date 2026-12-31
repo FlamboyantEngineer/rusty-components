@@ -165,6 +165,12 @@ impl Button {
         }
     }
 
+    /// A small icon button for a strip of tools along or over a view (RC-VIEW-OVERLAY-4.2): an
+    /// action, or a toggle with [`Button::selected`]. [`Button::about`] says more in its tooltip.
+    pub fn tool(glyph: Glyph, label: impl Into<WidgetText>) -> Self {
+        Self::icon(glyph, label).size(Size::Sm)
+    }
+
     /// Draws the glyphs in `color` instead of the text color, as a copy button's check does.
     pub(crate) fn glyph_color(mut self, color: Option<Color32>) -> Self {
         self.glyph_color = color;
@@ -228,6 +234,13 @@ impl Button {
         /// Shows `text` in a tooltip on hover and keyboard focus, in place of an icon button's label;
         /// the label still names the button.
         tooltip(text: impl Into<String>) = Some(text.into());
+    }
+
+    /// Follows the label with `text` in the tooltip, as `Label: text`: what an icon's name alone does
+    /// not say (RC-VIEW-OVERLAY-4.2).
+    pub fn about(mut self, text: impl std::fmt::Display) -> Self {
+        self.tooltip = Some(format!("{}: {text}", self.label.text()));
+        self
     }
 
     /// Leaves the button out of the tab sequence, for a group that moves focus between its
