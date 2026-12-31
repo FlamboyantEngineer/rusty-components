@@ -89,7 +89,7 @@ default = ["geist", "fallback-fonts"]
 full = [
   "charts", "data-views", "canvas", "compare", "codes", "rich-text", "math", "code",
   "conversation", "time-zones", "geist", "fallback-fonts", "monochrome-emoji", "color-emoji", "system-emoji", "pdf", "pdf-cmaps",
-  "picture-loader",
+  "picture-loader", "picture-formats",
 ]
 # Bar, line, scatter, donut and event charts, sparklines, the heatmap and linked line charts.
 charts = []
@@ -153,6 +153,9 @@ picture-loader = [
   "dep:image", "image/png", "image/jpeg", "image/gif", "image/bmp", "image/webp", "dep:web-sys",
   "dep:wasm-bindgen", "dep:wasm-bindgen-futures",
 ]
+# TIFF, PNM and TGA for the picture loader, decoded by the same crate on every platform, as no
+# browser reads them.
+picture-formats = ["picture-loader", "image/tiff", "image/pnm", "image/tga"]
 
 [dev-dependencies]
 # The test harness is the host when the components supply no fonts.

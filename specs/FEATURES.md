@@ -56,6 +56,8 @@ The Cargo features of `rusty-components`, `rusty-theme` and `rusty-labs`. The
 - **2.6** `picture-loader` adds `install_picture_loader` and `decode_picture`
   (RC-PICTURE-LOADER-1). Without it a host that shows pictures installs a loader of its own; with no
   loader at all images, avatars and comment pictures draw none.
+- **2.7** `picture-formats` adds TIFF, PNM and TGA to that loader (RC-PICTURE-LOADER-1.4), and turns
+  `picture-loader` on.
 
 ## RC-FEATURES-3 Defaults
 

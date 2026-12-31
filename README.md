@@ -59,7 +59,7 @@ The [specifications](specs/README.md) describe every widget. By family:
 | Layout | [stack, cluster, grid, toolbar row, status bar](specs/LAYOUT.md), [split view](specs/SPLIT.md), [split tabs](specs/SPLIT-TABS.md), [dock panel](specs/DOCK-PANEL.md), [scroll region](specs/SCROLL-REGION.md), [section header, section, headings, expand toggle](specs/SECTION.md), [disclosure, accordion](specs/DISCLOSURE.md), [card, card grid](specs/CARD.md) |
 | Navigation | [breadcrumb](specs/BREADCRUMB.md), [navigation menu](specs/NAVIGATION-MENU.md), [navigation rail](specs/NAVIGATION-RAIL.md), [outline](specs/OUTLINE.md), [overflow list](specs/OVERFLOW-LIST.md), [carousel](specs/CAROUSEL.md), [find bar](specs/FIND-BAR.md), [search pane](specs/SEARCH-PANE.md) |
 | Lists and trees | [list, list view](specs/LIST-ROW.md), [tree](specs/TREE.md), [prose table, segmented bar, pagination, load more](specs/COLLECTIONS.md), [step list editor](specs/STEP-LIST-EDITOR.md) |
-| Display and feedback | [link, badge, shortcut, separator](specs/TEXT.md), [marker, label, meta line, skeleton](specs/CONTENT.md), [image, text match](specs/CONTENT-MEDIA.md), [avatar, avatar group, user identity](specs/PEOPLE.md), [spinner, progress bar](specs/PROGRESS.md), [steps, description list, relative time](specs/STEPS.md), [banner, inline error, empty state, save status, copy button](specs/FEEDBACK.md), [bubble, message](specs/CONVERSATION.md), [trace](specs/TRACE.md), [attribution](specs/ATTRIBUTION.md), [attachments](specs/ATTACHMENT.md), [media viewer](specs/MEDIA-VIEWER.md), [glyphs](specs/GLYPHS.md) |
+| Display and feedback | [link, badge, shortcut, separator](specs/TEXT.md), [marker, label, meta line, skeleton](specs/CONTENT.md), [image, text match](specs/CONTENT-MEDIA.md), [avatar, avatar group, user identity](specs/PEOPLE.md), [spinner, progress bar, seek bar](specs/PROGRESS.md), [steps, description list, relative time](specs/STEPS.md), [banner, inline error, empty state, save status, copy button](specs/FEEDBACK.md), [bubble, message](specs/CONVERSATION.md), [trace](specs/TRACE.md), [attribution](specs/ATTRIBUTION.md), [attachments](specs/ATTACHMENT.md), [media viewer](specs/MEDIA-VIEWER.md), [glyphs](specs/GLYPHS.md) |
 | Overlays | [tooltip](specs/TOOLTIP.md), [popover](specs/POPOVER.md), [hover card](specs/HOVER-CARD.md), [dialog, confirmation](specs/DIALOG.md), [drawer](specs/DRAWER.md), [toast](specs/TOAST.md), [tour](specs/TOUR.md), [loading overlay](specs/LOADING-OVERLAY.md), [unsaved changes guard](specs/UNSAVED-CHANGES.md), [announcer](specs/ANNOUNCER.md) |
 | Charts (`charts`) | [bar, line, donut, scatter and event charts, linked line chart, calendar heatmap, sparkline, numeric color legend](specs/CHART.md) |
 | Data views (`data-views`) | [table](specs/TABLE.md), [pivot table](specs/PIVOT-TABLE.md), [timeline](specs/TIMELINE.md), [calendar view](specs/CALENDAR-VIEW.md), [board](specs/BOARD.md), [dashboard grid](specs/DASHBOARD-GRID.md), [filter bar](specs/FILTER-BAR.md), [condition builder](specs/CONDITION-BUILDER.md), [facet list](specs/FACET-LIST.md), [transfer list](specs/TRANSFER-LIST.md), [relation matrix](specs/RELATION-MATRIX.md), [relation columns](specs/RELATION-COLUMNS.md), [time zone field](specs/TIME-ZONE-FIELD.md) |
@@ -228,7 +228,7 @@ Measured with a minimal eframe app (release, stripped, x86-64 Linux; the app wit
 are the Twemoji images: an app that leaves out `color-emoji` draws emoji with the system's font.
 
 "Crates" counts what a feature alone adds on Linux to the 65 crates of a build without features,
-egui's included; features share crates, and `full` comes to 171.
+egui's included; features share crates, and `full` comes to 175.
 
 | Feature | What it adds | Dependencies | Crates | Size |
 | --- | --- | --- | ---: | --- |
@@ -238,6 +238,7 @@ egui's included; features share crates, and `full` comes to 171.
 | `color-emoji` | the Twemoji images (3,994 PNGs) | twemoji-assets, png | 9 | 4.9 MB once emoji are drawn |
 | `system-emoji` | emoji drawn with the system's color emoji font | fontdb, png | 14 |  |
 | `picture-loader` | `install_picture_loader`, which decodes the PNG, JPEG, GIF, BMP and WebP pictures of images, avatars and comments; without it the host installs a loader of its own | image | 19 |  |
+| `picture-formats` | TIFF, PNM and TGA pictures for that loader, which it turns on | image | 24 |  |
 | `charts` | the charts, sparklines, heatmap and linked line charts |  | 0 |  |
 | `data-views` | table, pivot table, timeline, calendar, board, dashboard grid, filter bar, condition builder, facet and transfer lists, relation matrix and columns, time zone field | jiff | 2 |  |
 | `canvas` | diagram canvas, state machine views, annotation layer, image hotspots, signature pad |  | 0 |  |

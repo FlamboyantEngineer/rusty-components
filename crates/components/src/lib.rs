@@ -788,7 +788,8 @@ pub use picker::{
 };
 #[cfg(feature = "picture-loader")]
 pub use picture_loader::{
-    PICTURE_MAX_BYTES, PICTURE_MAX_SIDE, PictureError, decode_picture, install_picture_loader,
+    PICTURE_MAX_BYTES, PICTURE_MAX_SIDE, PictureError, PictureSource, decode_picture,
+    install_picture_decoder, install_picture_loader,
 };
 pub use pin_input::{PinInput, PinInputResponse, PinInputType};
 #[cfg(feature = "data-views")]
