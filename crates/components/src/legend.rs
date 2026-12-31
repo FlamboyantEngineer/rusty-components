@@ -16,6 +16,8 @@ use crate::common::{access, setters};
 const MARK_GAP: f32 = 4.0;
 /// `.ui-chart-legend { gap: 4px 12px }`: between items on one line, and a text and its value.
 const ITEM_GAP: f32 = 12.0;
+/// The least of it, where a line would else break into rows.
+const TIGHT_GAP: f32 = 6.0;
 /// `.ui-chart-legend__item { padding: 2px }`: above and below a line of small text.
 const PAD: f32 = 2.0;
 
@@ -108,7 +110,8 @@ pub enum LegendLayout {
     Rows,
     /// Side by side on one line.
     Line,
-    /// On one line where that takes at most this width, else in rows: for a note over a view, the
+    /// On one line where that takes at most this width, with the items up to half the gap closer to
+    /// each other, else in rows: for a note over a view, the
     /// [`ViewOverlay::free_width`](crate::ViewOverlay::free_width) of its corner.
     LineWithin(f32),
 }
@@ -216,12 +219,12 @@ impl Legend {
             .fold(0.0, f32::max)
     }
 
-    /// Where each item goes from the top left corner, and the width of the marks before its text.
+    /// Where each item goes from the top left corner, on one line with the gap `line` or in rows, and the width of the marks before its text.
     fn places(
         &self,
         theme: &Theme,
         measured: &[Measured],
-        line: bool,
+        line: Option<f32>,
         room: f32,
     ) -> Vec<(Rect, f32)> {
         let small = theme.line_height(theme.tokens.font_size_sm);
@@ -229,7 +232,7 @@ impl Legend {
             let text = item.label.size().y.max(small);
             text.max(item.mark.y) + 2.0 * PAD
         };
-        if line {
+        if let Some(gap) = line {
             let tallest = measured.iter().map(height).fold(0.0, f32::max);
             let mut x = 0.0;
             let places = measured.iter().map(|item| {
@@ -240,7 +243,7 @@ impl Legend {
                 };
                 let width = mark + item.label.size().x + item.value_width();
                 let rect = Rect::from_min_size(pos2(x, 0.0), vec2(width, tallest));
-                x += width + ITEM_GAP;
+                x += width + gap;
                 (rect, mark)
             });
             return places.collect();
@@ -265,17 +268,23 @@ impl Legend {
         let room = ui.available_width();
         let natural = self.measure(ui, &theme, None);
         let end = |places: &[(Rect, f32)]| places.last().map_or(0.0, |(rect, _)| rect.right());
-        let line = self.places(&theme, &natural, true, room);
-        let one_line = match self.layout {
-            LegendLayout::Rows => false,
-            LegendLayout::Line => true,
-            LegendLayout::LineWithin(width) => end(&line) <= width,
+        let on_a_line = |gap| self.places(&theme, &natural, Some(gap), room);
+        let line = match self.layout {
+            LegendLayout::Rows => None,
+            LegendLayout::Line => Some(on_a_line(ITEM_GAP)),
+            LegendLayout::LineWithin(width) => {
+                let over = (end(&on_a_line(ITEM_GAP)) - width).max(0.0);
+                let gaps = natural.len().saturating_sub(1).max(1) as f32;
+                let line = on_a_line((ITEM_GAP - over / gaps).max(TIGHT_GAP));
+                // Half a point of slack takes up the rounding of the gaps.
+                Some(line).filter(|line| end(line) <= width + 0.5)
+            }
         };
-        let (measured, places) = if one_line {
+        let (measured, places) = if let Some(line) = line {
             (natural, line)
         } else {
             let measured = self.measure(ui, &theme, Some(room));
-            let places = self.places(&theme, &measured, false, room);
+            let places = self.places(&theme, &measured, None, room);
             (measured, places)
         };
         let size = places

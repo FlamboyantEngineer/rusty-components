@@ -430,6 +430,19 @@ fn a_legend_takes_one_line_where_it_fits() {
     harness.run();
     let top = |harness: &Harness<'_, f32>, name| harness.rect_of(Role::ListItem, name).top();
     assert!((top(&harness, "Pan") - top(&harness, "Turn")).abs() < 0.5);
+    // A line a little too long closes its gaps before it breaks into rows.
+    let ends = |harness: &Harness<'_, f32>| {
+        let first = harness.rect_of(Role::ListItem, "Pan").left();
+        harness.rect_of(Role::ListItem, "Turn").right() - first
+    };
+    let natural = ends(&harness);
+    *harness.state_mut() = natural - 10.0;
+    harness.run();
+    assert!((top(&harness, "Pan") - top(&harness, "Turn")).abs() < 0.5);
+    assert!((ends(&harness) - natural + 10.0).abs() < 1.0);
+    *harness.state_mut() = natural - 14.0;
+    harness.run();
+    assert!(top(&harness, "Pan") < top(&harness, "Turn"));
     *harness.state_mut() = 100.0;
     harness.run();
     assert!(top(&harness, "Pan") < top(&harness, "Zoom"));

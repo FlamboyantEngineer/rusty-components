@@ -117,6 +117,27 @@ fn split_view_resizes_percent_panes_with_keys() {
     assert_eq!(harness.state().size_of("main"), Some(10.0));
 }
 
+// RC-SPLIT-2.1: without its border the panes reach the edges of the split.
+#[test]
+fn a_split_without_a_border_gives_the_panes_all_its_room() {
+    let rooms = |bordered: bool| {
+        let mut harness = window_of(vec2(400.0, 200.0), Vec::new(), move |ui, rooms| {
+            rooms.clear();
+            rooms.push(ui.available_rect_before_wrap());
+            let split = SplitView::new("test-edges").bordered(bordered);
+            let panes = split.pane(Pane::percent("a")).pane(Pane::percent("b"));
+            let _shown = panes.show(ui, |ui, _| rooms.push(ui.max_rect()));
+        });
+        harness.run();
+        let rooms = harness.state();
+        (rooms[0], rooms[1].union(rooms[2]))
+    };
+    let (split, panes) = rooms(false);
+    assert_eq!(panes, split);
+    let (split, panes) = rooms(true);
+    assert_eq!(panes, split.shrink(1.0));
+}
+
 // RC-SPLIT-2.4: Enter collapses a collapsible pane beside the separator and opens it again at its
 // size before.
 #[test]

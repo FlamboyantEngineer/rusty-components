@@ -15,7 +15,8 @@ No component of ui-components does this alone: marks and spacing are those of th
   and the values end on one. A long text wraps, its mark level with its first line. Rows are as
   wide as they need, or with `full_width(true)` as wide as the room.
 - **1.3** `layout(LegendLayout::Line)` puts the items side by side, 12 points apart.
-  `LineWithin(width)` does so where that takes at most `width`, else it takes rows: with
+  `LineWithin(width)` does so where that takes at most `width`, closing the gaps to as little as
+  6 points first, else it takes rows: with
   `ViewOverlay::free_width` a note over a view stays beside the controls on its edge as long as
   it can.
 - **1.4** The legend's response is that of the whole list: `interact(Sense::click())` on it takes a
