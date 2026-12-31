@@ -1427,7 +1427,8 @@ fn starting_by_keyboard_keeps_the_focus() {
     assert!(harness.has_focus(Role::Button, "Start voice"));
 }
 
-// RC-CHAT-VOICE-3.3: the controls wrap where not even a row of their own holds them.
+// RC-CHAT-VOICE-3.3: the controls wrap where not even a row of their own holds them, and the
+// words stand under the meters.
 #[test]
 fn a_tiny_bar_wraps_its_controls() {
     let status = ChatVoiceStatus {
@@ -1440,6 +1441,9 @@ fn a_tiny_bar_wraps_its_controls() {
         let control = harness.rect_of(Role::Button, name);
         assert!(control.right() <= 180.0, "{name} is inside: {control}");
     }
+    let meter = harness.rect_of(Role::Image, "Your voice");
+    let words = harness.rect_of(Role::Label, "Reconnecting voice\u{2026}");
+    assert!(words.top() >= meter.bottom() && words.left() < meter.right());
 }
 
 // RC-CHAT-VOICE-3.8: a disabled chat still lets the reader end voice.

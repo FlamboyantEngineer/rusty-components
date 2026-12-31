@@ -15,6 +15,8 @@ use crate::{Button, ChatStatusLine, Glyph, StatusLineIcon, Tone, common::setters
 
 /// Below this width the controls take a row of their own under the words.
 const NARROW: f32 = 440.0;
+/// Below this width the meters take a line of their own too, over the words.
+const TINY: f32 = 200.0;
 /// Between the bar's parts.
 const GAP: f32 = 8.0;
 
@@ -144,7 +146,13 @@ impl<'a> ChatVoiceBar<'a> {
             // Level with the controls.
             ui.add_space((Size::Sm.control_height(tokens) - height) / 2.0);
         }
-        ui.horizontal_top(|ui| {
+        let layout = if ui.available_width() < TINY {
+            Layout::top_down(Align::Min)
+        } else {
+            Layout::left_to_right(Align::Min)
+        };
+        let line_size = vec2(ui.available_width(), height);
+        ui.allocate_ui_with_layout(line_size, layout, |ui| {
             ui.spacing_mut().item_spacing.x = GAP;
             if status.state.is_active() {
                 // Level with the first line of the words.

@@ -49,9 +49,10 @@ Not in ui-components.
   Interrupt speech, Reconnect now while reconnecting, the options, Dismiss voice error with an
   error, and End voice. After a disconnection or a failure they are Start voice again and Dismiss.
   In less than 440 px the controls take a row of their own, which wraps where it is still too
-  narrow, and the words wrap. A control keeps the focus while others come and go. One that goes
-  hands it to the last control. The microphone's glyph is struck through unless it captures. A
-  microphone that was refused or is missing is said in the danger color.
+  narrow, and the words wrap, under the meters in less than 200 px. A control keeps the focus while
+  others come and go. One that goes hands it to the last control. The microphone's glyph is struck
+  through unless it captures. A microphone that was refused or is missing is said in the danger
+  color.
 - **3.4** Only known usage shows: the times and the estimate on the bar, and every figure in the
   menu. A cost is called an estimate.
 - **3.5** `ChatVoiceMeter` draws a level from 0 to 1, or rest and full when only the activity is
