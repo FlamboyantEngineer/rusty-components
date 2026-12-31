@@ -460,7 +460,7 @@ fn a_repeated_layout_keeps_the_focus() {
             ui.ctx().request_discard("a test");
         }
         over(ui).at(Align2::LEFT_TOP, "tools").show(ui, |ui| {
-            let _ = ui.button("Fit");
+            ui.add(egui::Button::new("Fit"));
         });
     });
     harness.run_steps(3);
