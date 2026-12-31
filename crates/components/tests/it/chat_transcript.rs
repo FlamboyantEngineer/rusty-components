@@ -26,6 +26,7 @@ struct Item {
     text: String,
     status: ChatStatus,
     steer: bool,
+    divider: bool,
 }
 
 fn item(id: &str, author: &'static str, text: &str) -> Item {
@@ -40,6 +41,7 @@ fn item(id: &str, author: &'static str, text: &str) -> Item {
         text: text.to_owned(),
         status: ChatStatus::Complete,
         steer: false,
+        divider: false,
     }
 }
 
@@ -54,6 +56,9 @@ struct Host {
     /// A tall part below the last message pushes it out of view.
     trailing_part: bool,
     hidden: bool,
+    clip: Option<egui::Rect>,
+    relayout: bool,
+    after: bool,
     escapes: u32,
     anchor: bool,
     replying: bool,
@@ -97,10 +102,20 @@ fn harness_stepping(host: Host, step: f32) -> Harness<'static, Host> {
                     host.in_view = None;
                     return;
                 }
+                if let Some(clip) = host.clip {
+                    ui.shrink_clip_rect(clip);
+                }
+                let settling = host.relayout && ui.ctx().current_pass_index() == 0;
+                if settling {
+                    ui.ctx().request_discard("settling the parent panel");
+                }
                 let mut entries: Vec<TranscriptEntry> = host
                     .items
                     .iter()
                     .map(|i| {
+                        if i.divider {
+                            return TranscriptEntry::part(i.id.as_str());
+                        }
                         TranscriptEntry::message(
                             i.id.as_str(),
                             TranscriptMessage::new(i.origin, i.text.as_str())
@@ -139,6 +154,10 @@ fn harness_stepping(host: Host, step: f32) -> Harness<'static, Host> {
                             return;
                         }
                         let i = &items[row.index];
+                        if i.divider {
+                            ui.label(&i.text);
+                            return;
+                        }
                         let mut message = ChatMessage::new(i.id.as_str())
                             .row(row)
                             .origin(i.origin)
@@ -151,6 +170,20 @@ fn harness_stepping(host: Host, step: f32) -> Harness<'static, Host> {
                         }
                         let _ = message.show_text(ui, &i.text);
                     });
+                if settling {
+                    assert!(
+                        ui.ctx().will_discard(),
+                        "the transcript should get another layout pass"
+                    );
+                    assert_eq!(
+                        out.in_view, None,
+                        "a discarded pass reported a visible message"
+                    );
+                    assert_eq!(out.read, None, "a discarded pass marked a message as read");
+                }
+                if host.after {
+                    let _after = ui.button("After");
+                }
                 if out.load_older {
                     host.load_requests += 1;
                 }
@@ -189,6 +222,21 @@ fn one_tab_stop_and_arrow_keys() {
     assert_eq!(focused_label(&harness).as_deref(), Some("Cleo"));
     harness.press(Key::End).run_steps(4);
     assert_eq!(focused_label(&harness).as_deref(), Some("Cleo"));
+}
+
+// RC-CHAT-TRANSCRIPT-3.1: leaving for a control outside the feed keeps the last tab stop.
+#[test]
+fn tab_returns_to_the_message_the_reader_left() {
+    let mut feed = host(3);
+    feed.after = true;
+    let mut h = harness(feed);
+    h.press(Key::Tab).run_steps(4);
+    h.press(Key::ArrowUp).run_steps(4);
+    assert_eq!(focused_position(&h), Some(2));
+    h.press(Key::Tab).run_steps(4);
+    assert!(h.has_focus(Role::Button, "After"));
+    h.press_with(egui::Modifiers::SHIFT, Key::Tab).run_steps(4);
+    assert_eq!(focused_position(&h), Some(2));
 }
 
 // RC-CHAT-TRANSCRIPT-1.6: a virtualized transcript draws the rows near the view, the newest
@@ -362,6 +410,43 @@ fn a_hidden_tab_restarts_the_read_delay() {
         }
         h.state_mut().hidden = hidden;
     });
+}
+
+// RC-CHAT-TRANSCRIPT-4.6, 4.7: a parent can clip most or all of a drawn message.
+#[test]
+fn a_clipped_message_restarts_the_read_delay() {
+    for fraction in [vec2(1.0, 0.25), vec2(0.25, 1.0), vec2(0.6, 0.6)] {
+        assert_read_restarts(|h, covered| {
+            let clip = covered.then(|| {
+                let rect = h.get_by_role(Role::Article).rect();
+                egui::Rect::from_min_size(rect.min, rect.size() * fraction)
+            });
+            h.state_mut().clip = clip;
+        });
+    }
+    assert_read_restarts(|h, covered| h.state_mut().clip = covered.then_some(egui::Rect::NOTHING));
+}
+
+// RC-CHAT-TRANSCRIPT-4.6, 4.7: an extra layout pass per frame is no interruption.
+#[test]
+fn settling_the_layout_preserves_the_read_delay() {
+    let mut feed = host(1);
+    feed.inert = true;
+    let mut h = harness(feed);
+    h.state_mut().inert = false;
+    h.state_mut().relayout = true;
+    // All passes of a frame share a timestamp.
+    let start = h.ctx.input(|i| i.time);
+    for elapsed in [0.0, 0.49, 0.51, 0.8] {
+        h.input_mut().time = Some(start + elapsed);
+        h.step();
+        assert_eq!(h.state().in_view.as_deref(), Some("m0"));
+        if elapsed < 0.5 {
+            assert_eq!(h.state().reads, Vec::<String>::new());
+        } else {
+            assert_eq!(h.state().reads, ["m0"]);
+        }
+    }
 }
 
 // RC-CHAT-TRANSCRIPT-3.1, 4.6: the last tab stop counts only while it still has focus.
@@ -1431,6 +1516,28 @@ fn rc_chat_transcript_2_14_bar_and_time_fade_in() {
             "{series:?}"
         );
     }
+}
+
+// RC-CHAT-TRANSCRIPT-3.2, 4.2: Home includes a divider, but the message holds the place.
+#[test]
+fn loading_history_above_a_divider_keeps_the_first_message_in_place() {
+    let mut feed = host(12);
+    let mut day = item("day", "Ben", "Today");
+    day.divider = true;
+    feed.items.insert(0, day);
+    let mut h = harness(feed);
+    h.press(Key::Tab).run_steps(4);
+    h.press(Key::Home).run_steps(4);
+    assert_eq!(focused_position(&h), Some(1));
+    let before = top_of_note(&h, 0);
+    let divider = h.rect_of_label("Today");
+    assert!(divider.top() >= 0.0 && divider.bottom() < before);
+    h.state_mut()
+        .items
+        .insert(0, item("old", "Cleo", "Yesterday"));
+    h.run_steps(4);
+    assert_eq!(focused_position(&h), Some(2));
+    assert!((top_of_note(&h, 0) - before).abs() < 1.0);
 }
 
 // RC-CHAT-TRANSCRIPT-4.2: away from the bottom with nothing anchored, the first message in view

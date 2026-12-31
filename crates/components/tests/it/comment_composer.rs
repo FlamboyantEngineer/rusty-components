@@ -9,7 +9,10 @@ use egui_kittest::{
 
 use rusty_components::{Button, CommentComposer, MentionCandidate, MentionSearch, Submission};
 
-use super::support::{Drive as _, assert_no_focus_frame, key_held, key_up, names_of, page_of};
+use super::support::{
+    Drive as _, assert_no_focus_frame, assert_shift_tab_leaves_mentions, choose_then_type,
+    key_held, names_of, page_of,
+};
 
 /// A host of one composer that saves at once, or later while `slow`.
 #[derive(Default)]
@@ -221,14 +224,14 @@ fn mentions_insert_tokens_and_remove_whole() {
 // order: the pill, then the text.
 #[test]
 fn typing_after_a_choice_follows_the_pill() {
-    let mut harness = mentioning();
-    type_reply(&mut harness, "Hi @an");
-    harness.run();
-    harness.event(key_held(Key::Enter, Modifiers::NONE, 0));
-    harness.event(key_up(Key::Enter, Modifiers::NONE));
-    harness.event(egui::Event::Text("now".to_owned()));
-    harness.run();
-    assert_eq!(harness.state().draft, "Hi @[Ana Lopez](1) now");
+    for one_frame in [false, true] {
+        let mut harness = mentioning();
+        type_reply(&mut harness, "Hi @an");
+        harness.run();
+        choose_then_type(&mut harness, "now", one_frame);
+        harness.run();
+        assert_eq!(harness.state().draft, "Hi @[Ana Lopez](1) now");
+    }
 }
 
 // RC-COMMENT-COMPOSER-2.2: arrows wrap through the suggestions and Escape closes the list.
@@ -538,17 +541,10 @@ fn shift_tab_goes_back_from_an_open_list() {
             .show(ui);
         draft.clone_from(&response.draft);
     });
-    harness.run();
-    harness
-        .focus(Role::MultilineTextInput, "Reply")
-        .run_steps(3);
-    harness.event(egui::Event::Text("@".to_owned()));
-    harness.run_steps(4);
-    assert!(harness.query_all_by_role(Role::ListBoxOption).count() > 0);
-    harness.press_with(Modifiers::SHIFT, Key::Tab).run_steps(6);
-    assert!(harness.has_focus(Role::Button, "Before"));
+    assert_shift_tab_leaves_mentions(&mut harness, "Reply", |h| {
+        h.query_all_by_role(Role::ListBoxOption).next().is_some()
+    });
     assert_eq!(harness.state(), "@");
-    assert_eq!(harness.query_all_by_role(Role::ListBoxOption).count(), 0);
 }
 
 // RC-COMMENT-COMPOSER-1.1: the text box keeps its border while it has focus, without the focus

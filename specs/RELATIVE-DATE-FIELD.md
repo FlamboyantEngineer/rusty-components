@@ -24,7 +24,7 @@ than English.
   reports `relation`: past, present or future (a range is past once it ends before today, future
   while it starts after). Without a value, or with one the mode cannot read, the trigger shows
   the placeholder ("Select an option") and no date follows it. Without `now` the trigger shows the
-  absolute date and every preset is disabled.
+  same absolute date and time as the preview and every preset is disabled.
 - **1.3** Pressing the trigger, which focuses it, or Arrow Down, Arrow Up, Enter or Space on it, opens the presets
   as a list box; Arrow Down and Arrow Up move through the enabled presets, the highlighted one
   being the trigger's active descendant, Enter or Space picks,
@@ -34,7 +34,7 @@ than English.
   `In 3 days`, `2 months ago`); one whose day lies outside the years 1 to 9999 is disabled. Picking commits the date it stands for, a `YYYY-MM-DD` date or,
   for a date and time, that day at the clock's time to the minute (`YYYY-MM-DDTHH:mm`), and
   closes the list; picking the value the field holds reports no change. A value the mode cannot
-  read is invalid ("Enter a valid date.", bad input).
+  read, including a date in year zero, is invalid ("Enter a valid date.", bad input).
 - **1.4** A read-only field keeps its trigger focusable but never opens; a disabled field
   disables its trigger. Both keep the date after it. A required field is empty with no value.
 
@@ -44,14 +44,17 @@ than English.
   day, else on today. Picking a day commits it (a date and time keeps the clock's time) and
   closes; a range's calendar picks its two ends.
 - **2.2** `.label(text)` lists a preset under that text. `RelativePreset::computed(label, value)`
-  commits what `value(now)` returns, such as the end of the month.
+  commits what `value(now)` returns, such as the end of the month. Computed presets follow the
+  same calendar limits as offsets for every day they include.
 - **2.3** A range's preset covers exactly its count of units, today included: a negative amount
   ends today (`Last 7 days` is today and the six days before it), a positive one starts today, and
-  zero is today alone. It is labelled `Last 7 days` or `Next 2 weeks` (`Today` for zero). The
-  default presets are today, the last 7 days, the last 30 days and the next 7 days.
+  zero is today alone. It is labelled `Last 7 days` or `Next 2 weeks` (`Today` for zero in any
+  unit). Only the included days must fit in years 1 to 9999. The default presets are today, the
+  last 7 days, the last 30 days and the next 7 days.
 - **2.4** `min_value` and `max_value` (a date, or a date and time read by its day) disable the
   presets whose value, either end of a range, falls outside them; the calendar refuses the days
-  outside. A value outside them is invalid ("Choose a value on or after Mar 2, 2026.", range
-  underflow, or "… on or before …", range overflow); a range whose end precedes its start is a
-  range underflow naming its start. A pick resolves its preset when it is made and commits
-  nothing the bounds refuse.
+  outside. If a new bound excludes the first day picked while a range is open, the next pick
+  starts a new range. A value outside the bounds is invalid ("Choose a value on or after
+  Mar 2, 2026.", range underflow, or "… on or before …", range overflow). A range whose end
+  precedes its start is a range underflow naming its start. A pick resolves its preset when it is
+  made and commits nothing the bounds refuse.

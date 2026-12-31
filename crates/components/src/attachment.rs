@@ -1,7 +1,7 @@
 //! Attachment: one file attached to a message or a composer, and lists of them
 //! (`specs/ATTACHMENT.md`, after ui-components' `Attachment` and `AttachmentList`).
 
-use std::fmt;
+use std::{fmt, sync::Arc};
 
 use egui::{
     Color32, CornerRadius, Frame, Id, Image as EguiImage, ImageSource, Margin, Rect, Response,
@@ -188,15 +188,17 @@ pub(crate) fn is_pasted(uri: &str) -> bool {
 /// Whether an address is relative or uses one of the safe schemes, or one of `extra`, read as
 /// the shared check reads it (control characters ignored first). A blank address is none.
 fn is_safe_url(url: &str, extra: &[String]) -> bool {
-    !url.trim().is_empty() && crate::safe_url::is_safe_url(url, &schemes(extra))
-}
-
-fn schemes(extra: &[String]) -> Vec<&str> {
-    SCHEMES
-        .iter()
-        .copied()
+    if url.trim().is_empty() {
+        return false;
+    }
+    if extra.is_empty() {
+        return crate::safe_url::is_safe_url(url, &SCHEMES);
+    }
+    let schemes: Vec<_> = SCHEMES
+        .into_iter()
         .chain(extra.iter().map(String::as_str))
-        .collect()
+        .collect();
+    crate::safe_url::is_safe_url(url, &schemes)
 }
 
 /// The glyph of a kind; other files take their media family's (RC-ATTACHMENT-1.3).
@@ -314,9 +316,6 @@ impl<'a> Attachment<'a> {
                     .or_else(|| self.safe(data.url.as_ref()))
             })
             .flatten();
-        let failed_id = id.with("failed");
-        let failed: Option<String> = memory::load(ui.ctx(), failed_id);
-        let thumbnail = thumbnail.filter(|uri| failed.as_deref() != Some(*uri));
         let picture = thumbnail.and_then(|uri| self.picture(ui, id, uri));
         // In a wrapping row an attachment without room for its width goes to the next line.
         let wanted = picture.as_ref().map_or(self.chip_width, |picture| {
@@ -405,13 +404,14 @@ impl<'a> Attachment<'a> {
                                 AttachmentKind::Text | AttachmentKind::File => theme.muted(),
                             };
                             kind_glyph(kind, &data.media_type).paint(ui.painter(), rect, color);
-                            let controls = f32::from(u8::from(self.has_download(status)))
+                            let download = self.download_url(status);
+                            let controls = f32::from(u8::from(download.is_some()))
                                 + f32::from(u8::from(self.removes));
                             let text_width =
                                 (ui.available_width() - controls * (control + 8.0)).max(40.0);
                             texts.show(ui, &theme, text_width, true);
-                            if self.has_download(status) {
-                                self.download(ui, events);
+                            if let Some(url) = download {
+                                self.download(ui, events, url);
                             }
                             if self.removes {
                                 remove = Some(self.remove(ui, events));
@@ -427,6 +427,10 @@ impl<'a> Attachment<'a> {
     /// The image at `uri` and the size of its tile: its own shape, scaled to fit 320 by 240, or
     /// 160 tall in a row of several and 112 in a message composer, cropped past 3:1 or 1:2.
     fn picture(&self, ui: &Ui, id: Id, uri: &str) -> Option<Picture> {
+        let failed = id.with("failed");
+        if recall_drawn::<Arc<str>>(ui.ctx(), failed).as_deref() == Some(uri) {
+            return None;
+        }
         let poll = EguiImage::new(ImageSource::Uri(uri.to_owned().into()))
             .load_for_size(ui.ctx(), vec2(480.0, 240.0));
         let (texture, natural) = match poll {
@@ -434,7 +438,7 @@ impl<'a> Attachment<'a> {
             Ok(TexturePoll::Pending { size }) => (None, size),
             Err(_) => {
                 // RC-ATTACHMENT-1.2: only the address that failed gives way to the chip.
-                memory::store(ui.ctx(), id.with("failed"), uri.to_owned());
+                keep_drawn(ui.ctx(), failed, Arc::<str>::from(uri));
                 ui.ctx().request_repaint();
                 return None;
             }
@@ -510,10 +514,10 @@ impl<'a> Attachment<'a> {
                             .texture_options(TextureOptions::LINEAR)
                             .paint_at(ui, rect);
                     }
-                    let name = data.name.clone();
+                    let name = data.name.as_str();
                     if self.previews {
                         let preview = crate::common::press::button(ui, rect, id.with("preview"));
-                        let label = strings::view_attachment(&name);
+                        let label = strings::view_attachment(name);
                         preview.describe(&|| WidgetInfo::labeled(Role::Button, true, &label));
                         if preview.hovered() {
                             ui.painter().rect_filled(
@@ -530,7 +534,7 @@ impl<'a> Attachment<'a> {
                         }
                     } else {
                         let image = ui.interact(rect, id.with("image"), Sense::hover());
-                        image.describe(&|| WidgetInfo::labeled(Role::Image, true, &name));
+                        image.describe(&|| WidgetInfo::labeled(Role::Image, true, name));
                     }
                     // The controls float over the top corners on the surface, shadowed.
                     let control = Size::Sm.control_height(tokens);
@@ -547,9 +551,9 @@ impl<'a> Attachment<'a> {
                         );
                         ui.new_child(UiBuilder::new().max_rect(place))
                     };
-                    if self.has_download(status) {
+                    if let Some(url) = self.download_url(status) {
                         let mut child = corner_ui(ui, rect.min + vec2(4.0, 4.0));
-                        self.download(&mut child, events);
+                        self.download(&mut child, events, url);
                     }
                     if self.removes {
                         let mut child =
@@ -572,23 +576,22 @@ impl<'a> Attachment<'a> {
         (inner.response, remove, true)
     }
 
-    fn has_download(&self, status: AttachmentStatus) -> bool {
-        status == AttachmentStatus::Complete
-            && self
-                .safe(self.data.url.as_ref())
-                .is_some_and(|url| crate::safe_url::offers_download(url, self.host_downloads))
+    fn download_url(&self, status: AttachmentStatus) -> Option<&str> {
+        if status != AttachmentStatus::Complete {
+            return None;
+        }
+        self.safe(self.data.url.as_ref())
+            .filter(|url| crate::safe_url::offers_download(url, self.host_downloads))
     }
 
     /// Download: a small ghost button that opens the file's address in a new tab, which a
     /// browser or the platform saves; or, for a host that saves files itself, reports it.
-    fn download(&self, ui: &mut Ui, events: &mut AttachmentEvents) {
+    fn download(&self, ui: &mut Ui, events: &mut AttachmentEvents, url: &str) {
         let response = ui.add(Button::download(&Theme::of(ui), &self.data.name));
         if response.clicked() {
             if self.host_downloads {
                 events.downloaded = true;
-            } else if let Some(url) = self.safe(self.data.url.as_ref())
-                && crate::safe_url::offers_download(url, false)
-            {
+            } else {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(url));
             }
         }
@@ -745,14 +748,14 @@ pub struct AttachmentListResponse {
     pub downloaded: Option<String>,
 }
 
-/// What a list remembers between frames: its ids, and whose remove button held focus.
+/// What a list remembers while it holds focus or shows its gallery.
 #[derive(Clone, Default)]
 struct ListMemory {
+    /// Only needed to find a neighbour when a focused remove button disappears.
     ids: Vec<String>,
     focused_remove: Option<String>,
     /// The attachment that holds the focus.
     focused: Option<String>,
-    focus_next: Option<String>,
     /// The gallery's open viewer: the image it shows, and that image's place in the gallery.
     gallery: Option<(String, usize)>,
 }
@@ -770,12 +773,13 @@ struct Drawn {
 }
 
 /// What an attachment's size and thumbnail depend on.
-fn shape_of(data: &AttachmentData) -> u64 {
+fn shape_of(data: &AttachmentData, layout: u64) -> u64 {
     egui::util::hash((
+        layout,
         (&data.name, &data.media_type, &data.url, &data.thumbnail_url),
         data.dimensions
             .map(|size| (size.x.to_bits(), size.y.to_bits())),
-        (data.upload_status(), &data.error),
+        (data.upload_status(), &data.error, data.size.is_some()),
     ))
 }
 
@@ -838,44 +842,33 @@ impl<'a> AttachmentList<'a> {
             Some(salt) => ui.make_persistent_id(("attachment-list", salt)),
             None => memory::own_id(ui, "attachment-list"),
         };
-        let mut memory: ListMemory = memory::load(ui.ctx(), id).unwrap_or_default();
-        let ids: Vec<String> = self.attachments.iter().map(|a| a.id.clone()).collect();
+        let mut memory: ListMemory = ui.ctx().data_mut(|d| d.remove_temp(id)).unwrap_or_default();
         // RC-ATTACHMENT-2.4: the attachment whose remove button held focus is gone.
-        let mut focus_final = false;
+        let present = |key: &String| self.attachments.iter().any(|data| &data.id == key);
+        let mut focus_next = None;
+        let mut focus_final = self.attachments.is_empty() && memory.gallery.is_some();
         if let Some(gone) = memory.focused_remove.take()
-            && !ids.contains(&gone)
+            && !present(&gone)
         {
             let at = memory.ids.iter().position(|id| *id == gone).unwrap_or(0);
-            let next = crate::fit::nearest(&memory.ids, at, |id| ids.contains(id));
-            match next {
-                Some(next) if self.removes => memory.focus_next = Some(next.clone()),
-                _ => focus_final = true,
+            if self.removes {
+                focus_next = crate::fit::nearest(&memory.ids, at, present);
             }
+            focus_final = focus_next.is_none();
         }
         if focus_final && let Some(target) = self.final_focus {
             ui.memory_mut(|m| m.request_focus(target));
         }
         let mut out = AttachmentListResponse::default();
         if self.attachments.is_empty() {
-            if memory.gallery.is_some()
-                && let Some(target) = self.final_focus
-            {
-                ui.memory_mut(|m| m.request_focus(target));
-            }
-            let emptied = ListMemory {
-                ids,
-                ..ListMemory::default()
-            };
-            memory::store(ui.ctx(), id, emptied);
             return out;
         }
         let in_row = self.attachments.len() > 1;
-        let focus_next = memory.focus_next.take();
         let mut focused_remove = None;
-        let mut gallery: Vec<crate::MediaItem> = Vec::new();
-        let schemes = self.schemes;
+        let mut gallery = Vec::new();
         let focused = memory.focused.take();
-        let focused = focused.and_then(|focused| ids.iter().position(|id| *id == focused));
+        let focused =
+            focused.and_then(|key| self.attachments.iter().position(|data| data.id == key));
         let members = crate::common::access::Members::of(ui);
         // RC-ATTACHMENT-2.6: a composer's files stand in one row that scrolls sideways.
         let one_row = in_composer(ui);
@@ -884,6 +877,13 @@ impl<'a> AttachmentList<'a> {
         } else {
             CHIP_WIDTH
         };
+        let layout = egui::util::hash((
+            one_row,
+            in_row,
+            chip_width.to_bits(),
+            self.retries,
+            self.schemes,
+        ));
         let body = |ui: &mut Ui| {
             ui.spacing_mut().item_spacing = vec2(LIST_GAP, LIST_GAP);
             for (index, data) in self.attachments.iter().enumerate() {
@@ -896,10 +896,12 @@ impl<'a> AttachmentList<'a> {
                 attachment.in_row = in_row;
                 attachment.chip_width = chip_width;
                 attachment.list = Some(id);
-                attachment.focus_remove = focus_next.as_ref() == Some(&data.id);
+                attachment.focus_remove = focus_next == Some(&data.id);
                 // One out of view is not drawn: it wraps by the width it drew last.
                 let drawn_id = id.with(("drawn", &data.id));
-                let last: Option<Drawn> = recall_drawn(ui.ctx(), drawn_id);
+                let shape = shape_of(data, layout);
+                let last =
+                    recall_drawn::<Drawn>(ui.ctx(), drawn_id).filter(|last| last.shape == shape);
                 let left = ui.available_size_before_wrap().x;
                 if !one_row
                     && ui.cursor().min.x > ui.max_rect().left() + 0.5
@@ -907,20 +909,19 @@ impl<'a> AttachmentList<'a> {
                 {
                     next_row(ui);
                 }
-                let shape = shape_of(data);
                 // Those around the one with the focus stay, so that Tab goes on to them.
                 let held = attachment.focus_remove
                     || focused.is_some_and(|focused| focused.abs_diff(index) <= 1);
                 if self.attachments.len() > WINDOWED
                     && !held
-                    && let Some(last) = last.filter(|last| last.shape == shape)
+                    && let Some(last) = last
                 {
                     let rect = Rect::from_min_size(ui.cursor().min, last.size);
                     if !ui.clip_rect().expand(last.size.y).intersects(rect) {
                         ui.allocate_space(last.size);
                         // The viewer pages through every image, in view or not.
                         if last.thumbnail {
-                            gallery.push(gallery_item(data, schemes, self.host_downloads));
+                            gallery.push(data);
                         }
                         continue;
                     }
@@ -946,7 +947,7 @@ impl<'a> AttachmentList<'a> {
                 };
                 mark(events.previewed && shown.thumbnail, &mut out.previewed);
                 if shown.thumbnail {
-                    gallery.push(gallery_item(data, schemes, self.host_downloads));
+                    gallery.push(data);
                 }
                 mark(events.retried, &mut out.retried);
                 mark(events.removed, &mut out.removed);
@@ -973,7 +974,10 @@ impl<'a> AttachmentList<'a> {
         let list = ui.interact(area, id.with("list"), Sense::hover());
         list.describe(&|| WidgetInfo::labeled(Role::List, true, &label));
         members.join(&list);
-        memory.ids = ids;
+        let ids = self.attachments.iter().map(|data| &data.id);
+        if focused_remove.is_some() && !memory.ids.iter().eq(ids.clone()) {
+            memory.ids = ids.cloned().collect();
+        }
         memory.focused_remove = focused_remove;
         if let Some(pressed) = &out.previewed {
             let at = gallery
@@ -995,10 +999,19 @@ impl<'a> AttachmentList<'a> {
         if let Some(target) = heir {
             ui.memory_mut(|m| m.request_focus(target));
         }
-        if let Some(downloaded) = show_gallery(ui, id, &gallery, self.host_downloads, &mut memory) {
+        if let Some(downloaded) = show_gallery(
+            ui,
+            id,
+            &gallery,
+            self.schemes,
+            self.host_downloads,
+            &mut memory,
+        ) {
             out.downloaded = Some(downloaded);
         }
-        memory::store(ui.ctx(), id, memory);
+        if memory.focused.is_some() || memory.focused_remove.is_some() || memory.gallery.is_some() {
+            memory::store(ui.ctx(), id, memory);
+        }
         out
     }
 }
@@ -1009,13 +1022,13 @@ impl<'a> AttachmentList<'a> {
 fn show_gallery(
     ui: &Ui,
     id: Id,
-    gallery: &[crate::MediaItem],
+    gallery: &[&AttachmentData],
+    schemes: &[String],
     host_downloads: bool,
     memory: &mut ListMemory,
 ) -> Option<String> {
-    let (mut shown, at) = memory.gallery.clone()?;
+    let (mut shown, at) = memory.gallery.take()?;
     if gallery.is_empty() {
-        memory.gallery = None;
         return None;
     }
     let at = if let Some(at) = gallery.iter().position(|item| item.id == shown) {
@@ -1028,7 +1041,12 @@ fn show_gallery(
         at
     };
     let mut open = true;
-    let response = crate::MediaViewer::new(id.with("gallery"), gallery)
+    // Only an open viewer needs owned names and addresses for the whole list.
+    let items: Vec<_> = gallery
+        .iter()
+        .map(|data| gallery_item(data, schemes, host_downloads))
+        .collect();
+    let response = crate::MediaViewer::new(id.with("gallery"), &items)
         .selected(&mut shown)
         .host_downloads(host_downloads)
         .show(ui.ctx(), &mut open);
@@ -1046,17 +1064,12 @@ fn gallery_item(
     schemes: &[String],
     host_downloads: bool,
 ) -> crate::MediaItem {
-    let safe = |url: Option<&String>| url.filter(|url| is_safe_url(url, schemes)).cloned();
-    let thumbnail = safe(data.thumbnail_url.as_ref());
-    let url = safe(data.url.as_ref());
-    let mut item = crate::MediaItem::new(
-        data.id.clone(),
-        data.name.clone(),
-        url.clone()
-            .or_else(|| thumbnail.clone())
-            .unwrap_or_default(),
-    )
-    .media_type(data.media_type.clone());
+    let safe = |url: &&str| is_safe_url(url, schemes);
+    let thumbnail = data.thumbnail_url.as_deref().filter(safe);
+    let url = data.url.as_deref().filter(safe);
+    // The thumbnail already identified an image, even for application/octet-stream.
+    let mut item =
+        crate::MediaItem::new(&data.id, &data.name, url.or(thumbnail).unwrap_or_default());
     if let Some(thumbnail) = thumbnail {
         item = item.thumbnail(thumbnail);
     }

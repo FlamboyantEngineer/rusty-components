@@ -13,7 +13,9 @@ use egui_kittest::{
 use rusty_components::{MediaItem, MediaStatus, MediaViewer, MediaViewerResponse};
 
 use super::drawing::rects;
-use super::support::{Drive as _, Pictures, filled, focused_label, test_images, window_of};
+use super::support::{
+    DOWNLOAD_URLS, Drive as _, Pictures, filled, focused_label, test_images, window_of,
+};
 
 struct Host {
     items: Vec<MediaItem>,
@@ -159,16 +161,10 @@ fn downloads_and_closes() {
 // RC-MEDIA-VIEWER-4.2: Download opens web addresses only; the host may save any other.
 #[test]
 fn download_opens_web_addresses_only() {
-    for (url, opens) in [
-        ("https://example.com/page.html", true),
-        ("http://example.com/page.html", true),
-        // Nothing but a web page resolves a relative address (RC-ATTACHMENT-1.6).
-        ("/files/page.html", cfg!(target_arch = "wasm32")),
-        ("data:text/html,<p>Hello</p>", false),
-        ("blob:https://example.com/1", false),
-        ("bytes://page", false),
-        ("file:///etc/hosts", false),
-    ] {
+    for (url, opens) in DOWNLOAD_URLS
+        .into_iter()
+        .chain([("file:///etc/hosts", false)])
+    {
         for host_downloads in [false, true] {
             let mut harness = Harness::new_ui(|ui| {
                 let items = [MediaItem::new("p", "page.pdf", "")

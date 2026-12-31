@@ -76,7 +76,7 @@ pub struct PdfAttachmentFile {
 }
 
 /// The extensions the viewer knows, with what they are and their media type.
-const EXTENSIONS: [(&str, PdfAttachmentKind, &str); 14] = [
+const EXTENSIONS: &[(&str, PdfAttachmentKind, &str)] = &[
     ("pdf", PdfAttachmentKind::Pdf, "application/pdf"),
     ("png", PdfAttachmentKind::Image, "image/png"),
     ("jpg", PdfAttachmentKind::Image, "image/jpeg"),
@@ -86,6 +86,10 @@ const EXTENSIONS: [(&str, PdfAttachmentKind, &str); 14] = [
     ("avif", PdfAttachmentKind::Image, "image/avif"),
     ("step", PdfAttachmentKind::Model, "model/step"),
     ("stp", PdfAttachmentKind::Model, "model/step"),
+    ("p21", PdfAttachmentKind::Model, "model/step"),
+    ("stepz", PdfAttachmentKind::Model, "model/step+zip"),
+    ("stpz", PdfAttachmentKind::Model, "model/step+zip"),
+    ("stpa", PdfAttachmentKind::Model, "model/step+zip"),
     ("iges", PdfAttachmentKind::Model, "model/iges"),
     ("igs", PdfAttachmentKind::Model, "model/iges"),
     ("stl", PdfAttachmentKind::Model, "model/stl"),
@@ -95,15 +99,21 @@ const EXTENSIONS: [(&str, PdfAttachmentKind, &str); 14] = [
 
 /// What a file named `name` is and its media type, from its extension, in any case.
 pub(crate) fn classify(name: &str) -> (PdfAttachmentKind, &'static str) {
-    let extension = name
-        .rsplit_once('.')
-        .map(|(_, extension)| extension.to_ascii_lowercase());
+    let (stem, extension) = name.rsplit_once('.').unwrap_or_default();
+    let gzip = extension.eq_ignore_ascii_case("gz");
+    let extension = if gzip {
+        stem.rsplit_once('.').map_or("", |(_, inner)| inner)
+    } else {
+        extension
+    };
     EXTENSIONS
         .iter()
-        .find(|(known, _, _)| extension.as_deref() == Some(*known))
+        .find(|(known, _, media)| {
+            (!gzip || media.starts_with("model/step")) && extension.eq_ignore_ascii_case(known)
+        })
         .map_or(
             (PdfAttachmentKind::File, "application/octet-stream"),
-            |(_, kind, media)| (*kind, *media),
+            |(_, kind, media)| (*kind, if gzip { "application/gzip" } else { *media }),
         )
 }
 
@@ -749,41 +759,28 @@ mod tests {
     // RC-PDF-VIEWER-12.1: a file's kind and media type come from its name's extension.
     #[test]
     fn rc_pdf_viewer_12_1_kinds_from_extensions() {
-        assert_eq!(
-            classify("Bracket.STEP"),
-            (PdfAttachmentKind::Model, "model/step")
-        );
-        assert_eq!(
-            classify("part.stp"),
-            (PdfAttachmentKind::Model, "model/step")
-        );
-        assert_eq!(
-            classify("part.igs"),
-            (PdfAttachmentKind::Model, "model/iges")
-        );
-        assert_eq!(
-            classify("mesh.stl"),
-            (PdfAttachmentKind::Model, "model/stl")
-        );
-        assert_eq!(
-            classify("scene.glb"),
-            (PdfAttachmentKind::Model, "model/gltf-binary")
-        );
-        assert_eq!(
-            classify("sheet.pdf"),
-            (PdfAttachmentKind::Pdf, "application/pdf")
-        );
-        assert_eq!(
-            classify("photo.JPG"),
-            (PdfAttachmentKind::Image, "image/jpeg")
-        );
-        assert_eq!(
-            classify("notes.txt"),
-            (PdfAttachmentKind::File, "application/octet-stream")
-        );
-        assert_eq!(
-            classify("README"),
-            (PdfAttachmentKind::File, "application/octet-stream")
-        );
+        use PdfAttachmentKind::{File, Image, Model, Pdf};
+        for (name, kind, mime) in [
+            ("Bracket.STEP", Model, "model/step"),
+            ("part.stp", Model, "model/step"),
+            ("part.p21", Model, "model/step"),
+            ("part.StPZ", Model, "model/step+zip"),
+            ("part.StepZ", Model, "model/step+zip"),
+            ("part.stpa", Model, "model/step+zip"),
+            ("part.stp.GZ", Model, "application/gzip"),
+            ("part.v1.Step.gz", Model, "application/gzip"),
+            ("part.P21.gz", Model, "application/gzip"),
+            ("part.igs", Model, "model/iges"),
+            ("mesh.stl", Model, "model/stl"),
+            ("scene.glb", Model, "model/gltf-binary"),
+            ("sheet.pdf", Pdf, "application/pdf"),
+            ("photo.JPG", Image, "image/jpeg"),
+            ("photo.jpg.gz", File, "application/octet-stream"),
+            ("mesh.stl.gz", File, "application/octet-stream"),
+            ("notes.txt", File, "application/octet-stream"),
+            ("README", File, "application/octet-stream"),
+        ] {
+            assert_eq!(classify(name), (kind, mime), "{name}");
+        }
     }
 }

@@ -14,7 +14,7 @@ use crate::common::memory;
 use crate::common::part::slice_part;
 use crate::fit::one_line_job;
 use crate::{
-    Button, FieldReport, Glyph, Placement, PlacementAlign, Validation,
+    Button, Glyph, Placement, PlacementAlign, Validation,
     common::{
         focus_visible,
         memory::{keep_drawn, recall_drawn},
@@ -22,7 +22,7 @@ use crate::{
         press::pressed_within,
         setters,
     },
-    field::{FrameState, set_control_frame},
+    field::set_control_frame,
     field_value::{self, FieldOptions, field_option_setters},
     fit::{TYPEAHEAD_PAUSE, Typeahead},
     list_view::AUTO_VIRTUALIZE_ROWS,
@@ -217,26 +217,10 @@ impl<'a> CascaderField<'a> {
         error(message: Option<&str>) = message.map(str::to_owned);
     }
 
-    /// Draws the field.
-    pub fn show(mut self, ui: &mut Ui) -> CascaderFieldResponse {
-        let (field, salt) = self.options.field(ui);
-        let read_only = self.options.read_only;
-        field
-            .show(ui, salt, |ui, context| {
-                let (out, actual) = self.control(ui, context.id, context.control_id);
-                let report = FieldReport::of(
-                    context.control_id,
-                    out.validation.clone(),
-                    read_only,
-                    actual,
-                );
-                (out, report)
-            })
-            .inner
-    }
+    crate::field_value::show_field_control!(CascaderFieldResponse);
 
     /// The labels of the chosen path; an id whose option is not known shows as itself.
-    fn segments(&self) -> Vec<String> {
+    fn segments(&self) -> Vec<&str> {
         let Some(path) = &*self.value else {
             return Vec::new();
         };
@@ -246,28 +230,31 @@ impl<'a> CascaderField<'a> {
             .map(|(index, id)| {
                 known
                     .get(index)
-                    .map_or_else(|| id.clone(), |option| option.label.clone())
+                    .map_or(id.as_str(), |option| option.label.as_str())
             })
             .collect()
     }
 
     /// The levels the active path opens: the top level, then each opened branch's children.
-    fn levels(&self, active: &[String]) -> Vec<Level<'a>> {
-        let mut levels = vec![Level::Options(self.items)];
+    fn levels(&self, active: &[String]) -> Vec<(&str, Level<'a>)> {
+        let mut levels = vec![(self.options.label.as_str(), Level::Options(self.items))];
         let mut current: &'a [CascaderOption] = self.items;
         for id in active {
-            let Some(option) = find(current, id).filter(|option| option.is_branch()) else {
+            let Some(option) =
+                find(current, id).filter(|option| !option.disabled && option.is_branch())
+            else {
                 break;
             };
             if let Some(children) = &option.children {
-                levels.push(Level::Options(children));
+                levels.push((option.label.as_str(), Level::Options(children)));
                 current = children;
             } else {
-                levels.push(if option.load_failed {
+                let kind = if option.load_failed {
                     Level::Failed
                 } else {
                     Level::Loading
-                });
+                };
+                levels.push((option.label.as_str(), kind));
                 break;
             }
         }
@@ -279,22 +266,11 @@ impl<'a> CascaderField<'a> {
         memory.open = true;
         memory.requested.clear();
         memory.typeahead = Typeahead::default();
-        match &*self.value {
-            Some(path) if !path.is_empty() => {
-                memory.active = slice_part(path, ..path.len() - 1).to_vec();
-                memory.pending = Some(Pending {
-                    path: path.clone(),
-                    into: false,
-                });
-            }
-            _ => {
-                memory.active.clear();
-                memory.pending = Some(Pending {
-                    path: Vec::new(),
-                    into: true,
-                });
-            }
-        }
+        let path = self.value.clone().unwrap_or_default();
+        memory.pending = Some(Pending {
+            into: path.is_empty(),
+            path,
+        });
         memory.focus = None;
     }
 
@@ -331,14 +307,12 @@ impl<'a> CascaderField<'a> {
         let strong = theme.control_font(self.options.size, Weight::Strong);
         let segments = self.segments();
         let separator = format!(" {} ", strings::CASCADER_PATH_SEPARATOR);
-        let placeholder = self
-            .placeholder
-            .clone()
-            .unwrap_or_else(|| strings::SELECT_PLACEHOLDER.to_owned());
         let mut job = egui::text::LayoutJob::default();
         if segments.is_empty() {
             job.append(
-                &placeholder,
+                self.placeholder
+                    .as_deref()
+                    .unwrap_or(strings::SELECT_PLACEHOLDER),
                 0.0,
                 egui::TextFormat::simple(font, theme.muted()),
             );
@@ -368,22 +342,21 @@ impl<'a> CascaderField<'a> {
                 );
             }
         }
-        let natural = one_line_job(ui, job.clone(), f32::INFINITY).size().x;
-        let width = (natural + 18.0).max(192.0).min(ui.available_width());
-        let text = one_line_job(ui, job, width - 18.0);
+        let room = ui.available_width();
+        let text = one_line_job(ui, job, room - 18.0);
+        let width = if text.elided {
+            room
+        } else {
+            (text.size().x + 18.0).max(192.0).min(room)
+        };
         let top_left = ui.cursor().min;
         let trigger_rect = Rect::from_min_size(top_left, vec2(width, height));
         let frame_shape = ui.painter().add(Shape::Noop);
-        let current = if segments.is_empty() {
-            placeholder.clone()
-        } else {
-            segments.join(&separator)
-        };
         let trigger = picker::trigger(
             ui,
             (trigger_rect, trigger_id),
             !disabled,
-            (Role::Button, !disabled, &self.options.label, &current),
+            (Role::Button, !disabled, &self.options.label, text.text()),
         );
         if trigger.clicked() && editable {
             if memory.open {
@@ -466,13 +439,8 @@ impl<'a> CascaderField<'a> {
             &theme,
             frame_shape,
             trigger_rect,
-            FrameState {
-                focused,
-                dirty: false,
-                status: validation.status,
-                read_only: self.options.read_only,
-                disabled,
-            },
+            self.options
+                .trigger_frame(focused, validation.status, disabled),
         );
         ui.painter().galley(
             pos2(
@@ -496,74 +464,75 @@ impl<'a> CascaderField<'a> {
         (outcome, actual)
     }
 
-    /// Moves a pending focus on as far as the loaded levels allow, asking for the loads it
-    /// waits on.
-    fn settle_pending(&self, memory: &mut Memory, outcome: &mut CascaderFieldResponse) {
-        let Some(pending) = memory.pending.clone() else {
+    /// Moves a pending focus as far as the enabled, loaded levels allow.
+    fn settle_pending(&self, memory: &mut Memory) {
+        let Some(pending) = &memory.pending else {
             return;
         };
-        let found = walk(self.items, &pending.path);
-        // Every branch on the way must be open.
-        let branches = pending
-            .path
-            .len()
-            .saturating_sub(usize::from(!pending.into));
-        for (level, option) in found.iter().enumerate().take(branches) {
-            if option.is_branch() {
-                memory.active.truncate(level);
-                memory.active.push(option.id.clone());
+        // An existing value still names disabled options, but cannot open or load them.
+        memory.active.clear();
+        let mut options = self.items;
+        let mut focus = None;
+        for (level, id) in pending.path.iter().enumerate() {
+            let Some(option) = find(options, id).filter(|option| !option.disabled) else {
+                break;
+            };
+            focus = Some((level, id.clone()));
+            if !option.is_branch() || (!pending.into && level + 1 == pending.path.len()) {
+                break;
             }
+            memory.active.push(id.clone());
+            let Some(children) = option.children.as_deref() else {
+                // The wait takes focus once. A move or a press by the reader ends it.
+                if memory.focus != focus {
+                    memory.focus = focus;
+                    memory.focus_now = true;
+                }
+                return;
+            };
+            options = children;
         }
-        // A branch on the way whose children are not there: focus waits on it.
-        if let Some((level, waiting)) = found
-            .iter()
-            .enumerate()
-            .take(branches)
-            .find(|(_, option)| option.children.is_none())
+        // With no known part of the path, start at the first enabled top-level option.
+        if (focus.is_none() || (pending.into && memory.active.len() == pending.path.len()))
+            && let Some(first) = options.iter().find(|option| !option.disabled)
         {
-            let path = slice_part(&pending.path, ..=level).to_vec();
-            if waiting.has_children && !memory.requested.contains(&path) {
-                memory.requested.push(path.clone());
-                outcome.load_requested.push(path);
-            }
-            // The wait takes focus once: a move or a press by the reader ends it.
-            let focus = Some((level, waiting.id.clone()));
-            if memory.focus != focus {
-                memory.focus = focus;
-                memory.focus_now = true;
-            }
-            return;
-        }
-        if found.len() < pending.path.len() {
-            // Part of the path is not known: focus what is.
-            memory.pending = None;
-            if let Some(last) = found.last() {
-                memory.focus = Some((found.len() - 1, last.id.clone()));
-            } else if let Some(first) = self.items.iter().find(|option| !option.disabled) {
-                memory.focus = Some((0, first.id.clone()));
-            }
-            memory.focus_now = true;
-            return;
+            focus = Some((memory.active.len(), first.id.clone()));
         }
         memory.pending = None;
-        let level_options = if pending.into {
-            match found.last() {
-                Some(option) => option.children.as_deref().unwrap_or(&[]),
-                None => self.items,
-            }
-        } else {
-            &[]
-        };
-        if pending.into {
-            if let Some(first) = level_options.iter().find(|option| !option.disabled) {
-                memory.focus = Some((pending.path.len(), first.id.clone()));
-            } else if let Some(last) = found.last() {
-                memory.focus = Some((pending.path.len() - 1, last.id.clone()));
-            }
-        } else if let Some(last) = found.last() {
-            memory.focus = Some((pending.path.len() - 1, last.id.clone()));
-        }
+        memory.focus = focus;
         memory.focus_now = true;
+    }
+
+    /// When an option becomes disabled or its panel disappears, keep the keyboard on the
+    /// closest surviving parent, or on an enabled root if the whole path closed.
+    fn follow_options(
+        &self,
+        ui: &Ui,
+        popup: Id,
+        levels: &[(&str, Level<'_>)],
+        memory: &mut Memory,
+    ) {
+        memory.active.truncate(levels.len().saturating_sub(1));
+        if let Some((level, key)) = &memory.focus
+            && let Some((_, Level::Options(options))) = levels.get(*level)
+            && find(options, key).is_some_and(|option| !option.disabled)
+        {
+            return;
+        }
+        let depth = memory.focus.as_ref().map_or(0, |(level, _)| *level);
+        let mut parents = memory.active.iter().enumerate().take(depth);
+        memory.focus = parents
+            .next_back()
+            .map(|(level, key)| (level, key.clone()))
+            .or_else(|| {
+                let first = self.items.iter().find(|option| !option.disabled)?;
+                Some((0, first.id.clone()))
+            });
+        // A control outside the panel that already took focus keeps it.
+        memory.focus_now = ui
+            .memory(egui::Memory::focused)
+            .and_then(|focused| ui.ctx().read_response(focused))
+            .is_none_or(|response| response.layer_id.id == popup);
     }
 
     /// The row of panels; returns the path of a chosen leaf (RC-CASCADER-FIELD-2).
@@ -576,17 +545,17 @@ impl<'a> CascaderField<'a> {
         outcome: &mut CascaderFieldResponse,
     ) -> (Option<Vec<String>>, bool) {
         let theme = Theme::of(ui);
-        self.settle_pending(memory, outcome);
+        self.settle_pending(memory);
         // Branches shown in this opening whose children are missing load (RC-CASCADER-FIELD-3.1).
         let levels = self.levels(&memory.active);
-        for (level, kind) in levels.iter().enumerate() {
-            if matches!(kind, Level::Loading) {
-                let path = slice_part(&memory.active, ..level).to_vec();
-                if !memory.requested.contains(&path) {
-                    memory.requested.push(path.clone());
-                    outcome.load_requested.push(path);
-                }
-            }
+        let popup = id.with("popover");
+        self.follow_options(ui, popup, &levels, memory);
+        // Only the last level can still need children. A pending focus waits on that branch.
+        if (memory.pending.is_some() || matches!(levels.last(), Some((_, Level::Loading))))
+            && !memory.requested.contains(&memory.active)
+        {
+            memory.requested.push(memory.active.clone());
+            outcome.load_requested.push(memory.active.clone());
         }
         let below = Placement::BOTTOM.align(PlacementAlign::Start);
         let anchor = crate::common::layer::on_screen(ui.ctx(), ui.layer_id(), anchor);
@@ -597,7 +566,7 @@ impl<'a> CascaderField<'a> {
         let mut retry = None;
         let focus_now = memory.focus_now;
         memory.focus_now = false;
-        let ((), rect, _, _) = float.show(ui.ctx(), id.with("popover"), Order::Foreground, |ui| {
+        let ((), rect, _, _) = float.show(ui.ctx(), popup, Order::Foreground, |ui| {
             crate::overlay::describe(ui, Role::Dialog, &self.options.label);
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             egui::ScrollArea::horizontal()
@@ -606,16 +575,9 @@ impl<'a> CascaderField<'a> {
                 .show(ui, |ui| {
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-                        for (level, kind) in levels.iter().enumerate() {
+                        for (level, (name, kind)) in levels.iter().enumerate() {
                             let panel_top = ui.cursor().min;
                             let height = height_left(ui).min(288.0);
-                            let name = if level == 0 {
-                                self.options.label.clone()
-                            } else {
-                                walk(self.items, slice_part(&memory.active, ..level))
-                                    .last()
-                                    .map_or_else(String::new, |option| option.label.clone())
-                            };
                             // `.ui-cascader-field__panel { width: 12rem; max-height: 18rem }`.
                             let response = ui
                                 .allocate_ui_with_layout(
@@ -681,7 +643,7 @@ impl<'a> CascaderField<'a> {
                                 )
                                 .response;
                             let list_id = id.with(("listbox", level));
-                            name_node(ui.ctx(), list_id, Role::ListBox, &name);
+                            name_node(ui.ctx(), list_id, Role::ListBox, name);
                             ui.interact(response.rect, list_id, Sense::hover());
                             if level > 0 {
                                 ui.painter().vline(
