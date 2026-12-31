@@ -260,7 +260,10 @@ impl SeenLab {
                 });
             });
         });
-        // Every frame, drawn or not: what has just arrived unseen is a notification.
+        // The tracker compares consecutive frames. A discarded pass has no visible messages.
+        if ui.ctx().will_discard() {
+            return;
+        }
         for chat in &mut self.chats {
             for item in chat.tracker.update(&chat.messages, "me") {
                 let what = match item.kind {
@@ -284,7 +287,7 @@ pub fn chat_seen(ui: &mut Ui, lab: &mut Option<SeenLab>) {
     section(
         ui,
         "Chats in a dock panel",
-        "Each pane holds a chat that keeps going while its pane is hidden. Post a message or run a tool call in a chat whose pane is not shown: its tab counts it, as the filter says (new messages, new tool calls or both), and the event log shows the notification the tracker reports. Notifications follow the transcript order. Showing the pane marks what comes into view as seen, and the count goes. Collapse the panel and everything counts. Mark as read clears a chat without looking.",
+        "Post a message or run a tool call in a hidden pane. Its tab counts new messages, tool calls or both according to the filter. Notifications follow the transcript order. Showing the pane clears the count for messages that come into view. Messages clipped by the panel stay unseen. Mark as read clears a chat without opening it.",
         |ui| lab.show(ui),
     );
 }

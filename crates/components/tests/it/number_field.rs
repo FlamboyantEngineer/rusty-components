@@ -50,6 +50,10 @@ fn harness<'a>(
     )
 }
 
+fn level(initial: &str) -> Harness<'static, One> {
+    harness(Some(d(initial)), |value| NumberField::new("Level", value))
+}
+
 fn typed<S>(harness: &mut Harness<'_, S>, label: &str, text: &str) {
     harness.focus(Role::SpinButton, label).run();
     harness.press_with(egui::Modifiers::COMMAND, Key::A).run();
@@ -65,7 +69,7 @@ fn shown<S>(harness: &Harness<'_, S>, label: &str) -> String {
 // RC-NUMBER-FIELD-2.1: typing changes the text only; Enter reads it and commits once.
 #[test]
 fn typing_keeps_a_draft_until_enter() {
-    let mut harness = harness(Some(d("250")), |value| NumberField::new("Level", value));
+    let mut harness = level("250");
     typed(&mut harness, "Level", "1500");
     assert_eq!(shown(&harness, "Level"), "1500");
     assert_eq!(harness.state().value, Some(d("250")));
@@ -86,7 +90,7 @@ fn typing_keeps_a_draft_until_enter() {
 // RC-NUMBER-FIELD-2.1: focus leaving the field reads the draft and commits it.
 #[test]
 fn leaving_the_field_commits() {
-    let mut harness = harness(Some(d("1")), |value| NumberField::new("Level", value));
+    let mut harness = level("1");
     typed(&mut harness, "Level", "2.5");
     harness.press(Key::Tab).run();
     assert_eq!(harness.state().value, Some(d("2.5")));
@@ -96,7 +100,7 @@ fn leaving_the_field_commits() {
 // RC-NUMBER-FIELD-2.1: Control+Enter reads the draft and leaves the key to the submit.
 #[test]
 fn control_enter_reads_the_draft_for_the_submit() {
-    let mut harness = harness(Some(d("1")), |value| NumberField::new("Level", value));
+    let mut harness = level("1");
     typed(&mut harness, "Level", "4");
     harness
         .press_with(egui::Modifiers::COMMAND, Key::Enter)
@@ -108,7 +112,7 @@ fn control_enter_reads_the_draft_for_the_submit() {
 // RC-NUMBER-FIELD-2.2: partial text stays and reports, and never becomes a value.
 #[test]
 fn partial_text_stays_and_reports() {
-    let mut harness = harness(Some(d("7")), |value| NumberField::new("Level", value));
+    let mut harness = level("7");
     typed(&mut harness, "Level", "-");
     assert_eq!(shown(&harness, "Level"), "-");
     assert_eq!(harness.state().status, ValidationStatus::Invalid);
@@ -130,7 +134,7 @@ fn partial_text_stays_and_reports() {
 // number.
 #[test]
 fn odd_grouping_is_unreadable() {
-    let mut harness = harness(Some(d("7")), |value| NumberField::new("Level", value));
+    let mut harness = level("7");
     typed(&mut harness, "Level", "1,5");
     harness.press(Key::Enter).run();
     assert_eq!(harness.state().value, Some(d("7")));
@@ -140,7 +144,7 @@ fn odd_grouping_is_unreadable() {
 // RC-NUMBER-FIELD-2.3: Escape puts the value's text back and keeps focus.
 #[test]
 fn escape_discards_the_draft() {
-    let mut harness = harness(Some(d("42")), |value| NumberField::new("Level", value));
+    let mut harness = level("42");
     typed(&mut harness, "Level", "99");
     harness.press(Key::Escape).run();
     assert_eq!(shown(&harness, "Level"), "42");
@@ -174,7 +178,7 @@ fn a_typed_number_is_known_before_it_is_read() {
 // RC-NUMBER-FIELD-2.4: a pasted number is read like typed text.
 #[test]
 fn paste_is_read_like_typing() {
-    let mut harness = harness(Some(d("1")), |value| NumberField::new("Level", value));
+    let mut harness = level("1");
     harness.focus(Role::SpinButton, "Level").run();
     harness.press_with(egui::Modifiers::COMMAND, Key::A).run();
     harness.event(Event::Paste(" 6,000.25 ".to_owned()));
@@ -186,7 +190,7 @@ fn paste_is_read_like_typing() {
 // RC-NUMBER-FIELD-2.4: a value set from outside replaces the text.
 #[test]
 fn outside_value_replaces_the_text() {
-    let mut harness = harness(Some(d("1")), |value| NumberField::new("Level", value));
+    let mut harness = level("1");
     harness.state_mut().value = Some(d("12345"));
     harness.run();
     assert_eq!(shown(&harness, "Level"), "12,345");
@@ -402,7 +406,7 @@ fn a_button_above_the_field_reads_the_typed_number() {
 // RC-NUMBER-FIELD-2.1: a number assistive technology sets without moving focus becomes the value.
 #[test]
 fn a_number_set_without_focus_commits() {
-    let mut harness = harness(Some(d("42")), |value| NumberField::new("Level", value));
+    let mut harness = level("42");
     harness.run();
     harness
         .get_by_role_and_label(Role::SpinButton, "Level")
@@ -778,7 +782,7 @@ fn rc_number_field_3_1_the_grid_of_the_step() {
         Some(d("7.5")),
         "on 2.5's grid from 0"
     );
-    let mut no_grid = harness(Some(d("2.25")), |value| NumberField::new("Level", value));
+    let mut no_grid = level("2.25");
     assert_eq!(
         arrowed_up(&mut no_grid, "Level", 2),
         Some(d("4.25")),

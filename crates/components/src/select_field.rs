@@ -15,7 +15,7 @@ use crate::common::text_edit::BareText;
 use crate::common::{access::Describe as _, setters};
 use crate::fit::{TYPEAHEAD_PAUSE, Typeahead};
 use crate::{
-    FieldReport, Glyph, PickerEntry, PickerOption, TreeNode, Validation,
+    Glyph, PickerEntry, PickerOption, TreeNode, Validation,
     common::{focus_visible, galley, paint_focus_halo},
     field::{FrameState, control_frame_shapes, set_control_frame},
     field_value::{FieldOptions, PickBaseline, field_option_setters},
@@ -234,23 +234,7 @@ fn filter_entries<'e>(
 }
 
 impl SelectField<'_> {
-    /// Draws the field.
-    pub fn show(mut self, ui: &mut Ui) -> SelectFieldResponse {
-        let (field, salt) = self.options.field(ui);
-        field
-            .show(ui, salt, |ui, context| {
-                let read_only = self.options.read_only;
-                let (out, actual) = self.control(ui, context.id, context.control_id);
-                let report = FieldReport::of(
-                    context.control_id,
-                    out.validation.clone(),
-                    read_only,
-                    actual,
-                );
-                (out, report)
-            })
-            .inner
-    }
+    crate::field_value::show_field_control!(SelectFieldResponse);
 
     /// The trigger's width in `room`: its `natural` one (RC-SELECT-FIELD-2.2) or all of the room
     /// (RC-SELECT-FIELD-2.3).

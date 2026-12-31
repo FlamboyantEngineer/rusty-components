@@ -7,7 +7,7 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    DateRange, DateUnit, PresetValue, Relation, RelativeDateField, RelativePreset, Validity,
+    Date, DateRange, DateUnit, PresetValue, Relation, RelativeDateField, RelativePreset, Validity,
 };
 
 use super::support::{Drive as _, Seen, now, page_of};
@@ -16,6 +16,7 @@ use super::support::{Drive as _, Seen, now, page_of};
 struct State {
     value: Option<String>,
     range: Option<DateRange>,
+    minimum: Option<&'static str>,
     relation: Option<Relation>,
     seen: Seen,
 }
@@ -113,6 +114,29 @@ fn reads_the_value_relative_to_now() {
     assert_eq!(harness.state().relation, None);
 }
 
+// RC-RELATIVE-DATE-FIELD-1.1, RC-RELATIVE-DATE-FIELD-1.2. Without a clock the
+// trigger and preview share the absolute date and time. No preset has a value.
+#[test]
+fn without_a_clock_the_time_is_absolute() {
+    let state = State {
+        value: Some("2026-03-05T07:10".to_owned()),
+        ..State::default()
+    };
+    let mut harness = page_of(state, |ui, state| {
+        let response = RelativeDateField::date_time("Due", &mut state.value).show(ui);
+        record(state, &response);
+    });
+    assert_eq!(trigger_text(&harness), "Mar 5, 2026, 7:10 AM");
+    assert_eq!(absolute_after(&harness), ["Mar 5, 2026, 7:10 AM"]);
+    assert_eq!(harness.state().relation, None);
+    open(&mut harness);
+    assert_eq!(
+        options(&harness),
+        ["Today", "Tomorrow", "Yesterday", "Next week", "Last week"]
+            .map(|label| (label.to_owned(), true))
+    );
+}
+
 // RC-RELATIVE-DATE-FIELD-1.3: the default presets; picking one commits its date and closes.
 #[test]
 fn presets_commit_their_date() {
@@ -187,6 +211,39 @@ fn labels_and_computed_presets() {
     assert_eq!(harness.state().value.as_deref(), Some("2026-03-31"));
 }
 
+// RC-RELATIVE-DATE-FIELD-1.3, 2.2: a computed value must fit the same calendar as an offset.
+#[test]
+fn computed_presets_cannot_commit_year_zero() {
+    let mut single = date(None, |field| {
+        field.presets([
+            RelativePreset::computed("Before the calendar", |_| {
+                Some(PresetValue::Single("0000-12-31".to_owned()))
+            }),
+            RelativePreset::computed("First day", |_| {
+                Some(PresetValue::Single("0001-01-01".to_owned()))
+            }),
+        ])
+    });
+    open(&mut single);
+    assert!(single.is_disabled(Role::ListBoxOption, "Before the calendar"));
+    single.press(Key::Enter).run();
+    assert_eq!(single.state().value.as_deref(), Some("0001-01-01"));
+
+    let mut range = date_range(None, |field| {
+        field.presets([RelativePreset::computed("Spans the boundary", |_| {
+            Some(PresetValue::Range(DateRange::new(
+                "0000-12-31",
+                "0001-01-01",
+            )))
+        })])
+    });
+    open(&mut range);
+    assert!(range.is_disabled(Role::ListBoxOption, "Spans the boundary"));
+    range.click(Role::ListBoxOption, "Spans the boundary").run();
+    assert_eq!(range.state().range, None);
+    assert_eq!(range.state().seen.changes, 0);
+}
+
 // RC-RELATIVE-DATE-FIELD-2.3: range presets cover their count of units, today included.
 #[test]
 fn range_presets() {
@@ -204,6 +261,63 @@ fn range_presets() {
     );
     assert_eq!(trigger_text(&harness), "6 days ago – Today");
     assert_eq!(harness.state().relation, Some(Relation::Present));
+}
+
+// RC-RELATIVE-DATE-FIELD-2.3. Only the included days have to be writable.
+#[test]
+fn ranges_can_reach_both_ends_of_the_calendar() {
+    for (day, direction) in [("0001-01-01", -1), ("9999-12-31", 1)] {
+        let seconds = Date::parse(day).expect("calendar boundary").days() * 86_400;
+        let mut harness = page_of(State::default(), move |ui, state| {
+            let response = RelativeDateField::date_range("Due", &mut state.range)
+                .now(seconds as f64)
+                .presets([
+                    RelativePreset::new(direction, DateUnit::Day).label("One day"),
+                    RelativePreset::new(2 * direction, DateUnit::Day).label("Two days"),
+                    RelativePreset::new(0, DateUnit::Week),
+                ])
+                .show(ui);
+            record(state, &response);
+        });
+        open(&mut harness);
+        assert_eq!(
+            options(&harness),
+            [("One day", false), ("Two days", true), ("Today", false)]
+                .map(|(label, disabled)| (label.to_owned(), disabled))
+        );
+        harness.click(Role::ListBoxOption, "One day").run();
+        assert_eq!(harness.state().range, Some(DateRange::new(day, day)));
+        assert_eq!(harness.state().seen.changes, 1);
+    }
+}
+
+// RC-RELATIVE-DATE-FIELD-2.1, RC-RELATIVE-DATE-FIELD-2.4. If bounds exclude
+// the first pick, the next day starts a fresh range.
+#[test]
+fn range_drops_a_first_pick_outside_new_bounds() {
+    let mut harness = field(State::default(), |state| {
+        let field = RelativeDateField::date_range("Due", &mut state.range).show_calendar(true);
+        match state.minimum {
+            Some(minimum) => field.min_value(minimum),
+            None => field,
+        }
+    });
+    open(&mut harness);
+    harness.click(Role::Button, "Monday, March 9, 2026").run();
+    harness.state_mut().minimum = Some("2026-03-10");
+    harness.run();
+    harness
+        .click(Role::Button, "Thursday, March 12, 2026")
+        .run();
+    assert!(harness.state().seen.open);
+    assert_eq!(harness.state().range, None);
+    assert_eq!(harness.state().seen.changes, 0);
+    harness.click(Role::Button, "Friday, March 20, 2026").run();
+    assert_eq!(
+        harness.state().range,
+        Some(DateRange::new("2026-03-12", "2026-03-20"))
+    );
+    assert_eq!(harness.state().seen.changes, 1);
 }
 
 // RC-RELATIVE-DATE-FIELD-2.4: bounds disable the presets they refuse and make a value outside
@@ -262,6 +376,9 @@ fn unreadable_values() {
     let harness = date(Some("2026-02-30"), |field| field);
     assert_eq!(harness.state().seen.validity, [Validity::BadInput]);
     assert_eq!(trigger_text(&harness), "Select an option");
+    let timed = date_time(Some("0000-12-31T23:59"));
+    assert_eq!(timed.state().seen.validity, [Validity::BadInput]);
+    assert_eq!(trigger_text(&timed), "Select an option");
 }
 
 // RC-RELATIVE-DATE-FIELD-1.4: read-only and disabled fields never open; both keep the preview.
@@ -294,11 +411,10 @@ fn presets_past_the_calendar_are_disabled() {
             RelativePreset::new(amount, unit).label(format!("{amount} {unit:?}"))
         }))
     });
-    harness.run();
     open(&mut harness);
-    let disabled: Vec<bool> = harness
-        .query_all_by_role(Role::ListBoxOption)
-        .map(|node| node.accesskit_node().is_disabled())
+    let disabled: Vec<bool> = options(&harness)
+        .into_iter()
+        .map(|(_, disabled)| disabled)
         .collect();
     assert_eq!(disabled, [true, true, true, true, true, true, false]);
 }

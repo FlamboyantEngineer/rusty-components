@@ -237,9 +237,11 @@ pub fn mark_all_chat_seen(
 
 /// Keeps what the reader has seen of one conversation for its host, wherever its [`crate::Chat`]
 /// shows, as ui-components' `useChatSeen` (RC-CHAT-46.4). Each frame, pass the chat
-/// [`Self::seen`], hand its [`crate::ChatResponse::seen`] to [`Self::apply`], then call
-/// [`Self::update`] whether or not the chat was drawn: it returns what has just arrived unseen,
-/// for a notification, and [`Self::count`] gives a tab's count.
+/// [`Self::seen`] and hand its [`crate::ChatResponse::seen`] to [`Self::apply`]. Call
+/// [`Self::update`] once per frame, even if the chat was hidden. Skip discarded layout passes
+/// ([`egui::Context::will_discard`]) so a visible arrival cannot trigger a notification
+/// before its frame finishes.
+/// [`Self::count`] gives a tab's count.
 #[derive(Clone, Debug, Default)]
 pub struct ChatSeenTracker {
     seen: Option<ChatSeen>,

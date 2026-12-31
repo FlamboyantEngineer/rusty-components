@@ -297,7 +297,8 @@ models included, is drawn by the caller's reader.
   `PdfAttachment`: its `name` without folders (the specification's `UF`, else `F`), its
   `description` (empty when none), the `page` of its pin (`None` for a catalog file), and a
   `kind` and `media_type` from its name's extension, in any case: `Pdf`, `Image` (PNG, JPEG,
-  GIF, WebP, AVIF), `Model` (STEP, IGES, STL, glTF and GLB) or `File`. A file's bytes are read on
+  GIF, WebP, AVIF), `Model` (STEP, IGES, STL, glTF and GLB) or `File`. STEP includes P21, STPZ, STEPZ
+  and STPA. Gzip-compressed STEP models keep the model kind with media type `application/gzip`. A file's bytes are read on
   the engine's worker, decrypted and decoded, only when it first opens or saves, once while that
   read lasts, and kept once it succeeds; a failed read is forgotten so it can be read again. A
   new document drops them. 3D content drawn inside a page (U3D and PRC) is not a file: the page
