@@ -110,9 +110,9 @@ impl<'a> ChatVoiceBar<'a> {
             .max_rect(place)
             .layout(Layout::left_to_right(Align::Center));
         let controls = ui.scope_builder(builder, |ui| self.controls(ui));
-        let takes = controls.response.rect.width();
-        if (takes - taken).abs() > 0.5 {
-            crate::common::memory::store(ui.ctx(), id, takes);
+        let measured = controls.response.rect.width();
+        if (measured - taken).abs() > 0.5 {
+            crate::common::memory::store(ui.ctx(), id, measured);
             crate::common::lay_out_again(ui.ctx(), known.is_none(), "the voice controls measured");
         }
         controls.inner
@@ -136,14 +136,17 @@ impl<'a> ChatVoiceBar<'a> {
             .collect();
         quiet.extend(words::usage_line(&status.metrics));
         let alone = status.error.is_none() && status.progress.is_empty() && quiet.is_empty();
-        ui.horizontal(|ui| {
+        let height = theme.line_height(tokens.font_size_sm);
+        if alone && !narrow {
+            // Level with the controls.
+            ui.add_space((Size::Sm.control_height(tokens) - height) / 2.0);
+        }
+        ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = GAP;
-            if alone && !narrow {
-                // Level with the controls.
-                ui.set_min_height(Size::Sm.control_height(tokens));
-            }
             if status.state.is_active() {
-                self.meters(ui);
+                // Level with the first line of the words.
+                let level = Layout::left_to_right(Align::Center);
+                ui.allocate_ui_with_layout(vec2(0.0, height), level, |ui| self.meters(ui));
             }
             let color = if words::needs_microphone(status) || !status.state.is_active() {
                 Tone::Danger.color(&theme)

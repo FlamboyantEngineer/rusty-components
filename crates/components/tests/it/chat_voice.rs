@@ -13,12 +13,12 @@ use egui_kittest::{
 
 use rusty_components::{
     ChatController, ChatFile, ChatMessageData, ChatOutgoingMessage, ChatParticipant, ChatPreset,
-    ChatRequestTarget, ChatSendContext, ChatSendOptions, ChatStatus, ChatStreamEvent, ChatVoiceBar,
-    ChatVoiceCapabilities, ChatVoiceChoices, ChatVoiceCommand, ChatVoiceContext, ChatVoiceCost,
-    ChatVoiceEvent, ChatVoiceMenu, ChatVoiceMetrics, ChatVoiceMicrophone, ChatVoiceOption,
-    ChatVoiceProgress, ChatVoiceRequest, ChatVoiceRole, ChatVoiceSetup, ChatVoiceStart,
-    ChatVoiceState, ChatVoiceStatus, ChatVoiceSupport, ChatVoiceView, MessageComposer,
-    QuestionSelection, ToolCallEvent, ToolCallStatus,
+    ChatRequestTarget, ChatSendContext, ChatSendOptions, ChatSpokenTurn, ChatStatus,
+    ChatStreamEvent, ChatVoiceBar, ChatVoiceCapabilities, ChatVoiceChoices, ChatVoiceCommand,
+    ChatVoiceContext, ChatVoiceCost, ChatVoiceEvent, ChatVoiceMenu, ChatVoiceMetrics,
+    ChatVoiceMicrophone, ChatVoiceOption, ChatVoiceProgress, ChatVoiceRequest, ChatVoiceRole,
+    ChatVoiceSetup, ChatVoiceStart, ChatVoiceState, ChatVoiceStatus, ChatVoiceSupport,
+    ChatVoiceView, MessageComposer, QuestionSelection, ToolCallEvent, ToolCallStatus,
 };
 
 use super::chat_stream::{text_parts, tool};
@@ -116,7 +116,7 @@ impl Talk {
     /// A conversation whose session is live and hears the reader.
     fn live(setup: ChatVoiceSetup) -> Self {
         let mut talk = Self::new(setup);
-        assert!(talk.controller.start_voice());
+        assert!(talk.controller.start_voice(), "voice starts");
         talk.report([
             ChatVoiceEvent::Microphone(ChatVoiceMicrophone::Capturing),
             ChatVoiceEvent::State(ChatVoiceState::Live),
@@ -340,7 +340,7 @@ fn unavailable_voice_does_not_start() {
         ..resting()
     });
     assert!(!talk.controller.start_voice());
-    assert!(talk.asked().is_empty());
+    assert_eq!(talk.asked(), Vec::<ChatVoiceCommand>::new());
 }
 
 // RC-CHAT-CONTROLLER-7.3: what an ended or replaced session reports late changes nothing.
@@ -356,7 +356,7 @@ fn late_events_of_an_old_session_are_refused() {
     assert!(!old.emit(ChatVoiceEvent::State(ChatVoiceState::Failed)));
     talk.poll();
     assert_eq!(talk.state(), ChatVoiceState::Connecting);
-    assert!(talk.said().is_empty());
+    assert_eq!(talk.said(), Vec::<String>::new());
 }
 
 // RC-CHAT-CONTROLLER-7.3: a host that lets go of its session leaves none behind, and one that let
@@ -516,7 +516,7 @@ fn a_failure_ends_the_session_and_can_be_tried_again() {
     assert_eq!(talk.state(), ChatVoiceState::Failed);
     assert_eq!(error(&talk).as_deref(), Some("Voice stopped working."));
     assert_eq!(talk.controller.voice_microphone(), ChatVoiceMicrophone::Off);
-    assert!(talk.controller.voice_turns().is_empty());
+    assert_eq!(talk.controller.voice_turns(), []);
     assert!(talk.controller.apply_voice(&ChatVoiceRequest::Retry));
     assert_eq!(talk.controller.voice_session(), Some(2));
     assert_eq!(error(&talk), None);
@@ -535,8 +535,11 @@ fn replacing_or_dropping_the_conversation_ends_voice() {
     assert_eq!(talk.asked().last(), Some(&ChatVoiceCommand::End));
     assert!(!context.is_current());
     talk.poll();
-    assert!(talk.said().is_empty());
-    assert!(talk.controller.take_spoken_turns().is_empty());
+    assert_eq!(talk.said(), Vec::<String>::new());
+    assert_eq!(
+        talk.controller.take_spoken_turns(),
+        Vec::<ChatSpokenTurn>::new()
+    );
     assert_eq!(talk.state(), ChatVoiceState::Off);
     // The same id is free again in the new conversation.
     talk.controller.start_voice();
@@ -562,7 +565,7 @@ fn a_turn_becomes_one_message_when_it_ends() {
         guess("u2", ChatVoiceRole::User, "Which *roots*"),
         guess("u2", ChatVoiceRole::User, "Which *routes*"),
     ]);
-    assert!(talk.said().is_empty());
+    assert_eq!(talk.said(), Vec::<String>::new());
     let turns: Vec<&str> = talk
         .controller
         .voice_turns()
@@ -584,7 +587,7 @@ fn a_turn_becomes_one_message_when_it_ends() {
         user("u1", "Once more"),
     ]);
     assert_eq!(talk.said(), ["me: Good morning.", "me: Which *routes*?"]);
-    assert!(talk.controller.voice_turns().is_empty());
+    assert_eq!(talk.controller.voice_turns(), []);
     assert!(talk.controller.messages().iter().all(|said| said.spoken));
 }
 
@@ -629,7 +632,10 @@ fn spoken_turns_are_taken_once() {
             ("a1", 1, ChatVoiceRole::Assistant, true)
         ]
     );
-    assert!(talk.controller.take_spoken_turns().is_empty());
+    assert_eq!(
+        talk.controller.take_spoken_turns(),
+        Vec::<ChatSpokenTurn>::new()
+    );
 }
 
 // RC-CHAT-CONTROLLER-8.4: a spoken request runs the send function once, with the conversation up
@@ -857,7 +863,7 @@ fn work_shows_until_it_is_over() {
     talk.report([progress("map", None)]);
     assert_eq!(work(&talk), ["Nearly done"]);
     talk.report([ChatVoiceEvent::State(ChatVoiceState::Off)]);
-    assert!(work(&talk).is_empty());
+    assert_eq!(work(&talk), Vec::<String>::new());
 }
 
 // RC-CHAT-VOICE-1.4: a choice that is not listed is no choice.
@@ -934,7 +940,7 @@ fn the_chat_starts_and_ends_voice() {
     assert!(!harness.is_disabled(Role::Button, "Start voice"));
 }
 
-// RC-CHAT-VOICE-4.2, RC-CHAT-VOICE-4.3: a turn being spoken shows without being a message, and
+// RC-CHAT-VOICE-4.2, RC-CHAT-VOICE-4.3, RC-CHAT-PARTS-2.1: a turn being spoken shows without being a message, and
 // its message says that it was spoken.
 #[test]
 fn a_spoken_turn_shows_while_and_after_it_is_said() {
@@ -953,6 +959,8 @@ fn a_spoken_turn_shows_while_and_after_it_is_said() {
     told(&mut harness, turns);
     assert!(harness.shows_label("Which way?") && harness.shows_label("Northward."));
     assert!(!harness.shows_label("Hearing you\u{2026}"));
+    let words = harness.rect_of_label("Which way?").width();
+    assert!(words < 120.0, "the bubble closes around them: {words}");
     assert_eq!(harness.query_all_by_label("Spoken").count(), 2);
 }
 
@@ -1088,7 +1096,7 @@ fn the_bar_shows_what_the_provider_can_do() {
     let why = mute.accesskit_node().description();
     assert_eq!(why.as_deref(), Some("Use the headset's volume"));
     harness.click(Role::Button, "Mute speaker").run_steps(3);
-    assert!(harness.state().is_empty());
+    assert_eq!(harness.state().as_slice(), []);
 }
 
 // RC-CHAT-VOICE-1.6, RC-CHAT-VOICE-3.3, RC-CHAT-VOICE-3.4, RC-CHAT-VOICE-1.5: what goes on and
@@ -1284,7 +1292,7 @@ fn a_composer_places_the_start_button() {
 // RC-CHAT-VOICE-3.3, RC-CHAT-VOICE-3.5: every state draws at every width, bad levels included.
 #[test]
 fn every_state_draws_at_any_width() {
-    let states = [
+    let every = [
         ChatVoiceState::Off,
         ChatVoiceState::Connecting,
         ChatVoiceState::Live,
@@ -1296,7 +1304,7 @@ fn every_state_draws_at_any_width() {
     ];
     for width in [1.0, 40.0, 180.0, 900.0] {
         let mut harness = window(vec2(width, 900.0), move |ui| {
-            for state in states {
+            for state in every {
                 let status = ChatVoiceStatus {
                     state,
                     input_level: f32::NAN,
