@@ -298,7 +298,7 @@ mod tests {
     // RC-GLYPH-2.1: every provider name has a glyph, once.
     #[test]
     fn provider_names_find_their_glyphs() {
-        assert_eq!(Glyph::NAMED.len(), 217);
+        assert_eq!(Glyph::NAMED.len(), 222);
         for (name, glyph) in [
             ("compaction", Glyph::Compaction),
             ("source", Glyph::AcSource),
@@ -313,6 +313,11 @@ mod tests {
             ("arrow-path-rounded-square", Glyph::ArrowPathRoundedSquare),
             ("wrench-screwdriver", Glyph::WrenchScrewdriver),
             ("play-circle", Glyph::PlayCircle),
+            ("cube", Glyph::Cube),
+            ("cpu-chip", Glyph::CpuChip),
+            ("lock-open", Glyph::LockOpen),
+            ("cursor-arrow-rays", Glyph::CursorArrowRays),
+            ("microphone", Glyph::Microphone),
             ("git-branch", Glyph::GitBranch),
         ] {
             assert_eq!(Glyph::named(name), Some(glyph));

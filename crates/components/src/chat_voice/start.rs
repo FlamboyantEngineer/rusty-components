@@ -3,8 +3,8 @@
 use egui::Ui;
 use rusty_theme::Size;
 
-use super::{ChatVoiceMenu, ChatVoiceRequest, ChatVoiceState, ChatVoiceView, glyphs};
-use crate::{Button, common::setters, strings};
+use super::{ChatVoiceMenu, ChatVoiceRequest, ChatVoiceState, ChatVoiceView};
+use crate::{Button, Glyph, common::setters, strings};
 
 /// The button that starts voice, after the [`ChatVoiceMenu`] while no session runs. It stays
 /// where it is during a session, disabled, so the focus does too; the session's own controls are
@@ -52,7 +52,7 @@ impl<'a> ChatVoiceStart<'a> {
         } else {
             self.voice.setup.unavailable.as_deref()
         };
-        let mut button = Button::icon(glyphs::MICROPHONE, strings::VOICE_START)
+        let mut button = Button::icon(Glyph::Microphone, strings::VOICE_START)
             .size(Size::Sm)
             .round(self.round)
             .selected(on)
