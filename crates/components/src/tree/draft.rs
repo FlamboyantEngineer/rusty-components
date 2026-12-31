@@ -19,7 +19,7 @@ const ASKS: u8 = 12;
 ///
 /// ```no_run
 /// # let ctx = egui::Context::default();
-/// # egui::Area::new("a".into()).show(&ctx, |ui| {
+/// # egui::Area::new(egui::Id::new("a")).show(&ctx, |ui| {
 /// # let nodes = vec![rusty_components::TreeNode::new("notes", "Notes")];
 /// # let mut state = rusty_components::TreeState::default();
 /// # let create = |_: Option<&str>, _: &str| -> Result<(), String> { Ok(()) };
