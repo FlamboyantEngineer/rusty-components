@@ -38,6 +38,7 @@ same pull request.
 | [SIGNATURE-PAD.md](SIGNATURE-PAD.md) | Signature pad |
 | [ASSET-PICKER.md](ASSET-PICKER.md) | Asset picker |
 | [TIMELINE.md](TIMELINE.md) | Timeline |
+| [GIT-GRAPH.md](GIT-GRAPH.md) | Git graph, its reading from Git and its controller |
 | [CALENDAR-VIEW.md](CALENDAR-VIEW.md) | Calendar view |
 | [BOARD.md](BOARD.md) | Board |
 | [DASHBOARD-GRID.md](DASHBOARD-GRID.md) | Dashboard grid |

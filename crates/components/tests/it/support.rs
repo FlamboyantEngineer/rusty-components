@@ -385,7 +385,6 @@ pub(super) fn names_down<S>(harness: &Harness<'_, S>, role: Role) -> Vec<String>
 }
 
 /// The texts the last frame copied.
-#[cfg(any(feature = "code", feature = "conversation", feature = "pdf"))]
 pub(super) fn copied_texts<S>(harness: &Harness<'_, S>) -> Vec<String> {
     let commands = &harness.output().platform_output.commands;
     commands
