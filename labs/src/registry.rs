@@ -12,7 +12,7 @@ use crate::{
     editing_labs, emoji_labs, expression_labs, field_labs, file_labs, form_labs, git_graph_lab,
     glyph_labs, labs, layout_labs, list_labs, motion_lab, navigation_labs, number_field_lab,
     overlay_labs, pdf_labs, people_labs, picker_labs, rich_text_labs, scroll_labs, settings_labs,
-    simple_field_labs, text_labs,
+    simple_field_labs, text_labs, voice_orb_lab,
 };
 
 /// Declares the labs: for each its variant, id, title, picker group and drawing, then one line on
@@ -401,6 +401,9 @@ labs! {
 
     Progress "progress" "Spinner and progress bar" FeedbackAndStatus labs::progress(ui, &mut state.basic),
         "The library spinner and determinate and indeterminate progress bars.";
+
+    VoiceOrb "voice-orb" "Voice orb" FeedbackAndStatus voice_orb_lab::voice_orb(ui, &mut state.voice_orb),
+        "A round, animated picture of a voice that swells with how loud it is, in four patterns and four states, with colors a host sets.";
 
     Shortcut "shortcut" "Shortcut" Display labs::shortcut(ui),
         "Keyboard shortcuts as keycaps or quiet text.";
