@@ -84,6 +84,7 @@ mod composer_hooks;
 mod composer_insertions;
 #[cfg(feature = "data-views")]
 mod condition_builder;
+mod context_menus;
 #[cfg(feature = "data-views")]
 mod dashboard_grid;
 mod date_time_field;
@@ -230,6 +231,7 @@ mod transfer_list;
 mod tree;
 #[cfg(feature = "compare")]
 mod tree_compare;
+mod tree_rows;
 #[cfg(feature = "code")]
 mod typing;
 mod view_overlay;

@@ -92,6 +92,31 @@ Reference: ui-components `specs/MENU.md`, `DROPDOWN-MENU.md`, `CONTEXT-MENU.md`,
 - **5.4** The bar is one Tab stop (RC-FOCUS-1.6): with no menu open, Left and Right move along the
   titles, wrapping, and Home and End to the first and last.
 
+## RC-MENU-6 Context menu of a surface
+
+`ContextMenu` is the one menu of a surface that holds many things, such as a canvas: what it is about
+is not the widget that opens it. `context_menu` (RC-MENU-4) stays the short way for a widget that is
+itself the target. It draws and closes as that one does (RC-MENU-4.3) and is known by an id the caller
+gives.
+
+- **6.1** A secondary click on the surface, or a long press, opens it at the pointer. The caller is
+  asked once, as it opens, what lies there (`ContextMenuRequest::position`, in the coordinates of the
+  surface) and answers with a target of any type, or `None`, which opens nothing. Another secondary
+  click asks again and opens it there.
+- **6.2** Shift+F10 and the Menu key, while the surface has the focus, open it with the focus on its
+  first row, below `anchor`, a place the caller gives, such as the selected thing; without one, in the
+  middle of the surface. The request says that the keys asked, as the target is then what is selected
+  and not what lies at a point.
+- **6.3** The menu keeps its target and its place until it closes, whatever the pointer, the selection
+  or the surface do meanwhile. `target` gives what it is open for, so the surface can mark it;
+  `close` closes it when that is gone.
+- **6.4** With `with_parts` it is also the menu of the widgets on the surface: a secondary click on any
+  of them opens it, and the keys do while any of them has the focus, below that one unless there is an
+  `anchor`. Such a part has no context menu of its own.
+- **6.5** `request`, `open` and `show_open` are the three steps of `show`, for a caller whose target and
+  rows need the same state; `open` with `ContextMenuRequest::below` opens it from elsewhere, such as a
+  button.
+
 ## RC-SELECT-1 Select
 
 - **1.1** A secondary-styled button shows the current option's label (muted placeholder when none

@@ -8,7 +8,7 @@ use egui::Ui;
 
 use super::{
     Aggregate, FooterOf, GroupBy, ParseText, Table, TableColumn, TableResponse, TableSlot,
-    TableState, Validate, draw, tree::ChildRows,
+    TableState, Validate, draw, menu::TableMenu, tree::ChildRows,
 };
 
 /// The rows and the rows nested under them, breadth first as [`super::tree::Forest::build`] reads
@@ -196,6 +196,11 @@ pub(super) fn show<T>(
         revision: table.revision,
         live_footers: table.live_footers,
         now: table.now,
+        menu: table.menu.map(|mut menu| -> TableMenu<'_, usize> {
+            Box::new(move |rows_of_menu, at| {
+                menu(rows_of_menu, at.and_then(|at| rows.all.get(*at).copied()));
+            })
+        }),
     };
     let cell: &mut dyn FnMut(&mut Ui, &usize, TableSlot<'_>) = &mut |ui, at, slot| {
         if let Some(row) = rows.all.get(*at) {

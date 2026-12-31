@@ -54,6 +54,15 @@ ui-components follows a link to its own page through the provider's `navigate`
 - **2.3** A count of zero shows by default, as `showZero` does; `show_zero(false)` draws nothing
   and takes no room while the count is zero and nothing more is beyond it.
 
+## RC-STATUS-DOT-1 Status dot
+
+- **1.1** `StatusDot::new(tone, description)` is a 6 px dot in the tone's fill that a widget draws on
+  the thing it is about: a [tab](CHOICE.md) (RC-TABS-1.13) or a [tree](TREE.md) row (RC-TREE-3.12).
+  It never stands without its words: the description is part of the accessible description of the
+  tab or row.
+- **1.2** The description shows in a tooltip while the pointer rests on the dot. The dot takes no
+  press and no focus: a press on it is one on the tab or row under it.
+
 ## RC-SHORTCUT-1 Shortcut
 
 - **1.1** Keys pressed together as muted text in the surrounding type (the default, as
