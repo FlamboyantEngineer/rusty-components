@@ -60,6 +60,10 @@ pub struct TranscriptMessage<'a> {
     /// The reader sent it into a reply that runs on after it (a steer): the view stays where it
     /// is instead of gliding it to the top.
     pub steer: bool,
+    /// It was said in a voice session: the view follows it only where it already follows the end.
+    pub spoken: bool,
+    /// The reader heard it, so its arrival is not read out (RC-CHAT-VOICE-4.3).
+    pub(crate) heard: bool,
 }
 
 impl<'a> TranscriptMessage<'a> {
@@ -72,6 +76,8 @@ impl<'a> TranscriptMessage<'a> {
             text: text.into(),
             error: None,
             steer: false,
+            spoken: false,
+            heard: false,
         }
     }
 
@@ -84,6 +90,8 @@ impl<'a> TranscriptMessage<'a> {
         error(error: Option<impl Into<Cow<'a, str>>>) = error.map(Into::into);
         /// It steers a reply that runs on after it.
         steer(steer: bool) = steer;
+        /// It was said rather than sent (RC-CHAT-VOICE-4.3).
+        spoken(spoken: bool) = spoken;
     }
 }
 
@@ -1082,7 +1090,12 @@ impl<'a> ChatTranscript<'a> {
         quiet: bool,
         glide_from: Option<f64>,
     ) -> Vec<usize> {
-        if changes.older > 0 && !quiet {
+        // A late transcript can stand before its answer, the first message there was. That is no
+        // history that loaded.
+        let asked = memory.load_requested || memory.was_loading || self.loading_older;
+        let mut messages = self.entries.iter().filter_map(TranscriptEntry::message_ref);
+        let loaded = asked || !messages.by_ref().take(changes.older).all(|m| m.spoken);
+        if changes.older > 0 && loaded && !quiet {
             memory.load_requested = false;
             memory
                 .notices
@@ -1098,6 +1111,14 @@ impl<'a> ChatTranscript<'a> {
             let Some(message) = entry.message_ref() else {
                 continue;
             };
+            if message.spoken && message.origin == ChatOrigin::Sent {
+                // Speech goes on: no turn of it comes to the top, and a reply keeps its view.
+                if !memory.was_replying && memory.feed.following {
+                    memory.feed.anchor = None;
+                    memory.glide = None;
+                }
+                continue;
+            }
             if message.origin == ChatOrigin::Sent {
                 memory.sent = Some(entry.key.to_string());
                 memory.feed.following = true;
@@ -1117,7 +1138,7 @@ impl<'a> ChatTranscript<'a> {
             }
             if let Some(error) = message.error.as_deref().filter(|e| !e.is_empty()) {
                 memory.notices.push(Notice::Status(error.to_owned()));
-            } else if message.status != ChatStatus::Streaming {
+            } else if message.status != ChatStatus::Streaming && !message.heard {
                 memory
                     .notices
                     .push(Notice::Message(self.announcement(index, message)));

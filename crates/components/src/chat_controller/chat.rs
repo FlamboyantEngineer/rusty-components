@@ -37,6 +37,7 @@ impl ChatController {
             .approval(self.approval())
             .accepts_files(self.upload_fn.is_some())
             .attachments(&self.attachments)
+            .voice(self.voice_view())
     }
 
     /// Apply only the operation to the current rows. Other rows may have changed or
@@ -84,8 +85,8 @@ impl ChatController {
     }
 
     /// Applies what the reader did in a chat set up by [`ChatController::chat`]: sends, Send
-    /// now, Stop, Retry, Steer, queue changes and edits, approvals, the approval level, question cards, and files
-    /// dropped, pasted, removed or retried. What the controller does not own stays with the host: edits
+    /// now, Stop, Retry, Steer, queue changes and edits, approvals, the approval level, question cards, voice
+    /// controls, and files dropped, pasted, removed or retried. What the controller does not own stays with the host: edits
     /// and deletions of messages, the reader's reactions (apply them with
     /// [`ChatController::update_messages`]), copies, ratings, the "+" menu and the file
     /// chooser that `attach` asks for (hand its files to [`ChatController::attach`]).
@@ -147,6 +148,9 @@ impl ChatController {
         }
         if let Some(id) = &response.attachment_retried {
             self.retry_attachment(id);
+        }
+        if let Some(request) = &response.voice {
+            self.apply_voice(request);
         }
     }
 }

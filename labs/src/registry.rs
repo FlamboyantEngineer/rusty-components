@@ -7,11 +7,12 @@ use crate::lab_groups::LabGroup;
 use crate::labs::State;
 use crate::{
     arrange_labs, asset_lab, attribution_lab, canvas_labs, card_labs, character_labs, chart_labs,
-    chat_approval_lab, chat_controller_lab, chat_reply_scroll_lab, chat_seen_lab, code_editor_labs,
-    code_labs, collection_labs, conversation_labs, data_view_labs, display_labs, editing_labs,
-    emoji_labs, expression_labs, field_labs, file_labs, form_labs, glyph_labs, labs, layout_labs,
-    list_labs, motion_lab, navigation_labs, number_field_lab, overlay_labs, pdf_labs, people_labs,
-    picker_labs, rich_text_labs, scroll_labs, settings_labs, simple_field_labs, text_labs,
+    chat_approval_lab, chat_controller_lab, chat_reply_scroll_lab, chat_seen_lab, chat_voice_lab,
+    code_editor_labs, code_labs, collection_labs, conversation_labs, data_view_labs, display_labs,
+    editing_labs, emoji_labs, expression_labs, field_labs, file_labs, form_labs, glyph_labs, labs,
+    layout_labs, list_labs, motion_lab, navigation_labs, number_field_lab, overlay_labs, pdf_labs,
+    people_labs, picker_labs, rich_text_labs, scroll_labs, settings_labs, simple_field_labs,
+    text_labs,
 };
 
 /// Declares the labs: for each its variant, id, title, picker group and drawing, then one line on
@@ -379,6 +380,9 @@ labs! {
 
     ChatController "chat-controller" "Chat controller" Conversations chat_controller_lab::chat_controller(ui, &mut state.conversation.controller),
         "A chat whose conversation, replies, queue, approvals, history and uploads a controller keeps.";
+
+    ChatVoice "chat-voice" "Chat voice" Conversations chat_voice_lab::chat_voice(ui, &mut state.conversation.voice),
+        "Live voice beside a chat, with two invented providers, and the voice controls alone.";
 
     ChatReplyScroll "chat-reply-scroll" "Chat reply scroll" Conversations chat_reply_scroll_lab::chat_reply_scroll(ui, &mut state.conversation.reply_scroll),
         "A message sent to an idle chat glides to the top, leaving room for the reply, and the range ends at the conversation.";

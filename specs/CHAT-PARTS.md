@@ -29,7 +29,8 @@ stands), DOM ids, hook classes and caller attributes.
 
 - **2.1** Format: a text part renders as Markdown unless its `format`, else the widget's
   `.text_format`, is plain. Plain text keeps its line breaks at 1.5 line height and is a label
-  named by its text. A streaming text part is busy.
+  named by its text, as wide as its longest line, so a bubble closes around it. A streaming text
+  part is busy.
 - **2.2** Code and citations: Markdown draws fenced and indented code as a `CodeBlock`, highlighted
   by its fence language, a plain-text fence wrapping its lines; with `.apply_code`, each block shows
   Apply, which reports the block's value with a code part made from the fence. Every code block of
