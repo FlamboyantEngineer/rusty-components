@@ -427,7 +427,7 @@ impl<'a> Rest<'a> {
     fn unit(&self) -> Option<(NumberUnit<'a>, usize)> {
         let named = |fits: fn(&str, &str) -> Option<usize>| {
             let units = self.reader.units.iter();
-            units
+            let found: Vec<(NumberUnit<'a>, usize)> = units
                 .flat_map(|unit| unit.names().map(move |name| (*unit, name)))
                 .filter_map(|(unit, name)| Some((unit, fits(self.text, name)?)))
                 .filter(|(_, length)| {
@@ -435,21 +435,34 @@ impl<'a> Rest<'a> {
                     let (name, after) = self.text.split_at(*length);
                     !(name.ends_with(char::is_alphabetic) && after.starts_with(char::is_alphabetic))
                 })
-                .max_by_key(|(_, length)| *length)
+                .collect();
+            let longest = found.iter().map(|(_, length)| *length).max()?;
+            let mut longest = found.into_iter().filter(|(_, length)| *length == longest);
+            let first = longest.next()?;
+            // Two units that the letters fit alike, such as `mW` and `MW` for `mw`: neither.
+            longest.all(|(unit, _)| unit == first.0).then_some(first)
         };
         named(|text, name| (!name.is_empty() && text.starts_with(name)).then_some(name.len()))
             .or_else(|| named(prefix_in_any_case))
     }
 
     /// `value` times the constant and with the unit that follow it, where they do.
-    fn with_unit(&mut self, value: Value<'a>) -> Read<Value<'a>> {
-        let at = self.at();
-        if let Value::Plain(number) = value
+    fn with_unit(&mut self, mut value: Value<'a>) -> Read<Value<'a>> {
+        let mut at = self.at();
+        // `2 pi`: each constant multiplies the number. Zero never grows too long, so the run of
+        // constants is bounded as brackets are.
+        let mut constants = 0;
+        while let Value::Plain(number) = value
             && let Some(constant) = self.constant()
         {
+            constants += 1;
+            if self.depth + constants > DEEPEST {
+                return Err(error(at, NumberExpressionProblem::TooDeep));
+            }
             let number = number.multiplied(constant);
-            let number = number.ok_or_else(|| error(at, NumberExpressionProblem::TooLong))?;
-            return self.with_unit(Value::Plain(number));
+            value =
+                Value::Plain(number.ok_or_else(|| error(at, NumberExpressionProblem::TooLong))?);
+            at = self.at();
         }
         match (self.unit(), value) {
             (Some((unit, length)), Value::Plain(number)) => {
@@ -563,6 +576,9 @@ mod tests {
         ] {
             assert_eq!(degrees(text).as_deref(), Ok(number), "{text}");
         }
+        // Constants after numbers in a long sum leave the depth as it was.
+        let long = vec!["0 pi"; 40].join(" + ");
+        assert_eq!(degrees(&format!("{long} rad")).as_deref(), Ok("0"));
         let radians = read("180°", &ANGLE_UNITS, NumberUnit::RADIAN).unwrap();
         assert!(radians.starts_with("3.14159265358979"), "{radians}");
     }
@@ -587,6 +603,10 @@ mod tests {
         assert_eq!(error("1.2.3").1, Problem::Unexpected("1.2.3".into()));
         assert_eq!(error("1,5").1, Problem::Unexpected("1,5".into()));
         assert_eq!(error(&"(".repeat(100_000)).1, Problem::TooDeep);
+        assert_eq!(
+            error(&format!("0{}", " pi".repeat(100_000))).1,
+            Problem::TooDeep
+        );
         assert_eq!(error(&"9".repeat(400)).1, Problem::TooLong);
         assert_eq!(error("1e999").1, Problem::TooLong);
         let miles = mm("2 miles").unwrap_err();
@@ -611,6 +631,11 @@ mod tests {
         assert_eq!(watts("5 mW").as_deref(), Ok("0.005"));
         assert_eq!(watts("5 MW").as_deref(), Ok("5000000"));
         assert_eq!(watts("5 w").as_deref(), Ok("5"));
+        // Letters that two units fit alike name neither: `mw` is no guess between mW and MW.
+        assert!(matches!(
+            watts("5 mw").unwrap_err().problem,
+            NumberExpressionProblem::UnknownUnit { .. }
+        ));
         let kelvin = NumberUnit::new("K", one);
         let celsius = NumberUnit::new("°C", one).offset("273.15".parse().unwrap());
         let units = [kelvin, celsius];
