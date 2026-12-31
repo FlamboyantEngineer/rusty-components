@@ -144,6 +144,8 @@ pub(super) fn draw(
             .updates(chat.updates)
             .text_format(chat.text_format)
             .math(chat.math)
+            .link_schemes(chat.link_schemes)
+            .web_links(chat.web_links)
             .images(chat.images)
             .approvable(chat.commands.approve && chat.drives_assistant())
             .deniable(chat.commands.deny && chat.drives_assistant())

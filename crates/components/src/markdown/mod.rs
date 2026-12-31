@@ -50,11 +50,13 @@ use crate::{
     },
     common::memory::{self, memo},
     inline_links::{InlineLink, interact_links_with},
+    link_rules::LinkRules,
     message_reference::{
         ChipIcon, ChipLayout, ChipMenu, ChipSpan, MessageReferencePresentation, chip_context_menus,
         chip_room, paint_icons, paint_spans,
     },
     safe_url::{DEFAULT_URL_SCHEMES, is_openable_url, is_safe_url, leaves_page},
+    web_links::link_addresses,
 };
 
 /// How images show (`images`).
@@ -135,6 +137,8 @@ pub struct Markdown<'a> {
     tokens: &'a [MessageToken],
     references: Option<MessageReferenceResolver<'a>>,
     small: bool,
+    link_schemes: &'a [&'a str],
+    web_links: bool,
     #[cfg(feature = "math")]
     math: MarkdownMath<'a>,
 }
@@ -227,6 +231,8 @@ impl<'a> Markdown<'a> {
             tokens: &[],
             references: None,
             small: false,
+            link_schemes: &[],
+            web_links: false,
             #[cfg(feature = "math")]
             math: MarkdownMath::default(),
         }
@@ -264,18 +270,28 @@ impl<'a> Markdown<'a> {
         /// `[1]`, as ui-components' `createCitationOverride` (RC-CHAT-SOURCES-3). Markers of unknown
         /// numbers, in code or in a link stay text.
         citations(sources: &'a [ChatSource]) = sources;
+        /// Links the host's own `schemes` too, such as `["item"]` for `[Item 12](item:12)`: a
+        /// followed one is only reported in `clicked_link` and never opened (RC-LINK-3.1).
+        /// `javascript`, `vbscript`, `data` and `file` stay refused.
+        link_schemes(schemes: &'a [&'a str]) = schemes;
+        /// Makes each web address written as plain text in a text source a link to it
+        /// (RC-MARKDOWN-2.22), leaving links, code, math and HTML as written; off by default.
+        web_links(web_links: bool) = web_links;
         /// Draws blocks in place of the widget's own drawing (RC-MARKDOWN-2.8).
         render_block(render: MarkdownRenderBlock<'a>) = Some(render);
     }
 
     /// Draws the document.
     pub fn show(self, ui: &mut Ui) -> MarkdownResponse {
-        crate::common::upright(ui, |ui| self.show_upright(ui))
+        crate::common::upright(ui, |ui| {
+            LinkRules::new(self.link_schemes, self.web_links).within(ui, |ui| self.show_upright(ui))
+        })
     }
 
     /// [`Self::show`] in a layout that runs down from the top left.
     fn show_upright(mut self, ui: &mut Ui) -> MarkdownResponse {
         crate::install_color_emoji(ui.ctx());
+        let rules = LinkRules::of(ui);
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(("rusty-markdown", &self.id_salt));
         // The tokens of a text, in the order their markers number them.
@@ -283,13 +299,13 @@ impl<'a> Markdown<'a> {
             MarkdownSource::Text(text) => list_text_tokens(text, self.tokens),
             MarkdownSource::Document(_) | MarkdownSource::Shared(_) => Vec::new(),
         };
-        let document = self.document(ui, id, &listed);
+        let document = self.document(ui, id, &listed, &rules);
         let mut state: State = memory::load(ui.ctx(), id).unwrap_or_default();
         let pills = listed
             .iter()
             .map(|token| (token_label(token), token.kind))
             .collect();
-        let chips = self.chips(&listed);
+        let chips = self.chips(&listed, &rules);
         let (size, line) = if self.small {
             (theme.tokens.font_size_sm, 1.25)
         } else {
@@ -337,6 +353,7 @@ impl<'a> Markdown<'a> {
                 scroll_to = Some(heading);
                 ui.ctx().request_repaint();
             } else if !crate::host_links::take(ui.ctx(), href)
+                && !rules.hosts(href)
                 && is_openable_url(href, &DEFAULT_URL_SCHEMES)
             {
                 ui.ctx().open_url(OpenUrl {
@@ -361,11 +378,12 @@ impl<'a> Markdown<'a> {
     fn chips(
         &self,
         listed: &[&MessageToken],
+        rules: &LinkRules,
     ) -> Vec<Option<(String, MessageReferencePresentation)>> {
         listed
             .iter()
             .map(|token| {
-                let presentation = resolve_reference(self.references, token)?;
+                let presentation = resolve_reference(self.references, token, rules)?;
                 let label = presentation.label.clone().unwrap_or(token.label.clone());
                 Some((label, presentation))
             })
@@ -375,7 +393,13 @@ impl<'a> Markdown<'a> {
     /// The parsed document with its headings' ids prefixed, kept in the shared memo while the
     /// text and its tokens (or the caller's document) and the prefix stay the same, and freed
     /// once the widget is no longer drawn.
-    fn document(&self, ui: &Ui, id: Id, listed: &[&MessageToken]) -> Arc<MarkdownDocument> {
+    fn document(
+        &self,
+        ui: &Ui,
+        id: Id,
+        listed: &[&MessageToken],
+        rules: &LinkRules,
+    ) -> Arc<MarkdownDocument> {
         let prefix = self.heading_id_prefix.as_str();
         let prefixed = |mut document: MarkdownDocument| {
             prefix_heading_ids(&mut document, prefix);
@@ -389,9 +413,16 @@ impl<'a> Markdown<'a> {
         };
         match self.source {
             MarkdownSource::Text(text) => {
-                memo(ui.ctx(), id, &(0, text, self.tokens, prefix), || {
+                memo(ui.ctx(), id, &(0, text, self.tokens, prefix, rules), || {
+                    let linked = |source: &str| -> String {
+                        if rules.web {
+                            link_addresses(source).into_owned()
+                        } else {
+                            source.to_owned()
+                        }
+                    };
                     prefixed(if listed.is_empty() {
-                        parse_markdown(text)
+                        parse_markdown_with(&linked(text), rules, &str::to_owned)
                     } else {
                         // An address, a title and an image's text hold no pills: there a token
                         // is as the source writes it.
@@ -399,9 +430,11 @@ impl<'a> Markdown<'a> {
                             .iter()
                             .map(|token| str_part(text, token.range.clone()).to_owned())
                             .collect();
-                        parse_markdown_with(&write_token_source(text, listed), &|literal| {
-                            restore_token_labels(literal, &written)
-                        })
+                        parse_markdown_with(
+                            &linked(&write_token_source(text, listed)),
+                            rules,
+                            &|literal| restore_token_labels(literal, &written),
+                        )
                     })
                 })
             }

@@ -4,11 +4,13 @@
 
 mod clipboard;
 mod controls;
+mod file_pastes;
 mod hooks;
 mod insert;
 mod keys;
 mod message;
 mod pasted_images;
+mod web_links;
 mod web_paste;
 
 use std::hash::Hash;
@@ -25,6 +27,7 @@ pub use controls::{
     ComposerAction, ComposerControls, ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection,
     ComposerOption, ComposerSelect, ComposerToggle,
 };
+pub use file_pastes::{PastedElsewhere, paste_files};
 pub use hooks::{ComposerPaste, ComposerTrigger, PasteAnswer, TriggerAnswer};
 pub use insert::{ComposerInsertion, ComposerInsertions, InsertOutcome};
 pub use keys::ComposerShortcuts;
@@ -268,6 +271,9 @@ pub struct MessageComposer<'a> {
     commands: &'a [ComposerSuggestion],
     accepts_files: bool,
     clipboard_files: Option<ClipboardFiles<'a>>,
+    pastes_original_files: bool,
+    file_target: Option<String>,
+    web_links: bool,
     banner: Option<Slot<'a>>,
     attachments: Option<Slot<'a>>,
     start: Option<Controls<'a>>,
@@ -307,6 +313,12 @@ pub struct MessageComposerResponse {
     pub dropped: Vec<egui::DroppedFileHandle>,
     /// Files pasted into the draft, including bitmaps with [`egui::ColorImage`] data.
     pub pasted_files: Vec<crate::ChatFile>,
+    /// Files pasted into the draft of another conversation, which the composer showed when they
+    /// were pasted ([`MessageComposer::pastes_original_files`], RC-MESSAGE-COMPOSER-3.13).
+    pub pasted_elsewhere: Option<PastedElsewhere>,
+    /// The web address of the draft the reader opened from the composer
+    /// ([`MessageComposer::web_links`], RC-MESSAGE-COMPOSER-4.16).
+    pub opened_link: Option<String>,
     /// A "+" menu item the reader chose.
     pub menu: Option<ComposerMenuEvent>,
     /// A command that runs ([`ComposerSuggestion::runs`]) was picked from the `/` list, by id.
@@ -360,6 +372,9 @@ impl<'a> MessageComposer<'a> {
             commands: &[],
             accepts_files: false,
             clipboard_files: None,
+            pastes_original_files: false,
+            file_target: None,
+            web_links: false,
             banner: None,
             attachments: None,
             start: None,
@@ -477,6 +492,16 @@ impl<'a> MessageComposer<'a> {
         /// [`MessageComposerResponse::pasted_files`]. Image events need no reader and supply
         /// `pasted.png` with [`egui::ColorImage`] pixels in [`crate::ChatFile::data`].
         clipboard_files(read: impl FnMut() -> Vec<crate::ChatFile> + 'a) = Some(Box::new(read));
+        /// In a web page, reports pasted files as the browser gave them, in place of decoded
+        /// pictures (RC-MESSAGE-COMPOSER-3.13): any kind of file with its name, media type and
+        /// size, in order, its [`crate::ChatFile::data`] the page's own `web_sys::File`. Files win
+        /// over text pasted with them. Off by default; without [`Self::accepts_files`] nothing is
+        /// taken. Elsewhere it changes nothing but what [`paste_files`] may hand in.
+        pastes_original_files(originals: bool) = originals;
+        /// Makes web addresses links (RC-MESSAGE-COMPOSER-4.15, 4.16): pasted ones become reference
+        /// pills, a sent message has one over each address, and a button after the start controls
+        /// opens those of the draft. Off by default.
+        web_links(web_links: bool) = web_links;
     }
 
     /// The chat already owns boxed callbacks, which the composer can use directly.
@@ -519,6 +544,13 @@ impl<'a> MessageComposer<'a> {
         /// disabled, editing or waiting for the host to accept a sent message, changes nothing. The
         /// outcomes are in [`MessageComposerResponse::insertions`].
         insertions(insertions: &'a mut ComposerInsertions) = Some(insertions);
+    }
+
+    /// The conversation whose draft shows, which pasted files stay with, in place of the persist
+    /// key (RC-MESSAGE-COMPOSER-3.13).
+    pub(crate) fn file_target(mut self, conversation: Option<String>) -> Self {
+        self.file_target = conversation;
+        self
     }
 
     /// Matches insertions against `conversation` rather than the persist key.
@@ -622,6 +654,7 @@ impl<'a> MessageComposer<'a> {
             memory.paste_shortcut = clipboard::Shortcut::Idle;
             Vec::new()
         };
+        let (pasted_files, pasted_elsewhere) = self.take_file_pastes(ui, &pass, pasted_files);
         let keys = if memory.text_focused && enabled {
             let rules = KeyRules {
                 pass,
@@ -691,7 +724,13 @@ impl<'a> MessageComposer<'a> {
 
         // The row of controls (RC-MESSAGE-COMPOSER-1.5, 6).
         let action = self.action_state(ui, &message, &pass);
-        let events = self.controls_row(&mut inner, &pass, &mut memory, frame.inner, action);
+        let links = if self.web_links {
+            web_links::addresses(ui, ids.id, &message)
+        } else {
+            Vec::new()
+        };
+        let row = (frame.inner, links.as_slice());
+        let events = self.controls_row(&mut inner, &pass, &mut memory, row, action);
         announcer.show(&mut inner);
 
         // Files dragged over and dropped on the composer (RC-MESSAGE-COMPOSER-3.2).
@@ -763,6 +802,8 @@ impl<'a> MessageComposer<'a> {
             attach: attach || events.attach,
             dropped,
             pasted_files,
+            pasted_elsewhere,
+            opened_link: events.opened_link,
             menu: events.menu,
             ran,
             changed,
@@ -771,6 +812,29 @@ impl<'a> MessageComposer<'a> {
             insertions,
             selection_changed,
         }
+    }
+
+    /// Takes the files handed in as a paste ([`paste_files`]) after those `pasted` this pass, with
+    /// those of another conversation, and stands ready for the next ones
+    /// (RC-MESSAGE-COMPOSER-3.13).
+    fn take_file_pastes(
+        &self,
+        ui: &Ui,
+        pass: &Pass,
+        mut pasted: Vec<crate::ChatFile>,
+    ) -> (Vec<crate::ChatFile>, Option<PastedElsewhere>) {
+        let control = pass.ids.control;
+        let shown = self.file_target.as_ref().or(self.persist_key.as_ref());
+        let takes = self.accepts_files
+            && pass.enabled
+            && !pass.editing
+            && !pass.submitting
+            && ui.memory(|m| m.has_focus(control));
+        let target = takes.then(|| (shown.cloned(), self.pastes_original_files));
+        file_pastes::aim(ui.ctx(), control, target);
+        let (here, elsewhere) = file_pastes::take(ui.ctx(), control, shown.map(String::as_str));
+        pasted.extend(here);
+        (pasted, elsewhere)
     }
 
     /// The ids this pass goes by.
@@ -973,10 +1037,20 @@ impl<'a> MessageComposer<'a> {
             ui.memory_mut(|m| m.request_focus(control_id));
         }
         // The host sees pasted text first (RC-MESSAGE-COMPOSER-4.12).
-        if let Some(hook) = self.paste.as_mut()
+        let (host, linked, limit) = (&mut self.paste, self.web_links, self.max_length);
+        let sees = host.is_some() || linked;
+        let mut hook = |paste: &ComposerPaste, message: &ComposerMessage| {
+            let answer = host.as_mut().map_or(PasteAnswer::Plain, |host| host(paste));
+            if linked && answer == PasteAnswer::Plain {
+                web_links::paste(paste, message, limit)
+            } else {
+                answer
+            }
+        };
+        if sees
             && !rules.pass.editing
             && !rules.pass.submitting
-            && paste_through(ui, control_id, message, hook)
+            && paste_through(ui, control_id, message, &mut hook)
         {
             memory.selection = None;
         }
@@ -1376,7 +1450,7 @@ impl<'a> MessageComposer<'a> {
         inner: &mut Ui,
         pass: &Pass,
         memory: &mut Memory,
-        inner_rect: Rect,
+        (inner_rect, links): (Rect, &[String]),
         action: ActionState,
     ) -> ControlEvents {
         let theme = Theme::of(inner);
@@ -1412,6 +1486,7 @@ impl<'a> MessageComposer<'a> {
         if let Some(start) = self.start.as_mut() {
             start(&mut start_ui, &mut controls);
         }
+        controls.draft_links(&mut start_ui, links);
         let start_width = start_ui.min_rect().width();
         let start_saved = controls.saved;
         let end_left = (row.right() - memory.end_width).max(row.left());
@@ -1516,15 +1591,24 @@ impl<'a> MessageComposer<'a> {
             sent,
             since: pass.now,
         };
+        // Typed web addresses go out as pills, as pasted ones do (RC-MESSAGE-COMPOSER-4.15).
+        let outgoing = || {
+            let message = message.clone();
+            if self.web_links {
+                message.with_web_links()
+            } else {
+                message
+            }
+        };
         if chord == Some(Chord::SendNow) && self.submit_now && sendable && !pass.editing {
-            sends.submitted_now = Some(message.clone());
+            sends.submitted_now = Some(outgoing());
             memory.awaiting = Some(awaiting(Sent::Message));
         } else if send && sendable {
             if pass.editing {
-                sends.saved = Some(message.clone());
+                sends.saved = Some(outgoing());
                 memory.awaiting = Some(awaiting(Sent::Edit));
             } else if !self.pending || self.allows_pending_submit {
-                sends.submitted = Some(message.clone());
+                sends.submitted = Some(outgoing());
                 memory.awaiting = Some(awaiting(Sent::Message));
                 memory.recall = Recall::default();
             }
@@ -1835,7 +1919,7 @@ fn paste_through(
     ui: &Ui,
     control_id: Id,
     message: &mut ComposerMessage,
-    hook: &mut PasteHook<'_>,
+    hook: &mut dyn FnMut(&ComposerPaste, &ComposerMessage) -> PasteAnswer,
 ) -> bool {
     let pastes: Vec<String> = ui.input(|input| {
         input
@@ -1857,10 +1941,11 @@ fn paste_through(
             start: from,
             end: to,
         } = selected_bytes(ui, control_id, &message.text);
-        let answer = hook(&ComposerPaste {
+        let paste = ComposerPaste {
             text,
             range: from..to,
-        });
+        };
+        let answer = hook(&paste, message);
         if let PasteAnswer::Replace(fragment) = &answer {
             let end = message.replace_with(from, to, fragment);
             set_caret(ui, control_id, &message.text, end);

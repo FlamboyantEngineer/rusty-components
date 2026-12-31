@@ -18,9 +18,10 @@ pub use part::{
     ChatToolCallPart, TextStatus, ToolGrouping,
 };
 
-#[cfg(feature = "math")]
-use crate::common::memory::memo;
-use crate::common::{access::accesskit_node, memory};
+use crate::common::{
+    access::accesskit_node,
+    memory::{self, memo},
+};
 use crate::{
     AnsweredMark, AttachmentList, ChatCompaction, ChatPlan, ChatQuestion, ChatQuestionAnswer,
     ChatReasoning, ChatSource, ChatSources, ChatSteps, ChatToolCall, ChatToolKind, CodeBlock,
@@ -32,7 +33,9 @@ use crate::{
         token_label,
     },
     common::setters,
+    link_rules::LinkRules,
     message_reference::{ChipLayout, chip_text, interact_chip, paint_spans},
+    web_links::with_addresses,
 };
 pub use grouping::{ChatToolGroup, ChatToolGroupLabels, ToolGroupLabelsFn};
 pub(crate) use grouping::{PartsItem, group_chat_parts};
@@ -152,6 +155,8 @@ pub struct ChatParts<'a> {
     references: Option<MessageReferenceResolver<'a>>,
     group_labels: Option<ToolGroupLabelsFn<'a>>,
     math: bool,
+    link_schemes: &'a [&'a str],
+    web_links: bool,
     images: crate::MarkupImagePolicy,
     #[cfg(feature = "math")]
     math_renderer: Option<crate::MathRenderer<'a>>,
@@ -190,6 +195,8 @@ impl<'a> ChatParts<'a> {
             references: None,
             group_labels: None,
             math: true,
+            link_schemes: &[],
+            web_links: false,
             images: crate::MarkupImagePolicy::Show,
             #[cfg(feature = "math")]
             math_renderer: None,
@@ -239,6 +246,12 @@ impl<'a> ChatParts<'a> {
         /// Typesets math with `renderer` instead of [`crate::render_latex_math`].
         #[cfg(feature = "math")]
         math_renderer(renderer: crate::MathRenderer<'a>) = Some(renderer);
+        /// Links the host's own `schemes` too in text, reasoning and questions, as
+        /// [`Markdown::link_schemes`] does (RC-CHAT-PARTS-2.8).
+        link_schemes(schemes: &'a [&'a str]) = schemes;
+        /// Makes web addresses written as plain text links (RC-CHAT-PARTS-2.9): a link in Markdown,
+        /// a chip in plain text and for a token named by its address; off by default.
+        web_links(web_links: bool) = web_links;
         /// How text parts without their own format draw; Markdown by default.
         text_format(format: ChatTextFormat) = format;
         /// Whether the assistant's updates between its steps draw ([`ChatTextPart::update`],
@@ -294,7 +307,12 @@ impl<'a> ChatParts<'a> {
     }
 
     /// Draws the parts.
-    pub fn show(mut self, ui: &mut Ui) -> ChatPartsResponse {
+    pub fn show(self, ui: &mut Ui) -> ChatPartsResponse {
+        LinkRules::new(self.link_schemes, self.web_links).within(ui, |ui| self.show_parts(ui))
+    }
+
+    /// [`Self::show`] with the links' rules in force.
+    fn show_parts(mut self, ui: &mut Ui) -> ChatPartsResponse {
         let id = ui.make_persistent_id(("rusty-chat-parts", self.message_id));
         let held = self.expansion.is_some();
         let mut own: ChatPartsExpansion = if held {
@@ -801,7 +819,18 @@ fn plain_text(
         .unwrap_or_else(|| theme.text());
     let mut plain = TextFormat::simple(theme.font(size, Weight::Regular), color);
     plain.line_height = Some(size * 1.5);
-    let listed = list_text_tokens(&part.text, &part.tokens);
+    let rules = LinkRules::of(ui);
+    let linked = if rules.web {
+        memo(
+            ui.ctx(),
+            ui.make_persistent_id("text-web-links"),
+            &(&part.text, &part.tokens),
+            || with_addresses(&part.text, &part.tokens, false).map(std::sync::Arc::new),
+        )
+    } else {
+        None
+    };
+    let listed = list_text_tokens(&part.text, linked.as_deref().unwrap_or(&part.tokens));
     let mut chip = ChipLayout::default();
     let mut chars = 0;
     let mut read = String::new();
@@ -816,7 +845,7 @@ fn plain_text(
                 let Some(&token) = listed.get(index) else {
                     continue;
                 };
-                if let Some(presentation) = resolve_reference(references, token) {
+                if let Some(presentation) = resolve_reference(references, token, &rules) {
                     let label = presentation.label.as_deref().unwrap_or(&token.label);
                     let format = token_format(&theme, token.kind, plain.clone());
                     read.push_str(&chip_text(label, &presentation));
@@ -850,17 +879,26 @@ fn plain_text(
 }
 
 /// A reference token's presentation from the host's lookup, if it is a reference and the host
-/// gives one.
+/// gives one, else, with web addresses linked, that of the address it stands for.
 pub(crate) fn resolve_reference(
     references: Option<MessageReferenceResolver<'_>>,
     token: &MessageToken,
+    rules: &LinkRules,
 ) -> Option<MessageReferencePresentation> {
     if token.kind != TokenKind::Reference {
         return None;
     }
-    references?(&MessageReferenceData {
-        id: token.id.clone(),
-        label: token.label.clone(),
+    let own = references.and_then(|resolve| {
+        resolve(&MessageReferenceData {
+            id: token.id.clone(),
+            label: token.label.clone(),
+        })
+    });
+    own.or_else(|| {
+        rules
+            .web
+            .then(|| crate::web_links::present(token))
+            .flatten()
     })
 }
 

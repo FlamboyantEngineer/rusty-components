@@ -34,6 +34,20 @@ pub(crate) fn runs_script(url: &str) -> bool {
     scheme(&compact(url)).is_some_and(|scheme| lists(&["javascript", "vbscript"], scheme))
 }
 
+/// Whether `url` uses one of the host's own `schemes`, which a widget reports and the platform
+/// never opens (RC-LINK-3.1): never one that runs as script or carries or names content itself.
+#[cfg(feature = "conversation")]
+pub(crate) fn is_host_url<S: AsRef<str>>(url: &str, schemes: &[S]) -> bool {
+    const REFUSED: [&str; 6] = ["javascript", "vbscript", "data", "file", "blob", "about"];
+    if schemes.is_empty() || url.chars().any(char::is_control) {
+        return false;
+    }
+    scheme(&compact(url)).is_some_and(|scheme| {
+        !lists(&REFUSED, scheme)
+            && (schemes.iter()).any(|own| own.as_ref().eq_ignore_ascii_case(scheme))
+    })
+}
+
 fn lists(schemes: &[&str], scheme: &str) -> bool {
     schemes
         .iter()
@@ -143,6 +157,30 @@ mod tests {
         ] {
             assert!(!opens(url, false) && !opens(url, true), "{url}");
         }
+    }
+
+    // RC-LINK-3.1: a host lists its own schemes, but none that runs or carries content.
+    #[cfg(feature = "conversation")]
+    #[test]
+    fn a_host_lists_its_own_schemes() {
+        let schemes = ["item", "javascript", "vbscript", "data", "file"];
+        for url in ["item:12", "ITEM:12", "item://shelf/12?a=1"] {
+            assert!(is_host_url(url, &schemes), "{url}");
+        }
+        for url in [
+            "javascript:alert(1)",
+            "java\tscript:alert(1)",
+            " vbscript:x",
+            "data:text/html,x",
+            "file:///etc/hosts",
+            "item:1\n2",
+            "items:12",
+            "https://example.com",
+            "#item",
+        ] {
+            assert!(!is_host_url(url, &schemes), "{url:?}");
+        }
+        assert!(!is_host_url::<&str>("item:12", &[]));
     }
 
     // RC-PDF-VIEWER-2.4: an offered scheme in any spelling makes a link, a relative address never

@@ -430,6 +430,35 @@ fn times_read_on_the_readers_clock() {
     harness.get_by_label_contains("Mar 2, 2026");
 }
 
+// RC-COMMENT-THREAD-1.22: in a time zone each time reads with the offset the zone had then, summer
+// or winter.
+#[test]
+fn times_follow_the_time_zone() {
+    let mut harness = Harness::new_ui(|ui| {
+        let comments = [
+            comment("1", "Ben Okafor", "Winter note").time("2026-01-15T12:00:00Z"),
+            comment("2", "Ana Lopez", "Summer note").time("2026-07-15T12:00:00Z"),
+        ];
+        let paris = jiff::tz::TimeZone::get("Europe/Paris").expect("a known zone");
+        let _ = CommentThread::new("thread", &comments)
+            .now(1_800_000_000.0)
+            .time_zone(paris)
+            .show(ui);
+    });
+    harness.run_steps(3);
+    for (day, words) in [
+        ("Jan 15, 2026", "Jan 15, 2026, 1:00 PM"),
+        ("Jul 15, 2026", "Jul 15, 2026, 2:00 PM"),
+    ] {
+        harness.get_by_label_contains(day).hover();
+        harness.run_steps(90);
+        assert!(
+            harness.query_all_by_label_contains(words).next().is_some(),
+            "{words}"
+        );
+    }
+}
+
 /// What a configured thread reported.
 #[derive(Default)]
 struct Reported {

@@ -123,6 +123,17 @@ attributes.
   composer that accepts files listens to the page's pastes itself: a paste without text whose
   files include images, made while an egui widget has the focus, is decoded by the browser and
   reaches the focused draft as `Event::PasteImage` would, if it arrives within a second.
+- **3.13** Original files: with `pastes_original_files(true)`, files pasted in a web page while the
+  text box has the focus are reported in `pasted_files` as the browser gave them, any kind of file,
+  in order, instead of decoded pictures: `ChatFile` holds the name (`pasted` with the extension the
+  media type tells when the browser gives none), the media type, the size, a `dropped` handle that
+  reads the bytes as a dropped file's (`bytes_async`, `web_file`) and the page's `web_sys::File` in
+  `data`. They have no thumbnail. Files win over text pasted with them, which goes nowhere else.
+  They stay with the draft they were pasted in: when the composer shows another conversation in the
+  next pass, `pasted_elsewhere` reports them with the one they belong to. A paste without files, or
+  while the composer takes none (3.11), goes on as before. `paste_files(ctx, files)` hands files of
+  the host's own, such as those of a Paste command, to the composer in focus the same way, on every
+  platform, and tells whether one took them.
 
 ## RC-MESSAGE-COMPOSER-4 Rich mode
 
@@ -201,6 +212,16 @@ attributes.
   range, its label keeping the character (`%Bonfim`), so a transcript's reference resolver resolves
   it (RC-CHAT-PARTS-2.4) without the host rewriting the message where it is sent, queued or
   edited.
+- **4.15** Web addresses, with `web_links(true)`: each web address in pasted text the host's `on_paste`
+  leaves plain becomes a reference pill whose id and label are the address as written, by the rules
+  of RC-MARKDOWN-2.22; the text stays as pasted. Typed addresses stay text, to be edited letter by
+  letter, and become such pills in the message that is sent or saved. A paste that would pass
+  `max_length` is cut as plain text. `ComposerMessage::with_web_links` does the same to a message of
+  the host's. Nothing is opened or fetched.
+- **4.16** Opening a link of the draft: a press in the text box edits, so with `web_links(true)` a
+  button after the start controls opens the draft's web address in a new tab, "Open link in draft",
+  or with several lists them, "Open a link in draft"; `opened_link` reports it. Without an address
+  there is no button.
 
 ## RC-MESSAGE-COMPOSER-5 Menu
 

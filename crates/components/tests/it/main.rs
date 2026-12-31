@@ -115,6 +115,8 @@ mod field_records;
 mod field_rows;
 #[cfg(feature = "conversation")]
 mod file_drops;
+#[cfg(feature = "conversation")]
+mod file_pastes;
 mod file_upload;
 #[cfg(feature = "data-views")]
 mod filter_bar;
@@ -136,6 +138,8 @@ mod image_hotspots;
 mod layout_corners;
 mod layouts;
 mod leaving;
+#[cfg(feature = "conversation")]
+mod link_schemes;
 mod lists;
 mod locked_fields;
 #[cfg(feature = "conversation")]
@@ -234,6 +238,8 @@ mod tree_compare;
 #[cfg(feature = "code")]
 mod typing;
 mod voice_orb;
+#[cfg(feature = "conversation")]
+mod web_links;
 mod widget_drawing;
 mod widgets;
 mod wizard;

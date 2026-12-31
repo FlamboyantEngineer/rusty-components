@@ -33,6 +33,19 @@ ui-components follows a link to its own page through the provider's `navigate`
 - **2.2** `host_link_followed(ctx)` reports the accepted link followed in the pass, whichever
   widget the reader followed it in. `clear_host_links(ctx)` removes the policy.
 
+## RC-LINK-3 Host schemes
+
+Authored text keeps only links with a web, mail or phone address, or a relative one. A host whose
+texts name its own records by a scheme, such as `[Item 12](item:12)`, lists that scheme.
+
+- **3.1** `link_schemes(&["item"])` on `Markdown`, `CommentText`, `CommentThread`, `ChatParts` and
+  `Chat` keeps links of those schemes, in any case, as links. A followed one is only reported, as
+  any followed link is (`clicked_link`): the platform never opens it, whatever `set_host_links`
+  says, nor one of a reference chip inside those texts. `javascript`, `vbscript`, `data`, `file`,
+  `blob` and `about` stay refused though listed, as does an address with a control character. A
+  widget's schemes hold for the texts it contains, those a host draws in a thread's `body`
+  included.
+
 ## RC-BADGE-1 Badge
 
 - **1.1** A pill 18, 22 or 26 px tall in tone neutral, info, success, warning or danger and

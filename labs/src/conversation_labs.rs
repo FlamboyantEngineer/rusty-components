@@ -840,6 +840,38 @@ pub fn comment_thread(ui: &mut Ui, state: &mut ConversationState) {
         },
     );
     crate::comment_image_labs::thread_images(ui, &mut state.images);
+    readers_clock(ui);
+}
+
+/// The section on times in the reader's time zone.
+fn readers_clock(ui: &mut Ui) {
+    section(
+        ui,
+        "In a time zone",
+        "Both comments were written at noon UTC. In Lisbon the winter one reads 12:00 PM and the summer one 1:00 PM; rest on a time to see it.",
+        |ui| {
+            let comments = [
+                ThreadComment::new(
+                    "winter",
+                    person("Ana Lopez"),
+                    "The first loaves of the year.",
+                )
+                .time("2025-01-15T12:00:00Z"),
+                ThreadComment::new(
+                    "summer",
+                    person("Ben Okafor"),
+                    "Too warm to prove overnight.",
+                )
+                .time("2025-07-15T12:00:00Z"),
+            ];
+            let zone = jiff::tz::TimeZone::get("Europe/Lisbon").unwrap_or(jiff::tz::TimeZone::UTC);
+            let _ = CommentThread::new("lab-clock", &comments)
+                .now(NOW)
+                .time_zone(zone)
+                .width(460.0)
+                .show(ui);
+        },
+    );
 }
 
 /// Adds or removes the reader's reaction with `emoji`.

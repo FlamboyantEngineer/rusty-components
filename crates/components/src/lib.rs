@@ -223,6 +223,8 @@ mod layered_layout;
 mod layout;
 #[cfg(any(feature = "compare", feature = "pdf"))]
 mod link_address;
+#[cfg(feature = "conversation")]
+mod link_rules;
 mod list_row;
 mod list_view;
 mod load_more;
@@ -340,6 +342,8 @@ mod tree;
 #[cfg(feature = "compare")]
 mod tree_compare;
 mod voice_orb;
+#[cfg(feature = "conversation")]
+mod web_links;
 mod wizard;
 mod zoom_control;
 mod zoom_view;
@@ -727,8 +731,8 @@ pub use message_composer::{
     ComposerAction, ComposerControls, ComposerInsertion, ComposerInsertions, ComposerMenuEvent,
     ComposerMenuItem, ComposerMenuSection, ComposerMessage, ComposerOption, ComposerPaste,
     ComposerSelect, ComposerShortcuts, ComposerSuggestion, ComposerToggle, ComposerTrigger,
-    InsertOutcome, MessageComposer, MessageComposerResponse, MessageToken, PasteAnswer, TokenKind,
-    TokenTrigger, TriggerAnswer,
+    InsertOutcome, MessageComposer, MessageComposerResponse, MessageToken, PasteAnswer,
+    PastedElsewhere, TokenKind, TokenTrigger, TriggerAnswer, paste_files,
 };
 #[cfg(feature = "conversation")]
 pub use message_reference::{
