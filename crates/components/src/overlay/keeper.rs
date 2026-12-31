@@ -10,7 +10,7 @@ use egui::{
 
 use super::{Focus, backdrop::layers_below};
 use crate::common::access::accesskit_node;
-use crate::common::{memory, reveal::takes_focus};
+use crate::common::{focus_in_place, memory, reveal::takes_focus};
 
 /// How many passes a closed overlay's opener is asked for again: egui may run a pass twice with the
 /// Escape that dropped focus, and a dialog beneath takes focus only once the closed one is no
@@ -102,8 +102,9 @@ fn around(widgets: &egui::WidgetRects, widget: Id) -> Vec<Id> {
     found
 }
 
-/// Gives focus back to `opener`, and again while nothing takes it in the next passes; an opener
-/// that cannot take it hands it to its neighbour (RC-OVERLAY-3.3).
+/// Gives focus back to `opener` where it stands, without scrolling to it, and again while nothing
+/// takes it in the next passes; an opener that cannot take it hands it to its neighbour
+/// (RC-OVERLAY-3.3, RC-FOCUS-1.3).
 pub(crate) fn give_back(ctx: &Context, opener: Id) {
     give_back_near(ctx, opener, neighbours(ctx, opener));
 }
@@ -114,7 +115,7 @@ pub(super) fn give_back_near(ctx: &Context, opener: Id, neighbours: Vec<Id>) {
     let pass = ctx.cumulative_pass_nr();
     // Asking again for the widget that has it would take its focus ring away.
     if ctx.memory(egui::Memory::focused) != Some(opener) {
-        ctx.memory_mut(|memory| memory.request_focus(opener));
+        focus_in_place(ctx, opener);
     }
     kept(ctx, |kept| {
         kept.back = Some(Back {
@@ -236,7 +237,11 @@ fn settle_back(ctx: &Context, pass: u64) {
     // egui takes focus from a widget that is gone only after this.
     let lost = focused.is_none() || focused == Some(back.opener) && !opener_takes;
     if lost && let Some(next) = next.filter(|next| focused != Some(*next)) {
-        ctx.memory_mut(|memory| memory.request_focus(next));
+        if next == back.opener {
+            focus_in_place(ctx, next);
+        } else {
+            ctx.memory_mut(|memory| memory.request_focus(next));
+        }
         ctx.request_repaint();
     }
 }

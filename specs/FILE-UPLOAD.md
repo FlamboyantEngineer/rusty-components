@@ -71,8 +71,9 @@ egui's loaders read).
   composer), at most one takes a drag or a drop: the innermost in sight under the pointer, on the
   layer on top there, so a file dropped on a dialog never reaches the page behind it and a zone
   scrolled out of sight takes nothing. egui's backends report no pointer position during a system
-  drag. Without one, the only such widget in sight takes the drop, else the one holding focus,
-  else the one the pointer was last over, else none; one behind an open modal never does. An
+  drag. Without one, the widget the pointer was over when it was last seen takes the drop; when
+  that was beside them all, the only such widget in sight, else the one holding focus, else the one
+  the pointer was over before, else none. One behind an open modal never does. An
   application that knows the position (its own `dragover` handler, the system's cursor) sends it
   as `Event::PointerMoved` before the drop.
 - **2.10** A file whose size nothing tells (`size_unknown`) passes `max_size` and `min_size`: its
@@ -120,3 +121,22 @@ a host's own panel take part in the choice of 2.9. It checks nothing: the host c
   behind and around what it holds. A disabled zone takes nothing and draws nothing.
 - **4.3** `file_drop_taken(ctx)` tells whether one of the page's places that take files took the
   pass's drop, so a window-level drop handler that runs after the page leaves it alone.
+- **4.4** `only_when_pointed(true)` makes a zone take files only under the pointer or, without one,
+  when the pointer was over it when it was last seen: never as the only place in sight or for the
+  focus in it. A drop meant for the rest of the window then goes to the window.
+- **4.5** `report_folders(true)` hands dropped folders over in `folders`, unread, with egui's handle,
+  whose path says where each is; `dropped` holds the files beside them. Without it they are left
+  out, or read for their files with `accept_directory`. A browser does not tell a folder from a
+  file.
+
+## RC-FILE-UPLOAD-5 Window drop overlay
+
+- **5.1** `FileDropOverlay::new(message).show(ctx)`, called after the page and its overlays, takes the
+  files dropped on the window that no place of 2.9 takes: `dropped` holds egui's handles of the
+  files and folders, unread, and `file_drop_taken` is then true. Behind an open modal, or with
+  `enabled(false)`, it takes nothing.
+- **5.2** While files it would take are dragged over the window (`files_hovered`), the canvas color
+  covers the page at 85% inside a success border, with the message in the extra large size in the
+  middle, an optional glyph over it and an optional muted `description` under it. It is a polite
+  status and lets the pointer through, so moving over a place that takes files gives the drag to
+  that place and the overlay goes.

@@ -417,7 +417,7 @@ impl<'a> CascaderField<'a> {
             memory.focus = None;
         }
         if focus_trigger {
-            ui.memory_mut(|m| m.request_focus(trigger_id));
+            crate::common::focus_in_place(ui.ctx(), trigger_id);
         }
 
         // Validation.

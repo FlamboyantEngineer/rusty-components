@@ -137,7 +137,7 @@ pub(crate) fn flips(ui: &Ui, response: &Response) -> bool {
         && !response.clicked_by(egui::PointerButton::Primary)
         && ui.input(|input| input.key_pressed(Key::Enter) && !input.key_pressed(Key::Space));
     if by_enter {
-        request_submit(ui);
+        submit_form(ui);
     }
     !by_enter
 }
@@ -200,11 +200,21 @@ pub(crate) fn unseen(ui: &mut Ui, builder: UiBuilder, content: &mut dyn FnMut(&m
     !before && blocked(ui)
 }
 
-/// Asks the form around `ui` to submit at the end of the frame, as Enter in a text field does.
+/// Submits what holds the single-line field Enter was pressed in: the form around `ui`, else the
+/// dialog it stands in when that one asked for it (RC-DIALOG-6.4).
 pub(crate) fn request_submit(ui: &Ui) {
-    if let Some(form) = scope(ui) {
+    if !submit_form(ui) {
+        crate::common::keys::note_entered(ui);
+    }
+}
+
+/// Asks the form around `ui` to submit at the end of the frame; whether there is one.
+fn submit_form(ui: &Ui) -> bool {
+    let form = scope(ui);
+    if let Some(form) = &form {
         memory::store(ui.ctx(), form.id.with("requested"), true);
     }
+    form.is_some()
 }
 
 /// The problems the form around `ui` showed last frame, for a problem list inside it.

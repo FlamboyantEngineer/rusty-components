@@ -4,10 +4,10 @@
 use egui::Ui;
 use rusty_components::{
     Badge, Banner, Bubble, BubbleVariant, Button, CopyButton, EmptyState, EmptyVariant,
-    ExpandToggle, FeedbackAction, Glyph, InlineError, Label, Marker, MarkerVariant, Message,
-    MessageAlign, MetaItem, MetaLine, ReactionSide, SavePhase, SaveStatus, Section, SectionHeader,
-    SegmentedChoice, Size, Skeleton, SkeletonShape, SkeletonText, Switch, Tone, Variant,
-    bubble_group, format_meta_line, message_group,
+    ExpandToggle, FeedbackAction, Glyph, InlineError, Label, LabelStyle, Marker, MarkerVariant,
+    Message, MessageAlign, MetaItem, MetaLine, ReactionSide, SavePhase, SaveStatus, Section,
+    SectionHeader, SegmentedChoice, Size, Skeleton, SkeletonShape, SkeletonText, Switch, Tone,
+    Variant, bubble_group, format_meta_line, message_group,
 };
 
 use crate::section::{caption, log, row, section};
@@ -166,6 +166,47 @@ pub fn label(ui: &mut Ui) {
                         .truncate(true),
                 );
             });
+        },
+    );
+    section(
+        ui,
+        "With a spinner",
+        "While work runs a spinner turns in the glyph's place; the label then reads as a busy status.",
+        |ui| {
+            row(ui, |ui| {
+                for size in [Size::Sm, Size::Md, Size::Lg] {
+                    ui.add(
+                        Label::new(format!("Searching {}", size.name()))
+                            .spinner(true)
+                            .size(size),
+                    );
+                }
+            });
+        },
+    );
+    section(
+        ui,
+        "Styles, wrapped and selectable",
+        "Body, muted and overline text; the texts wrap in the column and can be selected and copied.",
+        |ui| {
+            ui.allocate_ui_with_layout(
+                egui::vec2(240.0, 0.0),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    for style in LabelStyle::ALL {
+                        let text =
+                            format!("The {} style, over as many lines as it needs", style.name());
+                        ui.add(Label::new(text).style(style).wrap(true).selectable(true));
+                    }
+                    ui.add(
+                        Label::new("A muted text stays beside its glyph on every line")
+                            .style(LabelStyle::Muted)
+                            .glyph(Glyph::InformationCircle)
+                            .size(Size::Sm)
+                            .wrap(true),
+                    );
+                },
+            );
         },
     );
     section(

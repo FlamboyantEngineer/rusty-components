@@ -462,7 +462,7 @@ impl<'a> ColorField<'a> {
         // Locking the field closes it, which commits nothing (RC-FIELD-6.7).
         outcome.committed &= editable;
         if focus_trigger {
-            ui.memory_mut(|m| m.request_focus(opener.id));
+            crate::common::focus_in_place(ui.ctx(), opener.id);
         }
 
         // Validation (RC-COLOR-FIELD-2.3, RC-COLOR-FIELD-2.4, RC-COLOR-FIELD-4.2).

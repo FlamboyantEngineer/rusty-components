@@ -696,7 +696,7 @@ impl<'a> RelativeDateField<'a> {
             focus_trigger = true;
         }
         if focus_trigger {
-            ui.memory_mut(|m| m.request_focus(trigger_id));
+            crate::common::focus_in_place(ui.ctx(), trigger_id);
         }
 
         // Validation (RC-RELATIVE-DATE-FIELD-1.3, RC-RELATIVE-DATE-FIELD-2.4).
