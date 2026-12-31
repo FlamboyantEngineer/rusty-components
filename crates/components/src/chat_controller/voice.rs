@@ -35,8 +35,10 @@ pub(super) struct Voice {
     hold: Weak<Hold>,
     /// The turns being spoken, in the order they began.
     pub(super) turns: Vec<ChatVoiceTurn>,
-    /// Every turn of the conversation so far.
+    /// Every turn of the conversation that is a message, and those of the running session.
     pub(super) places: HashMap<String, TurnPlace>,
+    /// The place the next turn to begin takes.
+    next_place: usize,
     /// The turns the host has not taken yet.
     pub(super) spoken: Vec<ChatSpokenTurn>,
     /// The messages [`ChatController::send_spoken`] ran.
@@ -48,10 +50,13 @@ pub(super) struct Voice {
 impl Voice {
     /// The turn's place in the order the turns began, given now when it is new.
     pub(super) fn place(&mut self, turn: &str) -> &mut TurnPlace {
-        let place = self.places.len();
-        self.places.entry(turn.to_owned()).or_insert(TurnPlace {
-            place,
-            settled: false,
+        self.places.entry(turn.to_owned()).or_insert_with(|| {
+            let place = self.next_place;
+            self.next_place += 1;
+            TurnPlace {
+                place,
+                settled: false,
+            }
         })
     }
 
@@ -59,6 +64,7 @@ impl Voice {
     fn forget_conversation(&mut self) {
         self.turns.clear();
         self.places.clear();
+        self.next_place = 0;
         self.spoken.clear();
         self.ran.clear();
         self.waiting.clear();
@@ -91,6 +97,8 @@ impl Voice {
             shared.close();
         }
         self.turns.clear();
+        // A turn the session left unsaid never ends now: a later session may use its id again.
+        self.places.retain(|_, known| known.settled);
         self.status = ChatVoiceStatus {
             state,
             metrics: std::mem::take(&mut self.status.metrics),
@@ -103,9 +111,12 @@ impl Voice {
         if !state.is_active() {
             self.finish(state);
         } else if self.status.state != ChatVoiceState::Ending {
-            // A session the reader ended does not come back by itself.
+            // A session the reader ended does not come back by itself. A new state puts an error
+            // away; the same state told again does not.
+            if self.status.state != state {
+                self.status.error = None;
+            }
             self.status.state = state;
-            self.status.error = None;
         }
     }
 

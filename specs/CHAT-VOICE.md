@@ -119,6 +119,10 @@ context.emit(ChatVoiceEvent::TurnDelta { turn: id.clone(), role: ChatVoiceRole::
 context.emit(ChatVoiceEvent::TurnFinal { turn: id, role: ChatVoiceRole::User, text, interrupted: false });
 ```
 
+A turn's id becomes its message's id, so it is unique in the conversation: a final turn whose id a
+message already has changes nothing. A host whose provider counts turns from one in each session
+puts `context.session()` in the id, as the lab does.
+
 Each frame stays as it was. Two calls are new: one for the spoken turns to store, and one when the
 voice model hands on a request.
 
