@@ -338,6 +338,7 @@ mod transfer_list;
 mod tree;
 #[cfg(feature = "compare")]
 mod tree_compare;
+mod voice_orb;
 mod wizard;
 mod zoom_control;
 mod zoom_view;
@@ -939,6 +940,10 @@ pub use tree::{
 #[cfg(feature = "compare")]
 pub use tree_compare::{
     TreeCompare, TreeCompareEqual, TreeCompareLabel, TreeCompareResponse, TreeCompareSide,
+};
+pub use voice_orb::{
+    AudioLevel, AudioLevelOptions, VoiceOrb, VoiceOrbPattern, VoiceOrbSize, VoiceOrbState,
+    measure_level,
 };
 pub use wizard::{Wizard, WizardCheck, WizardResponse, WizardStep};
 pub use zoom_control::{

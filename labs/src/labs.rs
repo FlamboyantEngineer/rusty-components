@@ -90,6 +90,7 @@ pub struct State {
     pub emoji: EmojiState,
     pub overlay: OverlayState,
     pub git_graph: crate::git_graph_lab::GitGraphState,
+    pub voice_orb: crate::voice_orb_lab::VoiceOrbLab,
 }
 
 /// What this file's samples keep between frames.
