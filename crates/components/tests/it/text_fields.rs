@@ -1358,3 +1358,53 @@ fn a_label_keeps_its_distance_from_the_control() {
         assert!((apart - gap).abs() < 0.5, "{flavor:?}: {apart}");
     }
 }
+
+// RC-TEXT-FIELD-2.5: a press outside commits in its own pass, so a click that takes the editor
+// away as the button is released finds the text committed already.
+#[test]
+fn a_press_that_removes_the_field_commits_first() {
+    /// The records, the one shown in an editor and what the editor committed.
+    struct Records {
+        names: [String; 2],
+        shown: Option<usize>,
+        draft: String,
+        commits: Vec<(usize, String)>,
+    }
+    let names = ["alpha", "beta"].map(str::to_owned);
+    let draft = names[0].clone();
+    let records = Records {
+        names,
+        shown: Some(0),
+        draft,
+        commits: Vec::new(),
+    };
+    let mut harness = page_of(records, |ui, records: &mut Records| {
+        // Before the editor: it is gone in the pass that sees the release.
+        if ui.button("Close").clicked() {
+            records.shown = None;
+        }
+        if let Some(shown) = records.shown {
+            let edit = TextField::new("Name", &mut records.draft)
+                .committed(&records.names[shown])
+                .show(ui);
+            if let Some(name) = edit.committed {
+                records.commits.push((shown, name.clone()));
+                records.names[shown] = name;
+            }
+        }
+    });
+    harness.focus(Role::TextInput, "Name").run();
+    harness.press(Key::End).run();
+    harness.type_in(Role::TextInput, "Name", "!").run();
+    let close = harness.rect_of(Role::Button, "Close").center();
+    harness.input_mut().events.push(Event::PointerMoved(close));
+    harness.input_mut().events.push(primary(close, true));
+    harness.step();
+    assert_eq!(harness.state().commits, [(0, "alpha!".to_owned())]);
+    assert_eq!(harness.state().shown, Some(0));
+    harness.input_mut().events.push(primary(close, false));
+    harness.run();
+    assert_eq!(harness.state().shown, None);
+    assert_eq!(harness.state().commits.len(), 1);
+    assert_eq!(harness.state().names[0], "alpha!");
+}
