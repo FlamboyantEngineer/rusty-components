@@ -13,6 +13,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::common::memory;
 use crate::common::part::slice_part;
 use crate::common::{access::accesskit_node, setters};
+use crate::relative_time::Clock;
 use crate::{
     Avatar, Badge, Button, CommentComposer, CommentComposerImagesResponse, CommentFormat,
     CommentImageData, CommentMention, CommentText, ConfirmDialog, ConfirmOutcome, DropdownMenu,
@@ -381,7 +382,9 @@ pub struct CommentThread<'a> {
     confirms_delete: bool,
     mentions: Option<MentionSource<'a>>,
     now: f64,
-    utc_offset_minutes: i32,
+    clock: Clock,
+    link_schemes: &'a [&'a str],
+    web_links: bool,
     markup_images: crate::MarkupImagePolicy,
     width: Option<f32>,
     header_actions: Option<HeaderActions<'a>>,
@@ -434,7 +437,9 @@ impl<'a> CommentThread<'a> {
             confirms_delete: true,
             mentions: None,
             now: 0.0,
-            utc_offset_minutes: 0,
+            clock: Clock::Fixed(0),
+            link_schemes: &[],
+            web_links: false,
             markup_images: crate::MarkupImagePolicy::Show,
             width: None,
             header_actions: None,
@@ -550,8 +555,21 @@ impl<'a> CommentThread<'a> {
         /// Now, in seconds since 1970 UTC, which the comments' times read against.
         now(now: f64) = now;
         /// The reader's clock offset east of UTC, in minutes, which the comments' days and absolute
-        /// times read on; UTC by default (RC-COMMENT-THREAD-1.22).
-        utc_offset_minutes(minutes: i32) = minutes;
+        /// times read on; UTC by default (RC-COMMENT-THREAD-1.22). It is one offset for every time:
+        /// [`Self::time_zone`] reads each in its own half of the year.
+        utc_offset_minutes(minutes: i32) => clock = Clock::Fixed(i64::from(minutes) * 60);
+        /// The reader's time zone in place of a fixed offset, such as
+        /// `jiff::tz::TimeZone::system()`: each time reads with the offset the zone had then
+        /// (RC-COMMENT-THREAD-1.22).
+        time_zone(time_zone: jiff::tz::TimeZone) => clock = Clock::Zone(time_zone);
+        /// Links the host's own `schemes` too in Markdown comments, such as `["item"]` for
+        /// `[Item 12](item:12)` (RC-COMMENT-THREAD-3.10): a followed one is only reported in
+        /// `clicked_link` and never opened. `javascript`, `vbscript`, `data` and `file` stay
+        /// refused.
+        link_schemes(schemes: &'a [&'a str]) = schemes;
+        /// Makes web addresses written as plain text in Markdown comments links
+        /// (RC-COMMENT-THREAD-3.10); off by default.
+        web_links(web_links: bool) = web_links;
         /// What Markdown images in Markdown comments draw
         /// (RC-COMMENT-THREAD-3.8): the picture, fetched from its address once it comes near the view (the
         /// default), or, for writers the reader does not trust, a link, which fetches nothing until
@@ -569,7 +587,10 @@ impl<'a> CommentThread<'a> {
 
     /// Draws the thread.
     pub fn show(self, ui: &mut Ui) -> CommentThreadResponse {
-        crate::common::upright(ui, |ui| self.show_upright(ui))
+        crate::common::upright(ui, |ui| {
+            crate::link_rules::LinkRules::new(self.link_schemes, self.web_links)
+                .within(ui, |ui| self.show_upright(ui))
+        })
     }
 
     /// [`Self::show`] in a layout that runs down from the top left.
@@ -1164,7 +1185,7 @@ impl<'a> CommentThread<'a> {
                             if let Some(time) = time {
                                 ui.add(
                                     RelativeTime::new(time, self.now)
-                                        .utc_offset_minutes(self.utc_offset_minutes)
+                                        .on_clock(self.clock.clone())
                                         .font_size(tokens.font_size_sm),
                                 );
                             }

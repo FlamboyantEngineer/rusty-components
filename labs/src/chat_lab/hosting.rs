@@ -259,7 +259,7 @@ pub(crate) fn composer_hooks(ui: &mut Ui, lab: &mut ChatLab) {
     section(
         ui,
         "Composer hooks",
-        "composer_input_id gives the composer's text box an id, which Write a message, outside the chat, focuses. on_composer_paste sees each paste first: it refuses a card number (1234 5678 9012 3456), turns a link such as https://example.test/trip/porto into a reference, and leaves other text alone. composer_selection reports the selection, draft_changed the draft, and composer_trigger adds the host's % vocabulary of neighbourhoods, whose entries go in as references: once sent, the transcript resolves them to a chip with a map link.",
+        "composer_input_id gives the composer's text box an id, which Write a message, outside the chat, focuses. on_composer_paste sees each paste first: it refuses a card number (1234 5678 9012 3456), turns a link such as https://example.test/trip/porto into a reference, and leaves other text alone. composer_selection reports the selection, draft_changed the draft, and composer_trigger adds the host's % vocabulary of neighbourhoods, whose entries go in as references: once sent, the transcript resolves them to a chip with a map link. web_links makes a pasted web address such as www.example.com/plan a pill, opens it from the button beside the paperclip, and links addresses in messages; pastes_original_files reports pasted files as a browser gave them.",
         |ui| {
             let pass = ui.ctx().cumulative_pass_nr();
             if ui
@@ -297,8 +297,18 @@ pub(crate) fn composer_hooks(ui: &mut Ui, lab: &mut ChatLab) {
                     .on_composer_paste(|paste| check_paste(paste, pasted))
                     .composer_trigger(places)
                     .references(&place_presentation)
+                    .accepts_files(true)
+                    .web_links(true)
+                    .pastes_original_files(true)
                     .show(ui)
             });
+            if !out.pasted_files.is_empty() {
+                let names = out.pasted_files.iter().map(|file| {
+                    let kind = file.media_type.as_str();
+                    format!("{} ({kind})", file.name)
+                });
+                hooks.pasted = names.collect::<Vec<_>>().join(", ");
+            }
             if let Some(sent) = out.sent {
                 let mut message = text_message(
                     &format!("hooks-sent-{}", hooks.messages.len()),

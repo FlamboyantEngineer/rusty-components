@@ -826,7 +826,9 @@ fn menu_id(button: &Response) -> Id {
 /// web page a relative address is only answered, for the host to follow
 /// (RC-MESSAGE-REFERENCE-1.2).
 fn open(ui: &Ui, href: &str, external: bool) {
-    if !crate::safe_url::resolves(href) {
+    // One of the host's own schemes is only answered too (RC-LINK-3.1).
+    let hosts = || crate::link_rules::LinkRules::of(ui).hosts(href);
+    if !crate::safe_url::resolves(href) || hosts() {
         // The host may still follow it itself (RC-LINK-2.1).
         crate::host_links::take(ui.ctx(), href);
         return;

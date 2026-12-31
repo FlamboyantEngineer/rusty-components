@@ -41,6 +41,7 @@ pub struct TextState {
     redline_event: Option<String>,
     markdown_images: bool,
     markdown_event: Option<String>,
+    address_event: Option<String>,
 }
 
 impl Default for TextState {
@@ -70,6 +71,7 @@ impl Default for TextState {
             redline_event: None,
             markdown_images: false,
             markdown_event: None,
+            address_event: None,
         }
     }
 }
@@ -1091,6 +1093,33 @@ pub fn markdown(ui: &mut Ui, state: &mut TextState) {
                 ui,
                 state.markdown_event.as_ref(),
                 "Follow a link or a chip's link to see it reported.",
+            );
+        },
+    );
+    plain_addresses(ui, state);
+}
+
+/// Text with links of the host's own scheme and web addresses nobody made links.
+const PLAIN_ADDRESSES: &str = "[Item 12](item:12) waits for a reply. Its history is at https://example.com/items/12, the rules are at www.example.com/rules. `https://example.com/code` stays code, and [an unsafe one](javascript:alert) stays text.";
+
+/// The section on links of a host's scheme and plain web addresses.
+fn plain_addresses(ui: &mut Ui, state: &mut TextState) {
+    section(
+        ui,
+        "Host schemes and plain web addresses",
+        "The host lists its own item: scheme, whose links are only reported, and has web addresses written as plain text made links, which open in a new tab.",
+        |ui| {
+            let response = Markdown::new("lab-markdown-addresses", PLAIN_ADDRESSES)
+                .link_schemes(&["item"])
+                .web_links(true)
+                .show(ui);
+            if let Some(link) = response.clicked_link {
+                state.address_event = Some(format!("Followed {link}."));
+            }
+            reported(
+                ui,
+                state.address_event.as_ref(),
+                "Follow a link to see it reported.",
             );
         },
     );

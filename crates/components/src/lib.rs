@@ -38,7 +38,7 @@
 //! | Forms | [`Form`], [`FormLayout`], [`PropertyPanel`], [`SettingsDialog`], [`Wizard`], [`Questionnaire`]; any control of yours in a [`Field`] |
 //! | Layout | [`Stack`], [`Cluster`], [`Grid`], [`ToolbarRow`], [`StatusBar`], [`SplitView`], [`SplitTabs`], [`DockPanel`], [`ScrollRegion`] |
 //! | Navigation | [`Tabs`], [`Breadcrumb`], [`NavigationMenu`], [`NavigationRail`], [`Outline`], [`Pagination`] |
-//! | Lists and trees | [`ListRow`], [`ListView`], [`Tree`], [`Card`], [`CardGrid`], [`StepListEditor`] |
+//! | Lists and trees | [`ListRow`], [`ListView`], [`MeasuredList`], [`Tree`], [`Card`], [`CardGrid`], [`StepListEditor`] |
 //! | Display and feedback | [`Badge`], [`Avatar`], [`Banner`], [`EmptyState`], [`ProgressBar`], [`Steps`], [`Skeleton`] |
 //! | Overlays | [`Popover`], [`HoverCard`], [`Dialog`], [`ConfirmDialog`], [`Drawer`], [`ToastQueue`], [`Tour`], [`tooltip()`] |
 //! | Over a view | [`ViewOverlay`], [`ToolCard`], [`Legend`] |
@@ -225,6 +225,8 @@ mod layout;
 mod legend;
 #[cfg(any(feature = "compare", feature = "pdf"))]
 mod link_address;
+#[cfg(feature = "conversation")]
+mod link_rules;
 mod list_row;
 mod list_view;
 mod load_more;
@@ -233,6 +235,7 @@ mod markdown;
 mod masked_text_field;
 #[cfg(feature = "math")]
 mod math_preview;
+mod measured_list;
 mod media_viewer;
 mod menu;
 mod menu_entries;
@@ -344,6 +347,8 @@ mod tree;
 mod tree_compare;
 mod view_overlay;
 mod voice_orb;
+#[cfg(feature = "conversation")]
+mod web_links;
 mod wizard;
 mod zoom_control;
 mod zoom_view;
@@ -718,6 +723,7 @@ pub use math_preview::{
     MathPreview, MathPreviewResponse, MathRenderer, MathStatus, MathTypeset, math_markup,
     render_latex_math, sanitize_math_markup,
 };
+pub use measured_list::{MeasuredItem, MeasuredList, MeasuredListResponse};
 pub use media_viewer::{MediaItem, MediaRenderer, MediaStatus, MediaViewer, MediaViewerResponse};
 pub use menu::{
     ContextMenu, ContextMenuRequest, DropdownMenu, Menu, MenuItem, Menubar, MenubarUi, Select,
@@ -734,8 +740,8 @@ pub use message_composer::{
     ComposerAction, ComposerControls, ComposerInsertion, ComposerInsertions, ComposerMenuEvent,
     ComposerMenuItem, ComposerMenuSection, ComposerMessage, ComposerOption, ComposerPaste,
     ComposerSelect, ComposerShortcuts, ComposerSuggestion, ComposerToggle, ComposerTrigger,
-    InsertOutcome, MessageComposer, MessageComposerResponse, MessageToken, PasteAnswer, TokenKind,
-    TokenTrigger, TriggerAnswer,
+    InsertOutcome, MessageComposer, MessageComposerResponse, MessageToken, PasteAnswer,
+    PastedElsewhere, TokenKind, TokenTrigger, TriggerAnswer, paste_files,
 };
 #[cfg(feature = "conversation")]
 pub use message_reference::{

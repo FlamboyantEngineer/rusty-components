@@ -29,6 +29,7 @@ use crate::file_labs::FileState;
 use crate::form_labs::FormState;
 use crate::layout_labs::LayoutState;
 use crate::list_labs::ListState;
+use crate::measured_list_lab::MeasuredState;
 use crate::navigation_labs::NavigationState;
 use crate::number_field_lab::NumberFieldState;
 use crate::overlay_labs::OverlayState;
@@ -70,6 +71,7 @@ pub struct State {
     pub number_field: NumberFieldState,
     pub navigation: NavigationState,
     pub list: ListState,
+    pub measured: MeasuredState,
     pub card: CardState,
     pub attribution: AttributionState,
     pub chart: ChartState,

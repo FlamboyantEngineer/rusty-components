@@ -118,6 +118,18 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
   `TextMatch` does (`TextMatch` through `renderNode` in ui-components): headings, paragraphs,
   lists, quotes, link text, table header and body cells, citations, inline and fenced code, pills
   and the label and name of reference chips. The marks change no text, size or link.
+- **2.22** Not in ui-components: `web_links(true)` makes each web address written as plain text in a
+  text source a link of the same words: one that starts with `http://`, `https://` or `www.`, in any
+  case, which opens with `https://` before it. It ends before white space, `<`, `>`, quotes, `|`, a
+  bracket it did not open, characters that do not show, and the punctuation that closes the
+  sentence, and does not start inside a word, a path or a mail address. Authored links and images,
+  link definitions, code, math and HTML stay as written, and so does an address that names a user
+  or password, holds a backslash or has no valid host. Finding an address fetches nothing. A
+  document the host parsed itself keeps its links as they are. A reference token whose id and label
+  are such an address, and which the host's resolver does not present, draws as a chip with a globe
+  that opens it.
+- **2.23** `link_schemes` keeps links of the host's own schemes, which are only reported
+  (RC-LINK-3.1); a document the host parsed itself has lost them already.
 
 ## RC-MARKDOWN-3 Accessibility
 

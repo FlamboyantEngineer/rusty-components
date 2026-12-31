@@ -1644,6 +1644,10 @@ pub const STOP: &str = "Stop";
 pub const ATTACH_FILES: &str = "Attach files";
 /// A message composer's emoji button.
 pub const INSERT_EMOJI: &str = "Insert emoji";
+/// A message composer's button that opens the draft's only link.
+pub const OPEN_DRAFT_LINK: &str = "Open link in draft";
+/// A message composer's button that lists the draft's links to open.
+pub const OPEN_DRAFT_LINKS: &str = "Open a link in draft";
 /// A message composer's "+" menu button.
 pub const COMPOSER_MENU: &str = "Add and more";
 
