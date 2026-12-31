@@ -9,9 +9,10 @@ use crate::{
     arrange_labs, asset_lab, attribution_lab, canvas_labs, card_labs, character_labs, chart_labs,
     chat_approval_lab, chat_controller_lab, chat_reply_scroll_lab, chat_seen_lab, code_editor_labs,
     code_labs, collection_labs, conversation_labs, data_view_labs, display_labs, editing_labs,
-    emoji_labs, expression_labs, field_labs, file_labs, form_labs, glyph_labs, labs, layout_labs,
-    list_labs, motion_lab, navigation_labs, number_field_lab, overlay_labs, pdf_labs, people_labs,
-    picker_labs, rich_text_labs, scroll_labs, settings_labs, simple_field_labs, text_labs,
+    emoji_labs, expression_labs, field_labs, file_labs, form_labs, git_graph_lab, glyph_labs, labs,
+    layout_labs, list_labs, motion_lab, navigation_labs, number_field_lab, overlay_labs, pdf_labs,
+    people_labs, picker_labs, rich_text_labs, scroll_labs, settings_labs, simple_field_labs,
+    text_labs,
 };
 
 /// Declares the labs: for each its variant, id, title, picker group and drawing, then one line on
@@ -418,6 +419,9 @@ labs! {
 
     DockPanel "dock-panel" "Dock panel" AppStructure layout_labs::dock_panel(ui, &mut state.layout),
         "Panels against a frame edge: tabs over panes, rails of launchers, resizing and a drawer in narrow frames.";
+
+    GitGraph "git-graph" "Git graph" AppStructure git_graph_lab::git_graph(ui, &mut state.git_graph),
+        "A commit history as colored branch lanes with messages, refs, a card per commit and repository and branch menus.";
 
     Chart "chart" "Chart" ChartsAndDiagrams chart_labs::chart(ui, &mut state.chart),
         "Bar, line, donut and scatter charts: legends, tooltips, keyboard values, references and a table view.";

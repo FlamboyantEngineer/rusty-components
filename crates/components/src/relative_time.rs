@@ -85,6 +85,15 @@ fn parse(text: &str) -> Option<Value> {
     })
 }
 
+/// The seconds since 1970 an ISO 8601 date, or date and time, names; a value without an offset
+/// reads on UTC. `None` when it does not parse.
+pub(crate) fn instant_seconds(text: &str) -> Option<i64> {
+    match parse(text)? {
+        Value::Date(date) => Some(date.days() * 86_400),
+        Value::DateTime { seconds, .. } => Some(seconds),
+    }
+}
+
 /// Whether a value lies before, at or after now (`data-relation`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Relation {

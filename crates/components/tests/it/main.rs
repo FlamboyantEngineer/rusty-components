@@ -123,6 +123,7 @@ mod focus;
 mod form;
 mod form_layout;
 mod forms;
+mod git_graph;
 mod glyphs;
 #[cfg(all(feature = "code", feature = "rich-text"))]
 mod hidden_editors;

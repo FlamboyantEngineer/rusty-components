@@ -89,6 +89,7 @@ pub struct State {
     pub motion: crate::motion_lab::MotionState,
     pub emoji: EmojiState,
     pub overlay: OverlayState,
+    pub git_graph: crate::git_graph_lab::GitGraphState,
 }
 
 /// What this file's samples keep between frames.

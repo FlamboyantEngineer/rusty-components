@@ -2511,3 +2511,56 @@ pub fn view_image(description: &str) -> String {
         format!("View image: {description}")
     }
 }
+
+/// `gitGraphRepository`: names the menu that picks one of the open repositories.
+pub const GIT_GRAPH_REPOSITORY: &str = "Repository";
+
+/// `gitGraphBranch`: names the menu that picks the branch whose history shows.
+pub const GIT_GRAPH_BRANCH: &str = "Branch";
+
+/// `gitGraphAllBranches`: the branch menu's choice that shows every branch.
+pub const GIT_GRAPH_ALL_BRANCHES: &str = "All branches";
+
+/// `gitGraphLocalBranches`: heads the branch menu's local branches.
+pub const GIT_GRAPH_LOCAL_BRANCHES: &str = "Local";
+
+/// `gitGraphRemoteBranches`: heads the branch menu's remote branches.
+pub const GIT_GRAPH_REMOTE_BRANCHES: &str = "Remote";
+
+/// `gitGraphRefresh`: reads the history again.
+pub const GIT_GRAPH_REFRESH: &str = "Refresh";
+
+/// `gitGraphEmpty`: shown while a repository has no commits to show.
+pub const GIT_GRAPH_EMPTY: &str = "No commits";
+
+/// `gitGraphLoadFailed`: shown when the history could not be read.
+pub const GIT_GRAPH_LOAD_FAILED: &str = "The history could not be read.";
+
+/// `gitGraphContributors`: heads the people in a commit's card.
+pub const GIT_GRAPH_CONTRIBUTORS: &str = "Contributors";
+
+/// `gitGraphCopyHash`: names the button that copies a commit's full hash.
+pub const GIT_GRAPH_COPY_HASH: &str = "Copy commit hash";
+
+/// `gitGraphMerge`: names a merge commit for a reader who cannot see the graph.
+pub const GIT_GRAPH_MERGE: &str = "Merge";
+
+/// `gitGraphRef`: names a ref by its kind's words (`Current branch`, `Branch`, `Remote branch`,
+/// `Tag`) and its name.
+pub fn git_graph_ref(kind: &str, name: &str) -> String {
+    format!("{kind} {name}")
+}
+
+/// `gitGraphContributorSummary`: the author and how many more people contributed.
+pub fn git_graph_contributor_summary(name: &str, others: usize) -> String {
+    match others {
+        0 => name.to_owned(),
+        1 => format!("{name} and 1 other"),
+        _ => format!("{name} and {others} others"),
+    }
+}
+
+/// `resizeSegment`: names the separator above a dock panel segment.
+pub fn resize_segment(segment: &str) -> String {
+    format!("Resize {segment}")
+}

@@ -132,3 +132,19 @@ ui-components `DockPanelUserMenu` and `DockPanelUserAppearance` (UIC-DOCK-PANEL-
   tooltip), joined 28 px cells in one border, the picked one checked and ringed inside its cell.
   The arrow keys, Home, End and typing the short name reach them as the menu's rows. A press picks
   its mode, reports a change and keeps the menu open.
+
+## RC-DOCK-PANEL-6 Segment
+
+- **6.1** `DockPanel::segment` holds a `DockSegment`, which the expanded, docked panel draws
+  under its panes and above the user menu, off the separator's inner half; collapsed or in a
+  drawer it does not show. `DockSegment::show` draws one at the bottom of any other space and
+  gives the rest above it (UIC-DOCK-PANEL-1.9).
+- **6.2** A segment is a region named by its label with a top border, a 26 px header holding the
+  title in small, strong, muted capitals (8 px from the start) and an actions row after it to
+  2 px from the end (`DockSegmentUi::actions`), where a `GitGraph` draws its toolbar, then its
+  content (`DockSegmentUi::content`). Its top edge is a 5 px sash, a separator named `Resize
+  <label>`, invisible until hovered, focused or dragged, when it takes the accent color:
+  dragging up or pressing Up grows the segment, by 10 px a key, between `size_range` (120 to
+  480 by default) and the room its area leaves 60 px above it. It starts at `default_size` (240)
+  and keeps its height (`DockSegment::size_of`, `persist`). It has no collapse control.
+
