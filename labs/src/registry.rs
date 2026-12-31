@@ -400,7 +400,7 @@ labs! {
         "Exact decimals typed into a draft, read on Enter or on leaving, stepped by keys and buttons.";
 
     Progress "progress" "Spinner and progress bar" FeedbackAndStatus labs::progress(ui, &mut state.basic),
-        "The library spinner and determinate and indeterminate progress bars.";
+        "The library spinner, determinate and indeterminate progress bars, and the seek bar a reader moves.";
 
     VoiceOrb "voice-orb" "Voice orb" FeedbackAndStatus voice_orb_lab::voice_orb(ui, &mut state.voice_orb),
         "A round, animated picture of a voice that swells with how loud it is, in four patterns and four states, with colors a host sets.";

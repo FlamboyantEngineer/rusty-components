@@ -105,7 +105,7 @@ same pull request.
 | [MESSAGE-REFERENCE.md](MESSAGE-REFERENCE.md) | A record's chip: host content, label link, icon links, removal |
 | [CHAT-LIST.md](CHAT-LIST.md) | Conversations to open: rows, search, selection, loading, menus |
 | [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
-| [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
+| [PROGRESS.md](PROGRESS.md) | Spinner, progress bar, seek bar |
 | [VOICE-ORB.md](VOICE-ORB.md) | Voice orb: an animated picture of a voice, and reading a level |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |
 | [SPLIT.md](SPLIT.md) | Resize handle, split view, fixed split |
