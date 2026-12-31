@@ -129,16 +129,8 @@ impl CodeEditor<'_> {
             search.current = search::first_from(&matches, caret);
             reveal = search.current.and_then(|index| matches.get(index).cloned());
         }
-        let count = matches.len();
-        if count > 0 && (response.next || response.previous) {
-            let current = search.current.unwrap_or(0);
-            let next = if response.next {
-                (current + 1) % count
-            } else {
-                (current + count - 1) % count
-            };
-            search.current = Some(next);
-            reveal = matches.get(next).cloned();
+        if response.next || response.previous {
+            reveal = search.step(response.next, &matches).or(reveal);
         }
         if editable
             && let Some(with) = response.replace
