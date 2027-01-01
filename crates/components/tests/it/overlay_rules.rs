@@ -349,6 +349,30 @@ fn a_waiting_toast_starts_its_time_when_it_shows() {
     assert_eq!(queue.toasts().len(), 1, "its five seconds run from 60");
 }
 
+// RC-TOAST-2.4: a region beside a panel leaves the panel free, gets narrower where that takes it,
+// and stays on the screen where there is no room.
+#[test]
+fn a_region_beside_a_panel_leaves_its_controls_free() {
+    let edges = |inset: f32| {
+        let queue = ToastQueue::new();
+        queue.add(ToastContent::new("Saved"), ToastOptions::default());
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(800.0, 400.0))
+            .build_ui(move |ui| {
+                ToastRegion::new(&queue).end_inset(inset).show(ui.ctx());
+            });
+        harness.run_steps(3);
+        let region = harness.get_by_label("Notifications").rect();
+        let dismiss = harness.get_by_label("Dismiss").rect();
+        assert!(dismiss.right() <= region.right() && dismiss.bottom() <= 400.0);
+        (region.left().round(), region.right().round())
+    };
+    assert_eq!(edges(0.0), (384.0, 784.0));
+    assert_eq!(edges(300.0), (84.0, 484.0));
+    assert_eq!(edges(500.0), (16.0, 284.0));
+    assert_eq!(edges(700.0), (16.0, 256.0));
+}
+
 // --- Placement -----------------------------------------------------------------------------------
 
 /// The panels over the page that reach out of `window`.

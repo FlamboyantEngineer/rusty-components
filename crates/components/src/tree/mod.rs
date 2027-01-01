@@ -190,6 +190,9 @@ pub struct TreeResponse {
     pub response: Response,
     /// The row the reader activated (RC-TREE-3.3).
     pub action: Option<String>,
+    /// The row the reader double-clicked, whatever its presses do: they are reported as ever
+    /// (RC-TREE-3.3).
+    pub double_clicked: Option<String>,
     /// The expansion changed this frame.
     pub expanded_changed: bool,
     /// The selection changed this frame.
@@ -696,6 +699,7 @@ impl<'a> Tree<'a> {
         let mut response = TreeResponse {
             response: ui.interact(Rect::NOTHING, id, Sense::hover()),
             action: None,
+            double_clicked: None,
             expanded_changed: opened,
             selection_changed: arrived,
             load: Vec::new(),
@@ -1069,7 +1073,7 @@ impl<'a> Tree<'a> {
                 pass.response.load.push((id.clone(), LoadReason::Retry));
             }
         } else {
-            EmptyState::show_small(&mut child, true, None);
+            EmptyState::show_loading_line(&mut child);
             if !self.pending.contains(id) && pass.memory.requested.insert(id.clone()) {
                 pass.response.load.push((id.clone(), LoadReason::Initial));
             }
@@ -1343,8 +1347,11 @@ impl<'a> Tree<'a> {
             }
             self.press(ui, pass, index, expanded);
         }
-        if !node.disabled && row.double_clicked() && self.replaces() && self.actions {
-            pass.response.action = Some(node.id.clone());
+        if !node.disabled && row.double_clicked() {
+            pass.response.double_clicked = Some(node.id.clone());
+            if self.replaces() && self.actions {
+                pass.response.action = Some(node.id.clone());
+            }
         }
         self.row_menu(ui, pass, node, &row);
     }

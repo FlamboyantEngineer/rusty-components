@@ -9,7 +9,7 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    CodeDiagnostic, CodeEditor, Completion, CompletionAnswer, CompletionRequest, Input,
+    CodeDiagnostic, CodeEditor, CodeResize, Completion, CompletionAnswer, CompletionRequest, Input,
 };
 
 use super::drawing::{painted_rects, painted_texts, paths, rects, texts};
@@ -1492,4 +1492,44 @@ fn a_level_can_be_a_tab_character() {
         .run();
     harness.press(Key::Enter).run();
     assert_eq!(harness.state().text, "pears\t3\nfigs{\n\t\n}");
+}
+
+// RC-CODE-EDITOR-6.7: Page Down and Page Up move the caret by the lines in view less one, the view
+// with it; with Shift they select. They stop at the ends of the source.
+#[test]
+fn page_keys_move_the_caret_by_a_page() {
+    let text = ["line"; 100].join("\n");
+    let mut harness = harness(&text, |editor| {
+        editor.height(200.0).resize(CodeResize::None)
+    });
+    harness.focus(Role::MultilineTextInput, "Source").run();
+    harness
+        .press_with(Modifiers::COMMAND | Modifiers::CTRL, Key::Home)
+        .run();
+    let line = |harness: &Harness<'_, Source>| {
+        let caret = harness.state().selection.clone().expect("a caret");
+        let up_to = |at: usize| text[..at].matches('\n').count();
+        (up_to(caret.start), up_to(caret.end))
+    };
+    let top = |harness: &Harness<'_, Source>| drawn(harness, &harness.state().text).1.y;
+    assert_eq!(line(&harness), (0, 0));
+    let at_first = top(&harness);
+    // 200 less 2 × 8 of padding holds ten lines of 18.
+    harness.press(Key::PageDown).run();
+    assert_eq!(line(&harness), (9, 9));
+    harness.run_steps(30);
+    let scrolled = at_first - top(&harness);
+    assert!((scrolled - 9.0 * 18.0).abs() < 8.0, "{scrolled}");
+    harness.press_with(Modifiers::SHIFT, Key::PageDown).run();
+    assert_eq!(line(&harness), (9, 18));
+    harness.press(Key::PageUp).run();
+    assert_eq!(line(&harness), (9, 9));
+    harness.press(Key::PageUp).run();
+    harness.press(Key::PageUp).run();
+    assert_eq!(line(&harness), (0, 0));
+    for _ in 0..12 {
+        harness.press(Key::PageDown).run();
+    }
+    assert_eq!(line(&harness), (99, 99));
+    assert_eq!(harness.state().changes, 0);
 }

@@ -179,6 +179,10 @@ paragraphs that changed).
   inserts one at the caret, in place of the selection, or before each non-blank line of a selection across lines, and
   Enter after an opening bracket adds one. Shift+Tab takes one tab or up to 4 spaces off. An
   addition of this port.
+- **6.7** In a multiline editor, also a read-only one, Page Down and Page Up move the caret by the
+  lines in view less one, in its column, and the view as far; with Shift they move the end of the
+  selection. Past the first or the last line they go to the start or the end of the source. An
+  addition of this port: the browser does it in ui-components.
 
 ## RC-CODE-EDITOR-7 Find and replace
 

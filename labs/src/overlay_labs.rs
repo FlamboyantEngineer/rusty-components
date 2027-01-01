@@ -690,14 +690,14 @@ pub fn toast(ui: &mut Ui, state: &mut OverlayState) {
             });
         },
     );
-    let response = ToastRegion::new(&state.queue).show(&ctx);
+    let inset = crate::option_labs::toast(ui, &state.queue);
+    let response = ToastRegion::new(&state.queue).end_inset(inset).show(&ctx);
     for key in response.actions {
         log(ui, format!("Toast action: {key:?}"));
     }
     for key in state.queue.take_closed() {
         log(ui, format!("Toast closed: {key:?}"));
     }
-    crate::option_labs::toast(ui, &state.queue);
 }
 
 /// Loading cards, overlays and regions.

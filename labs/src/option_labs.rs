@@ -250,8 +250,8 @@ pub fn drawer(ui: &mut Ui) {
     );
 }
 
-/// How long a toast stays.
-pub fn toast(ui: &mut Ui, queue: &ToastQueue) {
+/// How long a toast stays and where the region is. Returns its distance from the end edge.
+pub fn toast(ui: &mut Ui, queue: &ToastQueue) -> f32 {
     section(
         ui,
         "How long it stays",
@@ -269,6 +269,17 @@ pub fn toast(ui: &mut Ui, queue: &ToastQueue) {
             });
         },
     );
+    let mut inset = 0.0;
+    section(
+        ui,
+        "Beside a panel",
+        "Further from the end edge, the toasts leave a panel there free.",
+        |ui| {
+            let [beside] = switches(ui, "toast", ["360 px from the edge"]);
+            inset = if beside { 360.0 } else { 0.0 };
+        },
+    );
+    inset
 }
 
 /// A loading region's options.

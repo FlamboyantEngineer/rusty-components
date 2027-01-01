@@ -24,6 +24,10 @@ use crate::{
 /// The most toasts a queue keeps that would pass by themselves.
 const MAX_PASSING: usize = 20;
 
+/// The narrowest a region gets beside a panel, unless the screen is narrower: an action and the
+/// dismiss button with some words beside them (RC-TOAST-2.4).
+const MIN_WIDTH: f32 = 240.0;
+
 /// A toast's key in its queue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ToastKey(u64);
@@ -415,6 +419,7 @@ pub struct ToastRegion<'q> {
     queue: &'q ToastQueue,
     id: Id,
     label: String,
+    end_inset: f32,
 }
 
 impl<'q> ToastRegion<'q> {
@@ -424,6 +429,7 @@ impl<'q> ToastRegion<'q> {
             queue,
             id: Id::unique("rusty-components/toast-region"),
             label: "Notifications".to_owned(),
+            end_inset: 0.0,
         }
     }
 
@@ -432,6 +438,9 @@ impl<'q> ToastRegion<'q> {
         label(label: impl Into<String>) = label.into();
         /// Keys the region, for a page with two.
         id_salt(salt: impl std::hash::Hash + std::fmt::Debug) => id = Id::unique(salt);
+        /// Keeps the region this much further from the end edge, beside a panel there whose controls
+        /// have to stay free (RC-TOAST-2.4).
+        end_inset(points: f32) = points.max(0.0);
     }
 
     /// Draws the region and counts down the lifetimes of its toasts, paused while it is hovered
@@ -453,7 +462,9 @@ impl<'q> ToastRegion<'q> {
         let screen = ctx.content_rect();
         // `.ui-toast-region`: 16 px from the bottom and end edges, min(400px, 100vw - 32px).
         let edge = 16.0;
-        let width = 400.0_f32.min(screen.width() - 2.0 * edge);
+        let room = screen.width() - 2.0 * edge;
+        // Beside a panel it gets narrower first, then reaches over it.
+        let width = (room - self.end_inset).clamp(MIN_WIDTH.min(room), 400.0_f32.min(room));
         let heights_id = self.id.with("heights");
         let heights: Vec<(ToastKey, f32)> = memory::load(ctx, heights_id).unwrap_or_default();
         let height_of = |key: ToastKey| {
@@ -463,7 +474,7 @@ impl<'q> ToastRegion<'q> {
                 .map_or(56.0, |(_, height)| *height)
         };
         let bottom = screen.bottom() - edge;
-        let right = screen.right() - edge;
+        let right = (screen.right() - edge - self.end_inset).max(screen.left() + edge + width);
         let area = Area::new(self.id)
             .order(Order::Tooltip)
             .fixed_pos(pos2(right - width, screen.top()))

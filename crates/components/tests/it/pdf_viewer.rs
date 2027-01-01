@@ -1784,10 +1784,10 @@ fn other_report() -> Arc<[u8]> {
 fn rc_pdf_viewer_6_1_a_narrow_toolbar_keeps_its_menu() {
     let wide = open_sized(Host::new(Some(report())), vec2(1100.0, 600.0));
     assert_eq!(names_of(&wide, Role::Slider).len(), 1);
-    let mut harness = open_sized(Host::new(Some(report())), vec2(240.0, 600.0));
+    let mut harness = open_sized(Host::new(Some(report())), vec2(180.0, 600.0));
     assert_eq!(names_of(&harness, Role::Slider), Vec::<String>::new());
     let menu = harness.rect_of(Role::Button, "More options");
-    assert!(menu.left() >= 0.0 && menu.right() <= 240.0, "{menu:?}");
+    assert!(menu.left() >= 0.0 && menu.right() <= 180.0, "{menu:?}");
     let before = harness.rect_of(Role::Button, "Sidebar");
     harness.hover_at(before.center());
     harness.step();
@@ -1796,4 +1796,74 @@ fn rc_pdf_viewer_6_1_a_narrow_toolbar_keeps_its_menu() {
     let after = harness.rect_of(Role::Button, "Sidebar");
     assert!(after.left() < before.left() - 20.0, "{before:?} {after:?}");
     assert_eq!(harness.rect_of(Role::Button, "More options"), menu);
+}
+
+// RC-PDF-VIEWER-6.1: in a narrow viewer the find box shrinks, then the zoom goes into the menu and
+// the find row to a line of its own, so
+// the arrows of pages and matches stay in sight, also while a search reads its count.
+#[test]
+fn rc_pdf_viewer_6_1_the_arrows_stay_in_sight_in_a_narrow_toolbar() {
+    for (width, zoom_shows) in [
+        (770.0, true),
+        (500.0, false),
+        (430.0, false),
+        (300.0, false),
+    ] {
+        let mut harness = open_sized(Host::new(Some(report())), vec2(width, 600.0));
+        for query in ["", "orchard"] {
+            if !query.is_empty() {
+                find(&mut harness, query);
+            }
+            let menu = harness.rect_of(Role::Button, "More options");
+            for label in ["Previous page", "Next page", "Previous match", "Next match"] {
+                let arrow = harness.rect_of(Role::Button, label);
+                assert!(
+                    arrow.left() >= 0.0
+                        && arrow.right()
+                            <= if arrow.top() > menu.bottom() {
+                                width
+                            } else {
+                                menu.left()
+                            },
+                    "{label} at {arrow:?} in {width}, {query:?}"
+                );
+            }
+            let find = harness.rect_of(Role::SearchInput, "Find in document");
+            assert!(find.width() >= 70.0, "{find:?}");
+            assert_eq!(harness.shows(Role::Button, "Zoom in"), zoom_shows);
+        }
+        if !zoom_shows {
+            harness.click(Role::Button, "More options").run_steps(4);
+            harness.click_label("Fit whole page").run_steps(4);
+            assert_eq!(harness.state().zoom, PdfZoom::PageFit);
+            let before = harness.state().percent;
+            harness.click(Role::Button, "More options").run_steps(4);
+            harness.click_label("Zoom in").run_steps(4);
+            assert!(harness.state().percent > before);
+        }
+    }
+}
+
+// RC-PDF-VIEWER-1.6: the password goes into its field without a click first, also after a wrong one.
+#[test]
+fn rc_pdf_viewer_1_6_the_password_field_takes_the_focus() {
+    let mut harness = harness(Host::new(Some(Arc::from(LOCKED))), vec2(800.0, 600.0));
+    wait(&mut harness, |host| host.status == PdfStatus::Locked);
+    assert!(harness.has_focus(Role::PasswordInput, "Password"));
+    harness.event(Event::Text("pear".to_owned()));
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    let wakes = Wakes::of(&harness.ctx);
+    harness.step();
+    while !harness.shows_label("The password is incorrect. Try again.") {
+        wakes.next("no refusal shown");
+        harness.step();
+    }
+    harness.run_steps(2);
+    assert!(harness.has_focus(Role::PasswordInput, "Password"));
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    harness.event(Event::Text("orchard".to_owned()));
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    wait(&mut harness, |host| host.status == PdfStatus::Open);
 }

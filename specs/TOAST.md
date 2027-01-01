@@ -32,6 +32,9 @@
 - **2.3** Piled, the newest toast shows whole and up to two older ones peek out behind it, each
   10 px higher and 5 % narrower. Hovering or focusing the region spreads them, newest at the
   bottom, 8 px apart.
+- **2.4** `end_inset` keeps the region that much further from the end edge, beside a panel there
+  whose controls have to stay free, such as a composer's buttons. With less than 400 px left it gets
+  narrower, down to 240 px; with less than that it reaches over the panel, from 16 px off the start edge.
 
 ## RC-TOAST-3 Toast
 

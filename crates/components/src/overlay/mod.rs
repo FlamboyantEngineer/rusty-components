@@ -741,8 +741,9 @@ fn blocking_layer_dyn(
         .fixed_pos(screen.min)
         .constrain(false)
         .kind(egui::UiKind::Modal);
+    let area_layer = area.layer();
     if block {
-        trap_focus(ctx, area.layer());
+        trap_focus(ctx, area_layer);
     }
     let mut clicked = false;
     let inner = area.show(ctx, |ui| {
@@ -757,7 +758,37 @@ fn blocking_layer_dyn(
         let mut child = ui.new_child(UiBuilder::new().max_rect(screen));
         content(&mut child, screen);
     });
+    if block {
+        raise_newest(ctx, area_layer);
+    }
     (inner.response, clicked)
+}
+
+/// Lifts the newest overlay's blocking layer `own` over an older overlay that lies on it. egui keeps
+/// the order of two layers that come to the top in one pass: the dialog a press went to, and the
+/// question that opens over it again at that press (RC-OVERLAY-3.2).
+fn raise_newest(ctx: &Context, own: LayerId) {
+    let others: Vec<LayerId> = ctx.data(|data| {
+        let stack = data.get_temp::<Stack>(stack_id()).unwrap_or_default();
+        let layer = |id: Id| LayerId::new(own.order, id.with("layer"));
+        let ids = || stack.entries.iter().map(|(id, _, _)| *id);
+        if ids().any(|id| layer(id) == own && stack.is_top(id)) {
+            ids().map(layer).filter(|other| *other != own).collect()
+        } else {
+            Vec::new()
+        }
+    });
+    let covered = !others.is_empty()
+        && ctx.memory(|memory| {
+            memory
+                .layer_ids()
+                .skip_while(|layer| *layer != own)
+                .any(|layer| others.contains(&layer))
+        });
+    if covered {
+        ctx.move_to_top(own);
+        ctx.request_repaint();
+    }
 }
 
 /// Reads the size an overlay drew at last pass.

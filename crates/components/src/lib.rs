@@ -782,7 +782,7 @@ pub use overlay::{
         DialogControl, DialogFocus, DialogResponse, DialogSize,
     },
     disclosure::{Accordion, AccordionUi, Disclosure, DisclosureResponse, IndicatorPosition},
-    draft::ask_about_draft,
+    draft::{ask_about_draft, has_draft},
     drawer::{Drawer, DrawerResponse, DrawerSize},
     hover_card::{HOVER_CARD_CLOSE_DELAY, HOVER_CARD_DELAY, HoverCard, HoverCardResponse},
     loading::{LoadingCard, LoadingPresentation, LoadingRegion, loading_overlay},

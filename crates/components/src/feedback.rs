@@ -787,6 +787,30 @@ impl EmptyState {
         notice.size(Size::Sm).show(ui, |_| {});
     }
 
+    /// That something loads, on one line as low as a row of a tree: the spinner, then the word.
+    pub(crate) fn show_loading_line(ui: &mut Ui) {
+        let theme = Theme::of(ui);
+        let builder = region(ui, "Loading")
+            .layout(Layout::left_to_right(Align::Center))
+            .accessibility_label("Loading");
+        ui.scope_builder(builder, |ui| {
+            live_region(ui, ui.unique_id(), AkRole::Status, Live::Polite);
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let size = theme.tokens.icon_size_lg;
+            let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::hover());
+            Spinner::new()
+                .size(size)
+                .color(theme.muted())
+                .paint(ui, rect);
+            let text = RichText::new("Loading")
+                .font(theme.font(theme.tokens.font_size, Weight::Regular))
+                .color(theme.muted())
+                .italics();
+            let words = ui.add(egui::Label::new(text).truncate());
+            quiet(ui, &words);
+        });
+    }
+
     /// A notice titled `title`; an empty title draws no heading.
     pub fn new(title: impl Into<String>) -> Self {
         Self {

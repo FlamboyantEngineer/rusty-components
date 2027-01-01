@@ -95,13 +95,16 @@ fn error_line(ui: &mut Ui, error: &str) {
     });
 }
 
-/// The tallest a part's text gets before it scrolls.
+/// The tallest a part's text gets before it scrolls, but for a call that waits for approval.
 const PART_HEIGHT: f32 = 240.0;
 
-/// One part: its title and copy button over its text in a scrolling box.
+/// One part: its title and copy button over its text in a box, which scrolls once it is tall.
 fn part(ui: &mut Ui, data: &ToolCallData, value: &str, (title, copy): (&str, &str), row: bool) {
     // What the reader decides on, or decided on, is there to read from end to end.
     let wraps = data.approval.is_some() || data.status == ToolCallStatus::ApprovalRequested;
+    // Until the reader decides nothing of it is hidden behind a scroll bar of its own.
+    let waits = data.status == ToolCallStatus::ApprovalRequested
+        && (data.approval.as_ref()).is_none_or(|approval| approval.decision.is_none());
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     // Formatted once while the part is drawn (RC-CHAT-TOOL-CALL-2.1).
@@ -158,6 +161,22 @@ fn part(ui: &mut Ui, data: &ToolCallData, value: &str, (title, copy): (&str, &st
         };
         let members = crate::common::access::Members::of(ui);
         let inner = boxed.show(ui, |ui| {
+            let draw = |ui: &mut Ui| {
+                // pre { padding: 6px 8px; font: font-size-sm / 1.45 mono }
+                Frame::new()
+                    .inner_margin(Margin::symmetric(8, 6))
+                    .show(ui, |ui| {
+                        let font = theme.mono(tokens.font_size_sm);
+                        let value = crate::common::rich(&theme, &text, font);
+                        let label = egui::Label::new(value.color(theme.text()));
+                        ui.add(if wraps { label.wrap() } else { label.extend() });
+                    });
+            };
+            if waits {
+                ui.set_width(ui.available_width());
+                draw(ui);
+                return;
+            }
             crate::common::keep_bars_shown(&mut ui.spacing_mut().scroll);
             ScrollRegion::new((data.id.as_str(), title))
                 .axis(if wraps {
@@ -169,17 +188,7 @@ fn part(ui: &mut Ui, data: &ToolCallData, value: &str, (title, copy): (&str, &st
                 // The height left in a card that grows with its content is no bound.
                 .min_scrolled_height(PART_HEIGHT)
                 .max_width(ui.available_width())
-                .show(ui, |ui| {
-                    // pre { padding: 6px 8px; font: font-size-sm / 1.45 mono }
-                    Frame::new()
-                        .inner_margin(Margin::symmetric(8, 6))
-                        .show(ui, |ui| {
-                            let font = theme.mono(tokens.font_size_sm);
-                            let value = crate::common::rich(&theme, &text, font);
-                            let label = egui::Label::new(value.color(theme.text()));
-                            ui.add(if wraps { label.wrap() } else { label.extend() });
-                        });
-                })
+                .show(ui, draw);
         });
         let group = inner.response;
         crate::common::access::info_labeled(&group, Role::Group, true, title);

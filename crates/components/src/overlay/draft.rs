@@ -35,12 +35,22 @@ fn asking_id(dialog: Id) -> Id {
 /// discard it, for a host about to close the window under it (RC-DIALOG-9.3). Returns whether
 /// there is one: the host then keeps the window, and the reader closes it again once they answered.
 pub fn ask_about_draft(ctx: &Context) -> bool {
-    let pass = ctx.cumulative_pass_nr();
-    let open = memory::load::<Open>(ctx, open_id()).filter(|open| open.pass + 1 >= pass);
+    let open = open_draft(ctx);
     if let Some(open) = open {
         ask(ctx, open.dialog, CloseReason::CloseButton);
     }
     open.is_some()
+}
+
+/// Whether an open dialog holds a draft, for a host that closes its window while it is not drawn
+/// and has to show it again first (RC-DIALOG-9.3).
+pub fn has_draft(ctx: &Context) -> bool {
+    open_draft(ctx).is_some()
+}
+
+fn open_draft(ctx: &Context) -> Option<Open> {
+    let pass = ctx.cumulative_pass_nr();
+    memory::load::<Open>(ctx, open_id()).filter(|open| open.pass + 1 >= pass)
 }
 
 /// Notes that `dialog` shows with a draft this pass.

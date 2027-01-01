@@ -9,7 +9,7 @@ use rusty_components::{
     SettingsView, SettingsViewState, Switch,
 };
 
-use super::support::{Drive as _, wheel_event, window, window_of};
+use super::support::{Drive as _, primary, wheel_event, window, window_of};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Values {
@@ -647,4 +647,30 @@ fn a_dialog_opens_again_at_the_top() {
     harness.state_mut().state.open = true;
     harness.run();
     assert!((harness.rect_of_label("Setting 0-0").top() - top).abs() < 1.0);
+}
+
+// RC-OVERLAY-3.2: the question stays over its dialog when it opens again at a click that egui gets
+// whole in one frame, which brings the dialog to the top in the same pass.
+#[test]
+fn the_question_opens_over_its_dialog_again() {
+    let mut harness = dialog_harness(SettingsApplyMode::Save);
+    harness.click(Role::Switch, "Wi-Fi").run();
+    harness.click(Role::Button, "Cancel").run();
+    harness.click(Role::Button, "Stay").run();
+    // A press in the dialog puts it over the place the question had.
+    harness.click(Role::Heading, "Network").run();
+    let cancel = harness.rect_of(Role::Button, "Cancel").center();
+    harness.hover_at(cancel);
+    harness.run();
+    for pressed in [true, false] {
+        harness.input_mut().events.push(primary(cancel, pressed));
+    }
+    harness.step();
+    harness.run();
+    assert!(harness.state().state.asking());
+    harness.click(Role::Button, "Discard").run();
+    assert!(
+        !harness.state().state.open,
+        "the press reached the question"
+    );
 }

@@ -57,7 +57,9 @@ busy instead), the scroll region's focusable viewport, hook classes and caller a
   8 px of padding) scrolling both ways up to 240 px high, as tall as its text until then wherever
   the card stands; the box is a group named by the title. A thin bar shows while there is more to
   scroll to, also away from the pointer. The text of a call with an approval, asked for or decided,
-  wraps to the box, so what the reader allows is never cut at its side.
+  wraps to the box, so what the reader allows is never cut at its side. While the call waits for the
+  reader's decision its boxes are as tall as their text and do not scroll, so nothing of what the
+  reader allows is out of view in them.
   JSON text of an object or array is re-indented by two spaces from its own tokens, so every
   number, string and repeated key keeps its text; any other text, malformed JSON included, shows
   as given.

@@ -39,7 +39,7 @@ use crate::number_field::{Decimal, NumberField};
 use crate::text_field::{TextField, TextFieldType};
 use crate::theme::radius;
 use crate::zoom_control::{ZoomControl, find_next_zoom_level, zoom_key};
-use crate::{Button, Glyph, LabelLayout, LoadingRegion, Tone, Variant};
+use crate::{Button, Glyph, LabelLayout, LoadingRegion, MenuItem, Tone, Variant};
 
 pub use attachments::{PdfAttachment, PdfAttachmentFile, PdfAttachmentKind};
 use engine::{Answer, Done, Engine, OpenError, RenderKey};
@@ -72,6 +72,8 @@ mod strings {
         "This document is protected. Enter its password to open it.";
     pub const PASSWORD_INCORRECT: &str = "The password is incorrect. Try again.";
     pub const OPEN_DOCUMENT: &str = "Open";
+    pub const ZOOM_IN: &str = "Zoom in";
+    pub const ZOOM_OUT: &str = "Zoom out";
     pub const FIT_WIDTH: &str = "Fit page width";
     pub const FIT_PAGE: &str = "Fit whole page";
     pub const PAGE: &str = "Page";
@@ -249,6 +251,25 @@ struct PageTexture {
     texture: TextureHandle,
 }
 
+/// What a toolbar without the room for everything leaves out (RC-PDF-VIEWER-6.1).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Fold {
+    #[default]
+    Nothing,
+    /// The zoom slider.
+    Slider,
+    /// The zoom and the fit modes, which the menu holds then, and the word before the page field.
+    Zoom,
+    /// The same, with the find row on a line of its own.
+    Find,
+}
+
+impl Fold {
+    fn folds_zoom(self) -> bool {
+        matches!(self, Self::Zoom | Self::Find)
+    }
+}
+
 /// `.ui-toolbar-row { gap: 8px }`.
 const TOOLBAR_GAP: f32 = 8.0;
 
@@ -354,12 +375,16 @@ struct Inner {
     view: Vec2,
     page_field: Option<Decimal>,
     password: String,
+    /// The password field takes the focus when it next draws.
+    ask_password: bool,
     wheel_travel: f32,
     position: Option<PdfPosition>,
     zoom_requested: bool,
     nudge_x: f32,
-    /// The toolbar leaves out the zoom slider: with it, the controls do not fit beside the menu.
-    slim: bool,
+    /// What the toolbar leaves out for the rest to fit beside the menu, and the room that what goes
+    /// into the menu takes in it.
+    fold: Fold,
+    folded_room: f32,
     texts: HashMap<usize, Arc<PageText>>,
     text_requested: HashSet<usize>,
     text_failed: HashSet<usize>,
@@ -404,7 +429,8 @@ impl Inner {
             wheel_travel: self.wheel_travel,
             zoom_requested: self.zoom_requested,
             nudge_x: self.nudge_x,
-            slim: self.slim,
+            fold: self.fold,
+            folded_room: self.folded_room,
             find,
             reported_selection: self.reported_selection.take(),
             sidebar,
@@ -836,6 +862,7 @@ impl<'a> PdfViewer<'a> {
                             incorrect: tried,
                             pending: false,
                         };
+                        inner.ask_password = true;
                     }
                     Err(OpenError::Invalid(reason)) => {
                         inner.phase = Phase::Failed(reason.clone());
@@ -921,10 +948,11 @@ impl<'a> PdfViewer<'a> {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let row = vec2(ui.available_width(), ui.spacing().interact_size.y);
+                let roves = rove::begin(ui, id, rove::Rove::default());
+                let finds_below = self.find_controls && inner.fold == Fold::Find;
                 ui.allocate_ui_with_layout(row, Layout::left_to_right(Align::Center), |ui| {
                     // `.ui-toolbar-row { gap: 8px }`
                     ui.spacing_mut().item_spacing.x = TOOLBAR_GAP;
-                    let roves = rove::begin(ui, id, rove::Rove::default());
                     // The menu keeps its place in sight: after the controls, or at the end.
                     let menu = Size::Sm.control_height(theme.tokens) + 1.0 + TOOLBAR_GAP * 2.0;
                     let room = (row.x - menu).max(0.0);
@@ -937,28 +965,58 @@ impl<'a> PdfViewer<'a> {
                         if ui.add(toggle).clicked() {
                             inner.sidebar.open = !inner.sidebar.open;
                         }
-                        viewer.zoom_group(ui, inner, levels, ready);
-                        group_start(ui);
-                        Self::page_group(ui, inner, ready);
-                        if viewer.find_controls {
+                        let slider = ZoomControl::slider_room(Size::Sm);
+                        let start = ui.cursor().left();
+                        if !inner.fold.folds_zoom() {
+                            viewer.zoom_group(ui, inner, levels, ready);
                             group_start(ui);
-                            Self::find_group(ui, inner, out);
                         }
-                        let full = ui.min_rect().width()
-                            + if inner.slim {
-                                ZoomControl::slider_room(Size::Sm)
-                            } else {
-                                0.0
-                            };
-                        if inner.slim != (full > room + 0.5) {
-                            inner.slim = !inner.slim;
+                        let mut foldable = ui.cursor().left() - start;
+                        foldable += Self::page_group(ui, inner, ready);
+                        match inner.fold {
+                            Fold::Nothing => inner.folded_room = foldable - slider,
+                            Fold::Slider => inner.folded_room = foldable,
+                            Fold::Zoom | Fold::Find => {}
+                        }
+                        // The room of everything but the slider and the find row.
+                        let mut used = ui.min_rect().width();
+                        let [least, most] = if viewer.find_controls {
+                            used += TOOLBAR_GAP * 2.0 + 1.0;
+                            [find::FIND_ROW_LEAST, find::FIND_ROW_WIDTH]
+                        } else {
+                            [0.0; 2]
+                        };
+                        if viewer.find_controls && !finds_below {
+                            group_start(ui);
+                            Self::find_group(ui, inner, out, (room - used).clamp(least, most));
+                        }
+                        used += match inner.fold {
+                            Fold::Nothing => -slider,
+                            Fold::Slider => 0.0,
+                            Fold::Zoom | Fold::Find => inner.folded_room,
+                        };
+                        let fold = if used + slider + most <= room + 0.5 {
+                            Fold::Nothing
+                        } else if used + least <= room + 0.5 {
+                            Fold::Slider
+                        } else if used - inner.folded_room + least <= room + 0.5 {
+                            Fold::Zoom
+                        } else {
+                            Fold::Find
+                        };
+                        if inner.fold != fold {
+                            inner.fold = fold;
                             crate::common::lay_out_again(ui.ctx(), true, "a PDF toolbar measured");
                         }
                     });
                     group_start(ui);
-                    self.commands(ui, inner, ready, out);
-                    roves.end(ui);
+                    self.commands(ui, inner, levels, ready, out);
                 });
+                if finds_below {
+                    ui.add_space(4.0);
+                    Self::find_group(ui, inner, out, row.x.min(find::FIND_ROW_WIDTH));
+                }
+                roves.end(ui);
             });
         toolbar.response.describe(&|| {
             egui::WidgetInfo::labeled(
@@ -1004,7 +1062,7 @@ impl<'a> PdfViewer<'a> {
             .levels(levels.to_vec())
             .size(Size::Sm)
             .enabled(ready)
-            .slider(!inner.slim)
+            .slider(inner.fold == Fold::Nothing)
             .show(ui);
         if let Some(requested) = zoom.requested {
             // A step from a fit lands on the next level from the zoom it applies.
@@ -1033,8 +1091,9 @@ impl<'a> PdfViewer<'a> {
         }
     }
 
-    /// Previous page, the page field, the total and next page (RC-PDF-VIEWER-4.1, 4.2).
-    fn page_group(ui: &mut Ui, inner: &mut Inner, ready: bool) {
+    /// Previous page, the page field, the total and next page (RC-PDF-VIEWER-4.1, 4.2). Answers the
+    /// room that the word before the field takes.
+    fn page_group(ui: &mut Ui, inner: &mut Inner, ready: bool) -> f32 {
         let theme = Theme::of(ui);
         let count = inner.sizes.len();
         let current = inner.current_page;
@@ -1048,14 +1107,18 @@ impl<'a> PdfViewer<'a> {
         }
         // `.ui-pdf-viewer__page-field { gap: 6px }`
         ui.spacing_mut().item_spacing.x = 6.0;
-        ui.label(
-            crate::common::rich(
-                &theme,
-                strings::PAGE,
-                theme.font(theme.tokens.font_size_sm, rusty_theme::Weight::Regular),
-            )
-            .color(theme.muted()),
-        );
+        let start = ui.cursor().left();
+        if !inner.fold.folds_zoom() {
+            ui.label(
+                crate::common::rich(
+                    &theme,
+                    strings::PAGE,
+                    theme.font(theme.tokens.font_size_sm, rusty_theme::Weight::Regular),
+                )
+                .color(theme.muted()),
+            );
+        }
+        let word = ui.cursor().left() - start;
         let shown = Decimal::from(u32::try_from(current + 1).unwrap_or(u32::MAX));
         let field_id = ui.make_persistent_id("pdf-page-field");
         let editing = ui.memory(|memory| memory.has_focus(field_id));
@@ -1105,6 +1168,7 @@ impl<'a> PdfViewer<'a> {
         if ui.add(next).clicked() && current + 1 < count {
             inner.target = Some(Target::Page(current + 1));
         }
+        word
     }
 
     /// The notice under the toolbar that text is missing, with the character maps the document
@@ -1203,6 +1267,13 @@ impl<'a> PdfViewer<'a> {
                     .error(incorrect.then_some(strings::PASSWORD_INCORRECT))
                     .id_salt(id.with("password-field"))
                     .show(ui);
+                // The reader types the password at once, unless they type elsewhere. A field out of sight
+                // would scroll the page to itself.
+                let in_sight = ui.clip_rect().contains_rect(field.response.rect);
+                let asks = std::mem::take(&mut inner.ask_password) && in_sight;
+                if asks && !ui.ctx().text_edit_focused() {
+                    field.response.request_focus();
+                }
                 if field.changed && incorrect {
                     inner.phase = Phase::Locked {
                         incorrect: false,
@@ -1657,7 +1728,16 @@ pub struct PdfDownload {
 
 impl PdfViewer<'_> {
     /// The commands menu: rotating the pages and saving the document (RC-PDF-VIEWER-9.1).
-    fn commands(&self, ui: &mut Ui, inner: &mut Inner, ready: bool, out: &mut Report) {
+    fn commands(
+        &mut self,
+        ui: &mut Ui,
+        inner: &mut Inner,
+        levels: &[f64],
+        ready: bool,
+        out: &mut Report,
+    ) {
+        let zoom = self.zoom_value(inner);
+        let applied = inner.applied.unwrap_or(100.0);
         let trigger = Button::icon(Glyph::EllipsisVertical, strings::MORE_OPTIONS)
             .variant(Variant::Ghost)
             .size(Size::Sm)
@@ -1666,6 +1746,27 @@ impl PdfViewer<'_> {
             .size(Size::Sm)
             .show(ui, |menu| {
                 let mut chosen = None;
+                if inner.fold.folds_zoom() {
+                    for (up, label) in [(true, strings::ZOOM_IN), (false, strings::ZOOM_OUT)] {
+                        let level = find_next_zoom_level(levels, applied, up);
+                        let step = menu.add(MenuItem::new(label).enabled(level.is_some()));
+                        if step.clicked()
+                            && let Some(level) = level
+                        {
+                            chosen = Some(Command::Zoom(PdfZoom::Percent(level)));
+                        }
+                    }
+                    for (fit, label) in [
+                        (PdfZoom::PageWidth, strings::FIT_WIDTH),
+                        (PdfZoom::PageFit, strings::FIT_PAGE),
+                    ] {
+                        let row = menu.add(MenuItem::new(label).checked(zoom == fit));
+                        if row.clicked() {
+                            chosen = Some(Command::Zoom(fit));
+                        }
+                    }
+                    menu.separator();
+                }
                 if menu.item(strings::ROTATE_CLOCKWISE).clicked() {
                     chosen = Some(Command::Rotate(true));
                 }
@@ -1679,6 +1780,7 @@ impl PdfViewer<'_> {
                 chosen
             });
         match chosen.flatten() {
+            Some(Command::Zoom(zoom)) => self.request_zoom(inner, zoom),
             Some(Command::Rotate(clockwise)) => {
                 inner.turns = inner.turns.turned(clockwise);
                 // The thumbnails turn too: the reader's page comes into view again.
@@ -1702,6 +1804,7 @@ impl PdfViewer<'_> {
 /// A command from the commands menu.
 #[derive(Clone, Copy)]
 enum Command {
+    Zoom(PdfZoom),
     Rotate(bool),
     Download,
 }

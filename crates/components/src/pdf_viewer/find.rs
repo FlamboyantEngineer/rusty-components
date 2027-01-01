@@ -11,13 +11,15 @@ use super::search::{PdfMatch, PdfSearchOptions, find_matches, match_from};
 use super::text::PageText;
 use super::{Inner, PdfViewer, Phase, Report, strings as text};
 use crate::common::sort::OrderOnce as _;
-use crate::{FindBar, FindOption};
+use crate::{FindBar, FindOption, find_bar::BarFit};
 
 /// Pages whose text is read at once while the find needs it, so pages still draw meanwhile.
 const TEXTS_IN_FLIGHT: usize = 4;
 /// `.ui-pdf-viewer__group .ui-find-bar__query { flex-basis: 180px }`, with the count, the match
 /// buttons and the options button after it.
-const FIND_ROW_WIDTH: f32 = 340.0;
+pub(super) const FIND_ROW_WIDTH: f32 = 340.0;
+/// The narrowest the find row gets beside the other controls, its box shrunk.
+pub(super) const FIND_ROW_LEAST: f32 = 250.0;
 
 /// Where the find stands (`status`, RC-PDF-VIEWER-5.10).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -209,10 +211,10 @@ impl PdfViewer<'_> {
 
     /// The find row: the find box, the count, Previous and Next match and the options menu
     /// (RC-PDF-VIEWER-5.1 to 5.3, 5.7).
-    pub(super) fn find_group(ui: &mut Ui, inner: &mut Inner, out: &mut Report) {
+    pub(super) fn find_group(ui: &mut Ui, inner: &mut Inner, out: &mut Report, width: f32) {
         let theme = Theme::of(ui);
         let height = Size::Sm.control_height(theme.tokens);
-        let (slot, _) = ui.allocate_exact_size(vec2(FIND_ROW_WIDTH, height), Sense::hover());
+        let (slot, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
         let mut child = ui.new_child(crate::common::column_in(slot));
         let options: Vec<FindOption> = OPTION_IDS
             .iter()
@@ -237,6 +239,7 @@ impl PdfViewer<'_> {
             .focus_query(std::mem::take(&mut find.focus))
             .id_salt("pdf-find")
             .landmark(false)
+            .fit(BarFit::Line)
             .show(&mut child);
         if bar.query_changed {
             out.query_changed = Some(find.query.clone());

@@ -89,7 +89,7 @@
   an input method keep the key. "Keep editing", or Escape on the question, goes back to the text that
   had focus. "Discard" closes the dialog, which reports the way the reader had tried to close it.
 - **9.3** `ask_about_draft` has the open dialog with a draft ask the same, for a host whose window is
-  about to close, and returns whether there is one.
+  about to close, and returns whether there is one. `has_draft` only says whether there is one.
 
 ## RC-DIALOG-21 Confirmation
 

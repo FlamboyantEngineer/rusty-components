@@ -2445,7 +2445,10 @@ fn note() -> Harness<'static, Note> {
             note.open = true;
         }
         if note.asked.is_some() {
-            note.asked = Some(rusty_components::ask_about_draft(ui.ctx()));
+            let holds = rusty_components::has_draft(ui.ctx());
+            let asked = rusty_components::ask_about_draft(ui.ctx());
+            assert_eq!(holds, asked, "both see the same draft");
+            note.asked = Some(asked);
         }
         let shown = Dialog::new("note")
             .title("Write a note")

@@ -3,7 +3,7 @@
 //! first event left for egui that edits the text or moves the caret, and leaves the rest to egui so
 //! the text comes out in the order typed (after the editor of alumina-code, `indent.rs`).
 
-use crate::common::part::str_part;
+use crate::common::{keys::take_exact, part::str_part};
 use std::ops::Range;
 
 use super::indent::{Edit, Level, backspace, close, indent, newline, outdent};
@@ -144,6 +144,37 @@ fn input_method(events: &mut Vec<Event>, memory: &mut Memory) -> bool {
         _ => true,
     });
     ime || memory.composing
+}
+
+/// A page key: which way it goes and whether it takes the selection along.
+#[derive(Clone, Copy)]
+pub(crate) struct Page {
+    pub down: bool,
+    pub selects: bool,
+}
+
+/// Takes Page Up or Page Down, with Shift or without, which egui's text area leaves alone
+/// (RC-CODE-EDITOR-6.7).
+pub(crate) fn take_page(ui: &Ui, memory: &mut Memory) -> Option<Page> {
+    if memory.composing {
+        return None;
+    }
+    let page = ui.input_mut(|input| {
+        [
+            (Key::PageDown, true, Modifiers::NONE),
+            (Key::PageUp, false, Modifiers::NONE),
+            (Key::PageDown, true, Modifiers::SHIFT),
+            (Key::PageUp, false, Modifiers::SHIFT),
+        ]
+        .into_iter()
+        .find(|&(key, _, modifiers)| take_exact(input, modifiers, key))
+        .map(|(_, down, modifiers)| Page {
+            down,
+            selects: modifiers.shift,
+        })
+    });
+    memory.escaped &= page.is_none();
+    page
 }
 
 /// Takes the editor's keys out of this frame's input and applies their edits to `text`.
