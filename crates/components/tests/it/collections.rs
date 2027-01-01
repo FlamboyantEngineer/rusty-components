@@ -285,6 +285,30 @@ fn segmented_bar_reads_its_segments() {
     harness.get_by_role_and_label(Role::ListItem, "Skipped 3 10%");
 }
 
+// RC-SEGMENTED-BAR-1.2, RC-SEGMENTED-BAR-1.4: the legend writes a value that is not finite as the
+// 0 it counts as, and `format` is handed that 0.
+#[test]
+fn segmented_bar_legend_counts_an_infinite_value_as_zero() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(
+            SegmentedBar::new([
+                Segment::new("Lost", f64::INFINITY),
+                Segment::new("Kept", 10.0),
+            ])
+            .label("Parcels"),
+        );
+        ui.add(
+            SegmentedBar::new([Segment::new("Lost", f64::INFINITY)])
+                .label("Formatted")
+                .format(|value| format!("{value} kg")),
+        );
+    });
+    harness.run();
+    harness.get_by_role_and_label(Role::ListItem, "Lost 0 0%");
+    harness.get_by_role_and_label(Role::ListItem, "Kept 10 100%");
+    harness.get_by_role_and_label(Role::ListItem, "Lost 0 kg 0%");
+}
+
 // RC-PROSE-TABLE-1.1 to RC-PROSE-TABLE-2.3: headings, padded rows, row headers and a caption.
 #[test]
 fn prose_table_keeps_table_semantics() {
