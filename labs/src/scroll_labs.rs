@@ -927,6 +927,9 @@ pub fn tree(ui: &mut Ui, scroll: &mut ScrollState) {
                     log(ui, format!("Opened {action}"));
                     state.current = Some(action);
                 }
+                if let Some(row) = response.double_clicked {
+                    log(ui, format!("Double-clicked {row}"));
+                }
                 if let Some((id, name)) = response.renamed {
                     log(ui, format!("Renamed {id} to {name}"));
                     rename_node(&mut state.files, &id, &name);

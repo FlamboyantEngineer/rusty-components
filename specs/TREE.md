@@ -40,8 +40,8 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
   press on a branch of a tree with no selection, no actions and no link toggle expansion, kept in
   `TreeState::expanded`; `expanded_changed` reports it.
 - **2.2** `has_children` makes a row without loaded children expandable; while `pending` holds
-  an expanded row, and as the tree asks for its children (RC-TREE-2.4), a loading row ("Loading")
-  shows below it, indented 24 px past the row; a branch that loaded no children shows nothing.
+  an expanded row, and as the tree asks for its children (RC-TREE-2.4), a loading row (the spinner
+  and "Loading" on one line) shows below it, indented 24 px past the row; a branch that loaded no children shows nothing.
 - **2.4** An expanded row with no children loaded, not pending and not failed, asks once for its
   children: `load` reports `(id, Initial)`. A `load_error` shows an Inline Error in the loading row
   whose Retry reports `(id, Retry)`. Requests are forgotten once their branch leaves.
@@ -70,7 +70,8 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
   greyed out in a `picker` tree.
 - **3.3** With `actions`, a press (toggle behaviour), a double click or Enter (replace behaviour)
   reports the row in `action`; with toggled selection the press only acts, and Space or the checkbox
-  selects. The owner's trailing controls act on their own.
+  selects. The owner's trailing controls act on their own. In every tree `double_clicked` reports the
+  row of a double click, beside what its two presses do.
 - **3.4** A `link` row reports `action` on a press or Enter.
 - **3.5** `current` marks its row `aria-current` (`page` on a link row, `true` otherwise).
 - **3.7** `marks` draws the current row with an accent tint (the default), a strong or

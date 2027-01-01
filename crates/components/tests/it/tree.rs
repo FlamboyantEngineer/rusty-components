@@ -12,7 +12,7 @@ use rusty_components::{
 
 use super::{
     drawing::{assert_draws_glyph, outline, painted_text, texts},
-    support::{Drive as _, focused_label, names_down, names_of, page_of, window_of},
+    support::{Drive as _, focused_label, names_down, names_of, page_of, primary, window_of},
 };
 
 fn nodes() -> Vec<TreeNode> {
@@ -35,6 +35,7 @@ struct Lab {
     state: TreeState,
     filter: String,
     actions: Vec<String>,
+    double_clicks: Vec<String>,
     loads: Vec<(String, LoadReason)>,
     renamed: Vec<(String, String)>,
     reveal: Option<(String, bool)>,
@@ -56,6 +57,7 @@ fn harness(configure: fn(Tree<'_>) -> Tree<'_>) -> Harness<'static, Lab> {
         }
         let response: TreeResponse = tree.show(ui, &nodes, &mut lab.state, |_, _| {});
         lab.actions.extend(response.action);
+        lab.double_clicks.extend(response.double_clicked);
         lab.loads.extend(response.load);
         lab.renamed.extend(response.renamed);
         lab.menu.extend(response.menu_action);
@@ -1401,4 +1403,44 @@ fn rows_take_the_body_text_and_grow_with_their_controls() {
             assert!((row.height() - height).abs() < 0.5, "{name}: {row:?}");
         }
     }
+}
+
+// RC-TREE-2.2: what loads says so on one line, clear of the row below it.
+#[test]
+fn a_loading_row_stays_on_its_own_line() {
+    let mut harness = harness(|tree| tree.pending(["fruit"]));
+    harness.run_steps(2);
+    harness.click(Role::Button, "Expand Fruit").run_steps(3);
+    let words = painted_text(&harness, "Loading");
+    let branch = harness.rect_of(Role::TreeItem, "Fruit");
+    let next = harness.rect_of(Role::TreeItem, "Apple");
+    assert!(
+        words.rect.top() >= branch.bottom() - 0.5 && words.rect.bottom() <= next.top() + 0.5,
+        "{:?} between {branch:?} and {next:?}",
+        words.rect
+    );
+}
+
+// RC-TREE-3.3: a double click reports its row also in a tree that neither selects nor acts, whose
+// presses open and close the branch as ever.
+#[test]
+fn a_double_click_reports_its_row() {
+    let mut harness = harness(|tree| tree);
+    harness.run_steps(2);
+    let fruit = harness.rect_of(Role::TreeItem, "Fruit").center();
+    harness.hover_at(fruit);
+    harness.run_steps(2);
+    // Each click is whole in one frame, and the frames are closer than a double click allows.
+    let click = |harness: &mut Harness<'_, Lab>| {
+        let presses = [primary(fruit, true), primary(fruit, false)];
+        harness.input_mut().events.extend(presses);
+        harness.step();
+    };
+    click(&mut harness);
+    assert_eq!(harness.state().double_clicks, Vec::<String>::new());
+    assert!(harness.state().state.expanded.contains("fruit"));
+    click(&mut harness);
+    assert_eq!(harness.state().double_clicks, ["fruit"]);
+    assert!(!harness.state().state.expanded.contains("fruit"));
+    assert_eq!(harness.state().expanded_changes, 2);
 }
