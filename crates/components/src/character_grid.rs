@@ -192,13 +192,15 @@ fn recent_characters(recent: &[String], categories: &[CharacterCategory]) -> Vec
 }
 
 /// A headed run of the grid: borrowed from the caller's categories where it can be.
-type Section<'c> = (Cow<'c, str>, Cow<'c, [GridCharacter]>);
+/// A section of the grid: its key (a category's id; none for the recent characters), heading and
+/// characters.
+type Section<'c> = (Option<Cow<'c, str>>, Cow<'c, str>, Cow<'c, [GridCharacter]>);
 
 /// The character at `place` of `sections`.
 fn character_at<'s>(sections: &'s [Section<'_>], place: &Place) -> Option<&'s GridCharacter> {
     sections
         .get(place.section)
-        .and_then(|(_, characters)| characters.get(place.index))
+        .and_then(|(_, _, characters)| characters.get(place.index))
 }
 
 /// What a grid keeps between frames.
@@ -393,7 +395,7 @@ impl<'a> CharacterGrid<'a> {
         let sections = self.sections(memory, searching);
         let first = sections
             .iter()
-            .find_map(|(_, chars)| chars.first().cloned());
+            .find_map(|(_, _, chars)| chars.first().cloned());
         let mut chosen = None;
         if search.submitted.is_some() {
             chosen.clone_from(&first);
@@ -411,7 +413,7 @@ impl<'a> CharacterGrid<'a> {
             .and_then(|char| {
                 sections
                     .iter()
-                    .flat_map(|(_, chars)| chars.iter())
+                    .flat_map(|(_, _, chars)| chars.iter())
                     .find(|c| &c.char == char)
                     .cloned()
             })
@@ -434,7 +436,11 @@ impl<'a> CharacterGrid<'a> {
                     (take > 0).then(|| {
                         let mut characters = category.characters;
                         characters.truncate(take);
-                        (Cow::Owned(category.label), Cow::Owned(characters))
+                        (
+                            Some(Cow::Owned(category.id)),
+                            Cow::Owned(category.label),
+                            Cow::Owned(characters),
+                        )
                     })
                 })
                 .collect();
@@ -446,6 +452,7 @@ impl<'a> CharacterGrid<'a> {
         let mut sections = Vec::with_capacity(self.categories.len() + 1);
         if !recent.is_empty() {
             sections.push((
+                None,
                 Cow::Borrowed(strings::RECENT_CHARACTERS),
                 Cow::Owned(recent),
             ));
@@ -456,6 +463,7 @@ impl<'a> CharacterGrid<'a> {
                 .filter(|category| !category.characters.is_empty())
                 .map(|category| {
                     (
+                        Some(Cow::Borrowed(category.id.as_str())),
                         Cow::Borrowed(category.label.as_str()),
                         Cow::Borrowed(category.characters.as_slice()),
                     )
@@ -480,10 +488,19 @@ impl<'a> CharacterGrid<'a> {
         focus_first: bool,
     ) -> Option<GridCharacter> {
         let columns = self.columns;
-        let cell_id = |section: usize, index: usize| id.with(("cell", section, index));
+        // A cell is keyed by its section's key and its character, not its place, so focus stays on
+        // a chosen character when the recent section appears or reorders (UIC-CHARACTER-GRID keys
+        // cells by section and character).
+        let cell_id = |section: usize, index: usize| {
+            let key = sections.get(section).map(|(key, _, chars)| {
+                let character = chars.get(index).map(|character| character.char.as_str());
+                (key.as_deref(), character)
+            });
+            id.with(("cell", key))
+        };
         let mut places = Vec::new();
         let mut row = 0;
-        for (section, (_, chars)) in sections.iter().enumerate() {
+        for (section, (_, _, chars)) in sections.iter().enumerate() {
             for index in 0..chars.len() {
                 places.push(Place {
                     section,
@@ -533,7 +550,7 @@ impl<'a> CharacterGrid<'a> {
                 let cell_width =
                     (ui.available_width() - CELL_GAP * (columns as f32 - 1.0)) / columns as f32;
                 let mut flat = 0;
-                for (section, (heading, chars)) in sections.iter().enumerate() {
+                for (section, (_, heading, chars)) in sections.iter().enumerate() {
                     Self::heading(ui, id.with(("heading", section)), theme, heading);
                     let rows = chars.len().div_ceil(columns);
                     let height = rows as f32 * (CELL_HEIGHT + CELL_GAP) - CELL_GAP;

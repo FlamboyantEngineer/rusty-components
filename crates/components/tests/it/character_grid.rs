@@ -112,6 +112,25 @@ fn click_chooses_and_records_recent() {
     assert_eq!(&cells(&harness)[..2], ["Euro sign", "Pound sign"]);
 }
 
+// RC-CHARACTER-GRID-1.3, RC-CHARACTER-GRID-2.2: choosing with Enter keeps focus on the chosen
+// character when the recent section appears above it, so Enter again chooses it again.
+#[test]
+fn enter_keeps_focus_on_the_chosen_character() {
+    let mut harness = harness(8, &[]);
+    harness.run();
+    harness.focus(Role::Row, "Section sign").run();
+    for _ in 0..3 {
+        harness.press(Key::ArrowRight).run();
+    }
+    assert_eq!(focused_label(&harness).as_deref(), Some("Euro sign"));
+    harness.press(Key::Enter).run();
+    harness.run();
+    assert_eq!(headings(&harness)[0], "Recently used");
+    assert_eq!(focused_label(&harness).as_deref(), Some("Euro sign"));
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().chosen, ["€", "€"]);
+}
+
 // RC-CHARACTER-GRID-1.3: one tab stop; arrows move in two dimensions across sections, Home and
 // End to the ends, Enter chooses.
 #[test]
