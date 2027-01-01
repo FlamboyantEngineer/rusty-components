@@ -130,17 +130,21 @@ fn length(text: &str) -> usize {
 fn find(text: &str) -> Vec<Range<usize>> {
     let mut found = Vec::new();
     let mut from = 0;
-    let mut last: Option<char> = None;
     for (at, c) in text.char_indices() {
-        let before = last.replace(c);
         if at < from || !matches!(c, 'h' | 'H' | 'w' | 'W') {
             continue;
         }
         // Inside a word, a path or a mail address nothing starts, nor after a `!`, which would make
-        // a link of Markdown an image.
-        if before.is_some_and(|c| {
+        // a link of Markdown an image. A run of `_` that opens emphasis (`_https://…_`, with no
+        // word before it) is no part of a word.
+        let before = str_part(text, ..at);
+        let unscored = before.trim_end_matches('_');
+        let inside = |c: char| {
             c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '+' | '@' | '/' | '\\' | '!')
-        }) {
+        };
+        let opens_emphasis = unscored.len() < before.len()
+            && !(unscored.chars().next_back()).is_some_and(|c| inside(c) || c.is_alphanumeric());
+        if !opens_emphasis && before.chars().next_back().is_some_and(inside) {
             continue;
         }
         let rest = str_part(text, at..);
