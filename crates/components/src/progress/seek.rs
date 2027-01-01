@@ -18,7 +18,8 @@ const PAGE: f64 = 10.0;
 /// Where the bound position is kept.
 enum Target<'a> {
     Range(&'a mut f64),
-    Step(&'a mut usize),
+    /// The bound step and how many steps there are.
+    Step(&'a mut usize, usize),
 }
 
 /// The position a bar is bound to, and how the reader moves it.
@@ -31,16 +32,13 @@ pub(super) struct Seek<'a> {
 
 impl<'a> Seek<'a> {
     /// A range with an end that is no finite number, or that ends before it starts, has one place:
-    /// its bar does not move.
+    /// its bar does not move. Finite ends whose difference overflows (`-f64::MAX..=f64::MAX`) are
+    /// a range like any other: the span is only ever taken as halves.
     pub(super) fn range(position: &'a mut f64, range: RangeInclusive<f64>) -> Self {
         let (min, max) = range.into_inner();
         let min = if min.is_finite() { min } else { 0.0 };
-        let max = if (max - min).is_finite() {
-            max.max(min)
-        } else {
-            min
-        };
-        let step = (max - min) / 100.0;
+        let max = if max.is_finite() { max.max(min) } else { min };
+        let step = (max / 2.0 - min / 2.0) / 50.0;
         Self {
             target: Target::Range(position),
             reach: Adjustable { min, max, step },
@@ -52,7 +50,7 @@ impl<'a> Seek<'a> {
     pub(super) fn steps(step: &'a mut usize, count: usize) -> Self {
         let last = count.saturating_sub(1) as f64;
         Self {
-            target: Target::Step(step),
+            target: Target::Step(step, count),
             reach: Adjustable {
                 min: 0.0,
                 max: last,
@@ -78,7 +76,7 @@ impl<'a> Seek<'a> {
     fn now(&self) -> f64 {
         let at = match &self.target {
             Target::Range(position) => **position,
-            Target::Step(step) => **step as f64,
+            Target::Step(step, _) => **step as f64,
         };
         self.held(if at.is_nan() { self.reach.min } else { at })
     }
@@ -91,7 +89,7 @@ impl<'a> Seek<'a> {
     fn settled(&self, at: f64) -> f64 {
         self.held(match self.target {
             Target::Range(_) => at,
-            Target::Step(_) => at.round(),
+            Target::Step(..) => at.round(),
         })
     }
 
@@ -99,26 +97,37 @@ impl<'a> Seek<'a> {
         match &mut self.target {
             Target::Range(position) => **position = at,
             // Whole and inside the bounds, which came from a `usize`.
-            Target::Step(step) => **step = at as usize,
+            Target::Step(step, _) => **step = at as usize,
         }
+    }
+
+    /// Half the way from one end to the other, which fits an `f64` for any finite ends.
+    fn half_span(&self) -> f64 {
+        self.reach.max / 2.0 - self.reach.min / 2.0
     }
 
     /// The share of the way that lies behind `at`.
     fn share(&self, at: f64) -> f64 {
-        let span = self.reach.max - self.reach.min;
-        if span > 0.0 {
-            (at - self.reach.min) / span
+        let half = self.half_span();
+        if half > 0.0 {
+            (at / 2.0 - self.reach.min / 2.0) / half
         } else {
             0.0
         }
+    }
+
+    /// The place `share` of the way along; from halves, so it fits between the ends.
+    fn at_share(&self, share: f64) -> f64 {
+        (self.reach.min / 2.0 + share * self.half_span()) * 2.0
     }
 
     fn text(&self, at: f64) -> String {
         match (&self.write, &self.target) {
             (Some(write), _) => write(at),
             (None, Target::Range(_)) => crate::format::percent_with(self.share(at), 0),
-            (None, Target::Step(_)) => {
-                crate::strings::step_of_total(at as usize + 1, self.reach.max as usize + 1)
+            (None, Target::Step(_, 0)) => crate::strings::step_of_total(0, 0),
+            (None, Target::Step(_, count)) => {
+                crate::strings::step_of_total(at as usize + 1, *count)
             }
         }
     }
@@ -185,7 +194,7 @@ impl<'a> Seek<'a> {
         if let Some(pointer) = drag::held(&response) {
             response.request_focus();
             let share = f64::from(((pointer.x - start) / run).clamp(0.0, 1.0));
-            target = Some(self.reach.min + share * (self.reach.max - self.reach.min));
+            target = Some(self.at_share(share));
         }
         let target = target.map(|target| self.settled(target));
         let moved = target.filter(|target| (target - at).abs() > 0.0);

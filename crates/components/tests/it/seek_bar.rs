@@ -193,3 +193,53 @@ fn a_bar_without_a_way_to_go_is_disabled() {
     }
     assert_eq!(*harness.state(), (0, 3));
 }
+
+// RC-PROGRESS-3.1, RC-PROGRESS-3.6: finite ends whose difference overflows an f64 still make a
+// bar that moves by keys and by the pointer.
+#[test]
+fn a_range_of_the_widest_finite_ends_moves() {
+    let mut harness = window_of(vec2(400.0, 200.0), 0.0_f64, |ui, at: &mut f64| {
+        ui.add(ProgressBar::seek(at, -f64::MAX..=f64::MAX).label("Wide"));
+    });
+    harness.run();
+    assert!(!harness.is_disabled(Role::Slider, "Wide"));
+    harness.focus(Role::Slider, "Wide").run();
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    let stepped = *harness.state();
+    assert!(
+        stepped.is_finite() && (stepped - f64::MAX / 50.0).abs() < f64::MAX / 1e6,
+        "a hundredth of the way: {stepped}"
+    );
+    let bar = harness.rect_of(Role::Slider, "Wide");
+    press_at(&mut harness, pos2(bar.max.x - 1.0, bar.center().y), true);
+    harness.run();
+    press_at(&mut harness, pos2(bar.max.x - 1.0, bar.center().y), false);
+    harness.run();
+    assert!(
+        (*harness.state() - f64::MAX).abs() < f64::MAX / 1e6,
+        "{}",
+        harness.state()
+    );
+    harness.key_press(Key::Home);
+    harness.run();
+    assert!(
+        (*harness.state() + f64::MAX).abs() < f64::MAX / 1e6,
+        "{}",
+        harness.state()
+    );
+}
+
+// RC-PROGRESS-3.3: a bar of no steps says so instead of naming a step that is not there.
+#[test]
+fn a_bar_of_no_steps_reads_0_of_0() {
+    let mut harness = window_of(vec2(300.0, 200.0), 0_usize, |ui, at: &mut usize| {
+        ui.add(ProgressBar::steps(at, 0).label("None"));
+    });
+    harness.run();
+    let value = harness
+        .get_by_role_and_label(Role::Slider, "None")
+        .accesskit_node()
+        .value();
+    assert_eq!(value.as_deref(), Some("0 of 0"));
+}
