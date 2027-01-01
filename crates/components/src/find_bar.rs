@@ -56,12 +56,15 @@ impl FindOption {
     }
 }
 
-/// How the bar lays its parts out: on its own, or in a search pane's header.
+/// How the bar lays its parts out: on its own, in a search pane's header or in a toolbar.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum BarFit {
     #[default]
     Bar,
     Pane,
+    /// One line in a toolbar: the find box shrinks as far as it must, and nothing wraps.
+    #[cfg(feature = "pdf")]
+    Line,
 }
 
 /// Focus a find bar takes this frame, as a host's Ctrl+F or Ctrl+H asks.
@@ -465,24 +468,19 @@ impl<'a> FindBar<'a> {
         // `.ui-find-bar__query { flex: 1 1 140px; min-width: 100px; max-width: 260px }`; in a
         // pane `flex: 1 1 8rem; min-width: 6rem; max-width: none`, alone on its line in a pane
         // 18.75rem or narrower.
-        items.push(if pane {
-            Item {
-                part: Part::Query,
-                basis: 128.0,
-                min: 96.0,
-                max: f32::INFINITY,
-                flexible: true,
-                own_line: width <= 300.0,
-            }
-        } else {
-            Item {
-                part: Part::Query,
-                basis: 140.0,
-                min: 100.0,
-                max: 260.0,
-                flexible: true,
-                own_line: false,
-            }
+        let (basis, min, max) = match self.fit {
+            BarFit::Bar => (140.0, 100.0, 260.0),
+            BarFit::Pane => (128.0, 96.0, f32::INFINITY),
+            #[cfg(feature = "pdf")]
+            BarFit::Line => (40.0, 40.0, 260.0),
+        };
+        items.push(Item {
+            part: Part::Query,
+            basis,
+            min,
+            max,
+            flexible: true,
+            own_line: pane && width <= 300.0,
         });
         items.push(Item::fixed(Part::Navigation, navigation_width));
         if self

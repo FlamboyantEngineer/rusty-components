@@ -31,7 +31,8 @@ elsewhere, hook classes and caller attributes.
   text field "Password" described by "This document is protected. Enter its password to open
   it." and an Open button. Open, or Enter in the field, tries the password and marks the button
   pending until the engine answers; a refused password stays in the field, marked "The password
-  is incorrect. Try again." until it changes. The document opens once a password opens it.
+  is incorrect. Try again." until it changes. The field takes the focus as it appears and after a
+  refused password, unless the reader types in another field. The document opens once a password opens it.
 - **1.7** The viewer opens documents of at least 250 pages and draws only the pages within one
   view height above or below the view (RC-PDF-VIEWER-2.1).
 - **1.8** A viewer that its window has not shown for 60 passes, or whose window closed, gives back
@@ -189,7 +190,9 @@ elsewhere, hook classes and caller attributes.
 
 - **6.1** The controls sit above the pages in a horizontally scrolling toolbar named
   "{label} controls": the sidebar toggle, zoom, the fit modes, then page navigation, the find
-  row and the commands menu, each after a separator. In a narrow viewer the zoom slider goes first;
+  row and the commands menu, each after a separator. In a narrow viewer the zoom slider goes first,
+  then the find box shrinks, then the zoom and the fit modes go to the top of the commands menu and
+  the word before the page field goes, then the find row takes a line of its own, so the arrows of pages and matches stay in sight;
   the controls that still do not fit scroll, by the vertical wheel too, and fade out at the edge
   they go past, while the commands menu keeps its place at the end. The toolbar is one Tab stop, and the arrow
   keys move between its controls (RC-FOCUS-1.6).
