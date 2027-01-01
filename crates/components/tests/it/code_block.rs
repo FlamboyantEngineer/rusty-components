@@ -495,6 +495,24 @@ fn a_long_line_out_of_sight_counts_for_the_width() {
     assert!(takes_focus(&mut harness));
 }
 
+// RC-CODE-BLOCK-1.1: two blocks without an id salt in one `Ui` are two groups, each with its
+// own Copy button.
+#[test]
+fn two_blocks_side_by_side_are_two_groups() {
+    let mut harness = window_of(egui::vec2(500.0, 500.0), (), |ui, ()| {
+        CodeBlock::new("alpha").show(ui);
+        CodeBlock::new("beta").show(ui);
+    });
+    harness.run();
+    let copies = harness
+        .query_all_by_role_and_label(Role::Button, "Copy code")
+        .count();
+    let groups = harness
+        .query_all_by_role_and_label(Role::Group, "Code")
+        .count();
+    assert_eq!((copies, groups), (2, 2), "Copy buttons and groups");
+}
+
 // RC-CODE-BLOCK-4.1: the view scrolls to the end of its widest line although another line holds
 // punctuation or letters past U+1100 that are no wider than a column each.
 #[test]

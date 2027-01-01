@@ -88,7 +88,7 @@ pub struct CodeBlockResponse {
 #[derive(Debug)]
 pub struct CodeBlock<'a> {
     code: &'a str,
-    id_salt: IdSalt,
+    id_salt: Option<IdSalt>,
     title: Option<String>,
     language: Option<String>,
     variant: CodeBlockVariant,
@@ -134,7 +134,7 @@ impl<'a> CodeBlock<'a> {
     pub fn new(code: &'a str) -> Self {
         Self {
             code,
-            id_salt: IdSalt::new("rusty-code-block"),
+            id_salt: None,
             title: None,
             language: None,
             variant: CodeBlockVariant::Code,
@@ -163,8 +163,9 @@ impl<'a> CodeBlock<'a> {
     }
 
     setters! {
-        /// Tells blocks with the same code apart.
-        id_salt(id_salt: impl std::hash::Hash + std::fmt::Debug) = IdSalt::new(id_salt);
+        /// Keys the block's state. Without it a block is keyed by its name and its place among
+        /// the blocks of that name in its `Ui`, so blocks side by side never share an id.
+        id_salt(id_salt: impl std::hash::Hash + std::fmt::Debug) = Some(IdSalt::new(id_salt));
         /// The header's title; the language, or "Code" or "Terminal", by default.
         title(title: impl Into<String>) = Some(title.into());
         /// The code's language, which also picks its highlighting (`json`, `ts`, `py`, `sh`…).
@@ -314,7 +315,13 @@ impl<'a> CodeBlock<'a> {
     pub fn show(self, ui: &mut Ui) -> CodeBlockResponse {
         let theme = Theme::of(ui);
         let tokens_theme = theme.tokens;
-        let id = ui.make_persistent_id(self.id_salt);
+        let salt = self.id_salt.unwrap_or_else(|| {
+            crate::common::memory::own_salt(
+                ui,
+                ("rusty-code-block", self.title.as_deref(), self.language.as_deref()),
+            )
+        });
+        let id = ui.make_persistent_id(salt);
         let index = self
             .view_height
             .map(|height| (view::index(ui, id, &self), height));
