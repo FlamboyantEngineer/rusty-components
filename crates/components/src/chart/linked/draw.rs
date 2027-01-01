@@ -42,7 +42,7 @@ pub(super) struct Lane {
 /// A channel's y axis this frame.
 pub(super) fn y_axis(channel: &LinkedChannel, linked: &LinkedMemory, plot: Rect) -> Axis {
     let domain = linked
-        .y_range(&channel.id)
+        .y_range(channel.axis_key())
         .filter(|(low, high)| {
             low < high && channel.y_scale.forward(*low).is_some() && high.is_finite()
         })
@@ -53,7 +53,7 @@ pub(super) fn y_axis(channel: &LinkedChannel, linked: &LinkedMemory, plot: Rect)
                 .find(|(key, _)| *key == channel.id)
                 .map(|(_, range)| *range)
         })
-        .unwrap_or_else(|| channel.home());
+        .unwrap_or_else(|| linked.home(channel));
     Axis {
         scale: channel.y_scale,
         domain,
@@ -135,7 +135,11 @@ pub(super) fn draw(
     let widths: Vec<f32> = chart
         .channels
         .iter()
-        .map(|channel| {
+        .enumerate()
+        .map(|(index, channel)| {
+            if overlay && !chart.owns_axis(index) {
+                return 0.0;
+            }
             let probe = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, length));
             let axis = y_axis(channel, linked, probe);
             frame::widest_label(ui, y_ticks(channel, &axis).into_iter().map(|t| t.1)) + 12.0
@@ -150,10 +154,20 @@ pub(super) fn draw(
     let mut lanes = Vec::new();
     let mut x_axis = None;
     if overlay {
-        let legend_width = legend_width(chart, ui);
         let width = ui.available_width();
+        let (items, size) = legend_items(chart, ui, None);
+        // The plot keeps at least half of the width: where it cannot, the legend goes above it.
+        let is_beside = left + width * 0.5 + RIGHT + 12.0 + size.x <= width;
+        let (items, aside) = if is_beside {
+            (items, size.x + 12.0)
+        } else {
+            let (items, size) = legend_items(chart, ui, Some(width));
+            let (above, _) = ui.allocate_exact_size(vec2(width, size.y), Sense::hover());
+            overlay_legend(chart, ui, id, (items, above.min), linked, &theme);
+            (Vec::new(), 0.0)
+        };
         let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-        let plot_right = (rect.max.x - legend_width - 12.0 - RIGHT).max(rect.min.x + left + 1.0);
+        let plot_right = (rect.max.x - aside - RIGHT).max(rect.min.x + left + 1.0);
         let plot = Rect::from_min_max(
             pos2(rect.min.x + left, rect.min.y + top),
             pos2(plot_right, (rect.max.y - BOTTOM).max(rect.min.y + top)),
@@ -163,8 +177,11 @@ pub(super) fn draw(
             channels: (0..chart.channels.len()).collect(),
             point_labels: Vec::new(),
         };
-        let legend = Rect::from_min_max(pos2(plot_right + RIGHT + 12.0, rect.min.y), rect.max);
-        overlay_legend(chart, ui, id, legend, linked, &theme);
+        if is_beside {
+            // .ui-linked-line-chart__overlay > .ui-chart__legend: 20px above.
+            let corner = pos2(plot_right + RIGHT + 12.0, rect.min.y + 20.0);
+            overlay_legend(chart, ui, id, (items, corner), linked, &theme);
+        }
         x_axis = Some(lane_view(
             chart, ui, id, 0, &lane, &widths, extent, view, linked,
         ));
@@ -264,6 +281,9 @@ fn gutters(
         let Some(channel) = chart.channel_at(index) else {
             continue;
         };
+        if chart.layout == LinkedLayout::Overlay && !chart.owns_axis(index) {
+            continue;
+        }
         let width = match chart.layout {
             LinkedLayout::Stacked | LinkedLayout::Rows => {
                 widths.iter().copied().fold(24.0, f32::max)
@@ -275,7 +295,7 @@ fn gutters(
         let axis = y_axis(channel, linked, plot);
         let scale = channel.y_scale;
         let mut current = (scale.shown(axis.domain.0), scale.shown(axis.domain.1));
-        let home = channel.home();
+        let home = linked.home(channel);
         let home = (scale.shown(home.0), scale.shown(home.1));
         let response = ui.interact(
             strip,
@@ -287,7 +307,7 @@ fn gutters(
         let moves = linked
             .y_drag
             .as_ref()
-            .is_some_and(|drag| drag.channel == channel.id);
+            .is_some_and(|drag| drag.channel == channel.axis_key());
         let _ = crate::finger::drag(ui, &response, [moves; 2]);
         if chart.allows_y_zoom && response.hovered() {
             let zoom = ui.input(egui::InputState::zoom_delta);
@@ -316,7 +336,7 @@ fn gutters(
                     // A drag of this axis starts or goes on from the zoomed range.
                     current = zoomed;
                     if let Some(drag) = &mut linked.y_drag
-                        && drag.channel == channel.id
+                        && drag.channel == channel.axis_key()
                     {
                         (drag.start, drag.from) = (zoomed, pos.y);
                     }
@@ -332,14 +352,14 @@ fn gutters(
                 // Where the button went down, not where the drag was noticed.
                 let pressed = drag::origin(&response);
                 linked.y_drag = Some(YDrag {
-                    channel: channel.id.clone(),
+                    channel: channel.axis_key().to_owned(),
                     start: current,
                     from: pressed.unwrap_or(pos).y,
                 });
             }
             if let (Some(drag), Some(pos)) =
                 (linked.y_drag.clone(), response.interact_pointer_pos())
-                && drag.channel == channel.id
+                && drag.channel == channel.axis_key()
                 && response.dragged()
             {
                 ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
@@ -354,7 +374,7 @@ fn gutters(
                     targets.extend(
                         lane.channels
                             .iter()
-                            .filter(|&&other| other != index)
+                            .filter(|&&other| !chart.shares_axis(index, other))
                             .filter_map(|&other| zero_of(chart.channel_at(other)?, linked, plot)),
                     );
                     let at = place_of_zero(range.0);
@@ -409,7 +429,7 @@ fn set_shown(
     let same = crate::chart::same(range.0, home.0) && crate::chart::same(range.1, home.1);
     let scale = channel.y_scale;
     linked.set_y_range(
-        &channel.id,
+        channel.axis_key(),
         (!same).then(|| (scale.back(range.0), scale.back(range.1))),
     );
 }
@@ -428,13 +448,16 @@ fn axis_menu(
     };
     let axis = y_axis(channel, linked, plot);
     let span = axis.domain.1 - axis.domain.0;
-    let home = channel.home();
+    let home = linked.home(channel);
     let linear = channel.y_scale == AxisScale::Linear;
     if chart.allows_y_pan && linear {
         if menu.item("Center zero").clicked() {
             set_shown(linked, channel, (-span / 2.0, span / 2.0), home);
         }
-        for &other in lane.channels.iter().filter(|&&other| other != index) {
+        for &other in &lane.channels {
+            if chart.shares_axis(index, other) || !chart.owns_axis(other) {
+                continue;
+            }
             let Some(other_channel) = chart.channel_at(other) else {
                 continue;
             };
@@ -464,10 +487,10 @@ fn axis_menu(
         linked.range_dialog = Some(super::range::RangeDraft::new(channel, axis.domain));
     }
     if menu
-        .add(MenuItem::new("Reset axis").enabled(linked.y_range(&channel.id).is_some()))
+        .add(MenuItem::new("Reset axis").enabled(linked.y_range(channel.axis_key()).is_some()))
         .clicked()
     {
-        linked.set_y_range(&channel.id, None);
+        linked.set_y_range(channel.axis_key(), None);
     }
 }
 
@@ -794,49 +817,73 @@ fn baseline_color(chart: &LinkedLineChart, theme: &Theme, color: Color32) -> Col
     }
 }
 
-fn legend_width(chart: &LinkedLineChart, ui: &Ui) -> f32 {
+/// A toggle of the overlay's legend: its channel, layer and name, and its place from the corner.
+type LegendItem = (usize, Layer, String, Rect);
+
+/// The places of the legend's toggles: one under the other, or in lines no wider than `width`.
+fn legend_items(chart: &LinkedLineChart, ui: &Ui, width: Option<f32>) -> (Vec<LegendItem>, Vec2) {
     let theme = Theme::of(ui);
-    chart
-        .channels
-        .iter()
-        .flat_map(|channel| layers(channel))
-        .map(|(_, label)| toggle_size(ui, &label, &theme).x)
-        .fold(0.0, f32::max)
+    let mut items = Vec::new();
+    let mut at = Pos2::ZERO;
+    let mut line = 0.0_f32;
+    let mut extent = Vec2::ZERO;
+    for (index, channel) in chart.channels.iter().enumerate() {
+        for (layer, label) in layers(channel) {
+            let size = toggle_size(ui, &label, &theme);
+            if width.is_some_and(|width| at.x > 0.0 && at.x + size.x > width) {
+                at = pos2(0.0, at.y + line + 2.0);
+                line = 0.0;
+            }
+            let place = Rect::from_min_size(at, size);
+            extent = extent.max(place.max.to_vec2());
+            line = line.max(size.y);
+            if width.is_some() {
+                at.x += size.x + 2.0;
+            } else {
+                at.y += size.y + 2.0;
+            }
+            items.push((index, layer, label, place));
+        }
+        // .ui-chart__legend: channels stand 10px apart.
+        if width.is_some() {
+            at.x += 8.0;
+        } else {
+            at.y += 8.0;
+        }
+    }
+    (items, extent)
 }
 
-/// The overlay's vertical legend: a group of layer toggles per channel (RC-CHART-15.5).
+/// The overlay's legend: a group of layer toggles per channel (RC-CHART-15.5).
 fn overlay_legend(
     chart: &LinkedLineChart,
     ui: &Ui,
     id: Id,
-    rect: Rect,
+    (items, corner): (Vec<LegendItem>, Pos2),
     linked: &mut LinkedMemory,
     theme: &Theme,
 ) {
-    // .ui-linked-line-chart__overlay > .ui-chart__legend: gap 10px, 20px above; items 2px apart.
-    let mut y = rect.min.y + 20.0;
     let mut front = None;
-    for (index, channel) in chart.channels.iter().enumerate() {
-        for (place, (layer, label)) in layers(channel).into_iter().enumerate() {
-            let size = toggle_size(ui, &label, theme);
-            let item = Rect::from_min_size(pos2(rect.min.x, y), size);
-            let response = toggle(
-                chart,
-                ui,
-                id,
-                (index, layer),
-                &label,
-                item,
-                place == 0,
-                linked,
-                theme,
-            );
-            if response.hovered() || response.has_focus() {
-                front = Some(channel.id.clone());
-            }
-            y += size.y + 2.0;
+    let mut last = None;
+    for (index, layer, label, place) in items {
+        let item = place.translate(corner.to_vec2());
+        let is_first = last.replace(index) != Some(index);
+        let response = toggle(
+            chart,
+            ui,
+            id,
+            (index, layer),
+            &label,
+            item,
+            is_first,
+            linked,
+            theme,
+        );
+        if (response.hovered() || response.has_focus())
+            && let Some(channel) = chart.channel_at(index)
+        {
+            front = Some(channel.id.clone());
         }
-        y += 8.0;
     }
     linked.front = front;
 }
@@ -869,10 +916,15 @@ pub(super) fn paint_lane(
         let Some(channel) = chart.channel_at(index) else {
             continue;
         };
+        if overlay && !chart.owns_axis(index) {
+            continue;
+        }
         let y = y_axis(channel, linked, plot);
         let ticks = y.tick_marks(y_ticks(channel, &y));
         let axis_box = Rect::from_x_y_ranges(plot.min.x - offset..=plot.max.x, plot.y_range());
-        let color = overlay.then(|| channel_color(chart, theme, index));
+        // An axis that several channels read has the color of none of them.
+        let is_own = overlay && !chart.has_shared_axis(index);
+        let color = is_own.then(|| channel_color(chart, theme, index));
         frame::paint_axis_in(ui, axis_box, Side::Left, &ticks, place == 0, color);
         if overlay {
             let title = channel

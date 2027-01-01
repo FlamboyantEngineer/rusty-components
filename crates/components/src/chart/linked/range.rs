@@ -66,7 +66,7 @@ impl RangeDraft {
         let span = shown.1 - shown.0;
         let filled = (decimal(shown.0, span), decimal(shown.1, span));
         Self {
-            channel: channel.id.clone(),
+            channel: channel.axis_key().to_owned(),
             title: channel.title(),
             log: channel.y_scale == AxisScale::Log,
             shown,

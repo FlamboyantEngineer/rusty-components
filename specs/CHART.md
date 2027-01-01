@@ -288,7 +288,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
   view; unavailable ones are disabled.
 - **15.5** `LinkedLayout::Overlay` draws every channel in one plot, 320 tall, each in its series
   color with its own y axis titled by its unit, the first innermost with the grid, and a legend
-  of layer toggles beside the plot; hovering a channel's toggles draws it above the others.
+  of layer toggles beside the plot; hovering a channel's toggles draws it above the others. Where
+  that legend would leave the plot less than half of the width, it stands above the plot, in lines.
 - **15.6** With `allows_y_zoom`, Ctrl+wheel over an axis's strip left of the plot zooms that axis
   around the pointer, out no further than its full range and in no further than a millionth of it.
   With `allows_y_pan`, Ctrl+drag there
@@ -307,6 +308,10 @@ view, the keyboard's value) and returns a `ChartResponse`.
   Control+Enter (Command+Enter) commits the field and applies, as Apply does. Apply is disabled,
   with the reason, while a bound is missing, the minimum is not below the maximum or a
   logarithmic minimum is not above zero. The range is kept as the axis's y range (15.6).
+- **15.10** Channels that name the same `axis` share one y axis, so equal values stand at the same
+  height: its full range holds what each of them has, and a zoom, a move or a typed range is the
+  range of all. The overlay draws it once, in the text color, where the first of them has its axis.
+  The name is the key of its range in `y_ranges`. They need one unit and one `y_scale`.
 
 ## RC-CHART-17 State channels and rows
 
