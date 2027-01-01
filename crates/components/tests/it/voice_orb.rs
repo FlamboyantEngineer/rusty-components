@@ -178,6 +178,42 @@ fn orb_takes_theme_colors_or_the_hosts() {
     );
 }
 
+// RC-VOICE-ORB-2.1: a translucent host color paints a translucent disc of its own hue, not an
+// opaque darker one.
+#[test]
+fn a_translucent_color_paints_a_translucent_disc() {
+    let half_red = Color32::from_rgba_unmultiplied(255, 0, 0, 128);
+    let mut harness = orb(move || {
+        VoiceOrb::new("Voice")
+            .state(VoiceOrbState::Speaking)
+            .colors(Some([half_red; 3]))
+    });
+    set_motion(&harness, false);
+    harness.run_steps(2);
+    let painted: Vec<Color32> = flat(&harness.output().shapes)
+        .filter_map(|shape| {
+            if let Shape::Mesh(mesh) = shape {
+                Some(mesh.vertices.iter().map(|vertex| vertex.color))
+            } else {
+                None
+            }
+        })
+        .flatten()
+        .collect();
+    assert!(!painted.is_empty());
+    let clear = painted
+        .iter()
+        .filter(|color| color.a() < 160)
+        .map(|color| color.to_srgba_unmultiplied())
+        .collect::<Vec<_>>();
+    assert!(!clear.is_empty(), "some of the disc shows through");
+    assert!(
+        clear.iter().all(|[r, g, b, _]| *r > 200 && r > g && r > b),
+        "and stays red: {:?}",
+        clear.first()
+    );
+}
+
 // RC-VOICE-ORB-2.2: every pattern in every state moves while it stays inside its square, and
 // holds still under reduced motion, without rings.
 #[test]

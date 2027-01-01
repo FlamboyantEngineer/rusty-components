@@ -119,7 +119,7 @@ impl VoiceOrb {
         /// How large the orb is.
         size(size: VoiceOrbSize) = size;
         /// The three colors of the disc, the first its ground; none takes the theme's blue, teal and
-        /// violet category fills.
+        /// violet category fills. A translucent color paints a translucent part of the disc.
         colors(colors: Option<[Color32; 3]>) = colors;
     }
 }
@@ -151,15 +151,18 @@ fn paler(color: Color32) -> Color32 {
     Color32::from_rgba_premultiplied(toward(r), toward(g), toward(b), a)
 }
 
-/// `color` as channels from 0 to 1 (the premultiplied channels, opaque colors only).
-fn channels(color: Color32) -> [f32; 3] {
-    let [r, g, b, _] = color.to_array();
-    [r, g, b].map(|channel| f32::from(channel) / 255.0)
+/// `color` as straight (not premultiplied) channels and alpha from 0 to 1, so a translucent
+/// color keeps its hue and stays translucent.
+fn channels(color: Color32) -> [f32; 4] {
+    color
+        .to_srgba_unmultiplied()
+        .map(|channel| f32::from(channel) / 255.0)
 }
 
 /// `under` with `over` laid on it at `share`, or screened by it at `share` when `screen`, so it
 /// only ever lightens.
-fn blend(under: [f32; 3], over: [f32; 3], share: f32, screen: bool) -> [f32; 3] {
+/// The alpha mixes the same way, which for a screen is the alpha of laying `over` on `under`.
+fn blend(under: [f32; 4], over: [f32; 4], share: f32, screen: bool) -> [f32; 4] {
     let share = share.clamp(0.0, 1.0);
     let mut mixed = under;
     for (channel, tint) in mixed.iter_mut().zip(over) {
@@ -172,12 +175,10 @@ fn blend(under: [f32; 3], over: [f32; 3], share: f32, screen: bool) -> [f32; 3] 
     mixed
 }
 
-fn color32([r, g, b]: [f32; 3]) -> Color32 {
-    let byte = |channel: f32| {
-        // Between 0 and 255 once held to 0 to 1, so it fits.
-        (channel.clamp(0.0, 1.0) * 255.0).round() as u8
-    };
-    Color32::from_rgb(byte(r), byte(g), byte(b))
+fn color32(channels: [f32; 4]) -> Color32 {
+    // Between 0 and 255 once held to 0 to 1, so each fits.
+    let [r, g, b, a] = channels.map(|channel| (channel.clamp(0.0, 1.0) * 255.0).round() as u8);
+    Color32::from_rgba_unmultiplied(r, g, b, a)
 }
 
 /// A hash of a lattice point, from 0 to 1.
@@ -300,7 +301,7 @@ impl Frame {
     }
 
     /// The color of the disc at `point`, given as a share of the disc from its middle (-1 to 1).
-    fn color_at(&self, point: Vec2, drifts: [Vec2; 2], light: [f32; 3]) -> [f32; 3] {
+    fn color_at(&self, point: Vec2, drifts: [Vec2; 2], light: [f32; 4]) -> [f32; 4] {
         let [ground, second, third] = self.colors.map(channels);
         // Down the disc from the top: the second color at the top, the first from three quarters.
         let down = f32::midpoint(point.y, 1.0);

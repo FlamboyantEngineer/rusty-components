@@ -23,7 +23,8 @@ opens no microphone.
   the first from three quarters down, a pool of the third at the bottom, two layers of white
   cloud thickest at the top, and a faint streak of light; the clouds and the streak only lighten
   the disc. The ripple pattern adds two rings (UIC-VOICE-ORB-2.1). The colors are the theme's
-  category 0, 5 and 2 fills (blue, teal and violet) unless `colors` gives three. An idle orb is
+  category 0, 5 and 2 fills (blue, teal and violet) unless `colors` gives three. A translucent color
+  keeps its hue and paints that part of the disc translucent. An idle orb is
   paler.
 - **2.2** The clouds are a fractal noise that drifts across the disc and back, the second layer
   the other way and slower; `Swirl` drifts them faster and down as well. `Breathe` swells the disc
