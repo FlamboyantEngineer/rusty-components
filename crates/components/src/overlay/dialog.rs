@@ -221,6 +221,7 @@ impl Entry {
             plain_enter: true,
             first_enter: true,
             plain_escape: true,
+            ..keys::CommitRule::default()
         };
         let enter = keys::commit_keys(ctx, text.is_some(), &mut composing, rule).enter;
         memory::store_if_changed(ctx, composing_id, composing);

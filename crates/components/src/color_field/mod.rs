@@ -39,6 +39,7 @@ const EMPTY_PICKER_COLOR: Hsba = Hsba {
     saturation: 0.0,
     brightness: 100.0 * 128.0 / 255.0,
     alpha: 1.0,
+    hsl_saturation: None,
 };
 
 /// What a color field reports.

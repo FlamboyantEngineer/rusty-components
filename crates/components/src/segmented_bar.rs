@@ -127,13 +127,6 @@ pub enum SegmentShape {
 /// `total` when it is larger than the sum, else the sum; values that are not finite and positive
 /// count as 0.
 pub fn segment_shares(values: &[f64], total: Option<f64>) -> (f64, Vec<f64>) {
-    let clean = |value: f64| {
-        if value.is_finite() && value > 0.0 {
-            value
-        } else {
-            0.0
-        }
-    };
     let sum: f64 = values.iter().copied().map(clean).sum();
     let whole = match total.map(clean) {
         Some(total) if total > sum => total,
@@ -149,6 +142,15 @@ pub fn segment_shares(values: &[f64], total: Option<f64>) -> (f64, Vec<f64>) {
     };
     let shares = values.iter().map(|value| clean(*value) / unit / parts);
     (whole, shares.collect())
+}
+
+/// `value` as a segment counts it: 0 unless it is finite and positive (RC-SEGMENTED-BAR-1.2).
+fn clean(value: f64) -> f64 {
+    if value.is_finite() && value > 0.0 {
+        value
+    } else {
+        0.0
+    }
 }
 
 /// A count in English: grouped thousands, at most three decimals.
@@ -272,7 +274,7 @@ impl SegmentedBar {
             .iter()
             .zip(shares)
             .map(|(segment, share)| {
-                let value = counts(segment.value.max(0.0));
+                let value = counts(clean(segment.value));
                 let share = format_share(*share);
                 Entry {
                     swatch: segment_fill(segment.tone, theme),
@@ -590,7 +592,7 @@ impl SegmentedBar {
                     let area = entry.map_or(hidden, |(_, area)| *area);
                     let response = ui.allocate_rect(area, Sense::hover());
                     crate::common::access::widget_info(&response, &|| {
-                        let value = counts(segment.value.max(0.0));
+                        let value = counts(clean(segment.value));
                         let name = format!("{} {value} {}", segment.label, format_share(*share));
                         WidgetInfo::labeled(Role::ListItem, true, name)
                     });

@@ -304,6 +304,27 @@ fn split_panes_scroll_together_and_sideways_alone() {
     );
 }
 
+// RC-TEXT-DIFF-1.3, 1.4, 1.5: after a switch from unified to split, the Before pane scrolls only
+// as far as its own lines, not the new text's widest line the unified pane measured.
+#[test]
+fn a_switch_to_split_forgets_the_unified_width() {
+    let old = "alpha\nbeta\n";
+    let new = format!("alpha\n{}\n", "wide ".repeat(80));
+    let mut harness = harness(host(old, &new, TextDiffLayout::Unified));
+    harness.run();
+    harness.state_mut().layout = TextDiffLayout::Split;
+    harness.run();
+    let before = harness.rect_of(Role::Group, "Before");
+    let start = runs_of(&harness, "alpha");
+    assert_eq!(start.len(), 2, "one in each pane");
+    wheel(&mut harness, before.center(), egui::vec2(0.0, -200.0), true);
+    let moved = runs_of(&harness, "alpha");
+    assert!(
+        (moved[0].x - start[0].x).abs() < 0.5,
+        "Before has nothing to scroll to: {start:?} {moved:?}"
+    );
+}
+
 // RC-TEXT-DIFF-1.6: Tab reaches the next fold also when it is out of view, scrolls to it, and goes
 // back to the one above.
 #[test]

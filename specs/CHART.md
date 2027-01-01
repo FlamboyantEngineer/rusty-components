@@ -51,7 +51,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
   tick, dashed 2 3 (both axes of a scatter chart), under the axis line.
 - **3.3** Value axes run over a nice domain (steps of 1, 2 or 5 times a power of ten) that holds
   zero and every drawn value, about one tick per 40 px up or 80 px across, labelled with the
-  step's decimals. `min_value` and `max_value` fix an end; the other stays nice. A bound
+  step's decimals however many (past 100, with 15 significant digits and a power of ten), so values
+  far below one still spread over the plot. `min_value` and `max_value` fix an end; the other stays nice. A bound
   that is not a finite number fixes nothing, here and in every chart that takes bounds.
 - **3.4** An axis draws at most about 500 ticks. One whose ends lie so close together, for the size
   of its values, that a step would not change them draws a single tick at its low end, written as
@@ -61,7 +62,7 @@ view, the keyboard's value) and returns a `ChartResponse`.
 ## RC-CHART-4 Drawn values
 
 - **4.1** Series take `--ref-category-0` to `-7` by their position among all series (which does
-  not change when others hide), their tone's color when they have one, `--ref-border-strong` for
+  not change when others hide), the ninth and later cycling those eight, their tone's color when they have one, `--ref-border-strong` for
   the neutral tone.
 - **4.2** Each drawn value is an image named `<series>, <place>: <value>` (`Apples, Q1: 42`);
   values are written with thousands separators and at most three decimals, a half rounding away
@@ -111,7 +112,10 @@ view, the keyboard's value) and returns a `ChartResponse`.
 - **5.1** A band per category (padding 0.2), a bar per finite value of each shown series, filled
   in its color with a 1 px canvas stroke, 80 % while active. `Grouped` (the default) splits the
   band between the shown series with a tenth of it between bars; `Stacked` piles a category's
-  values, positive up from zero and negative down.
+  values, positive up from zero and negative down. Finite values whose stack would pass the
+  largest number still keep their proportions: the chart sums them divided by a power of two and
+  labels the value axis in scientific notation with three significant digits, leaving out a tick
+  past the largest number.
 - **5.2** `Vertical` bars rise from a bottom category axis against a left value axis;
   `Horizontal` bars grow from a left category axis against a bottom one. Bars past a fixed end
   are cut at the plot's edge.
@@ -131,7 +135,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
   nearest it.
 - **6.3** A y that is not finite is missing: it breaks the line, takes no name, focus or place in
   the summary, unless `connects_missing(true)` draws across it.
-- **6.4** The table has a row per distinct x of any series in x order, each series' first value
+- **6.4** The table has a row per distinct x of any series in x order (x values a rounding step
+  apart, such as `0.3` and `0.1 + 0.2`, are two rows), each series' first value
   there or a blank.
 - **6.5** A run longer than twice the plot's width in pixels keeps only each pixel column's first,
   lowest, highest and last value; `downsample(bool)` forces it on or off.
@@ -145,7 +150,7 @@ view, the keyboard's value) and returns a `ChartResponse`.
   around a hole of 60 % of the radius, with a 1 px canvas stroke, 80 % while active, and the
   total in the middle (`<total> total`, `--ref-font-size-md`, strong). The drawing is 160 px
   (`diameter`). Slices are named `<label>: <value>, <share>` and their tooltip reads `<value>
-  (<share>)`; the summary reads `Total <total>, largest <label> at <share>`. Shares have at
+  (<share>)`; the summary reads `Total <total>, largest <label> at <share>`, the first of equally largest. Shares have at
   most one decimal (`12.5%`). Segments whose sum passes every number keep their proportions.
 - **7.2** The table lists every segment under `Category`, `Value` and `Share`.
 
@@ -214,7 +219,9 @@ view, the keyboard's value) and returns a `ChartResponse`.
   not finite leaves a gap.
 - **12.2** Values are spaced evenly inside a 3 px inset, from `min_value` (the lowest) at the
   bottom to `max_value` (the highest) at the top; equal values sit on the middle line, a single
-  value at the centre.
+  value at the centre. A `min_value` above the `max_value` (or above every value, without one)
+  draws upside down, values past the pair held at its edges, and an area fills toward the edge
+  nearest zero.
 - **12.3** `markers` draws 2 px points with a 1 px canvas stroke: `Min` at the first lowest value
   in the danger color, `Max` at the first highest in success, `Last` at the last finite value in
   the accent.
@@ -231,7 +238,7 @@ view, the keyboard's value) and returns a `ChartResponse`.
   single place widened by a twentieth of itself either side, 1 for zero; halved and doubled on a
   logarithmic axis),
   spaced linearly or, with `x_scale(AxisScale::Log)`, logarithmically (only positive values
-  draw). `default_visible_range` sets the first view; `visible_range` lets the host hold it, and
+  draw; a view inside one decade, holding fewer than two of the log ticks, takes linear ticks). `default_visible_range` sets the first view; `visible_range` lets the host hold it, and
   `ViewResponse` reports the range and whether the reader changed it (a live view that follows its
   stream, 18.2, does not count). `format_x` writes ticks,
   names and tables, which without it are readings as in 15.2; `x_label` names the axis under the
@@ -303,9 +310,9 @@ view, the keyboard's value) and returns a `ChartResponse`.
   or removed between frames leave every other channel's state where it was.
 - **15.9** Every amplitude y axis's menu, in every layout, has Set range…: a small dialog with
   Minimum and Maximum side by side, prefilled with the visible range to at least four significant
-  digits and enough decimals to tell the bounds of a narrow range apart (one left alone applies
-  unrounded), focus on Minimum with its text selected. Enter commits a field and keeps the dialog;
-  Control+Enter (Command+Enter) commits the field and applies, as Apply does. Apply is disabled,
+  digits and enough decimals to tell the bounds of a narrow range apart, as far as the fields'
+  36 digits hold (one left alone applies unrounded), focus on Minimum with its text selected.
+  Enter commits a field and keeps the dialog; Control+Enter (Command+Enter) commits the field and applies, as Apply does. Apply is disabled,
   with the reason, while a bound is missing, the minimum is not below the maximum or a
   logarithmic minimum is not above zero. The range is kept as the axis's y range (15.6).
 - **15.10** Channels that name the same `axis` share one y axis, so equal values stand at the same
@@ -361,7 +368,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
   from any thread, `keep_last` and `keep_span` drop the oldest samples (a push to a full stream
   costs the same however many it keeps), `repaint_on_push`
   wakes the chart, `channel()` hands a snapshot to the chart. Each channel streams at its own
-  rate.
+  rate. The fitted y range follows the samples kept: it grows as samples arrive past it and fits
+  anew once the samples that reached its edges drop or the stream is cleared.
 - **18.2** With `live(span)`, the view follows the newest sample of all channels with the last
   `span` and a pressed Live toggle. A stream younger than `span` fills the window from the left
   before the window scrolls. Panning or zooming away pauses following: the view stays, and slides

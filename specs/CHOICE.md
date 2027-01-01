@@ -141,10 +141,11 @@
 - **3.3** A secondary click, Shift+F10 or the Menu key opens the tab's menu: Close (with the
   `x-mark` glyph), Close others and Close all, each disabled when it names no tab. `.menu` adds
   the caller's entries after the standard ones and gives tabs a menu without `.closable`.
-- **3.4** `.pinned` tabs (by position) draw no close mark and no request names them.
+- **3.4** `.pinned` and `.disabled` tabs (by position) draw no close mark and no request names
+  them, so Close others and Close all leave them.
 - **3.5** Every request reports `TabsResponse::removal` once as `{ kind, key, keys }`, `keys`
-  in tab order. When it names the selected tab the selection moves to the next tab that stays,
-  else the one before it, in the same pass; a removal from the keyboard or the menu moves focus
+  in tab order. When it names the selected tab the selection moves to the next tab that stays
+  and is not disabled, else the nearest such tab before it, in the same pass; a removal from the keyboard or the menu moves focus
   to that tab. The owner removes the tabs.
 - **3.6** A middle click on a tab that can close, or on its mark, asks to close it as the mark does
   (`Close`), without selecting it. Tabs that are pinned, disabled or not `.closable` leave the

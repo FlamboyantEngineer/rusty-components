@@ -495,6 +495,61 @@ fn a_long_line_out_of_sight_counts_for_the_width() {
     assert!(takes_focus(&mut harness));
 }
 
+// RC-CODE-BLOCK-1.1: two blocks without an id salt in one `Ui` are two groups, each with its
+// own Copy button.
+#[test]
+fn two_blocks_side_by_side_are_two_groups() {
+    let mut harness = window_of(egui::vec2(500.0, 500.0), (), |ui, ()| {
+        CodeBlock::new("alpha").show(ui);
+        CodeBlock::new("beta").show(ui);
+    });
+    harness.run();
+    let copies = harness
+        .query_all_by_role_and_label(Role::Button, "Copy code")
+        .count();
+    let groups = harness
+        .query_all_by_role_and_label(Role::Group, "Code")
+        .count();
+    assert_eq!((copies, groups), (2, 2), "Copy buttons and groups");
+}
+
+// RC-CODE-BLOCK-4.1: the view scrolls to the end of its widest line although another line holds
+// punctuation or letters past U+1100 that are no wider than a column each.
+#[test]
+fn the_widest_line_ends_in_reach_beside_narrow_punctuation() {
+    for filler in ["\u{2013}", "\u{1ec5}", "\u{201c}"] {
+        let text = format!("{}END\n{}", "x".repeat(100), filler.repeat(70));
+        let mut harness = window_of(egui::vec2(420.0, 300.0), text, |ui, text: &mut String| {
+            CodeBlock::new(text)
+                .title("app.log")
+                .view_height(200.0)
+                .bare(true)
+                .show(ui);
+        });
+        harness.run();
+        let view = harness.rect_of(Role::Document, "app.log");
+        harness.event(egui::Event::PointerMoved(view.center()));
+        for _ in 0..3 {
+            let away = egui::vec2(-1e7, 0.0);
+            harness.event(wheel_turn(
+                egui::MouseWheelUnit::Point,
+                away,
+                egui::Modifiers::NONE,
+            ));
+            harness.run_steps(20);
+        }
+        let texts = painted_texts(&harness);
+        let line = texts.iter().find(|text| text.text.ends_with("END"));
+        let line = line.expect("the END line is painted");
+        assert!(
+            line.rect.max.x <= view.max.x + 1.0,
+            "{filler:?}: the END line ends at {} past the view's right {}",
+            line.rect.max.x,
+            view.max.x
+        );
+    }
+}
+
 // RC-CODE-BLOCK-1.6: wrapped code breaks at a space, and inside a word only when the word alone is
 // wider than the block.
 #[test]
@@ -599,7 +654,10 @@ fn recorded_readings() -> Vec<(String, String, Vec<Typed>)> {
 // (escapes, numbers with exponents and suffixes, Unicode letters, digits and spaces, `ſ` and the
 // Kelvin sign under ignored case, unclosed forms), into exactly the tokens ui-components' regular
 // expressions give: `tests/fixtures/code_tokens.jsonl` recorded them with a regular expression
-// engine (regex-automata, Unicode classes) before the presets were matched by hand.
+// engine (regex-automata, Unicode classes) before the presets were matched by hand; the readings
+// where ui-components' whole words (`$` and every script's letters and numbers at a keyword's or
+// number's edges) and its ASCII `\d` differ from that were recorded again from ui-components'
+// own tokenizer.
 #[test]
 fn presets_read_as_their_regular_expressions_did() {
     let readings = recorded_readings();

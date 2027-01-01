@@ -17,7 +17,7 @@ const STEADY: f32 = 0.6;
 const QUIET: f32 = 0.05;
 
 /// Five bars that rise with how loud somebody is, from 0 to 1. Without a level they stand still,
-/// raised while they speak. With reduced motion they only ever stand at rest or raised.
+/// raised to 0.6 while they speak, as ui-components' meter. With reduced motion they only ever stand at rest or raised.
 #[must_use = "add it with `ui.add`"]
 pub struct ChatVoiceMeter {
     label: String,
@@ -44,11 +44,11 @@ impl ChatVoiceMeter {
 
     /// How far the bars are up, from 0 to 1.
     fn height(&self, reduced: bool) -> f32 {
-        let level = self.level.filter(|level| level.is_finite());
-        match level {
+        match self.level {
+            None if self.speaking => STEADY,
+            Some(level) if !level.is_finite() => 0.0,
             Some(level) if !reduced => level.clamp(0.0, 1.0),
             Some(level) if level > QUIET => STEADY,
-            None if self.speaking => STEADY,
             Some(_) | None => 0.0,
         }
     }
@@ -107,5 +107,9 @@ mod tests {
         assert!(near(meter(Some(0.01), false).height(true), 0.0));
         assert!(near(meter(None, true).height(false), STEADY));
         assert!(near(meter(Some(f32::NAN), false).height(false), 0.0));
+        assert!(
+            near(meter(Some(f32::NAN), true).height(false), 0.0),
+            "a bad number is silence"
+        );
     }
 }

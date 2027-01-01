@@ -72,11 +72,25 @@ pub(crate) fn shift_range(range: &Range<usize>, shift: isize) -> Range<usize> {
 /// The tokens of `old` where they stand in `new`, the text an edit made of it: those before the
 /// edit stay, those after it move, and those it touched go. egui lays the text out again within
 /// the frame of an edit, before the caller has read its tokens anew.
+/// The caret is not known yet while egui lays the text out: in a run of equal characters the
+/// edit is placed where it touches the fewest tokens, the run's last place first.
 pub(crate) fn follow_tokens<'t>(tokens: &'t [Token], old: &str, new: &str) -> Cow<'t, [Token]> {
     if tokens.is_empty() || old == new {
         return Cow::Borrowed(tokens);
     }
-    let edit = MaskEdit::between(old, new);
+    let touched = |edit: &MaskEdit<'_>| {
+        let (from, to) = (edit.before.len(), edit.before.len() + edit.removed.len());
+        let touches = |token: &&Token| token.range.end > from && token.range.start < to;
+        let inside = |token: &&Token| token.range.start < from && from < token.range.end;
+        tokens.iter().filter(|t| touches(t) || inside(t)).count()
+    };
+    let last = MaskEdit::between(old, new);
+    let first = MaskEdit::around(old, new, Some(0));
+    let edit = if touched(&first) < touched(&last) {
+        first
+    } else {
+        last
+    };
     let from = edit.before.len();
     let to = from + edit.removed.len();
     let shift = edit.inserted.len().cast_signed() - edit.removed.len().cast_signed();
@@ -392,13 +406,16 @@ pub(crate) fn unquoted_runs(raw: &str, from: usize) -> (Vec<Range<usize>>, usize
 
 #[cfg(feature = "conversation")]
 /// An edit that cut into a token, made whole: a deletion that took part of a token takes all of
-/// it. The repaired text, the caret's byte offset after it and the labels of the tokens removed.
+/// it. The edit is placed by `caret`, the byte offset in `new` of the collapsed caret the text
+/// box left after it, so deleting a character just before a token that starts with the same one
+/// keeps the token. The repaired text, the caret's byte offset after it and the labels of the
+/// tokens removed.
 pub(crate) fn repair_edit(
-    old: &str,
-    new: &str,
+    (old, new): (&str, &str),
     tokens: &[Token],
+    caret: Option<usize>,
 ) -> Option<(String, usize, Vec<String>)> {
-    let edit = MaskEdit::between(old, new);
+    let edit = MaskEdit::around(old, new, caret);
     if edit.removed.is_empty() {
         return None;
     }
@@ -435,9 +452,9 @@ pub(crate) fn repair_announced(
     old: &str,
     text: &mut String,
     tokens: &[Token],
-    announcer: crate::Announcer,
+    (announcer, caret): (crate::Announcer, Option<usize>),
 ) -> Option<usize> {
-    let (repaired, caret, removed) = repair_edit(old, text, tokens)?;
+    let (repaired, caret, removed) = repair_edit((old, text), tokens, caret)?;
     *text = repaired;
     for label in removed {
         announcer.announce(
@@ -447,6 +464,16 @@ pub(crate) fn repair_announced(
         );
     }
     Some(caret)
+}
+
+#[cfg(feature = "conversation")]
+/// The byte offset in `text` of the collapsed caret of the text edit `id`, none for a selection.
+pub(crate) fn edit_caret(ctx: &egui::Context, id: egui::Id, text: &str) -> Option<usize> {
+    let range = egui::text_edit::TextEditState::load(ctx, id)?
+        .cursor
+        .char_range()?;
+    (range.primary.index == range.secondary.index)
+        .then(|| char_to_byte(text, range.primary.index.0))
 }
 
 #[cfg(feature = "conversation")]
@@ -540,12 +567,32 @@ mod tests {
         let old = "Hi @[Ana](1) there";
         let tokens = vec![token(old, "@[Ana](1)")];
         // Backspace after the token removes its last character.
-        let (text, caret, removed) = repair_edit(old, "Hi @[Ana](1 there", &tokens).unwrap();
+        let (text, caret, removed) =
+            repair_edit((old, "Hi @[Ana](1 there"), &tokens, None).unwrap();
         assert_eq!(text, "Hi  there");
         assert_eq!(caret, 3);
         assert_eq!(removed, vec!["Ana".to_owned()]);
         // Typing elsewhere is left alone.
-        assert_eq!(repair_edit(old, "Hi @[Ana](1) there!", &tokens), None);
+        assert_eq!(
+            repair_edit((old, "Hi @[Ana](1) there!"), &tokens, None),
+            None
+        );
+    }
+
+    // RC-COMMENT-COMPOSER-2.2, RC-MESSAGE-COMPOSER-4.3: an edit just before a token that starts
+    // with the character edited is placed by the caret, so the token stays; with the caret after
+    // the token's first character it cuts the token, which goes whole.
+    #[test]
+    fn the_caret_places_an_edit_beside_a_token() {
+        let old = "@@[Ana](1) x";
+        let tokens = vec![token(old, "@[Ana](1)")];
+        let new = "@[Ana](1) x";
+        assert_eq!(repair_edit((old, new), &tokens, Some(0)), None);
+        let (text, _, removed) = repair_edit((old, new), &tokens, Some(1)).unwrap();
+        assert_eq!((text.as_str(), removed), ("@ x", vec!["Ana".to_owned()]));
+        let typed = "@@@[Ana](1) x";
+        let moved = follow_tokens(&tokens, old, typed);
+        assert_eq!(*moved, [token(typed, "@[Ana](1)")]);
     }
 
     /// Lays `text` out with its tokens at `width` and returns the galley and the pills.

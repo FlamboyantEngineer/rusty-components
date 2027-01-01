@@ -64,6 +64,7 @@ through `emoji`), the bundled translations, caller-composed parts and `renderEmo
   most recent first. Keys that match no offered emoji are skipped, as are keys naming an emoji
   already listed. `recent` gives the owner's list, which a choice updates; without it the picker
   keeps its own, in egui's persisted memory with `persist(true)` and the `persistence` feature.
+  When a choice reorders the recent tab on show, the active emoji stays the chosen one.
 - **2.3** `custom_emoji` adds image emoji, each with a `shortcode`, an image URI loaded by egui's
   image loaders, an optional `label` and `keywords`, under their own tab and to the search.
 - **2.4** The footer holds a `RadioGroup` named "Skin tone" with six 22 px radios, 1 px apart

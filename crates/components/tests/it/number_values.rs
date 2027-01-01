@@ -326,3 +326,25 @@ fn a_value_that_is_no_number() {
     assert_eq!(harness.state().status, ValidationStatus::Invalid);
     assert!(harness.query_by_label("Enter a decimal number.").is_some());
 }
+
+// RC-NUMBER-FIELD-2.5, RC-NUMBER-FIELD-2.7, RC-NUMBER-FIELD-7.5: at the least number a signed
+// type holds the decrement button is disabled, as the increment one is at the most, and assistive
+// technology reads both ends.
+#[test]
+fn rc_number_field_7_5_a_signed_type_ends_the_steps() {
+    let stepped = |value: i8| {
+        field(value, |ui, value| {
+            NumberField::of("Size", value).show_stepper(true).show(ui)
+        })
+    };
+    let least = stepped(-128);
+    assert!(least.is_disabled(Role::Button, "Decrease Size"));
+    assert!(!least.is_disabled(Role::Button, "Increase Size"));
+    assert_eq!(
+        super::assistive::reach(&least, Role::SpinButton, "Size")[1..3],
+        [Some(-128.0), Some(127.0)]
+    );
+    let most = stepped(127);
+    assert!(most.is_disabled(Role::Button, "Increase Size"));
+    assert!(!most.is_disabled(Role::Button, "Decrease Size"));
+}

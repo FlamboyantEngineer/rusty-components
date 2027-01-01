@@ -292,7 +292,8 @@ impl LineChart {
             .filter_map(|(x, _)| x.read(dates).map(|read| (read, *x)))
             .collect();
         xs.order_by(|a, b| a.0.total_cmp(&b.0));
-        xs.dedup_by(|a, b| super::same(a.0, b.0));
+        // A row per exact x, as the cells match them: two x a rounding step apart are two rows.
+        xs.dedup_by(|a, b| a.0.partial_cmp(&b.0) == Some(std::cmp::Ordering::Equal));
         // Walks every series alongside the rows: one pass, not a search per cell.
         let mut next = vec![0; sorted.len()];
         let rows = xs

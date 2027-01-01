@@ -420,6 +420,41 @@ fn a_legend_is_a_list_of_texts_and_values() {
     assert!(list.width() > 350.0, "it takes the width there is");
 }
 
+/// RC-LEGEND-1.2: in rows every label wraps in the room the widest value leaves, so a long label
+/// beside another item's value keeps the legend inside the width it is given.
+#[test]
+fn legend_rows_stay_in_the_room() {
+    let mut harness = window_of(vec2(260.0, 300.0), 0.0_f32, |ui, room| {
+        ui.set_max_width(200.0);
+        *room = ui.available_width();
+        ui.add(
+            Legend::new([
+                LegendItem::new(
+                    "A rather long label that has to wrap over several lines of the legend",
+                )
+                .dot(Color32::RED),
+                LegendItem::new("Ferry")
+                    .dot(Color32::BLUE)
+                    .value("1234.5 km"),
+            ])
+            .name("Routes"),
+        );
+    });
+    harness.run();
+    let room = *harness.state();
+    let list = harness.rect_of(Role::List, "Routes");
+    assert!(
+        list.width() <= room + 0.5,
+        "legend {} wide in a room of {room}",
+        list.width()
+    );
+    let ferry = harness.rect_of(Role::ListItem, "Ferry 1234.5 km");
+    assert!(
+        ferry.right() <= list.left() + room + 0.5,
+        "{ferry:?} in {list:?}"
+    );
+}
+
 /// RC-LEGEND-1.3: one line where it fits the width given, else rows.
 #[test]
 fn a_legend_takes_one_line_where_it_fits() {

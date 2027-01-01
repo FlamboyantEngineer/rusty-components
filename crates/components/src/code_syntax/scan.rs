@@ -1,9 +1,11 @@
 //! The preset rules' patterns, matched by hand: each reads forward from one offset and stops at
 //! its first refusal, so no regular expression engine is needed and a token costs no more than
 //! the text it covers (RC-CODE-BLOCK-1.4). Each one gives exactly the match ui-components' pattern
-//! (quoted on its variant) gives in the `regex` crate's syntax with Unicode classes: `\w`, `\d`
-//! and `\s` are the Unicode word, decimal digit and white space characters, `(?i)` also takes
-//! `ſ` for `s` and the Kelvin sign for `k`, and the first alternative that matches wins.
+//! (quoted on its variant) gives in the `regex` crate's syntax with Unicode classes: `\w` and `\s`
+//! are the Unicode word and white space characters, `\d` is an ASCII digit as in JavaScript,
+//! `(?i)` also takes `ſ` for `s` and the Kelvin sign for `k`, and the first alternative that
+//! matches wins. A whole word (`\W`, ui-components' `wholeWord`) is one with no letter, mark,
+//! number, `_` or `$` on either side.
 
 use unicode_general_category::{GeneralCategory, get_general_category};
 
@@ -19,13 +21,13 @@ pub(super) enum Scan {
     PlainQuoted,
     /// The mark, then the rest of the line: `//[^\n]*`, `#[^\n]*`, `--[^\n]*`.
     ToLineEnd(&'static str),
-    /// `(?i)\b(?:0[xob][\da-f]+|\d+(?:\.\d+)?(?:e[+-]?\d+)?)\b`.
+    /// `(?i)\W(?:0[xob][\da-f]+|\d+(?:\.\d+)?(?:e[+-]?\d+)?)\W`.
     Number,
-    /// `(?i)\b(?:0[xb][\da-f_]+|\d[\d_]*(?:\.\d+)?(?:e[+-]?\d+)?)[dfl]?\b`.
+    /// `(?i)\W(?:0[xb][\da-f_]+|\d[\d_]*(?:\.\d+)?(?:e[+-]?\d+)?)[dfl]?\W`.
     JavaNumber,
-    /// `(?i)#[\da-f]{3,8}\b|\b\d+(?:\.\d+)?(?:px|em|rem|vh|vw|s|ms|%)?`.
+    /// `(?i)#[\da-f]{3,8}(?![\p{L}\p{M}\p{N}_])|(?<![\p{L}\p{M}\p{N}_])\d+(?:\.\d+)?(?:px|em|rem|vh|vw|s|ms|%)?`.
     CssNumber,
-    /// `\b(?:a|b|…)\b` over the words of a `|`-separated list, with `fold` ignoring case.
+    /// `\W(?:a|b|…)\W` over the words of a `|`-separated list, with `fold` ignoring case.
     Words { list: &'static str, fold: bool },
     /// The first of the marks that the text starts with (`&&|\|\||[|&;<>]`, `~`).
     Marks(&'static [&'static str]),
@@ -35,7 +37,7 @@ pub(super) enum Scan {
     CustomProperty,
     /// `@\w+`.
     Annotation,
-    /// `(?m)^[ \t]*#[ \t]*\w+`.
+    /// `(?m)^[ \t]*#[ \t]*\w+`, `\w` ASCII only.
     Directive,
     /// `<[?!/]?[\w:.-]*|\??/?>`.
     XmlMark,
@@ -81,9 +83,10 @@ impl Scan {
             Self::JavaNumber => java_number(source, at),
             Self::CssNumber => css_number(source, at),
             Self::Words { list, fold } => {
-                after_non_word(source, offset).then_some(())?;
-                at.skip_while(is_regex_word);
+                whole_before(source, offset).then_some(())?;
+                at.skip_while(is_word_letter);
                 let word = str_part(source, offset..at.at);
+                whole_after(source, at.at).then_some(())?;
                 let listed = list.split('|').any(|listed| {
                     if fold {
                         folds_to(word, listed)
@@ -117,7 +120,9 @@ impl Scan {
                 at.skip_while(|c| c == ' ' || c == '\t');
                 at.take('#').then_some(())?;
                 at.skip_while(|c| c == ' ' || c == '\t');
-                at.skip_while(is_regex_word).then_some(at.at)
+                // `\w` without the Unicode flag: ASCII word characters only.
+                at.skip_while(|c| c.is_ascii_alphanumeric() || c == '_')
+                    .then_some(at.at)
             }
             Self::XmlMark => xml_mark(at),
             Self::TagStart => {
@@ -239,11 +244,53 @@ pub(super) fn is_regex_word(character: char) -> bool {
         || matches!(character, '\u{200C}' | '\u{200D}')
 }
 
-/// A decimal digit of any script (`\d`).
+/// A digit of JavaScript's `\d`: ASCII only, in a Unicode pattern too.
 pub(super) fn is_regex_digit(character: char) -> bool {
     character.is_ascii_digit()
-        || (!character.is_ascii()
-            && get_general_category(character) == GeneralCategory::DecimalNumber)
+}
+
+/// A letter, a mark, a number of any kind or `_`: ui-components' `wordLetters`
+/// (`\p{L}\p{M}\p{N}_`).
+fn is_word_letter(character: char) -> bool {
+    if character.is_ascii() {
+        return character.is_ascii_alphanumeric() || character == '_';
+    }
+    matches!(
+        get_general_category(character),
+        GeneralCategory::UppercaseLetter
+            | GeneralCategory::LowercaseLetter
+            | GeneralCategory::TitlecaseLetter
+            | GeneralCategory::ModifierLetter
+            | GeneralCategory::OtherLetter
+            | GeneralCategory::NonspacingMark
+            | GeneralCategory::SpacingMark
+            | GeneralCategory::EnclosingMark
+            | GeneralCategory::DecimalNumber
+            | GeneralCategory::LetterNumber
+            | GeneralCategory::OtherNumber
+    )
+}
+
+/// A character of a name, which a whole word has on neither side: a [word letter](is_word_letter)
+/// or `$`.
+fn is_name_character(character: char) -> bool {
+    is_word_letter(character) || character == '$'
+}
+
+/// No name character just before `at`: where a whole word may start.
+fn whole_before(source: &str, at: usize) -> bool {
+    !str_part(source, ..at)
+        .chars()
+        .next_back()
+        .is_some_and(is_name_character)
+}
+
+/// No name character just after `at`: where a whole word may end.
+fn whole_after(source: &str, at: usize) -> bool {
+    !str_part(source, at..)
+        .chars()
+        .next()
+        .is_some_and(is_name_character)
 }
 
 /// Whether `character` matches the lowercase ASCII `letter` ignoring case, as Unicode's simple
@@ -261,27 +308,6 @@ fn folds_to(text: &str, word: &str) -> bool {
             .chars()
             .zip(word.chars())
             .all(|(c, letter)| folds(c, letter))
-}
-
-/// `\b`: a word character on one side of `at` only.
-fn boundary(source: &str, at: usize) -> bool {
-    let before = str_part(source, ..at)
-        .chars()
-        .next_back()
-        .is_some_and(is_regex_word);
-    let after = str_part(source, at..)
-        .chars()
-        .next()
-        .is_some_and(is_regex_word);
-    before != after
-}
-
-/// No word character just before `at`: a `\b` before a word character.
-fn after_non_word(source: &str, at: usize) -> bool {
-    !str_part(source, ..at)
-        .chars()
-        .next_back()
-        .is_some_and(is_regex_word)
 }
 
 /// `(?m)^`: the start of the text or of a line.
@@ -358,9 +384,9 @@ fn is_hex_digit(character: char) -> bool {
 }
 
 fn number(source: &str, at: Cursor<'_>) -> Option<usize> {
-    after_non_word(source, at.at).then_some(())?;
+    whole_before(source, at.at).then_some(())?;
     if let Some(end) = prefixed_digits(at, "xob", is_hex_digit)
-        && boundary(source, end)
+        && whole_after(source, end)
     {
         return Some(end);
     }
@@ -368,15 +394,15 @@ fn number(source: &str, at: Cursor<'_>) -> Option<usize> {
     digits.skip_while(is_regex_digit).then_some(())?;
     ends_after(digits, &[fraction, exponent])
         .into_iter()
-        .find(|end| boundary(source, *end))
+        .find(|end| whole_after(source, *end))
 }
 
 fn java_number(source: &str, at: Cursor<'_>) -> Option<usize> {
-    after_non_word(source, at.at).then_some(())?;
+    whole_before(source, at.at).then_some(())?;
     let boundary_after = |end: usize| {
         ends_after(Cursor { at: end, ..at }, &[java_suffix])
             .into_iter()
-            .find(|end| boundary(source, *end))
+            .find(|end| whole_after(source, *end))
     };
     if let Some(found) =
         prefixed_digits(at, "xb", |c| is_hex_digit(c) || c == '_').and_then(boundary_after)
@@ -388,7 +414,7 @@ fn java_number(source: &str, at: Cursor<'_>) -> Option<usize> {
     digits.skip_while(|c| is_regex_digit(c) || c == '_');
     ends_after(digits, &[fraction, exponent, java_suffix])
         .into_iter()
-        .find(|end| boundary(source, *end))
+        .find(|end| whole_after(source, *end))
 }
 
 fn css_number(source: &str, at: Cursor<'_>) -> Option<usize> {
@@ -402,11 +428,19 @@ fn css_number(source: &str, at: Cursor<'_>) -> Option<usize> {
                 .take(digits)
                 .map(char::len_utf8)
                 .sum::<usize>();
-        if (3..=8).contains(&digits) && boundary(source, end) {
+        let letter_after = str_part(source, end..)
+            .chars()
+            .next()
+            .is_some_and(is_word_letter);
+        if (3..=8).contains(&digits) && !letter_after {
             return Some(end);
         }
     }
-    after_non_word(source, at.at).then_some(())?;
+    let letter_before = str_part(source, ..at.at)
+        .chars()
+        .next_back()
+        .is_some_and(is_word_letter);
+    (!letter_before).then_some(())?;
     let mut number = at;
     number.skip_while(is_regex_digit).then_some(())?;
     if let Some(fraction) = fraction(number) {

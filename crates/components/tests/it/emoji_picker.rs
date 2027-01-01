@@ -331,6 +331,23 @@ fn keys_move_the_active_emoji() {
     assert_eq!(chosen_text(&harness), ["😀"]);
 }
 
+// RC-EMOJI-PICKER-2.2: Enter on a recent emoji moves it to the front, and the active cell stays
+// on it, so Enter again chooses it again.
+#[test]
+fn a_choice_in_the_recent_tab_keeps_its_emoji_active() {
+    let mut harness = harness(&["😀", "😃"], false);
+    harness.run();
+    harness.get_by_role_and_label(Role::Grid, "Recently used");
+    harness.focus(Role::SearchInput, "Search emoji").run();
+    harness.press(Key::ArrowDown).run();
+    harness.press(Key::ArrowRight).run();
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().recent, ["😃", "😀"]);
+    assert!(harness.has_focus(Role::Row, "grinning face with big eyes"));
+    harness.press(Key::Enter).run();
+    assert_eq!(chosen_text(&harness), ["😃", "😃"]);
+}
+
 // RC-EMOJI-PICKER-2.1: a query replaces the tabs with ranked results, Enter chooses the first,
 // and no match shows a status.
 #[test]

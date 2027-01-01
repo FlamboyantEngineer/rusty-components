@@ -1465,6 +1465,32 @@ fn the_menu_offers_what_the_session_uses() {
     );
 }
 
+// RC-CHAT-VOICE-3.7, RC-CHAT-CONTROLLER-7.5: while a session ends, the menu offers no sharing
+// and says no choice starts over, since the controller takes neither then.
+#[test]
+fn an_ending_session_offers_no_sharing_or_restart() {
+    let status = ChatVoiceStatus {
+        state: ChatVoiceState::Ending,
+        ..live()
+    };
+    let mut harness = window_of(vec2(600.0, 600.0), Vec::new(), move |ui, asked| {
+        let setup = resting();
+        asked.extend(ChatVoiceMenu::new(view(&setup, &status)).show(ui));
+    });
+    harness.run_steps(2);
+    harness.click(Role::Button, "Voice options").run_steps(4);
+    let disabled = harness
+        .get_by_label_contains("Share screen")
+        .accesskit_node()
+        .is_disabled();
+    assert!(disabled, "sharing the screen is off while the session ends");
+    let row = harness.query_all_by_label_contains("Provider").next();
+    row.expect("the providers").click();
+    harness.run_steps(4);
+    assert!(harness.shows_label("Fresh"));
+    assert!(!harness.shows_label("Changing this ends the session and starts a new one."));
+}
+
 // RC-CHAT-VOICE-3.2: a composer places the start button among its own controls.
 #[test]
 fn a_composer_places_the_start_button() {

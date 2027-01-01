@@ -4,12 +4,37 @@
 use egui::{Context, Event, Id, ImeEvent, Key, Modifiers, Ui};
 
 /// Whether Delete or Backspace was pressed this pass, which clears a closed trigger or removes the
-/// item that has focus; the key is taken.
+/// item that has focus; the key is taken. As ui's `isRemovalKey`, a chord with Alt, Control or
+/// Command (Alt+Backspace, Control+Delete) is left to the system and the application; Shift is
+/// the control's.
 pub(crate) fn removal_pressed(ui: &Ui) -> bool {
+    ui.input_mut(|input| take_free(input, Key::Delete) || take_free(input, Key::Backspace))
+}
+
+/// [`removal_pressed`] with no modifier at all: Shift+Delete (cut) is left alone too, as a tab
+/// does (RC-TABS-3.2).
+pub(crate) fn plain_removal_pressed(ui: &Ui) -> bool {
     ui.input_mut(|input| {
-        input.consume_key(Modifiers::NONE, Key::Delete)
-            || input.consume_key(Modifiers::NONE, Key::Backspace)
+        take_exact(input, Modifiers::NONE, Key::Delete)
+            || take_exact(input, Modifiers::NONE, Key::Backspace)
     })
+}
+
+/// Takes the presses of `key` held with neither Alt, Control nor Command, whose chords the system
+/// and the application keep (ui's `isFreeEditKey`); Shift is the control's. Gives whether there
+/// was one.
+pub(crate) fn take_free(input: &mut egui::InputState, key: Key) -> bool {
+    let mut taken = false;
+    input.events.retain(|event| {
+        let hit = matches!(
+            event,
+            Event::Key { key: pressed, pressed: true, modifiers: held, .. }
+                if *pressed == key && !held.alt && !held.ctrl && !held.command && !held.mac_cmd
+        );
+        taken |= hit;
+        !hit
+    });
+    taken
 }
 
 /// Where the text of several lines that last had focus is kept.
@@ -106,6 +131,9 @@ pub(crate) struct CommitRule {
     pub(crate) plain_enter: bool,
     /// Enter counts only on the first press, not on key repeat.
     pub(crate) first_enter: bool,
+    /// Enter counts only without Alt, Control or Command, whose chords the surface around keeps;
+    /// Shift is left to the field (ui-components' `isFreeEditKey`).
+    pub(crate) free_enter: bool,
     /// Escape counts only with no modifier held.
     pub(crate) plain_escape: bool,
 }
@@ -160,7 +188,9 @@ fn read_commit_keys(events: &[Event], composing: &mut bool, rule: CommitRule) ->
                 ..
             } if !*composing
                 && (!rule.plain_enter || modifiers.is_none())
-                && (!rule.first_enter || !*repeat) =>
+                && (!rule.first_enter || !*repeat)
+                && (!rule.free_enter
+                    || !(modifiers.alt || modifiers.ctrl || modifiers.command)) =>
             {
                 keys.enter = true;
             }
@@ -246,5 +276,15 @@ mod tests {
         };
         assert!(!read_commit_keys(&repeated, &mut composing, first).enter);
         assert!(read_commit_keys(&repeated, &mut composing, CommitRule::default()).enter);
+        let free = CommitRule {
+            free_enter: true,
+            ..CommitRule::default()
+        };
+        for held in [Modifiers::CTRL, Modifiers::COMMAND, Modifiers::ALT] {
+            let chord = [key(Key::Enter, held, false)];
+            assert!(!read_commit_keys(&chord, &mut composing, free).enter);
+        }
+        let shifted = [key(Key::Enter, Modifiers::SHIFT, true)];
+        assert!(read_commit_keys(&shifted, &mut composing, free).enter);
     }
 }

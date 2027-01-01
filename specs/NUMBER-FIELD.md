@@ -180,7 +180,8 @@ An addition of this port.
   that always is a number refused as a missing value.
 - **7.5** The numbers a type can hold bound the field: 300 typed into a `u8` becomes 255 or is
   reported, as `max(255)` would do. A signed type's minimum is not the origin of the steps, so a
-  number below it is refused with `rangeUnderflow`. `min_value` and `max_value` take bounds as values.
+  number below it is refused with `rangeUnderflow`; at it the decrement button is disabled, and
+  assistive technology reads it as the minimum. `min_value` and `max_value` take bounds as values.
 
 ## RC-NUMBER-FIELD-8 Units
 

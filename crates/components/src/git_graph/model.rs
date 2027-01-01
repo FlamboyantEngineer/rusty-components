@@ -139,9 +139,9 @@ impl GitCommit {
             .filter(move |parent| self.parents.len() == 1 || seen.insert(*parent))
     }
 
-    /// Whether it has more than one parent.
+    /// Whether it has more than one parent, a parent named twice counted once.
     pub fn is_merge(&self) -> bool {
-        self.parents.len() > 1
+        self.distinct_parents().nth(1).is_some()
     }
 
     /// Whether the checkout is at it.

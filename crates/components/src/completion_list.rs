@@ -16,6 +16,7 @@ use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
 use crate::common::part::slice_part;
 use crate::common::sort::OrderOnce as _;
+use crate::text_match::fold_letters;
 use crate::{
     Placement, PlacementAlign,
     common::{memory, press::pressed_within, setters},
@@ -113,31 +114,33 @@ fn gaps_from(lower: &[char], query: &[char], first: usize) -> Option<usize> {
     Some(gaps)
 }
 
-/// How well `label` matches `query`, ignoring case (RC-COMPLETION-LIST-2.1): 0 when it starts
-/// with it, 1 when a word in it does, more for a scattered match whose characters start at a
-/// word; `None` for no match.
+/// How well `label` matches `query`, ignoring case, composition and accents
+/// (RC-COMPLETION-LIST-2.1): 0 when it starts with it, 1 when a word in it does, more for a
+/// scattered match whose characters start at a word; `None` for no match.
 pub fn score_completion(label: &str, query: &str) -> Option<usize> {
-    let lower_label = label.to_lowercase();
-    let lower_query = query.to_lowercase();
-    if lower_label.starts_with(&lower_query) {
+    score_folded(label, &folded_query(query))
+}
+
+/// `query` as labels are matched.
+fn folded_query(query: &str) -> Vec<char> {
+    fold_letters(query).into_iter().map(|(c, _)| c).collect()
+}
+
+/// [`score_completion`] of a query already folded.
+fn score_folded(label: &str, needle: &[char]) -> Option<usize> {
+    let folded = fold_letters(label);
+    let lower: Vec<char> = folded.iter().map(|&(c, _)| c).collect();
+    if lower.starts_with(needle) {
         return Some(0);
     }
+    // A word starts in the label as written, where each folded character came from.
     let original: Vec<char> = label.chars().collect();
-    let lower: Vec<char> = label
-        .chars()
-        .map(|c| c.to_lowercase().next().unwrap_or(c))
-        .collect();
-    let needle: Vec<char> = query
-        .chars()
-        .map(|c| c.to_lowercase().next().unwrap_or(c))
-        .collect();
     let first = *needle.first()?;
-    lower
+    folded
         .iter()
         .enumerate()
-        .filter(|&(index, &character)| character == first && is_word_start(&original, index))
-        .map(|(index, _)| index)
-        .filter_map(|index| gaps_from(&lower, &needle, index))
+        .filter(|&(_, &(character, from))| character == first && is_word_start(&original, from))
+        .filter_map(|(index, _)| gaps_from(&lower, needle, index))
         .min()
         .map(|gaps| 1 + gaps)
 }
@@ -149,11 +152,12 @@ pub fn match_completions<'c>(completions: &'c [Completion], query: &str) -> Vec<
     if query.is_empty() {
         return completions.iter().collect();
     }
+    let needle = folded_query(query);
     let mut scored: Vec<(usize, &Completion)> = completions
         .iter()
         .filter(|completion| completion.label != query)
         .filter_map(|completion| {
-            score_completion(&completion.label, query).map(|score| (score, completion))
+            score_folded(&completion.label, &needle).map(|score| (score, completion))
         })
         .collect();
     scored.order_by_key(|(score, _)| *score);
@@ -836,5 +840,21 @@ mod tests {
         assert_eq!(score_completion("new-york", "nyk"), Some(3));
         assert_eq!(score_completion("kale", "x"), None);
         assert_eq!(score_completion("saturday", "ur"), None);
+    }
+
+    // RC-COMPLETION-LIST-2.1: case, composition and accents fold away on both sides, and a word
+    // start is read in the label as written.
+    #[test]
+    fn accents_and_composition_fold_away() {
+        let completions: Vec<Completion> = ["José", "Cafe\u{301}", "Ñandú", "Crème brûlée"]
+            .into_iter()
+            .map(Completion::new)
+            .collect();
+        assert_eq!(labels(&completions, "jose"), ["José"]);
+        assert_eq!(labels(&completions, "Caf\u{e9}"), ["Cafe\u{301}"]);
+        assert_eq!(labels(&completions, "cafe"), ["Cafe\u{301}"]);
+        assert_eq!(labels(&completions, "NANDU"), ["Ñandú"]);
+        assert_eq!(score_completion("Crème brûlée", "brule"), Some(1));
+        assert_eq!(score_completion("Crème brûlée", "cb"), Some(2));
     }
 }

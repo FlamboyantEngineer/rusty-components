@@ -577,6 +577,7 @@ impl<'a> FindBar<'a> {
         let mut query_ui = child(ui, query_rect, "query");
         let mut field = SearchField::new(label, &mut *self.query)
             .of_view()
+            .find_keys()
             .size(Size::Sm)
             .width(query_rect.width())
             .pending(self.pending)
@@ -692,15 +693,17 @@ impl<'a> FindBar<'a> {
             let box_rect = Rect::from_min_size(rect.min, vec2(box_width, height));
             let edit_id = id.with("replacement");
             replacement_id = Some(edit_id);
-            let first_enter = CommitRule {
-                first_enter: true,
+            // Each repeat of a held Enter replaces, as in the find box; a chord with Alt, Control
+            // or Command is the surface's (RC-FIND-BAR-3.2).
+            let free_enter = CommitRule {
+                free_enter: true,
                 ..CommitRule::default()
             };
             let enter = commit_keys(
                 ui,
                 memory.replacement_focused,
                 &mut memory.composing,
-                first_enter,
+                free_enter,
             )
             .enter;
             let frame = ui.painter().add(Shape::Noop);

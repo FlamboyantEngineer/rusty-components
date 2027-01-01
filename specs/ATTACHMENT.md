@@ -21,8 +21,11 @@ fetch), caller attributes and hook classes.
   a message composer; past those bounds it is cropped, keeping its
   middle across and its top down. `dimensions` give the shape before the image loads. With
   `previews(true)` the image is a button named `viewAttachment`; without, an image named by the
-  file name. An address that fails to load gives way to the chip; only that address does, so a
-  replaced address shows again. Failed addresses expire when their attachments stop drawing.
+  file name. An address that fails to load gives way to the next, the `url` after the
+  `thumbnail_url`, and to the chip only once every address failed, so a dead thumbnail address
+  does not hide a picture the `url` still gives (UIC-ATTACHMENT-1.2); only the failed addresses
+  give way, so a replaced address shows again. Failed addresses expire when their attachments
+  stop drawing.
 - **1.3** Any other attachment is a chip (220px, `padding: 6px 6px 6px 10px`, surface, border,
   `--ref-radius`): its type glyph (PDFs in the danger tone, archives in the warning tone, images
   in the accent ink, others muted: the PDF document, the archive box, the text document, else the

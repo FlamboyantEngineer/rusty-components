@@ -30,11 +30,12 @@ pub(crate) struct RangeDraft {
 /// The passes the minimum asks for focus on: the dialog moves focus in during its first ones.
 const OPENING_PASSES: u8 = 4;
 
-/// The most decimals a field shows.
-const MOST_PLACES: i32 = 20;
+/// The most decimals a field shows: as many digits as a [`Decimal`] holds.
+const MOST_PLACES: i32 = 36;
 
 /// A bound of a range `span` wide as the fields first show it: at least four significant digits,
-/// and a decimal more than a step along the range takes, so the bounds of a narrow one differ.
+/// and a decimal more than a step along the range takes, so the bounds of a narrow one differ;
+/// fewer decimals where a bound's whole digits leave a [`Decimal`] no room for them.
 fn decimal(value: f64, span: f64) -> Option<Decimal> {
     if !value.is_finite() {
         return None;
@@ -46,7 +47,10 @@ fn decimal(value: f64, span: f64) -> Option<Decimal> {
     };
     let step = tick_step(span, 5).map_or(0, |step| format::step_decimals(step) + 1);
     let places = (4 - magnitude).clamp(0, MOST_PLACES) as usize;
-    format!("{value:.*}", places.max(step)).parse().ok()
+    let most = places.max(step).min(MOST_PLACES.unsigned_abs() as usize);
+    (0..=most)
+        .rev()
+        .find_map(|places| format!("{value:.places$}").parse().ok())
 }
 
 /// Focuses the field's text and selects it, so typing replaces the bound.
