@@ -98,6 +98,8 @@ pub struct LinkedChannel {
     pub(crate) unit: Option<String>,
     pub(crate) format_y: Option<Arc<dyn Fn(f64) -> String + Send + Sync>>,
     pub(crate) y_range: Option<(f64, f64)>,
+    /// The name of the y axis that the channel shares, when it has none of its own.
+    pub(crate) axis: Option<String>,
     pub(crate) y_scale: AxisScale,
     pub(crate) reference: Vec<(f64, f64)>,
     pub(crate) band: Vec<(f64, f64, f64)>,
@@ -175,6 +177,7 @@ impl LinkedChannel {
             unit: None,
             format_y: None,
             y_range: None,
+            axis: None,
             y_scale: AxisScale::Linear,
             reference: Vec::new(),
             band: Vec::new(),
@@ -438,6 +441,10 @@ impl LinkedChannel {
     setters! {
         /// The amplitude's unit, written after the channel's name and in its readout column.
         unit(unit: impl Into<String>) = Some(unit.into());
+        /// Draws the channel on the y axis `name`, which all the channels that name it share: one
+        /// range that holds them all, one zoom and, in the overlay, one axis. They need the same
+        /// unit and the same `y_scale`. Without it a channel has an axis of its own.
+        axis(name: impl Into<String>) = Some(name.into());
         /// Writes amplitudes on the axis and in the readout.
         format_y(format_y: impl Fn(f64) -> String + Send + Sync + 'static)
             = Some(Arc::new(format_y));
@@ -542,6 +549,11 @@ impl LinkedChannel {
         self.format_y
             .as_deref()
             .map(|format_y| -> &dyn Fn(f64) -> String { format_y })
+    }
+
+    /// What the memory of the channel's y axis is kept by.
+    pub(crate) fn axis_key(&self) -> &str {
+        self.axis.as_deref().unwrap_or(&self.id)
     }
 
     /// The y axis's full range: `y_range`, else the samples, limits, reference, band, threshold

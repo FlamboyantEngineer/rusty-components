@@ -177,6 +177,8 @@ pub(crate) struct LinkedMemory {
     pub range_dialog: Option<range::RangeDraft>,
     /// The span the live view follows with: the reader's zoom, else the chart's `live` span.
     pub live_span: Option<f64>,
+    /// The full range of each axis that several channels share, by its name (RC-CHART-15.10).
+    pub shared: Vec<(String, (f64, f64))>,
     /// Each amplitude row's range fitted to what is visible, by channel id (RC-CHART-17.6).
     pub fitted: Vec<(String, (f64, f64))>,
     /// The rows' name column width: it only grows, so streaming ranges never shake the plot.
@@ -215,6 +217,18 @@ impl LinkedMemory {
             .iter()
             .find(|(key, _)| key == channel)
             .map(|(_, range)| *range)
+    }
+
+    /// The full range of a channel's y axis: its own, or of all the channels that share it.
+    pub fn home(&self, channel: &LinkedChannel) -> (f64, f64) {
+        let shared = self
+            .shared
+            .iter()
+            .find(|(key, _)| key == channel.axis_key());
+        match (&channel.axis, shared) {
+            (Some(_), Some((_, range))) => *range,
+            _ => channel.home(),
+        }
     }
 
     /// A bus channel's radix: the reader's choice, else the channel's own.
@@ -490,6 +504,38 @@ impl LinkedLineChart {
         parts.join(". ")
     }
 
+    /// Whether two channels read one y axis.
+    fn shares_axis(&self, a: usize, b: usize) -> bool {
+        let key = |index| {
+            let channel = self.channel_at(index)?;
+            Some((channel.axis.is_some(), channel.axis_key()))
+        };
+        a == b || key(a).is_some_and(|a| a.0 && Some(a) == key(b))
+    }
+
+    /// Whether the overlay draws an axis for the channel: the first one of a shared axis has it.
+    fn owns_axis(&self, index: usize) -> bool {
+        !(0..index).any(|before| self.shares_axis(before, index))
+    }
+
+    fn has_shared_axis(&self, index: usize) -> bool {
+        (0..self.channels.len()).any(|other| other != index && self.shares_axis(other, index))
+    }
+
+    /// The range of each shared axis: what its channels have together.
+    fn shared_ranges(&self) -> Vec<(String, (f64, f64))> {
+        let mut shared: Vec<(String, (f64, f64))> = Vec::new();
+        for channel in &self.channels {
+            let Some(name) = &channel.axis else { continue };
+            let own = channel.home();
+            match shared.iter_mut().find(|(key, _)| key == name) {
+                Some((_, range)) => *range = (range.0.min(own.0), range.1.max(own.1)),
+                None => shared.push((name.clone(), own)),
+            }
+        }
+        shared
+    }
+
     /// The capture as a table: every sample, reference sample and limit at full resolution.
     fn table(&self) -> Table {
         let cell = |value: f64| {
@@ -566,6 +612,7 @@ impl LinkedLineChart {
             linked.y_ranges.clone_from(ranges);
         }
         linked.drop_no_numbers();
+        linked.shared = self.shared_ranges();
         let before = (
             linked.cursors.clone(),
             linked.markers.clone(),

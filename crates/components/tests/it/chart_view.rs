@@ -696,6 +696,75 @@ fn rc_chart_15_5_the_overlay_draws_every_channel_in_one_plot() {
     );
 }
 
+// RC-CHART-15.10: channels that name one axis share its range, and the overlay draws it once.
+// RC-CHART-15.5: a narrow chart has its legend above the plot.
+#[test]
+fn channels_that_name_one_axis_share_it() {
+    let draw = |width: f32, shares: bool| {
+        let mut harness = window(vec2(width, 600.0), move |ui| {
+            let channel = |id: &str, name: &str, size: f64| {
+                let points = (0..=20).map(move |i| (f64::from(i), size * f64::from(i % 2)));
+                let channel = LinkedChannel::new(id, name, points).unit("V");
+                if shares {
+                    channel.axis("volts")
+                } else {
+                    channel
+                }
+            };
+            let _ = LinkedLineChart::new("o", "Filter")
+                .layout(LinkedLayout::Overlay)
+                .default_cursors(Vec::new())
+                .show_readings(false)
+                .channel(channel("in", "Input", 8.0))
+                .channel(channel("out", "Output", 4.0))
+                .show(ui);
+        });
+        harness.run_steps(3);
+        harness
+    };
+    // How high each trace goes, from the bottom of the plot.
+    let heights = |harness: &Harness<'_>| -> Vec<f32> {
+        let plot = harness.get_by_role(Role::Pane).rect();
+        paths(&harness.output().shapes)
+            .filter(|path| !path.closed && path.points.len() > 2 && path.stroke.width > 1.0)
+            .map(|path| {
+                let top = path
+                    .points
+                    .iter()
+                    .map(|p| p.y)
+                    .fold(f32::INFINITY, f32::min);
+                (plot.max.y - top) / plot.height()
+            })
+            .collect()
+    };
+    let axes = |harness: &Harness<'_>| painted(harness).iter().filter(|(t, _)| t == "V").count();
+
+    let own = draw(700.0, false);
+    assert_eq!(axes(&own), 2);
+    let high = heights(&own);
+    assert!(
+        (high[0] - high[1]).abs() < 0.01,
+        "each fills the plot: {high:?}"
+    );
+
+    let shared = draw(700.0, true);
+    assert_eq!(axes(&shared), 1);
+    let high = heights(&shared);
+    assert!(
+        (high[0] - 2.0 * high[1]).abs() < 0.01,
+        "half as high: {high:?}"
+    );
+    let plot = shared.get_by_role(Role::Pane).rect();
+    assert!(shared.rect_of(Role::Button, "Input (V)").min.x > plot.max.x);
+
+    let narrow = draw(300.0, true);
+    let plot = narrow.get_by_role(Role::Pane).rect();
+    let input = narrow.rect_of(Role::Button, "Input (V)");
+    let output = narrow.rect_of(Role::Button, "Output (V)");
+    assert!(input.max.y <= plot.min.y && output.max.y <= plot.min.y);
+    assert!(plot.width() >= 150.0, "{plot:?}");
+}
+
 // RC-CHART-17.1: a state channel takes any list of named states and `(x, state)` samples, each
 // state held until the next sample; an index past the list is a gap.
 #[test]

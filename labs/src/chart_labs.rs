@@ -27,6 +27,8 @@ pub struct ChartState {
     log_x: bool,
     /// The linked chart's capture, built once and shared with the chart every frame.
     capture: Option<Capture>,
+    /// The channels of the shared axis sample.
+    shared: Option<Filter>,
     /// The state channel, rows and live stream samples.
     signals: crate::signal_labs::SignalState,
 }
@@ -34,6 +36,16 @@ pub struct ChartState {
 /// The two channels of the linked chart samples.
 #[derive(Clone)]
 struct Capture(Arc<LinkedChannel>, Arc<LinkedChannel>);
+
+/// The channels of the shared axis sample.
+#[derive(Clone)]
+struct Filter([Arc<LinkedChannel>; 3]);
+
+impl std::fmt::Debug for Filter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Filter")
+    }
+}
 
 impl std::fmt::Debug for Capture {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -553,6 +565,22 @@ fn capture() -> Capture {
     Capture(Arc::new(voltage), Arc::new(current))
 }
 
+/// A filter's input and output on one axis, and the current of its load on another.
+fn shared_axis() -> Filter {
+    let wave = |id: &str, name: &str, size: f64, delay: f64| {
+        let points = (0..=400).map(move |i| {
+            let t = f64::from(i) * 0.01;
+            (t, size * (t * 6.0 - delay).sin())
+        });
+        LinkedChannel::new(id, name, points)
+    };
+    Filter([
+        Arc::new(wave("in", "Input", 5.0, 0.0).unit("V").axis("V")),
+        Arc::new(wave("out", "Output", 2.0, 1.1).unit("V").axis("V")),
+        Arc::new(wave("load", "Load", 0.02, 1.1).unit("A")),
+    ])
+}
+
 /// The linked line chart: channels on a shared axis, cursors, placements and readings.
 pub fn linked_line_chart(ui: &mut Ui, state: &mut ChartState) {
     section(
@@ -577,6 +605,31 @@ pub fn linked_line_chart(ui: &mut Ui, state: &mut ChartState) {
             });
             ui.add_space(8.0);
             linked(ui, state, LinkedLayout::Overlay);
+        },
+    );
+    section(
+        ui,
+        "Shared y axis",
+        "Channels that name one axis share it: equal values stand at the same height. A narrow chart has its legend above the plot.",
+        |ui| {
+            let Filter([input, output, load]) =
+                state.shared.get_or_insert_with(shared_axis).clone();
+            for (name, width) in [("wide", 640.0), ("narrow", 300.0)] {
+                ui.allocate_ui(egui::vec2(width, 0.0), |ui| {
+                    ui.set_max_width(width);
+                    let _ = LinkedLineChart::new(("shared", name), "Filter")
+                        .channel(input.clone())
+                        .channel(output.clone())
+                        .channel(load.clone())
+                        .layout(LinkedLayout::Overlay)
+                        .show_readings(false)
+                        .allows_y_zoom(true)
+                        .format_x(seconds)
+                        .x_label("Time")
+                        .show(ui);
+                });
+                ui.add_space(8.0);
+            }
         },
     );
     crate::signal_labs::signals_lab(ui, &mut state.signals);
