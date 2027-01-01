@@ -9,7 +9,7 @@ use rusty_components::{
     DropPosition, Size, StatusDot, TabMove, TabRemoval, TabRemovalKind, Tabs, Theme, Tone,
 };
 
-use super::drawing::circles;
+use super::drawing::{circles, painted_texts};
 use super::support::{Drive as _, click_with, drag, page_of, press_at, wheel_event, window_of};
 
 struct Strip {
@@ -488,4 +488,61 @@ fn a_status_dot_shows_beside_a_label_that_stays() {
         let label = after.1.expect("the label is drawn");
         assert!(after.0.contains_rect(found[0]) && found[0].right() <= label.left());
     }
+}
+
+/// Closable tabs, the first with a long name, in a strip as wide as the state's width.
+fn long_tabs(width: f32) -> Harness<'static, (f32, usize)> {
+    let mut harness = window_of(
+        egui::vec2(900.0, 160.0),
+        (width, 0),
+        |ui, (width, current): &mut (f32, usize)| {
+            ui.allocate_ui(egui::vec2(*width, 40.0), |ui| {
+                ui.set_width(*width);
+                let names = [
+                    "a-very-long-name-of-a-report-about-the-orchards-of-the-valley.txt",
+                    "Notes",
+                    "Drafts",
+                    "Ideas",
+                ];
+                let _ = Tabs::new(current, names.into_iter().enumerate())
+                    .closable(true)
+                    .show(ui);
+            });
+        },
+    );
+    harness.run_steps(4);
+    harness
+}
+
+// RC-TABS-3.7: the name of a closable tab is cut, so that its close mark stays in sight, and the
+// whole name shows under the pointer.
+#[test]
+fn a_long_name_leaves_its_close_mark_in_sight() {
+    const NAME: &str = "a-very-long-name-of-a-report-about-the-orchards-of-the-valley.txt";
+    for width in [150.0, 800.0] {
+        let mut harness = long_tabs(width);
+        let tab = harness.rect_of(Role::Tab, NAME);
+        assert!(tab.width() <= width.min(240.0) + 0.5, "{width}: {tab:?}");
+        assert!(tab.left() >= 0.0 && tab.right() <= width + 8.5, "{tab:?}");
+        let drawn = painted_texts(&harness);
+        assert!(
+            drawn.iter().any(|run| run.shown.ends_with('…')),
+            "the name is cut"
+        );
+        harness.hover_at(tab.center() - egui::vec2(20.0, 0.0));
+        harness.run_steps(90);
+        let drawn = painted_texts(&harness);
+        assert!(drawn.iter().any(|run| run.text == NAME), "{width}");
+    }
+}
+
+// RC-TABS-1.4: the selected tab stays in sight when the strip gets narrower.
+#[test]
+fn a_narrower_strip_keeps_the_selected_tab_in_sight() {
+    let mut harness = long_tabs(800.0);
+    harness.click(Role::Tab, "Ideas").run_steps(4);
+    harness.state_mut().0 = 260.0;
+    harness.run_steps(30);
+    let tab = harness.rect_of(Role::Tab, "Ideas");
+    assert!(tab.left() >= 0.0 && tab.right() <= 268.5, "{tab:?}");
 }

@@ -3,6 +3,8 @@
 
 pub(crate) mod salts;
 
+use std::sync::Arc;
+
 use egui::{
     Align, Align2, CornerRadius, CursorIcon, Key, Layout, Rect, Response, Role, ScrollArea, Sense,
     Stroke, StrokeKind, Ui, UiBuilder, Vec2, Widget, WidgetText, accesskit::Action, pos2,
@@ -25,7 +27,21 @@ use crate::{
     menu::{Menu, MenuItem, context_menu_opened},
     strings,
     text::{Badge, BadgeVariant},
+    tooltip::tooltip,
 };
+
+/// The widest a tab that closes gets, its icon, count and close mark included (RC-TABS-3.7).
+const CLOSABLE_MAX_WIDTH: f32 = 240.0;
+
+/// What stays of a cut label where icons, counts and marks fill a narrow strip.
+const LABEL_MIN_WIDTH: f32 = 24.0;
+
+/// The tab the strip last scrolled to, and how wide the strip was then.
+#[derive(Clone, Copy, PartialEq)]
+struct Revealed {
+    tab: egui::Id,
+    width: f32,
+}
 
 /// A tab's move (`reorder.onMove`, RC-TABS-2). The tabs never reorder themselves: the owner
 /// applies the move and passes the tabs in their new order.
@@ -470,19 +486,11 @@ impl Strip<'_> {
         crate::common::flag(self.disabled, index)
     }
 
-    /// How wide each tab is with its icon, count and close mark; `reserved` are the labels.
-    fn widths(
-        &self,
-        ui: &Ui,
-        reserved: &[std::sync::Arc<egui::Galley>],
-        padding: f32,
-        mark_room: f32,
-    ) -> Vec<f32> {
+    /// How much of each tab its padding, icon, count and close mark take beside its label.
+    fn around_labels(&self, ui: &Ui, padding: f32, mark_room: f32) -> Vec<f32> {
         let icon_side = Theme::of(ui).tokens.icon_size_lg;
-        reserved
-            .iter()
-            .enumerate()
-            .map(|(index, label)| {
+        (0..self.labels.len())
+            .map(|index| {
                 let icon_room = if self.icons.get(index).copied().flatten().is_some() {
                     icon_side + 6.0
                 } else {
@@ -493,9 +501,26 @@ impl Strip<'_> {
                 let count = self
                     .count(index)
                     .map_or(0.0, |badge| 6.0 + badge.desired_size(ui).x);
-                label.size().x + icon_room + count + close + padding * 2.0
+                icon_room + count + close + padding * 2.0
             })
             .collect()
+    }
+
+    /// A tab's label at the weight of a selected one, which sets the tab's width. Tabs that close
+    /// are named by what the reader opened, so there a long name is cut (RC-TABS-3.7).
+    fn reserved(
+        &self,
+        ui: &Ui,
+        label: &WidgetText,
+        font: egui::FontId,
+        view: f32,
+        around: f32,
+    ) -> Arc<egui::Galley> {
+        if !self.closable {
+            return galley(ui, label.clone(), font);
+        }
+        let most = (CLOSABLE_MAX_WIDTH.min(view) - around).max(LABEL_MIN_WIDTH);
+        cut_label(ui, label, font, most)
     }
 
     /// What describes the tab at `index`: the caller's description, then its status.
@@ -645,18 +670,27 @@ impl Strip<'_> {
         } = look;
         // Each tab reserves its strong width, so selecting one never moves the others.
         let weight = if pill { Weight::Medium } else { Weight::Strong };
-        let strong: Vec<_> = self
-            .labels
-            .iter()
-            .map(|label| galley(ui, (*label).clone(), theme.font(font_size, weight)))
-            .collect();
         // .ui-tabs__tab { gap: 6px } before .ui-tabs__remove { width: 16px; margin-inline-end: -4px }
         let mark_side = 16.0;
         let mark_room = 6.0 + mark_side - 4.0;
         // Lay the tabs out first: a drag reads every tab's place.
-        let widths = self.widths(ui, &strong, padding, mark_room);
-        let total: f32 = widths.iter().sum();
         let width = ui.available_width();
+        let around = self.around_labels(ui, padding, mark_room);
+        let strong: Vec<_> = self
+            .labels
+            .iter()
+            .zip(&around)
+            .map(|(label, around)| {
+                let font = theme.font(font_size, weight);
+                self.reserved(ui, label, font, width - inset * 2.0, *around)
+            })
+            .collect();
+        let widths: Vec<f32> = strong
+            .iter()
+            .zip(&around)
+            .map(|(label, around)| label.size().x + around)
+            .collect();
+        let total: f32 = widths.iter().sum();
         let size = if pill {
             // The list hugs its tabs: `align-self: flex-start; max-width: 100%`.
             vec2(
@@ -727,14 +761,22 @@ impl Strip<'_> {
                         rect
                     })
                     .collect();
-                // Reveal the selected tab when the selection changes, and on the first pass.
+                // Reveal the selected tab when the selection changes, and on the first pass; and
+                // the least way when the strip's width changes, which may leave it outside.
                 let revealed = group.id.with("revealed");
                 if let Some(selected) = selected_index
                     && let (Some(&id), Some(&rect)) = (ids.get(selected), rects.get(selected))
-                    && memory::load::<egui::Id>(ui.ctx(), revealed) != Some(id)
                 {
-                    ui.scroll_to_rect(rect, Some(Align::Center));
-                    memory::store(ui.ctx(), revealed, id);
+                    let now = Revealed {
+                        tab: id,
+                        width: view.width(),
+                    };
+                    let before = memory::load::<Revealed>(ui.ctx(), revealed);
+                    if before != Some(now) {
+                        let moved = before.is_none_or(|before| before.tab != id);
+                        ui.scroll_to_rect(rect, moved.then_some(Align::Center));
+                        memory::store(ui.ctx(), revealed, now);
+                    }
                 }
                 let mut pick = None;
                 let mut moved = None;
@@ -911,6 +953,9 @@ impl Strip<'_> {
                         paint_close_mark(&painter, &theme, mark);
                     }
                     look.paint_focus(&painter, &theme, &response);
+                    if reserved.elided && !menu_open && !dragging {
+                        let _ = tooltip(response, label_text.text());
+                    }
                 }
                 let marked = selected_index.filter(|index| !pill && *index < rects.len());
                 paint_tab_indicator(ui, group.id, marked, &rects, &theme);
@@ -1175,17 +1220,26 @@ struct FocusedKeys {
     step: Option<usize>,
 }
 
+/// `text` on one line, cut with an ellipsis to `most`.
+fn cut_label(ui: &Ui, text: &WidgetText, font: egui::FontId, most: f32) -> Arc<egui::Galley> {
+    text.clone()
+        .into_galley(ui, Some(egui::TextWrapMode::Truncate), most, font)
+}
+
 /// A tab's label: the selected tab's is laid out strong in advance (`reserved`), so the strip
 /// keeps its width.
 fn tab_label(
     ui: &Ui,
     theme: &Theme,
-    (text, reserved): (&WidgetText, &std::sync::Arc<egui::Galley>),
+    (text, reserved): (&WidgetText, &Arc<egui::Galley>),
     font_size: f32,
     selected: bool,
-) -> std::sync::Arc<egui::Galley> {
+) -> Arc<egui::Galley> {
     if selected {
         reserved.clone()
+    } else if reserved.elided {
+        let font = theme.font(font_size, Weight::Regular);
+        cut_label(ui, text, font, reserved.size().x)
     } else {
         galley(ui, text.clone(), theme.font(font_size, Weight::Regular))
     }
