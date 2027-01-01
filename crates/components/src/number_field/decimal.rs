@@ -6,7 +6,7 @@ use crate::common::part::str_part;
 use std::{cmp::Ordering, fmt, str::FromStr};
 
 /// The most digits a decimal holds: what fits an `i128` with room to align two of them.
-const MAX_DIGITS: usize = 36;
+pub(super) const MAX_DIGITS: usize = 36;
 
 /// The significant digits of a quotient that does not end.
 const QUOTIENT_DIGITS: u32 = 24;

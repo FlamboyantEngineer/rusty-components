@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use super::decimal::{Decimal, DecimalError};
+use super::decimal::{Decimal, DecimalError, MAX_DIGITS};
 use super::text;
 use super::unit::{NumberUnit, settled};
 use crate::common::part::str_part;
@@ -392,7 +392,13 @@ impl<'a> Rest<'a> {
             let digits_end = sign + end(str_part(exponent, sign..), |c| c.is_ascii_digit());
             if digits_end > sign {
                 let power = str_part(exponent, ..digits_end).parse().ok();
-                let number = power.and_then(|power| number.shifted(power));
+                // A decimal holds 36 digits, after the point too: a finer exponent is too long.
+                let number = power
+                    .and_then(|power| number.shifted(power))
+                    .filter(|number| {
+                        usize::try_from(number.fraction_digits())
+                            .is_ok_and(|scale| scale <= MAX_DIGITS)
+                    });
                 self.skip(digits.len() + 1 + digits_end);
                 return number.ok_or_else(|| error(at, NumberExpressionProblem::TooLong));
             }
@@ -609,6 +615,11 @@ mod tests {
         );
         assert_eq!(error(&"9".repeat(400)).1, Problem::TooLong);
         assert_eq!(error("1e999").1, Problem::TooLong);
+        // A decimal holds 36 digits after the point, as plain text does: a finer exponent is too
+        // long instead of a text of millions of digits.
+        assert_eq!(error("1e-37").1, Problem::TooLong);
+        assert_eq!(error("1e-99999999").1, Problem::TooLong);
+        assert_eq!(mm("1.5e-35").as_deref(), Ok("0.000000000000000000000000000000000015"));
         let miles = mm("2 miles").unwrap_err();
         assert_eq!(miles.at, 2);
         assert_eq!(
