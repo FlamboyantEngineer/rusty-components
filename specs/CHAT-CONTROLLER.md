@@ -297,7 +297,7 @@ Not in ui-components. The controls are in [CHAT-VOICE.md](CHAT-VOICE.md).
 ## RC-CHAT-CONTROLLER-9 Session details
 
 ui-components: UIC-CHAT-12.17. The controller keeps what the conversation used, for the chat's
-information button (RC-CHAT-4.17).
+Session info item in the "+" menu (RC-CHAT-4.17).
 
 - **9.1** A `Model` event names the model that answers and, when known, its provider; `session_info()`
   lists each distinct pair once, in the order they first answered, and ignores an empty name. A
@@ -309,6 +309,6 @@ information button (RC-CHAT-4.17).
   `work_ms_at(now)` counts it in.
 - **9.3** `set_session_info` puts stored details back, or forgets them; a reply that runs goes on
   counting from then. `reset_conversation` starts them over.
-- **9.4** The chat the controller sets up shows the information button only after
+- **9.4** The chat the controller sets up offers the Session info item only after
   `show_session_info(true)`, which `set_shows_session_info` changes at any time; the details are
   kept either way.

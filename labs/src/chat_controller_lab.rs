@@ -30,7 +30,7 @@ pub struct ControllerLab {
 
 /// The service's script for a reply to the conversation, by the words of its last message. Each
 /// reply first names its model and reports the tokens of its request to the model, which the
-/// composer's information button adds up.
+/// composer's Session info adds up.
 pub(crate) fn script(messages: &[ChatMessageData], turn: usize) -> VecDeque<Step> {
     let mut steps = reply(messages, turn);
     let read: usize = messages.iter().map(|message| text_of(message).len()).sum();
@@ -319,7 +319,7 @@ pub fn chat_controller(ui: &mut Ui, lab: &mut Option<ControllerLab>) {
     section(
         ui,
         "Assistant chat over a controller",
-        "useChatController's port: the controller keeps the conversation, folds each reply the host streams through its send context, queues messages sent while a reply runs (steer, edit, move or remove them), dismisses a waiting question when the reader sends instead, and lists the reader's messages for Up-arrow recall. Ask anything for a search and an answer; “run the tests” runs a long command: queue a message meanwhile and press its Steer, and the command goes on while the assistant takes your note. To try a queued edit, edit a follow-up while the command runs, wait for it to finish and save. The saved wording goes out once. Stop targets the reply you were watching, even if it finishes just as you click. “delete the old route” asks to approve a call (Always allow skips the next ask); “which day?” asks a question card; “what to pack” asks one while a check runs, and your answer steers the reply without a message of its own; “fail” fails the reply for Retry; “thanks” earns a reaction; “compare the paths” says what it does between its steps, which Show updates leaves out or brings back, also while the reply runs. “a long talk” fills the model's window, so the service condenses the conversation, marked where it happens, and goes on. Use the paperclip, paste a screenshot (its thumbnail shows at once, while it uploads) or turn on sample files and paste text into the composer. Each file uploads for a second and a half. Remove any file or send the completed ones with the next message. New chat resets the conversation. The circled i before the model picker opens the session's details: the provider, the models that answered, the model's work time (paused while an approval waits for you) and the tokens it took.",
+        "useChatController's port: the controller keeps the conversation, folds each reply the host streams through its send context, queues messages sent while a reply runs (steer, edit, move or remove them), dismisses a waiting question when the reader sends instead, and lists the reader's messages for Up-arrow recall. Ask anything for a search and an answer; “run the tests” runs a long command: queue a message meanwhile and press its Steer, and the command goes on while the assistant takes your note. To try a queued edit, edit a follow-up while the command runs, wait for it to finish and save. The saved wording goes out once. Stop targets the reply you were watching, even if it finishes just as you click. “delete the old route” asks to approve a call (Always allow skips the next ask); “which day?” asks a question card; “what to pack” asks one while a check runs, and your answer steers the reply without a message of its own; “fail” fails the reply for Retry; “thanks” earns a reaction; “compare the paths” says what it does between its steps, which Show updates leaves out or brings back, also while the reply runs. “a long talk” fills the model's window, so the service condenses the conversation, marked where it happens, and goes on. Use the paperclip, paste a screenshot (its thumbnail shows at once, while it uploads) or turn on sample files and paste text into the composer. Each file uploads for a second and a half. Remove any file or send the completed ones with the next message. New chat resets the conversation. Session info in the + menu opens the session's details: the provider, the models that answered, the model's work time (paused while an approval waits for you) and the tokens it took.",
         |ui| {
             let people = [
                 ChatParticipant::new("me", "Sam Rivera"),
@@ -368,7 +368,10 @@ pub fn chat_controller(ui: &mut Ui, lab: &mut Option<ControllerLab>) {
                 controller.set_shows_updates(lab.updates);
             }
             if ui
-                .add(Switch::new(&mut lab.session_info, "Session info button"))
+                .add(Switch::new(
+                    &mut lab.session_info,
+                    "Session info in the + menu",
+                ))
                 .changed()
             {
                 controller.set_shows_session_info(lab.session_info);

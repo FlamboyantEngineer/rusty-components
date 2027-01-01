@@ -1,14 +1,10 @@
-//! What a conversation's replies used, and the composer's information button that shows it: the
+//! What a conversation's replies used, and the "+" menu's details that show it: the
 //! providers and models that answered, the model's work time and the tokens it consumed
 //! (`ChatSessionInfo`, RC-CHAT-4.17, RC-CHAT-CONTROLLER-9).
 
-use egui::{Response, Ui};
-use rusty_theme::Size;
+use egui::{Context, Rect};
 
-use crate::{
-    Button, DescriptionList, DescriptionRow, Glyph, Placement, PlacementAlign, Popover, Variant,
-    format, strings,
-};
+use crate::{DescriptionList, DescriptionRow, Placement, PlacementAlign, Popover, format, strings};
 
 /// A model that wrote replies of the conversation, and who serves it when the host says
 /// (`ChatSessionModel`).
@@ -150,21 +146,22 @@ fn rows(info: &ChatSessionInfo, now_ms: i64) -> Vec<DescriptionRow> {
     ]
 }
 
-/// The composer's information button, a circled i named "Session info", and the popover of the
-/// session's details it opens (RC-CHAT-4.17).
-pub(crate) fn session_info_button(ui: &mut Ui, info: &ChatSessionInfo, now_ms: i64) -> Response {
-    let button = ui.add(
-        Button::icon(Glyph::InformationCircle, strings::CHAT_SESSION_INFO)
-            .variant(Variant::Ghost)
-            .size(Size::Sm),
-    );
-    let _ = Popover::new("session-info")
+/// The session's details in a popover above the composer, at its start, as the reader chose them
+/// from the "+" menu at `at_ms` (RC-CHAT-4.17); false once the reader closed it.
+pub(crate) fn session_info_panel(
+    ctx: &Context,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
+    (info, at_ms): (&ChatSessionInfo, i64),
+    anchor: Rect,
+) -> bool {
+    let mut open = true;
+    let _ = Popover::new(id_salt)
         .title(strings::CHAT_SESSION_INFO)
-        .placement(Placement::TOP.align(PlacementAlign::End))
-        .show(&button, |ui, _| {
+        .placement(Placement::TOP.align(PlacementAlign::Start))
+        .show_open(ctx, &mut open, None, anchor, |ui, _| {
             // `.ui-chat__session-info-panel { width: min(280px, …) }`.
             ui.set_width(280.0 - 2.0 * 12.0);
-            ui.add(DescriptionList::new(rows(info, now_ms)).name(strings::CHAT_SESSION_INFO));
+            ui.add(DescriptionList::new(rows(info, at_ms)).name(strings::CHAT_SESSION_INFO));
         });
-    button
+    open
 }
