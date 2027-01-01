@@ -116,7 +116,14 @@ impl DonutChart {
             shown
                 .iter()
                 .zip(&shares)
-                .max_by(|a, b| a.0.1.amount().total_cmp(&b.0.1.amount()))
+                // The first of equally largest, as ui's strict `>` keeps it.
+                .reduce(|best, next| {
+                    if next.0.1.amount() > best.0.1.amount() {
+                        next
+                    } else {
+                        best
+                    }
+                })
                 .map_or_else(String::new, |((_, largest), share)| {
                     format!(
                         "Total {}, largest {} at {}",

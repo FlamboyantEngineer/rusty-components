@@ -1649,3 +1649,20 @@ fn rc_chart_14_1_a_log_axis_inside_a_decade_has_ticks() {
         .collect();
     assert!(numbers.len() >= 2, "tick labels {numbers:?}");
 }
+
+// RC-CHART-7.1: of equally largest segments the summary names the first.
+#[test]
+fn rc_chart_7_1_the_summary_names_the_first_largest() {
+    let mut harness = window(vec2(640.0, 420.0), |ui| {
+        let _ = DonutChart::new("tie", "Tie")
+            .segment(DonutSegment::new("a", "Alpha", 50.0))
+            .segment(DonutSegment::new("b", "Beta", 50.0))
+            .show(ui);
+    });
+    harness.run();
+    let figure = harness.get_by_role_and_label(Role::Figure, "Tie");
+    assert_eq!(
+        figure.accesskit_node().description().as_deref(),
+        Some("Total 100, largest Alpha at 50%")
+    );
+}
