@@ -310,13 +310,18 @@ impl<'a> Attachment<'a> {
         let data = self.data;
         let kind = data.kind();
         let status = data.upload_status();
-        let thumbnail = (kind == AttachmentKind::Image)
-            .then(|| {
-                self.safe(data.thumbnail_url.as_ref())
-                    .or_else(|| self.safe(data.url.as_ref()))
-            })
-            .flatten();
-        let picture = thumbnail.and_then(|uri| self.picture(ui, id, uri));
+        // RC-ATTACHMENT-1.2: the thumbnail first, then the file's own address.
+        let mut addresses = Vec::new();
+        if kind == AttachmentKind::Image {
+            for address in [&data.thumbnail_url, &data.url] {
+                if let Some(address) = self.safe(address.as_ref())
+                    && !addresses.contains(&address)
+                {
+                    addresses.push(address);
+                }
+            }
+        }
+        let picture = self.picture(ui, id, &addresses);
         // In a wrapping row an attachment without room for its width goes to the next line.
         let wanted = picture.as_ref().map_or(self.chip_width, |picture| {
             // Its 1px border on each side.
@@ -424,25 +429,43 @@ impl<'a> Attachment<'a> {
         (inner.response, remove, false)
     }
 
-    /// The image at `uri` and the size of its tile: its own shape, scaled to fit 320 by 240, or
-    /// 160 tall in a row of several and 112 in a message composer, cropped past 3:1 or 1:2.
-    fn picture(&self, ui: &Ui, id: Id, uri: &str) -> Option<Picture> {
-        let failed = id.with("failed");
-        if recall_drawn::<Arc<str>>(ui.ctx(), failed).as_deref() == Some(uri) {
-            return None;
-        }
-        let poll = EguiImage::new(ImageSource::Uri(uri.to_owned().into()))
-            .load_for_size(ui.ctx(), vec2(480.0, 240.0));
-        let (texture, natural) = match poll {
-            Ok(TexturePoll::Ready { texture }) => (Some(texture), Some(texture.size)),
-            Ok(TexturePoll::Pending { size }) => (None, size),
-            Err(_) => {
-                // RC-ATTACHMENT-1.2: only the address that failed gives way to the chip.
-                keep_drawn(ui.ctx(), failed, Arc::<str>::from(uri));
-                ui.ctx().request_repaint();
-                return None;
+    /// The image at the first of `uris` that has not failed to load, and the size of its tile:
+    /// its own shape, scaled to fit 320 by 240, or 160 tall in a row of several and 112 in a
+    /// message composer, cropped past 3:1 or 1:2. None once every address failed.
+    fn picture(&self, ui: &Ui, id: Id, uris: &[&str]) -> Option<Picture> {
+        let failed_id = id.with("failed");
+        let recalled = recall_drawn::<Vec<Arc<str>>>(ui.ctx(), failed_id);
+        let kept = recalled.is_some();
+        let mut failed = recalled.unwrap_or_default();
+        // RC-ATTACHMENT-1.2: only the addresses that failed give way, so a replaced one shows.
+        failed.retain(|address| uris.contains(&&**address));
+        let mut loaded = None;
+        for uri in uris {
+            if failed.iter().any(|address| &**address == *uri) {
+                continue;
             }
-        };
+            let poll = EguiImage::new(ImageSource::Uri((*uri).to_owned().into()))
+                .load_for_size(ui.ctx(), vec2(480.0, 240.0));
+            match poll {
+                Ok(TexturePoll::Ready { texture }) => {
+                    loaded = Some((Some(texture), Some(texture.size)));
+                    break;
+                }
+                Ok(TexturePoll::Pending { size }) => {
+                    loaded = Some((None, size));
+                    break;
+                }
+                Err(_) => {
+                    // The next address, or the chip once every one failed.
+                    failed.push(Arc::from(*uri));
+                    ui.ctx().request_repaint();
+                }
+            }
+        }
+        if kept || !failed.is_empty() {
+            keep_drawn(ui.ctx(), failed_id, failed);
+        }
+        let (texture, natural) = loaded?;
         let natural = natural
             .or(self.data.dimensions)
             .filter(|size| size.x >= 1.0 && size.y >= 1.0 && size.is_finite())

@@ -3,6 +3,7 @@
 
 use egui::{Key, Role, vec2};
 use egui_kittest::kittest::Queryable as _;
+use rusty_components::Button;
 use rusty_components::{
     DockPane, DockPanel, DockSegment, GitBranchKind, GitChangeStats, GitCommit, GitCommitLink,
     GitGraph, GitGraphController, GitLineKind, GitLogSource, GitPerson, GitRead, GitReadOptions,
@@ -528,4 +529,62 @@ fn dock_segment_resizes_and_hosts_the_toolbar() {
         (restored - after).abs() < 1.0,
         "resizing the window preserves the chosen height"
     );
+}
+
+// RC-DOCK-PANEL-6.2: a title too long for the header is cut, and the actions stay inside the
+// segment.
+#[test]
+fn a_long_segment_title_leaves_the_actions_inside() {
+    let title = "A very long segment title for history";
+    let mut harness = window_of(vec2(200.0, 400.0), (), move |ui, ()| {
+        DockSegment::new("long-segment", title, |mut segment| {
+            segment.actions(|ui| drop(ui.add(Button::new("Act"))));
+            segment.content(|ui| drop(ui.label("Body")));
+        })
+        .show(ui);
+    });
+    harness.run();
+    let region = harness.rect_of(Role::Region, title);
+    let act = harness.rect_of(Role::Button, "Act");
+    assert!(
+        region.contains_rect(act),
+        "segment {region:?} action {act:?}"
+    );
+    assert!(
+        harness.shows(Role::Label, title),
+        "the title keeps its whole name"
+    );
+}
+
+// RC-GIT-GRAPH-1.5: a failed graph says so and still lists the history it was given, as
+// ui-components does.
+#[test]
+fn a_failed_graph_keeps_its_rows() {
+    let commits = vec![commit("a", &[], "2026-01-01T00:00:00Z")];
+    let mut harness = window_of(vec2(500.0, 300.0), (), move |ui, ()| {
+        drop(
+            GitGraph::new("failed-graph", "History", &commits)
+                .failed(true)
+                .show(ui),
+        );
+    });
+    harness.run();
+    assert!(harness.shows(Role::Alert, "The history could not be read."));
+    assert!(harness.shows(Role::Button, "Commit a"));
+}
+
+// RC-GIT-GRAPH-1.2: a commit that names one parent twice is no merge.
+#[test]
+fn a_repeated_parent_is_no_merge() {
+    let commits = vec![
+        commit("a", &[], "2026-01-01T00:00:00Z"),
+        commit("b", &["a", "a"], "2026-01-02T00:00:00Z"),
+    ];
+    assert!(!commits.iter().any(GitCommit::is_merge));
+    let mut harness = window_of(vec2(500.0, 300.0), (), move |ui, ()| {
+        drop(GitGraph::new("twice-graph", "History", &commits).show(ui));
+    });
+    harness.run();
+    assert!(harness.shows(Role::Button, "Commit b"));
+    assert!(!harness.shows(Role::Button, "Commit b, Merge"));
 }

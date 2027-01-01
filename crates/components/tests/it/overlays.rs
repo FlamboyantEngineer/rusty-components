@@ -642,6 +642,27 @@ fn swiping_a_toast_springs_back_then_dismisses() {
     assert!(queue.toasts().iter().all(|(open, _)| *open != key));
 }
 
+// RC-TOAST-4.2: what a toast keeps between passes (its text height, its swipe) goes with it, so
+// closed toasts leave nothing behind in egui's memory.
+#[test]
+fn closed_toasts_leave_no_state() {
+    let queue = ToastQueue::new();
+    let mut harness = toasts(&queue);
+    let round = |harness: &mut Harness<'_, Vec<ToastKey>>, count: usize| {
+        for at in 0..count {
+            let content = ToastContent::new(format!("Saved {at}"));
+            let key = queue.add(content, ToastOptions::default().timeout(0));
+            harness.run_steps(3);
+            assert!(harness.shows(Role::Status, &format!("Saved {at}")));
+            queue.close(key);
+            harness.run_steps(40);
+        }
+        harness.ctx.data(egui::util::IdTypeMap::len)
+    };
+    let warm = round(&mut harness, 5);
+    assert_eq!(round(&mut harness, 20), warm, "20 more toasts keep no more");
+}
+
 /// Shows `queue` and notes the toasts dismissed.
 fn toasts(queue: &ToastQueue) -> Harness<'static, Vec<ToastKey>> {
     let queue = queue.clone();

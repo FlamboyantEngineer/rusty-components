@@ -14,7 +14,9 @@ caller attributes and hook classes.
 - **1.1** `CodeBlock::new(code)` draws a bordered surface panel (`--ref-radius`) with a header
   (`padding: 2px 4px 2px 12px`, at least a small control tall, a rule under it) holding the title
   in small muted monospace and the actions; the block is a group named by `title`, or else
-  `language`, or else "Code" or "Terminal".
+  `language`, or else "Code" or "Terminal". Its state is keyed by `id_salt`, or without one by
+  its title, its language and its place among such blocks in its `Ui`, so two blocks side by side
+  are two groups.
 - **1.2** The code shows exactly as given, in monospace at 0.9 of the body size with a 1.45 line
   height, `padding: 10px 12px`; the published text match query's hits are marked.
 - **1.3** Long lines do not wrap: code wider than its box scrolls sideways by the wheel (sideways,
