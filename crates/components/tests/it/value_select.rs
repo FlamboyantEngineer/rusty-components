@@ -221,3 +221,21 @@ fn a_combobox_builds_its_options_when_needed() {
     harness.click(Role::Button, "Show suggestions").run();
     assert!(harness.shows(Role::ListBoxOption, "Part 4999"));
 }
+
+// RC-SELECT-FIELD-11.1: a multiple value that no option has shows as an "Unlisted value" chip,
+// never as an internal id, and its Remove button takes it out.
+#[test]
+fn rc_select_field_11_1_an_unlisted_chip_says_so() {
+    let mut harness = page(vec![Finish::Gloss, Finish::Brushed(9)], |ui, finishes| {
+        ValueSelect::multiple("Finish", finishes)
+            .options([(Finish::Matte, "Matte"), (Finish::Gloss, "Gloss")])
+            .show(ui)
+    });
+    harness.run();
+    let buttons = names_of(&harness, Role::Button);
+    assert!(buttons.contains(&"Remove Gloss".to_owned()), "{buttons:?}");
+    assert!(buttons.contains(&"Remove Unlisted value".to_owned()), "{buttons:?}");
+    assert!(buttons.iter().all(|name| !name.contains('\u{2}')), "{buttons:?}");
+    harness.click(Role::Button, "Remove Unlisted value").run();
+    assert_eq!(harness.state().0, [Finish::Gloss]);
+}

@@ -132,7 +132,8 @@ An addition of this port, for a caller whose choices are values rather than ids.
 - **11.1** `ValueSelect` is a select field over any type that can be compared and cloned. An option is
   a value with a label (`ValueOption`, or a pair of the two), and optionally a description, an icon, a
   color, a section it stands under and whether it is disabled. The option equal to the value is the
-  chosen one; where none is, the trigger shows the placeholder. `response.changed()` tells a pick.
+  chosen one; where none is, the trigger shows the placeholder, and a `multiple` value keeps a chip
+  named "Unlisted value" that removes it. `response.changed()` tells a pick.
 - **11.2** `single` always holds a value, `optional` one or none (`clearable`, `empty_label`),
   `multiple` several in the order picked. The search box, the keys, the long lists, the chips and the
   field around it are those of the select field. `dirty` marks the field, whose committed value the
