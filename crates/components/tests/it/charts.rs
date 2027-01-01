@@ -1585,3 +1585,43 @@ fn rc_chart_6_4_close_x_values_keep_their_cells() {
     let _ = harness.get_by_role_and_label(Role::Cell, "1");
     let _ = harness.get_by_role_and_label(Role::Cell, "2");
 }
+
+/// The centres of the named values, in the order the tree lists them.
+fn value_centres(harness: &Harness<'_>) -> Vec<egui::Pos2> {
+    harness
+        .get_all_by_role(Role::Image)
+        .map(|node| node.rect().center())
+        .collect()
+}
+
+// RC-CHART-3.3: values far below one (a step under 1e-20) still spread over the plot, on a line
+// chart's value axis and a scatter chart's x axis.
+#[test]
+fn rc_chart_3_3_tiny_values_spread_over_the_plot() {
+    let mut line = window(vec2(640.0, 420.0), |ui| {
+        let _ = LineChart::new("tiny", "Tiny")
+            .series(LineSeries::new("a", "A", [(0.0, 1e-25), (1.0, 5e-25)]))
+            .show(ui);
+    });
+    line.run();
+    let ys: Vec<f32> = value_centres(&line).iter().map(|at| at.y).collect();
+    assert!(
+        matches!(ys.as_slice(), [a, b] if (a - b).abs() > 10.0),
+        "points at {ys:?}"
+    );
+    let mut scatter = window(vec2(640.0, 420.0), |ui| {
+        let _ = ScatterChart::new("tiny", "Tiny")
+            .series(ScatterSeries::new(
+                "a",
+                "A",
+                [ScatterPoint::new(1e-25, 1.0), ScatterPoint::new(5e-25, 2.0)],
+            ))
+            .show(ui);
+    });
+    scatter.run();
+    let xs: Vec<f32> = value_centres(&scatter).iter().map(|at| at.x).collect();
+    assert!(
+        matches!(xs.as_slice(), [a, b] if (a - b).abs() > 10.0),
+        "points at {xs:?}"
+    );
+}

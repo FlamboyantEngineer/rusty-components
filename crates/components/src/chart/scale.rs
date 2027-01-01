@@ -46,10 +46,17 @@ fn resolves((low, high): (f64, f64), step: f64) -> bool {
     low + step > low && high - step < high
 }
 
+/// `count` steps, written without floating-point noise: to the step's decimals, or to 15
+/// significant digits past a hundred of them (`toMultiple` in ui-components).
 fn to_multiple(count: f64, step: f64) -> f64 {
-    let decimals = i32::try_from(format::step_decimals(step)).unwrap_or(20);
-    let factor = 10f64.powi(decimals);
-    (count * step * factor).round() / factor
+    let value = count * step;
+    let decimals = format::step_decimals(step);
+    let text = if decimals > format::MOST_STEP_DECIMALS {
+        format!("{value:.14e}")
+    } else {
+        format!("{value:.decimals$}")
+    };
+    text.parse().unwrap_or(value)
 }
 
 /// How far `value` lies from `low` (0) to `high` (1), also where the ends are further apart than a
@@ -189,7 +196,7 @@ impl Linear {
     pub fn label(&self, value: f64) -> String {
         self.step().map_or_else(
             || format::number_in(value, 0.0),
-            |step| format::number_with(value, format::step_decimals(step)),
+            |step| format::step_label(value, step, 0),
         )
     }
 
@@ -429,6 +436,9 @@ mod tests {
         assert_eq!(ticks(5e-324, 1e-323), vec![5e-324]);
         assert_eq!(ticks(0.0, 10.0), vec![0.0, 2.0, 4.0, 6.0, 8.0, 10.0]);
         assert_eq!(tick_step(5e-324, 5), None);
+        // A step below 1e-20 still spreads the ends (RC-CHART-3.3).
+        assert_eq!(nice(0.0, 5e-25, 5), (0.0, 5e-25));
+        assert_eq!(ticks(0.0, 4e-25), vec![0.0, 1e-25, 2e-25, 3e-25, 4e-25]);
         let (low, high) = nice(0.0, f64::MAX, 5);
         assert!(low.is_finite() && high.is_finite());
     }
