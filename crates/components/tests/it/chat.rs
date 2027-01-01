@@ -2623,6 +2623,50 @@ fn the_headers_buttons_are_small_and_close() {
     assert!((new_chat.left() - history.right() - 4.0).abs() < 0.5);
 }
 
+// RC-CHAT-5.6: a locked conversation keeps its history and New chat buttons, which say why they
+// are off, and a dropdown that was open closes.
+#[test]
+fn rc_chat_5_6_a_locked_conversation_says_why_it_cannot_be_left() {
+    const REASON: &str = "Stop the reply first.";
+    let recent = trip_chats(1..=3);
+    let mut h = window_of(
+        egui::vec2(700.0, 600.0),
+        (false, 0),
+        move |ui, (locked, presses): &mut (bool, usize)| {
+            let out = Chat::new("locked", &[], &people(), "me")
+                .settings_button(true)
+                .history_menu(&recent)
+                .new_chat_button(true)
+                .conversation_locked(locked.then_some(REASON))
+                .show(ui);
+            *presses += usize::from(out.new_chat) + usize::from(out.history_opened);
+        },
+    );
+    h.run_steps(4);
+    h.click(Role::Button, "Chat history").run_steps(4);
+    assert!(h.query_by_role(Role::SearchInput).is_some());
+    assert_eq!(h.state().1, 1);
+    h.state_mut().0 = true;
+    h.run_steps(4);
+    assert!(h.query_by_role(Role::SearchInput).is_none());
+    for name in ["Chat history", "New chat"] {
+        assert!(h.is_disabled(Role::Button, name), "{name}");
+        h.click(Role::Button, name).run_steps(4);
+        let button = h.get_by_role_and_label(Role::Button, name);
+        let described = button.accesskit_node().description();
+        assert_eq!(described.as_deref(), Some(REASON), "{name}");
+        button.hover();
+        h.run_steps(60);
+        assert!(h.query_by_label(&format!("{name}: {REASON}")).is_some());
+    }
+    assert!(!h.is_disabled(Role::Button, "AI settings"));
+    assert_eq!(h.state().1, 1, "a press reports nothing");
+    h.state_mut().0 = false;
+    h.run_steps(4);
+    h.click(Role::Button, "New chat").run_steps(4);
+    assert_eq!(h.state().1, 2);
+}
+
 /// A chat with the assistant that shows `part` in a reply and logs what the reader answers it.
 fn asking(part: ChatPart) -> Harness<'static, Vec<String>> {
     let messages = vec![

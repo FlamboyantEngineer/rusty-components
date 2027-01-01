@@ -4269,7 +4269,7 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
     section(
         ui,
         "Assistant tool groups",
-        "The assistant preset with its defaults, as ui-components' Presets lab shows it: replies run plain and full width without avatars while the reader's messages stay in bubbles, the thinking line shows until the reply has content, and its steps fold into one parent between the reply's text. The host labels each group of tool calls with tool_group_labels: a group that only searches and reads shows Inspecting… led by the animated search glyph, then Inspected with the still magnifying glass (still, with the spinner, under reduced motion); a group that also edits keeps Working… and its summary. No status line repeats a running group. Send a question to stream a reply (ask to change or move something for a mixed group); Stop ends it (Hold the reply keeps it running). Sends while it runs are queued above the composer: steer, edit, move or remove them; the + menu holds the commands and the sending options. The header shows no title or avatars, only its buttons, right to left: New chat, history, AI settings and the search, which finds words in the conversation; the others report to the host. Typing /settings in the composer (or picking it in the + menu) opens the same AI settings.",
+        "The assistant preset with its defaults, as ui-components' Presets lab shows it: replies run plain and full width without avatars while the reader's messages stay in bubbles, the thinking line shows until the reply has content, and its steps fold into one parent between the reply's text. The host labels each group of tool calls with tool_group_labels: a group that only searches and reads shows Inspecting… led by the animated search glyph, then Inspected with the still magnifying glass (still, with the spinner, under reduced motion); a group that also edits keeps Working… and its summary. No status line repeats a running group. Send a question to stream a reply (ask to change or move something for a mixed group); Stop ends it (Hold the reply keeps it running). Sends while it runs are queued above the composer: steer, edit, move or remove them; the + menu holds the commands and the sending options. The header shows no title or avatars, only its buttons, right to left: New chat, history, AI settings and the search, which finds words in the conversation; the others report to the host. While a reply runs, New chat and history are off and say why. Typing /settings in the composer (or picking it in the + menu) opens the same AI settings.",
         |ui| {
             let pending = samples.streaming.is_some();
             let commands = [
@@ -4298,6 +4298,7 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
                 .settings_button(true)
                 .history_button(true)
                 .new_chat_button(true)
+                .conversation_locked(pending.then_some("Stop the reply first."))
                 .label("Conversation with the trip planner")
                 .queue(&samples.queue)
                 .accepts_files(true)

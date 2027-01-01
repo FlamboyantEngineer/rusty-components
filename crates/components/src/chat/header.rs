@@ -139,10 +139,13 @@ impl<'a> ChatHeader<'a> {
 /// The chat's own icon buttons after the search, each opt-in (RC-CHAT-5.4): AI settings, the
 /// conversation history and New chat, so New chat ends the header.
 #[derive(Clone, Copy, Debug, Default)]
-pub(super) struct HeaderButtons {
+pub(super) struct HeaderButtons<'a> {
     pub(super) settings: bool,
     pub(super) history: bool,
     pub(super) new_chat: bool,
+    /// Why the reader has to stay in this conversation, which disables history and New chat
+    /// (RC-CHAT-5.6).
+    pub(super) locked: Option<&'a str>,
 }
 
 /// Which of the header's own buttons was pressed this frame.
@@ -153,7 +156,7 @@ pub(super) struct HeaderPresses {
     pub(super) new_chat: bool,
 }
 
-impl HeaderButtons {
+impl HeaderButtons<'_> {
     /// Whether any button shows.
     pub(super) fn any(self) -> bool {
         self.settings || self.history || self.new_chat
@@ -161,14 +164,23 @@ impl HeaderButtons {
 
     /// Draws the shown buttons in their order and reports the pressed one.
     pub(super) fn show(self, ui: &mut Ui, id: egui::Id, history_open: bool) -> HeaderPresses {
-        let mut button = |glyph: crate::Glyph, label: &str, selected| {
+        let mut button = |glyph: crate::Glyph, label: &str, selected, locked: Option<&str>| {
             ui.push_id(id.with(label), |ui| {
-                ui.add(
-                    crate::Button::icon(glyph, label)
-                        .variant(crate::Variant::Ghost)
-                        .size(Size::Sm)
-                        .selected(selected),
-                )
+                let mut button = crate::Button::icon(glyph, label)
+                    .variant(crate::Variant::Ghost)
+                    .size(Size::Sm)
+                    .selected(selected);
+                if let Some(reason) = locked {
+                    button = button
+                        .enabled(false)
+                        .focusable_when_disabled(true)
+                        .about(reason);
+                }
+                let response = ui.add(button);
+                if let Some(reason) = locked {
+                    crate::common::access::describe_node(ui.ctx(), response.id, reason);
+                }
+                response
             })
             .inner
         };
@@ -178,6 +190,7 @@ impl HeaderButtons {
                     crate::Glyph::Cog6Tooth,
                     crate::strings::CHAT_SETTINGS,
                     false,
+                    None,
                 )
                 .clicked(),
             history: self.history.then(|| {
@@ -185,6 +198,7 @@ impl HeaderButtons {
                     crate::Glyph::History,
                     crate::strings::CHAT_HISTORY,
                     history_open,
+                    self.locked,
                 )
             }),
             new_chat: self.new_chat
@@ -192,6 +206,7 @@ impl HeaderButtons {
                     crate::Glyph::ChatBubbleLeftPlus,
                     crate::strings::CHAT_NEW,
                     false,
+                    self.locked,
                 )
                 .clicked(),
         }
