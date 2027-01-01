@@ -124,7 +124,8 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
   text source a link of the same words: one that starts with `http://`, `https://` or `www.`, in any
   case, which opens with `https://` before it. It ends before white space, `<`, `>`, quotes, `|`, a
   bracket it did not open, characters that do not show, and the punctuation that closes the
-  sentence, and does not start inside a word, a path or a mail address. Authored links and images,
+  sentence, and does not start inside a word, a path or a mail address; one in emphasis is found
+  whether the emphasis is written with `*` or `_`. Authored links and images,
   link definitions, code, math and HTML stay as written, and so does an address that names a user
   or password, holds a backslash or has no valid host. Finding an address fetches nothing. A
   document the host parsed itself keeps its links as they are. A reference token whose id and label

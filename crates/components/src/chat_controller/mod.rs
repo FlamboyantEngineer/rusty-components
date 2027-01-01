@@ -13,6 +13,7 @@ mod context;
 mod engine;
 mod reply;
 mod run;
+mod session;
 mod spoken;
 mod transport;
 mod uploads;
@@ -181,6 +182,7 @@ pub struct ChatController {
     own_allowed: Vec<String>,
     approval: approval::Levels,
     context: context::Room,
+    session: session::Session,
     voice: voice::Voice,
     history: Vec<ComposerMessage>,
 
@@ -247,6 +249,7 @@ impl ChatController {
             own_allowed: Vec::new(),
             approval: approval::Levels::default(),
             context: context::Room::default(),
+            session: session::Session::default(),
             voice: voice::Voice::default(),
             history: Vec::new(),
             run: None,

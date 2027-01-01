@@ -7,7 +7,7 @@ use super::{PickerEntry, PickerOption, PickerSection, may_open};
 use crate::common::{memory, setters};
 use crate::field_value::{FieldOptions, field_option_setters};
 use crate::select_field::Known;
-use crate::{Glyph, SelectField, Validation};
+use crate::{Glyph, SelectField, Validation, strings};
 
 /// An option of a [`ValueSelect`]: a value and how the list shows it.
 #[derive(Clone, Debug, PartialEq)]
@@ -261,9 +261,13 @@ impl<'a, T: PartialEq + Clone> ValueSelect<'a, T> {
                     ..named(value).option
                 };
                 entries.push(option.into());
-            } else if listed.is_none() && !matches!(self.held, Held::Several(_)) {
-                // No option has the value: the placeholder shows.
-                continue;
+            } else if listed.is_none() {
+                if !matches!(self.held, Held::Several(_)) {
+                    // No option has the value: the placeholder shows.
+                    continue;
+                }
+                // A chip that no option names says so, and stays removable.
+                entries.push(PickerOption::new(id.clone(), strings::UNLISTED_VALUE).into());
             }
             ids.push(id);
         }

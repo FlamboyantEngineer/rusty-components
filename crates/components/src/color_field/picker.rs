@@ -146,6 +146,7 @@ fn area(ui: &mut Ui, color: &mut Hsba) -> Response {
     let (rect, response) =
         ui.allocate_exact_size(vec2(WIDTH, AREA_HEIGHT), Sense::click_and_drag());
     let id = response.id;
+    let before = (color.saturation, color.brightness);
     if let Some(pos) = crate::common::drag::held(&response) {
         color.saturation = f64::from(fraction(pos.x, rect.left(), rect.right())) * 100.0;
         color.brightness = f64::from(1.0 - fraction(pos.y, rect.top(), rect.bottom())) * 100.0;
@@ -189,6 +190,10 @@ fn area(ui: &mut Ui, color: &mut Hsba) -> Response {
     }
     if let Some(saturation) = reach(100.0).asked(&response, color.saturation) {
         color.saturation = saturation;
+    }
+    // A point picked in the area sets the HSL saturation anew.
+    if (color.saturation, color.brightness) != before {
+        color.hsl_saturation = None;
     }
     // The area: white to the hue across, to black down (`colorSpace="hsb"`).
     let hue = pure_hue(color.hue);
@@ -503,6 +508,7 @@ fn pure_hue(hue: f64) -> Color32 {
         saturation: 100.0,
         brightness: 100.0,
         alpha: 1.0,
+        hsl_saturation: None,
     };
     full.to_rgba().color32()
 }

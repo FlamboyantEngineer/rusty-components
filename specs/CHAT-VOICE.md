@@ -56,16 +56,19 @@ Not in ui-components.
   color.
 - **3.4** Only known usage shows: the times and the estimate on the bar, and every figure in the
   menu. A cost is called an estimate.
-- **3.5** `ChatVoiceMeter` draws a level from 0 to 1, or rest and full when only the activity is
-  known. A bad number is silence. Under reduced motion it does not pulse by itself. Assistive
-  technology can read each meter's description, "Speaking" or "Silent", without reading a level.
+- **3.5** `ChatVoiceMeter` draws a level from 0 to 1, or at rest and steady (0.6) when only the
+  activity is known, as ui-components does. A bad number is silence, whoever speaks. Under
+  reduced motion it does not pulse by itself. Assistive technology can read each meter's
+  description, "Speaking" or "Silent", without reading a level.
 - **3.6** A change of the state, the microphone, the speaker, sharing or the error is announced
   politely, at most once every two seconds. Who speaks, the levels, the work and the usage are not,
   so nothing is read over the voices.
 - **3.7** `ChatVoiceMenu` has a submenu for each list with an option in it: provider, model, voice,
   microphone and speaker. The first three say that a running session starts over. Below are the
   camera, the screen, the settings, the usage and the privacy note. Without any of these it draws
-  nothing. Choosing the current option reports nothing.
+  nothing. Choosing the current option reports nothing. While a session ends, the camera and the
+  screen are disabled as when no session runs, and no list says that it starts over, as the
+  controller takes neither then (RC-CHAT-CONTROLLER-7.5).
 - **3.8** Interrupt speech is enabled only while the assistant speaks. Its tooltip says that work in
   progress goes on. End voice and Dismiss stay enabled in a disabled chat.
 

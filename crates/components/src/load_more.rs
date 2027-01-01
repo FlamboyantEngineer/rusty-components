@@ -164,7 +164,8 @@ impl LoadMore {
                 // Check for progress on a later frame, once the host added the page.
                 ui.ctx().request_repaint();
             }
-            state.in_reach = in_reach;
+            // A disabled control watches nothing, so one enabled in reach comes into reach then.
+            state.in_reach = in_reach && enabled;
         }
         memory::store(ui.ctx(), id, state);
         LoadMoreResponse { response, load }

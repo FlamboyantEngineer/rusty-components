@@ -64,6 +64,25 @@ fn markdown_links_bare_addresses() {
     );
 }
 
+// RC-MARKDOWN-2.22: an address in emphasis is a link, with `_` as with `*`; a `_` inside a word
+// still starts none.
+#[test]
+fn markdown_links_addresses_in_emphasis() {
+    let harness = page(|ui, _| {
+        let source = "See _https://example.org/a_, *https://example.org/b*, \
+            __www.example.org/c__ and x_https://example.org/d.";
+        let _ = Markdown::new("doc", source).web_links(true).show(ui);
+    });
+    assert_eq!(
+        names_of(&harness, Role::Link),
+        [
+            "https://example.org/a",
+            "https://example.org/b",
+            "www.example.org/c"
+        ]
+    );
+}
+
 // RC-MARKDOWN-2.22: off by default.
 #[test]
 fn markdown_leaves_bare_addresses_by_default() {

@@ -45,8 +45,9 @@ stands), DOM ids, hook classes and caller attributes.
   small radius). Tokens outside the text, off character boundaries or overlapping an earlier token
   are ignored. In Markdown the pill takes the place of the token wherever Markdown reads it as text;
   in code it shows as its text, and in an address, a title or an image's text it stays as written.
-  The text's own interlinear annotation characters (U+FFF9 to U+FFFB) are dropped, so no text can
-  spell a token.
+  The text's own interlinear annotation characters (U+FFF9 to U+FFFB), written as is or as
+  character codes, stay text in prose, code and links alike (as UIC-CHAT-26.4): a token's marker
+  carries a key that follows no annotation anchor in the text, so no text can spell a token.
 - **2.4** Record references: with `.references(resolve)` (`getReference`), a token of kind
   `Reference` draws as a record chip (RC-MESSAGE-REFERENCE-1) in both formats, tinted as a pill,
   with what `resolve` returns for its id and label: its label override, name, icon, label link,

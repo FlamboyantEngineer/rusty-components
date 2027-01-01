@@ -29,6 +29,8 @@ struct Host {
     approved: Vec<ChatRequestTarget>,
     applied: Vec<AppliedCode>,
     answered: Vec<ChatRequestTarget>,
+    /// Draws characters no installed font has as a box instead of failing.
+    tofu: bool,
 }
 
 fn host(parts: Vec<ChatPart>) -> Host {
@@ -40,12 +42,17 @@ fn host(parts: Vec<ChatPart>) -> Host {
         approved: Vec::new(),
         applied: Vec::new(),
         answered: Vec::new(),
+        tofu: false,
     }
 }
 
 fn harness(host: Host) -> Harness<'static, Host> {
     window_of(egui::vec2(640.0, 900.0), host, |ui, host: &mut Host| {
         rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        if host.tofu {
+            ui.ctx()
+                .set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+        }
         let parts = host.parts.clone();
         let response = ChatParts::new("m1", &parts)
             .streaming(host.streaming)
@@ -68,6 +75,16 @@ fn harness(host: Host) -> Harness<'static, Host> {
 /// A message of `parts`, settled.
 fn shown(parts: Vec<ChatPart>) -> Harness<'static, Host> {
     let mut harness = harness(host(parts));
+    harness.run_steps(3);
+    harness
+}
+
+/// [`shown`] for text that holds characters no installed font draws, which draw as a box.
+fn shown_with_tofu(parts: Vec<ChatPart>) -> Harness<'static, Host> {
+    let mut harness = harness(Host {
+        tofu: true,
+        ..host(parts)
+    });
     harness.run_steps(3);
     harness
 }
@@ -449,7 +466,7 @@ fn text_cannot_spell_a_token() {
         "&#x0FfF9;&#X00FFFA;0&#0065531; and @ana",
     ] {
         let at = spelled.len() - 4;
-        let harness = shown(vec![ChatPart::Text(ChatTextPart {
+        let harness = shown_with_tofu(vec![ChatPart::Text(ChatTextPart {
             text: spelled.to_owned(),
             tokens: vec![mention(at..at + 4, "Ana Ruiz")],
             ..ChatTextPart::default()
@@ -461,6 +478,27 @@ fn text_cannot_spell_a_token() {
             .unwrap_or_default();
         assert_eq!(text.matches("@Ana Ruiz").count(), 1, "{spelled}: {text}");
     }
+}
+
+// RC-CHAT-PARTS-2.3: text that looks like a marker stays as written, in prose and in code.
+#[test]
+fn marker_like_text_stays_as_written() {
+    let spelled = "`&#xFFF9;` a\u{FFF9}0\u{FFFA}b &#65529; @ana";
+    let at = spelled.len() - 4;
+    let harness = shown_with_tofu(vec![ChatPart::Text(ChatTextPart {
+        text: spelled.to_owned(),
+        tokens: vec![mention(at..at + 4, "Ana Ruiz")],
+        format: Some(ChatTextFormat::Markdown),
+        ..ChatTextPart::default()
+    })]);
+    let text = harness
+        .get_by_role(Role::Label)
+        .accesskit_node()
+        .value()
+        .unwrap_or_default();
+    assert!(text.contains("&#xFFF9;"), "{text}");
+    assert!(text.contains("a\u{FFF9}0\u{FFFA}b \u{FFF9} "), "{text}");
+    assert_eq!(text.matches("@Ana Ruiz").count(), 1, "{text}");
 }
 
 /// Serves no picture: each keeps loading.
@@ -1140,6 +1178,19 @@ fn sources_harness(sources: Vec<ChatSource>) -> Harness<'static> {
         });
     harness.step();
     harness
+}
+
+// RC-CHAT-SOURCES-1.3: the site is the URL's host as a browser reads it, in lower case, without
+// `www.` and the port, whatever the scheme's case.
+#[test]
+fn a_source_site_is_the_lower_case_host_without_port() {
+    let harness = sources_harness(vec![
+        ChatSource::new("Port").url("https://www.example.com:8443/guide"),
+        ChatSource::new("Case").url("HTTPS://Example.org/guide"),
+    ]);
+    assert!(harness.query_by_label("example.com:8443").is_none());
+    assert_eq!(harness.get_all_by_label("example.com").count(), 1);
+    assert_eq!(harness.get_all_by_label("example.org").count(), 1);
 }
 
 // RC-CHAT-SOURCES-1.1 to 1.3: a list that starts open shows in its first frame, numbered from its

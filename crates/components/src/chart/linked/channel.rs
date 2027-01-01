@@ -112,8 +112,22 @@ pub struct LinkedChannel {
     pub(crate) states: Option<States>,
     /// Where the channel is sampled, from another channel's edges (RC-CHART-17.8).
     pub(crate) sampling: Option<Sampling>,
-    /// The fitted y range, found on first use and kept while the channel lives (UIC-CHART-1.5).
-    home: OnceLock<(f64, f64)>,
+    /// The fitted y range, found on first use and kept until samples that reach past it arrive
+    /// or samples at its edge drop (UIC-CHART-1.5, RC-CHART-18.1).
+    home: OnceLock<Fit>,
+}
+
+/// A fitted y range and the lowest and highest sample values it was fitted to.
+#[derive(Clone, Copy, Debug)]
+struct Fit {
+    range: (f64, f64),
+    reach: Option<(f64, f64)>,
+}
+
+/// The values a sample holds on the y axis: its value and its limits.
+fn sample_values(sample: &Sample) -> [f64; 3] {
+    let (lower, upper) = sample.limits.unwrap_or((sample.y, sample.y));
+    [sample.y, lower, upper]
 }
 
 /// Sorts by x, keeping the given order at ties, and drops samples without a finite x.
@@ -418,10 +432,10 @@ impl LinkedChannel {
                 }
                 _ => self.samples.push(sample),
             }
-            // The fitted range only grows while samples stream in.
-            if let Some(home) = self.home.get_mut()
+            // The fitted range grows while samples stream in.
+            if let Some(fit) = self.home.get_mut()
                 && y.is_finite()
-                && (y < home.0 || y > home.1)
+                && (y < fit.range.0 || y > fit.range.1)
             {
                 self.home = OnceLock::new();
             }
@@ -434,6 +448,20 @@ impl LinkedChannel {
         if let (Some(span), Some(last)) = (span, self.samples.last()) {
             let from = last.x - span;
             start = start.max(self.samples.partition_point(|s| s.x < from));
+        }
+        // Dropping a sample at the edge of what the range was fitted to lets it narrow.
+        if let Some(Fit {
+            reach: Some((low, high)),
+            ..
+        }) = self.home.get().copied()
+            && self
+                .samples
+                .iter()
+                .take(start)
+                .flat_map(sample_values)
+                .any(|value| value <= low || value >= high)
+        {
+            self.home = OnceLock::new();
         }
         self.samples.drop_first(start);
     }
@@ -562,7 +590,16 @@ impl LinkedChannel {
         match (self.y_range, &self.states) {
             (Some(range), _) => range,
             (None, Some(states)) => states.home(),
-            (None, None) => *self.home.get_or_init(|| self.fit()),
+            (None, None) => {
+                let fit = || Fit {
+                    range: self.fit(),
+                    reach: crate::chart::viewport::extent(
+                        self.samples.iter().flat_map(sample_values),
+                        self.y_scale,
+                    ),
+                };
+                self.home.get_or_init(fit).range
+            }
         }
     }
 
@@ -572,10 +609,7 @@ impl LinkedChannel {
         let values = self
             .samples
             .iter()
-            .flat_map(|s| {
-                let (lower, upper) = s.limits.unwrap_or((s.y, s.y));
-                [s.y, lower, upper]
-            })
+            .flat_map(sample_values)
             .chain(self.reference.iter().map(|r| r.1))
             .chain(self.band.iter().flat_map(|b| [b.1, b.2]))
             .chain(self.threshold)

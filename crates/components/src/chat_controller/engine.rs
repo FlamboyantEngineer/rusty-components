@@ -393,6 +393,7 @@ impl ChatController {
         self.conversation = self.new_id();
         self.own_allowed.clear();
         self.context.forget();
+        self.session.info = crate::ChatSessionInfo::default();
         self.pending = false;
         self.reply_id = None;
         let queue = std::mem::take(&mut self.queue);

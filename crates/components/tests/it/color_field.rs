@@ -1,7 +1,7 @@
 //! Behaviour of the color field, driven through its accessibility tree by role and label, with
 //! keys and clicks as a user would.
 
-use egui::{Key, Role};
+use egui::{Key, Modifiers, Role};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -120,7 +120,7 @@ fn keys_move_the_thumbs_and_closing_commits() {
 }
 
 /// RC-COLOR-FIELD-2.2: Clear empties the value and closes; Delete on the trigger clears too, but
-/// not in a required field, which has no Clear.
+/// not with Alt or Control held, nor in a required field, which has no Clear.
 #[test]
 fn clears_an_optional_color() {
     let mut harness = field(Some("#3366ff"), |field| field);
@@ -133,6 +133,10 @@ fn clears_an_optional_color() {
 
     let mut harness = field(Some("#3366ff"), |field| field);
     harness.focus(Role::Button, "Accent").run();
+    // A chord with Alt or Control is the system's (UIC-FIELD isRemovalKey).
+    harness.press_with(Modifiers::ALT, Key::Backspace).run();
+    harness.press_with(Modifiers::CTRL, Key::Delete).run();
+    assert_eq!(harness.state().value.as_deref(), Some("#3366ff"));
     harness.press(Key::Delete).run();
     assert_eq!(harness.state().value, None);
     assert_eq!(harness.state().seen.changes, 1);
@@ -409,4 +413,24 @@ fn a_line_stands_between_the_swatch_and_the_text() {
     // The text ends 9 px before the group does, 126 px after its start.
     let width = input.right() + 9.0 - button.left();
     assert!((width - 126.0).abs() < 1.5, "{input} {button}");
+}
+
+/// RC-COLOR-FIELD-2.4: a lightness of 100 and back keeps the HSL saturation, so the color is not
+/// left gray.
+#[test]
+fn rc_color_field_2_4_white_and_back_keeps_the_saturation() {
+    let mut harness = field(Some("#336699"), |field| {
+        field
+            .formats([ColorFormat::Hsl])
+            .default_format(ColorFormat::Hsl)
+    });
+    open(&mut harness);
+    assert_eq!(input_text(&harness, "Saturation"), "50%");
+    type_into(&mut harness, "Lightness", "100");
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().value.as_deref(), Some("#ffffff"));
+    type_into(&mut harness, "Lightness", "40");
+    harness.press(Key::Enter).run();
+    assert_eq!(input_text(&harness, "Saturation"), "50%");
+    assert_eq!(harness.state().value.as_deref(), Some("#336699"));
 }

@@ -29,8 +29,8 @@ use crate::{
     MessageReferenceResolver, MessageToken, QuestionRequest, TextDiff, TokenKind, ToolCallData,
     ToolCallStatus, ToolCallVariant,
     chat_text_tokens::{
-        TokenPiece, list_text_tokens, restore_token_labels, split_text_tokens, token_format,
-        token_label,
+        TokenMarker, TokenPiece, list_text_tokens, restore_token_labels, split_text_tokens,
+        token_format, token_label,
     },
     common::setters,
     link_rules::LinkRules,
@@ -600,7 +600,11 @@ impl Drawer<'_, '_> {
                     let restored = if labels.is_empty() {
                         Cow::Borrowed(text.as_str())
                     } else {
-                        Cow::Owned(restore_token_labels(text, &labels))
+                        Cow::Owned(restore_token_labels(
+                            text,
+                            &labels,
+                            &TokenMarker::of(&part.text),
+                        ))
                     };
                     let code = restored.strip_suffix('\n').unwrap_or(&restored);
                     let plain = language

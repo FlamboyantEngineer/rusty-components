@@ -140,7 +140,9 @@ of reported documents) have no egui counterpart: each edit reports the whole doc
 - **5.4** `SetLink` with an address links the selected text, changes the whole link around a
   caret (every adjacent run carrying the same link, whatever its other marks), or at a caret
   outside a link inserts the address as linked text; with `None` it removes the link from the
-  selection or around the caret. An empty or unsafe address (`javascript:`) is refused.
+  selection or around the caret. An empty or unsafe address (`javascript:`) is refused. At a
+  caret the caret stays where it was; the address a link already has applies and changes
+  nothing (no undo step), as ui-components' `setLink`.
 - **5.5** The block commands act on the top-level blocks the selection touches, one or several (a
   select-all touches them all): `MoveBlock` swaps them with the block before (`Up`) or after
   (`Down`) and keeps the selection in them (refused when there is no such block),

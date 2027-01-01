@@ -600,7 +600,8 @@ fn draw_toast(
     // Keyed under the region drawing it, so two queues' toasts never share an id.
     let id = base.with(key.0);
     let drag_id = id.with("swipe");
-    let travel = memory::load::<f32>(ui.ctx(), drag_id).unwrap_or(0.0);
+    // Kept only while the toast draws: toasts come under ever new keys (RC-TOAST-4.2).
+    let travel = memory::recall_drawn::<f32>(ui.ctx(), drag_id).unwrap_or(0.0);
     let rect = rect.translate(vec2(travel.max(0.0), 0.0));
     let card = ui.interact(rect, id, Sense::DRAG);
     let card = drag::primary(card);
@@ -609,7 +610,7 @@ fn draw_toast(
             // `drag_delta` reads the context's input, so it is read before `data_mut` takes the
             // context's lock: reading it inside the closure would lock the context twice.
             let moved = travel + card.drag_delta().x;
-            memory::store(ui.ctx(), drag_id, moved);
+            memory::keep_drawn(ui.ctx(), drag_id, moved);
         }
         if card.drag_stopped() {
             // Released 50 px or more toward the end: dismissed (RC-TOAST-4.2). Escape gives the
@@ -618,7 +619,7 @@ fn draw_toast(
                 queue.close(key);
                 response.dismissed.push(key);
             } else {
-                memory::store(ui.ctx(), drag_id, 0.0_f32);
+                memory::keep_drawn(ui.ctx(), drag_id, 0.0_f32);
             }
         }
     }
@@ -672,7 +673,7 @@ fn draw_toast(
                     // `.ui-toast`: align-items center on a row at least as tall as its small buttons.
                     // The text's height is known only once drawn, so the row uses the previous pass's.
                     let height_id = id.with("text-height");
-                    let last: Option<f32> = memory::load(ui.ctx(), height_id);
+                    let last: Option<f32> = memory::recall_drawn(ui.ctx(), height_id);
                     let row = Size::Sm.control_height(tokens).max(last.unwrap_or(0.0));
                     let middle = inner.top() + row / 2.0;
                     let buttons_rect = Rect::from_min_max(
@@ -722,7 +723,7 @@ fn draw_toast(
                     text_lines(&mut lines, content, &theme);
                     let text = lines.min_rect();
                     if last.is_none_or(|last| (last - text.height()).abs() > 0.5) {
-                        memory::store(ui.ctx(), height_id, text.height());
+                        memory::keep_drawn(ui.ctx(), height_id, text.height());
                         ui.ctx().request_repaint();
                     }
                     let glyph_rect = Rect::from_center_size(

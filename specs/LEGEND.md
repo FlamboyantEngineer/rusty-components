@@ -12,8 +12,9 @@ No component of ui-components does this alone: marks and spacing are those of th
   or its own (`glyph`, `colored_glyph`), a dot, a square or a line of a color, or none. The color is
   never the only sign: the text says what it stands for.
 - **1.2** In rows, the default, the marks stand centered in one column, the texts start on one line
-  and the values end on one. A long text wraps, its mark level with its first line. Rows are as
-  wide as they need, or with `full_width(true)` as wide as the room.
+  and the values end on one. A long text wraps in the room the widest value leaves, its mark level
+  with its first line, so the rows stay inside the width they are given. Rows are as wide as they
+  need, or with `full_width(true)` as wide as the room.
 - **1.3** `layout(LegendLayout::Line)` puts the items side by side, 12 points apart.
   `LineWithin(width)` does so where that takes at most `width`, closing the gaps to as little as
   6 points first, else it takes rows: with

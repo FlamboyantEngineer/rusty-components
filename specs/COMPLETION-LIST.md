@@ -53,7 +53,8 @@ match is laid out), hook classes and caller attributes.
 ## RC-COMPLETION-LIST-2 Matching
 
 - **2.1** `match_completions(&completions, query)` keeps the completions whose label matches the
-  query, ignoring case, best first and otherwise in their order: labels that start with it, then
+  query, ignoring case, composition and accents as Text Match does (so `jose` finds `José`, and
+  `Café` typed composed finds a label written decomposed), best first and otherwise in their order: labels that start with it, then
   labels holding its characters in order from the start of a word (after a space, `.`, `_`, `-`,
   `/` or `:`, or at a lowercase-to-uppercase change). A label equal to the query is left out, and
   an empty query keeps them all. `score_completion` gives the rank: 0 for a prefix, 1 for a word

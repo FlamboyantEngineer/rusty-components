@@ -283,6 +283,22 @@ fn typing_before_an_accented_mention_keeps_it() {
     assert_eq!(harness.state(), "x@[José](1) hi");
 }
 
+// RC-COMMENT-COMPOSER-2.2: Backspace on a plain `@` right before a mention deletes that `@` and
+// keeps the mention; Delete on the mention's own `@` takes the mention whole.
+#[test]
+fn deleting_the_at_before_a_mention_keeps_it() {
+    let mut harness = drafted("@@[Ana](1) hi");
+    harness.press(Key::ArrowRight).run();
+    harness.press(Key::Backspace).run();
+    harness.run();
+    assert_eq!(harness.state(), "@[Ana](1) hi");
+    let mut harness = drafted("@@[Ana](1) hi");
+    harness.press(Key::ArrowRight).run();
+    harness.press(Key::Delete).run();
+    harness.run();
+    assert_eq!(harness.state(), "@ hi");
+}
+
 // RC-COMMENT-COMPOSER-2.2: text in a script of several bytes a letter may replace a whole draft
 // that holds a mention.
 #[test]

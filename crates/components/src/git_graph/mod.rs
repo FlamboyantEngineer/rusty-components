@@ -240,9 +240,6 @@ impl<'a> GitGraph<'a> {
             .accessibility_label(self.label.clone());
         let mut opened = None;
         let shown = crate::common::access::scope(ui, builder, |ui| {
-            if self.failed {
-                return;
-            }
             let laid = self.laid(ui);
             egui::ScrollArea::vertical()
                 .id_salt(list_id.with("scroll"))

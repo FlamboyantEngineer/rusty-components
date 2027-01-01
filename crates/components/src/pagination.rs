@@ -92,11 +92,16 @@ impl<'a> Pagination<'a> {
         let builder = UiBuilder::new()
             .accessibility_role(Role::Navigation)
             .accessibility_label(self.label.clone());
+        // Repeats in one Ui keep apart by their number (RC-FIELD-6.8).
+        let list_id = crate::common::memory::own_id(ui, "pagination");
         let mut draw = |ui: &mut Ui| {
             // .ui-pagination__list { gap: 2px }
             ui.spacing_mut().item_spacing = egui::vec2(2.0, 2.0);
+            // Each button's id is what it is, not its place, so focus stays on the pressed page
+            // when the listed pages change around it (ui keys them by page).
             let previous = ui.add(
                 Button::icon(Glyph::ChevronLeft, "Previous page")
+                    .id(list_id.with("previous"))
                     .size(Size::Sm)
                     .enabled(enabled && current > 1)
                     .focusable_when_disabled(true),
@@ -110,6 +115,7 @@ impl<'a> Pagination<'a> {
                         let shown = crate::strings::grouped(page);
                         let button = ui.add(
                             Button::new(shown.as_str())
+                                .id(list_id.with(("page", page)))
                                 .variant(Variant::Ghost)
                                 .size(Size::Sm)
                                 // .ui-pagination__page { min-width: 28px }
@@ -152,6 +158,7 @@ impl<'a> Pagination<'a> {
             }
             let next = ui.add(
                 Button::icon(Glyph::ChevronRight, "Next page")
+                    .id(list_id.with("next"))
                     .size(Size::Sm)
                     .enabled(enabled && current < count)
                     .focusable_when_disabled(true),

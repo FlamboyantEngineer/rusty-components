@@ -11,9 +11,14 @@ the caller (13.1).
 - **1.1** An avatar shows a picture when `image` is set and loads, else initials. An
   `AvatarKind::Group` always shows the users glyph on the surface with a border, whatever its
   `image` and `initials`.
-- **1.2** Initials come from the first and last words of the name, else its first two
-  characters, upper-cased; `initials` replaces them. A character is what a reader sees as one (a
-  grapheme cluster): a flag or a letter with its accent stays whole.
+- **1.2** Initials are the first letter or digit of the first and last words of the name, else
+  the first two characters of a one-word name without punctuation, spaces and invisible marks,
+  upper-cased, as UIC-INITIALS-1.1: `Ana Lopez (Guest)` gives `AG`, `(Guest)` gives `GU`. A word
+  without a letter or a digit (an emoji, a dash) does not count beside a word that has one; a
+  name made only of such words keeps their first characters. A word's first letter whose
+  capital is two letters (`ß`) keeps its own form; a blank name gives `?`; `initials` replaces them. A character
+  is what a reader sees as one (a grapheme cluster): a flag or a letter with its accent stays
+  whole.
 - **1.3** The fill is a categorical color slot picked by ui-components' rolling UTF-16 hash of
   `color_key` (else the name), so both libraries give a person the same color; `color_slot`
   fixes it and `color_count` narrows the palette.

@@ -238,6 +238,9 @@ struct PickerMemory {
     /// The list the grid shows (a tab id or `search`) and its active emoji.
     list: String,
     active: usize,
+    /// The key of the active emoji as last drawn, so the active cell follows its emoji when the
+    /// list reorders under it (a choice moves it to the front of the recent list).
+    active_key: Option<String>,
     /// The grid has focus that the keyboard moved there or within it.
     keyboard: bool,
     /// The emoji last hovered or focused (RC-EMOJI-PICKER-1.5).
@@ -619,6 +622,15 @@ impl<'a> EmojiPicker<'a> {
             memory.list = list_id;
             memory.active = 0;
             memory.offset = 0.0;
+        } else if let Some(key) = &memory.active_key
+            && entries
+                .get(memory.active)
+                .is_none_or(|entry| entry.key() != *key)
+            && let Some(at) = entries.iter().position(|entry| entry.key() == *key)
+        {
+            // The same list reordered: the active cell stays on its emoji, as ui's grid keys
+            // its cells by emoji (RC-EMOJI-PICKER-2.2).
+            memory.active = at;
         }
         memory.active = memory.active.min(entries.len().saturating_sub(1));
         if search.submitted.is_some() {
@@ -642,6 +654,7 @@ impl<'a> EmojiPicker<'a> {
                 out.chosen = out.chosen.take().or(picked);
             }
         });
+        memory.active_key = entries.get(memory.active).map(EmojiEntry::key);
         self.footer(ui, id, theme, memory, &support);
         out
     }

@@ -221,7 +221,26 @@ impl BarChart {
         Spread::of(values.copied().filter(|value| value.is_finite())).span()
     }
 
-    fn extent(&self, shown: &[(usize, &BarSeries)]) -> (f64, f64) {
+    /// The power of two the values are divided by before they are summed: 1, unless a stack of
+    /// the largest value, with room for a nice axis, would pass the largest number. Dividing by a
+    /// power of two keeps every value's digits, so the bars keep their proportions (ui's
+    /// `findValueUnit`, RC-CHART-5.1).
+    fn unit(shown: &[(usize, &BarSeries)]) -> f64 {
+        let values = shown.iter().flat_map(|(_, series)| &series.values);
+        let largest = values
+            .filter(|value| value.is_finite())
+            .fold(0.0, |largest: f64, value| largest.max(value.abs()));
+        // Room the nice axis and its ticks need beyond the values: 8 per series.
+        let room = shown.len() as f64 * 8.0;
+        let mut unit = 1.0;
+        while !(largest / unit * room).is_finite() {
+            unit *= 2.0;
+        }
+        unit
+    }
+
+    /// The lowest and highest ends the bars reach, in `unit`s, always including zero.
+    fn extent(&self, shown: &[(usize, &BarSeries)], unit: f64) -> (f64, f64) {
         let (mut low, mut high) = (0.0f64, 0.0f64);
         for index in 0..self.categories.len() {
             let (mut above, mut below) = (0.0, 0.0);
@@ -229,6 +248,7 @@ impl BarChart {
                 let Some(value) = series.values.get(index).filter(|v| v.is_finite()) else {
                     continue;
                 };
+                let value = &(value / unit);
                 match self.layout {
                     BarLayout::Grouped => {
                         low = low.min(*value);
@@ -241,8 +261,6 @@ impl BarChart {
             low = low.min(below);
             high = high.max(above);
         }
-        // A stack can add up past the largest number.
-        let (low, high) = (low.max(f64::MIN), high.min(f64::MAX));
         if high - low > 0.0 {
             (low, high)
         } else {
@@ -262,8 +280,12 @@ impl BarChart {
         let vertical = self.orientation == BarOrientation::Vertical;
         // The plot leaves 8 above, 24 below and 16 to the right (RC-CHART-4.6).
         let (top, bottom, right) = (8.0, 24.0, 16.0);
-        let extent = self.extent(shown);
-        let fixed = (self.min_value, self.max_value);
+        let unit = Self::unit(shown);
+        let extent = self.extent(shown, unit);
+        let fixed = (
+            self.min_value.map(|value| value / unit),
+            self.max_value.map(|value| value / unit),
+        );
         let (values, _, plot) = if vertical {
             frame::value_axis(ui, extent, fixed, self.height, (top, right, bottom))
         } else {
@@ -284,7 +306,20 @@ impl BarChart {
             0.2,
         );
         let groups = Band::new(shown.len(), (0.0, bands.bandwidth), 0.1);
-        let value_ticks = values.tick_marks();
+        // Over divided values the axis labels the values themselves, in scientific notation, and
+        // leaves out a tick past the largest number.
+        let value_ticks = if unit > 1.0 {
+            let ticks = values.ticks().into_iter().map(|at| (at, at * unit));
+            ticks
+                .filter(|(_, value)| value.is_finite())
+                .map(|(at, value)| Tick {
+                    position: values.map(at),
+                    label: format::scientific(value, 3),
+                })
+                .collect()
+        } else {
+            values.tick_marks()
+        };
         let category_ticks: Vec<Tick> = self
             .categories
             .iter()
@@ -305,7 +340,7 @@ impl BarChart {
             RefAxis::Across
         };
         frame::paint_references(ui, plot, axis, &self.references, &|value| {
-            value.read(false).map(|value| values.map(value))
+            value.read(false).map(|value| values.map(value / unit))
         });
         let owners: Vec<_> = shown
             .iter()
@@ -321,6 +356,8 @@ impl BarChart {
                 else {
                     continue;
                 };
+                // Stacks sum in units, which never overflow.
+                let value = value / unit;
                 let base = match self.layout {
                     BarLayout::Grouped => 0.0,
                     BarLayout::Stacked if value >= 0.0 => {

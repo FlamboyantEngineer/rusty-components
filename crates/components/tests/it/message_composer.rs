@@ -50,6 +50,7 @@ struct Host {
     compact: bool,
     tokens: Vec<MessageToken>,
     ran: Vec<String>,
+    max_length: Option<usize>,
 }
 
 fn host() -> Host {
@@ -129,6 +130,9 @@ fn harness(host: Host) -> Harness<'static, Host> {
             });
         if let Some(width) = host.width {
             composer = composer.width(width);
+        }
+        if let Some(limit) = host.max_length {
+            composer = composer.max_length(limit);
         }
         if let Some(text) = host.editing.clone() {
             composer = composer.edit(1, text);
@@ -486,6 +490,36 @@ fn a_menu_pill_keeps_focus() {
     assert_eq!(harness.state().draft.tokens.len(), 1);
 }
 
+// RC-MESSAGE-COMPOSER-1.1, 5.3: under `max_length` a menu's pill goes in only whole with its
+// space, and is left out when it does not fit; a chosen suggestion likewise leaves the query.
+#[test]
+fn a_pill_that_does_not_fit_is_left_out() {
+    for (limit, text, pills) in [(7, "NOTE-9 ", 1), (6, "", 0)] {
+        let mut harness = harness(Host {
+            rich: true,
+            max_length: Some(limit),
+            ..host()
+        });
+        harness.run_steps(2);
+        harness.click(Role::Button, "Add and more").run_steps(2);
+        harness.get_by_label_contains("Reference NOTE-9").click();
+        harness.run_steps(4);
+        assert_eq!(harness.state().draft.text, text, "{limit}");
+        assert_eq!(harness.state().draft.tokens.len(), pills, "{limit}");
+    }
+    let mut harness = harness(Host {
+        rich: true,
+        max_length: Some(12),
+        ..host()
+    });
+    harness.run_steps(2);
+    type_message(&mut harness, "Ask @be");
+    harness.run_steps(2);
+    harness.press(Key::Enter).run_steps(3);
+    assert_eq!(harness.state().draft.text, "Ask @be");
+    assert_eq!(harness.state().draft.tokens.len(), 0);
+}
+
 // RC-MESSAGE-COMPOSER-3.7: the emoji button opens the emoji picker; the chosen emoji goes in at the
 // caret and focus returns to the input.
 #[test]
@@ -616,6 +650,18 @@ fn typing_before_an_accented_pill_moves_it() {
     let draft = &harness.state().draft;
     assert_eq!(draft.text, "x@José hi");
     assert_eq!(draft.tokens[0].range, 1..7);
+}
+
+// RC-MESSAGE-COMPOSER-4.3: typing a pill's own first character right before it keeps the pill.
+#[test]
+fn typing_a_pills_first_character_before_it_keeps_it() {
+    let mut harness = mentioned("@Ana hi", "Ana", 0..4);
+    harness.event(egui::Event::Text("@".to_owned()));
+    harness.run();
+    let draft = &harness.state().draft;
+    assert_eq!(draft.text, "@@Ana hi");
+    assert_eq!(draft.tokens.len(), 1);
+    assert_eq!(draft.tokens[0].range, 1..5);
 }
 
 // RC-MESSAGE-COMPOSER-4.3: text in a script of several bytes a letter may replace a whole draft
@@ -1534,4 +1580,34 @@ fn a_long_paste_shows_its_end() {
         .expect("the pasted text is drawn");
     let box_bottom = 500.0;
     assert!(drawn.rect.bottom() <= box_bottom, "{:?}", drawn.rect);
+}
+
+// RC-MESSAGE-COMPOSER-1.2, 3.6: a sent message does not come back as the kept draft.
+#[test]
+fn a_sent_message_leaves_no_kept_draft() {
+    let mut harness = window_of(
+        vec2(600.0, 500.0),
+        ("first", Submission::Idle),
+        |ui, (composer, submission): &mut (&'static str, Submission)| {
+            ui.add_space(260.0);
+            let output = MessageComposer::new(*composer)
+                .persist_key("walk")
+                .submission(*submission)
+                .show(ui);
+            if output.submitted.is_some() {
+                *submission = Submission::Pending;
+            }
+        },
+    );
+    harness.run_steps(2);
+    let (role, name) = (Role::MultilineTextInput, "Message");
+    harness.click(role, name).run_steps(2);
+    harness.type_in(role, name, "Bring the map").run_steps(3);
+    harness.key_press(Key::Enter);
+    harness.run_steps(3);
+    harness.state_mut().1 = Submission::Idle;
+    harness.run_steps(3);
+    harness.state_mut().0 = "second";
+    harness.run_steps(3);
+    assert_eq!(harness.value_of(role, name).as_deref(), Some(""));
 }

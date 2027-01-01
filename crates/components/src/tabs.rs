@@ -16,7 +16,7 @@ use self::salts::Salt;
 use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::rove::{Group, focus_clicked};
-use crate::common::{Tone, keys::removal_pressed, setters};
+use crate::common::{Tone, keys::plain_removal_pressed, setters};
 use crate::fit::Arrows;
 use crate::{
     DropPosition, Glyph, StatusDot,
@@ -311,7 +311,7 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
             })
         });
         if let Some(removal) = &removal {
-            select_survivor(current, &items, removal, &mut group);
+            select_survivor(current, &items, &disabled, removal, &mut group);
             if keyed_removal {
                 focus_next = items.iter().position(|(value, _)| value == current);
             }
@@ -335,11 +335,12 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
     }
 }
 
-/// Moves the selection off closing tabs: to the next tab that stays, else the one before it
-/// (RC-TABS-3.5).
+/// Moves the selection off closing tabs: to the next tab that stays and is not disabled, else the
+/// one before it (RC-TABS-3.5).
 fn select_survivor<T: PartialEq + Clone>(
     current: &mut T,
     items: &[(T, WidgetText)],
+    disabled: &[bool],
     removal: &TabRemoval<T>,
     group: &mut Response,
 ) {
@@ -349,8 +350,11 @@ fn select_survivor<T: PartialEq + Clone>(
     let Some(at) = items.iter().position(|(value, _)| value == &*current) else {
         return;
     };
-    let next = crate::fit::nearest(items, at, |(value, _)| !removal.keys.contains(value));
-    if let Some((value, _)) = next {
+    let order: Vec<(usize, &T)> = items.iter().map(|(value, _)| value).enumerate().collect();
+    let next = crate::fit::nearest(&order, at, |&(index, value)| {
+        !removal.keys.contains(value) && !crate::common::flag(disabled, index)
+    });
+    if let Some(&(_, value)) = next {
         *current = value.clone();
         group.mark_changed();
     }
@@ -550,8 +554,9 @@ impl Strip<'_> {
         })
     }
 
+    /// Whether the tab at `index` can close: a pinned or disabled tab never does (RC-TABS-3.4).
     fn closes(&self, index: usize) -> bool {
-        self.closable && !crate::common::flag(self.pinned, index)
+        self.closable && !crate::common::flag(self.pinned, index) && !self.is_disabled(index)
     }
 
     fn has_menu(&self) -> bool {
@@ -606,7 +611,7 @@ impl Strip<'_> {
         } else {
             None
         };
-        let deleted = closes && removal_pressed(ui);
+        let deleted = closes && plain_removal_pressed(ui);
         let removal = if deleted {
             self.removal(TabRemovalKind::Close, index)
         } else {

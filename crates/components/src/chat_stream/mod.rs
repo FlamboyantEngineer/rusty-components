@@ -161,6 +161,18 @@ pub enum ChatStreamEvent {
     /// How much of what the model can read the conversation takes. The reply is unchanged; a
     /// [`ChatController`](crate::ChatController) keeps it (RC-CHAT-CONTROLLER-6).
     Usage(ChatContextUsage),
+    /// Names the model that writes the reply, and who serves it, for the session's details. The
+    /// reply is unchanged; a [`ChatController`](crate::ChatController) keeps it
+    /// (RC-CHAT-CONTROLLER-9.1).
+    Model {
+        /// The model's name.
+        model: String,
+        /// Who serves it.
+        provider: Option<String>,
+    },
+    /// The tokens a step of the reply consumed, which a [`ChatController`](crate::ChatController)
+    /// adds to the session's totals. The reply is unchanged (RC-CHAT-CONTROLLER-9.1).
+    Tokens(crate::ChatSessionTokens),
     /// Adds a source, or replaces the one with its id (`source`).
     Source(ChatSource),
     /// Adds a file the reply produced (`file`).
@@ -316,7 +328,10 @@ pub fn reduce_chat_stream(
         ChatStreamEvent::Custom(custom) => {
             add_part(parts, ChatPart::Custom(custom.clone()), context);
         }
-        ChatStreamEvent::Reaction { .. } | ChatStreamEvent::Usage(_) => {}
+        ChatStreamEvent::Reaction { .. }
+        | ChatStreamEvent::Usage(_)
+        | ChatStreamEvent::Model { .. }
+        | ChatStreamEvent::Tokens(_) => {}
         ChatStreamEvent::Status(text) => {
             reply.status_text = (!text.is_empty()).then(|| text.clone());
         }
