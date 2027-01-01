@@ -188,27 +188,36 @@ impl Legend {
             ui.fonts_mut(|fonts| fonts.layout(text.to_owned(), font, color, wrap.max(1.0)))
         };
         let marks = self.mark_column(theme);
-        let measured = self.items.iter().map(|item| {
-            let value = (!item.value.is_empty()).then(|| {
-                let (weight, color) = if item.muted {
-                    (Weight::Regular, theme.muted())
-                } else {
-                    (Weight::Strong, theme.text())
-                };
-                layout(&item.value, weight, color, f32::INFINITY)
-            });
-            let mut measured = Measured {
-                label: layout("", Weight::Regular, theme.text(), f32::INFINITY),
-                value,
-                mark: item.mark.map_or(Vec2::ZERO, |mark| mark.size(theme)),
-            };
-            let wrap = width.map_or(f32::INFINITY, |width| {
-                width - marks - measured.value_width()
-            });
+        let mut measured: Vec<Measured> = self
+            .items
+            .iter()
+            .map(|item| {
+                let value = (!item.value.is_empty()).then(|| {
+                    let (weight, color) = if item.muted {
+                        (Weight::Regular, theme.muted())
+                    } else {
+                        (Weight::Strong, theme.text())
+                    };
+                    layout(&item.value, weight, color, f32::INFINITY)
+                });
+                Measured {
+                    label: layout("", Weight::Regular, theme.text(), f32::INFINITY),
+                    value,
+                    mark: item.mark.map_or(Vec2::ZERO, |mark| mark.size(theme)),
+                }
+            })
+            .collect();
+        // Every label wraps in the room the widest value leaves, as the rows' value column is as
+        // wide as that value (ui's grid `auto minmax(0, 1fr) auto`).
+        let values = measured
+            .iter()
+            .map(Measured::value_width)
+            .fold(0.0, f32::max);
+        let wrap = width.map_or(f32::INFINITY, |width| width - marks - values);
+        for (measured, item) in measured.iter_mut().zip(&self.items) {
             measured.label = layout(&item.label, Weight::Regular, theme.text(), wrap);
-            measured
-        });
-        measured.collect()
+        }
+        measured
     }
 
     /// The column of the marks with the gap after it; none without marks.
