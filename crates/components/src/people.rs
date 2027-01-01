@@ -14,31 +14,102 @@ use crate::{
     common::{galley, row_scope, setters},
 };
 
-/// The initials an avatar shows for `name`: the first character (as a reader sees one, so a flag
-/// or a letter with its accent stays whole) of the first and last words of
-/// a name of two or more words, else its first two characters, upper-cased; `?` for a blank name
-/// (RC-AVATAR-1.2).
+/// The initials an avatar shows for `name`, as ui-components' `getInitials`: the first letter or
+/// digit ([`leading_letter`]) of the first and last words of a name of two or more words, else the
+/// first two characters of the name without punctuation, spaces and invisible marks, upper-cased;
+/// `?` for a blank name. A word without a letter or a digit (an emoji, a dash) counts only in a
+/// name that has no other. A character is what a reader sees as one, so a flag or a letter with
+/// its accent stays whole (RC-AVATAR-1.2).
 pub fn initials(name: &str) -> String {
     let words: Vec<&str> = name.split_whitespace().collect();
-    let taken: String = match words.as_slice() {
-        [] => return "?".to_owned(),
-        [word] => word.graphemes(true).take(2).collect(),
-        [first, .., last] => first
-            .graphemes(true)
-            .take(1)
-            .chain(last.graphemes(true).take(1))
-            .collect(),
+    let named: Vec<&str> = words
+        .iter()
+        .copied()
+        .filter(|word| leading_letter(word).is_some())
+        .collect();
+    match if named.is_empty() { words } else { named }.as_slice() {
+        [] => "?".to_owned(),
+        [word] => take_two(word),
+        [first, .., last] => to_initial(first) + &to_initial(last),
+    }
+}
+
+/// The first two characters of `word` that are not punctuation, spaces or invisible marks (of
+/// all of its characters when it holds nothing else), upper-cased.
+fn take_two(word: &str) -> String {
+    let characters: Vec<&str> = word.graphemes(true).collect();
+    let written: Vec<&str> = characters
+        .iter()
+        .copied()
+        .filter(|character| !character.chars().next().is_some_and(is_unwritten))
+        .collect();
+    let chosen = if written.is_empty() {
+        characters
+    } else {
+        written
     };
-    taken.to_uppercase()
+    chosen
+        .into_iter()
+        .take(2)
+        .collect::<String>()
+        .to_uppercase()
+}
+
+/// A word's first letter or digit, else its first character upper-cased.
+fn to_initial(word: &str) -> String {
+    leading_letter(word).unwrap_or_else(|| {
+        word.graphemes(true)
+            .next()
+            .unwrap_or_default()
+            .to_uppercase()
+    })
+}
+
+/// Whether `character` is punctuation, a separator or an invisible mark (`\p{P}\p{Z}\p{C}`).
+fn is_unwritten(character: char) -> bool {
+    use unicode_general_category::GeneralCategory as Category;
+    matches!(
+        unicode_general_category::get_general_category(character),
+        Category::ConnectorPunctuation
+            | Category::DashPunctuation
+            | Category::OpenPunctuation
+            | Category::ClosePunctuation
+            | Category::InitialPunctuation
+            | Category::FinalPunctuation
+            | Category::OtherPunctuation
+            | Category::SpaceSeparator
+            | Category::LineSeparator
+            | Category::ParagraphSeparator
+            | Category::Control
+            | Category::Format
+            | Category::Surrogate
+            | Category::PrivateUse
+            | Category::Unassigned
+    )
+}
+
+/// Whether `character` is a letter or a digit of any script (`\p{L}\p{N}`).
+fn is_letter_or_digit(character: char) -> bool {
+    use unicode_general_category::GeneralCategory as Category;
+    matches!(
+        unicode_general_category::get_general_category(character),
+        Category::UppercaseLetter
+            | Category::LowercaseLetter
+            | Category::TitlecaseLetter
+            | Category::ModifierLetter
+            | Category::OtherLetter
+            | Category::DecimalNumber
+            | Category::LetterNumber
+            | Category::OtherNumber
+    )
 }
 
 /// The first letter or digit of `name` with its accents and signs, as ui-components'
 /// `getLeadingLetter`: its capital, or itself where the capital is two letters ("ß").
-#[cfg(feature = "conversation")]
 pub(crate) fn leading_letter(name: &str) -> Option<String> {
     let letter = name
         .graphemes(true)
-        .find(|letter| letter.starts_with(char::is_alphanumeric))?;
+        .find(|letter| letter.chars().next().is_some_and(is_letter_or_digit))?;
     let capital = letter.to_uppercase();
     Some(if capital.graphemes(true).nth(1).is_none() {
         capital
