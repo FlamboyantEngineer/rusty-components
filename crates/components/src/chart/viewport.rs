@@ -107,7 +107,7 @@ impl Axis {
 
     /// Round values in the visible range, about one per 80 px, with their labels: steps of 1, 2
     /// or 5 on a linear axis, powers of ten (with 2 and 5 between them over few decades) on a
-    /// logarithmic one.
+    /// logarithmic one, or its linear steps where fewer than two of those show.
     pub fn ticks(&self, format_x: Option<&dyn Fn(f64) -> String>) -> Vec<(f64, String)> {
         self.ticks_every(80.0, format_x)
     }
@@ -169,6 +169,21 @@ impl Axis {
                         }
                     }
                     power += 1;
+                }
+                // A view inside a decade holds fewer than two of them: it takes linear ticks of
+                // the values it shows (ui's numeric axis).
+                if values.len() < 2 {
+                    let within = Linear {
+                        domain: self.domain,
+                        range: self.range,
+                        count,
+                    };
+                    return within
+                        .ticks()
+                        .into_iter()
+                        .filter(|value| *value > 0.0)
+                        .map(|value| (value, label(value, &within)))
+                        .collect();
                 }
                 let keep = values.len().div_ceil(count.max(1)).max(1);
                 values

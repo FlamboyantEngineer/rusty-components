@@ -233,7 +233,7 @@ view, the keyboard's value) and returns a `ChartResponse`.
   single place widened by a twentieth of itself either side, 1 for zero; halved and doubled on a
   logarithmic axis),
   spaced linearly or, with `x_scale(AxisScale::Log)`, logarithmically (only positive values
-  draw). `default_visible_range` sets the first view; `visible_range` lets the host hold it, and
+  draw; a view inside one decade, holding fewer than two of the log ticks, takes linear ticks). `default_visible_range` sets the first view; `visible_range` lets the host hold it, and
   `ViewResponse` reports the range and whether the reader changed it (a live view that follows its
   stream, 18.2, does not count). `format_x` writes ticks,
   names and tables, which without it are readings as in 15.2; `x_label` names the axis under the

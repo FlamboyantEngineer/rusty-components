@@ -1625,3 +1625,27 @@ fn rc_chart_3_3_tiny_values_spread_over_the_plot() {
         "points at {xs:?}"
     );
 }
+
+// RC-CHART-14.1: a logarithmic axis zoomed inside one decade labels linear ticks.
+#[test]
+fn rc_chart_14_1_a_log_axis_inside_a_decade_has_ticks() {
+    let mut harness = window(vec2(640.0, 300.0), |ui| {
+        let _ = EventChart::new("log", "Log")
+            .events([
+                ChartEvent::point("a", "A", 1.0),
+                ChartEvent::point("b", "B", 1000.0),
+            ])
+            .x_scale(rusty_components::AxisScale::Log)
+            .visible_range(31.0, 39.0)
+            .show(ui);
+    });
+    harness.run();
+    let numbers: Vec<String> = texts(&harness.output().shapes)
+        .map(|text| text.galley.text().to_owned())
+        .filter(|text| {
+            text.parse::<f64>()
+                .is_ok_and(|value| (31.0..=39.0).contains(&value))
+        })
+        .collect();
+    assert!(numbers.len() >= 2, "tick labels {numbers:?}");
+}
