@@ -38,8 +38,9 @@ open state and locales other than English.
 - **2.1** Each change in the picker sets the value in its stored format at once (`changed`); the
   value commits (`committed`) when the picker closes after a change.
 - **2.2** Clear empties the value, commits it, closes the picker and returns focus to the trigger.
-  Delete or Backspace on the focused trigger clears an optional value and commits it; a required
-  field has no Clear and ignores those keys.
+  Delete or Backspace on the focused trigger (with Shift or no modifier; a chord with Alt, Control
+  or Command is left alone) clears an optional value and commits it; a required field has no
+  Clear and ignores those keys.
 - **2.3** A value that is no color shows no color and is invalid ("Enter a color, such as
   #3366ff.", bad input).
 - **2.4** The inputs follow the format: one hex input named "Hex color" for `hex`, else one per

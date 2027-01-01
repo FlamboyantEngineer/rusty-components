@@ -4,12 +4,37 @@
 use egui::{Context, Event, Id, ImeEvent, Key, Modifiers, Ui};
 
 /// Whether Delete or Backspace was pressed this pass, which clears a closed trigger or removes the
-/// item that has focus; the key is taken.
+/// item that has focus; the key is taken. As ui's `isRemovalKey`, a chord with Alt, Control or
+/// Command (Alt+Backspace, Control+Delete) is left to the system and the application; Shift is
+/// the control's.
 pub(crate) fn removal_pressed(ui: &Ui) -> bool {
+    ui.input_mut(|input| take_free(input, Key::Delete) || take_free(input, Key::Backspace))
+}
+
+/// [`removal_pressed`] with no modifier at all: Shift+Delete (cut) is left alone too, as a tab
+/// does (RC-TABS-3.2).
+pub(crate) fn plain_removal_pressed(ui: &Ui) -> bool {
     ui.input_mut(|input| {
-        input.consume_key(Modifiers::NONE, Key::Delete)
-            || input.consume_key(Modifiers::NONE, Key::Backspace)
+        take_exact(input, Modifiers::NONE, Key::Delete)
+            || take_exact(input, Modifiers::NONE, Key::Backspace)
     })
+}
+
+/// Takes the presses of `key` held with neither Alt, Control nor Command, whose chords the system
+/// and the application keep (ui's `isFreeEditKey`); Shift is the control's. Gives whether there
+/// was one.
+pub(crate) fn take_free(input: &mut egui::InputState, key: Key) -> bool {
+    let mut taken = false;
+    input.events.retain(|event| {
+        let hit = matches!(
+            event,
+            Event::Key { key: pressed, pressed: true, modifiers: held, .. }
+                if *pressed == key && !held.alt && !held.ctrl && !held.command && !held.mac_cmd
+        );
+        taken |= hit;
+        !hit
+    });
+    taken
 }
 
 /// Where the text of several lines that last had focus is kept.
