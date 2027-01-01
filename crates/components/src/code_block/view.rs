@@ -85,7 +85,8 @@ pub(super) fn index(ui: &Ui, id: Id, block: &CodeBlock<'_>) -> Arc<Index> {
 }
 
 /// About how many columns `text` takes: egui draws a tab as wide as four spaces, and East Asian
-/// letters are about two columns wide.
+/// wide and fullwidth letters and emoji are about two columns wide. Punctuation, arrows, box
+/// drawing and other letters past U+1100 take one.
 fn columns(text: &str) -> usize {
     if text.is_ascii() {
         return text.len() + 3 * text.bytes().filter(|&byte| byte == b'\t').count();
@@ -93,10 +94,28 @@ fn columns(text: &str) -> usize {
     text.chars()
         .map(|c| match c {
             '\t' => 4,
-            '\u{1100}'.. => 2,
+            c if is_wide(c) => 2,
             _ => 1,
         })
         .sum()
+}
+
+/// Whether `c` is an East Asian wide or fullwidth character, or an emoji, as a terminal draws it.
+fn is_wide(c: char) -> bool {
+    matches!(
+        c,
+        '\u{1100}'..='\u{115F}'
+            | '\u{2E80}'..='\u{303E}'
+            | '\u{3041}'..='\u{A4CF}'
+            | '\u{AC00}'..='\u{D7A3}'
+            | '\u{F900}'..='\u{FAFF}'
+            | '\u{FE30}'..='\u{FE4F}'
+            | '\u{FF00}'..='\u{FF60}'
+            | '\u{FFE0}'..='\u{FFE6}'
+            | '\u{1F300}'..='\u{1F64F}'
+            | '\u{1F900}'..='\u{1FAFF}'
+            | '\u{20000}'..='\u{3FFFD}'
+    )
 }
 
 /// What a view keeps between frames.

@@ -495,6 +495,39 @@ fn a_long_line_out_of_sight_counts_for_the_width() {
     assert!(takes_focus(&mut harness));
 }
 
+// RC-CODE-BLOCK-4.1: the view scrolls to the end of its widest line although another line holds
+// punctuation or letters past U+1100 that are no wider than a column each.
+#[test]
+fn the_widest_line_ends_in_reach_beside_narrow_punctuation() {
+    for filler in ["\u{2013}", "\u{1ec5}", "\u{201c}"] {
+        let text = format!("{}END\n{}", "x".repeat(100), filler.repeat(70));
+        let mut harness = window_of(egui::vec2(420.0, 300.0), text, |ui, text: &mut String| {
+            CodeBlock::new(text)
+                .title("app.log")
+                .view_height(200.0)
+                .bare(true)
+                .show(ui);
+        });
+        harness.run();
+        let view = harness.rect_of(Role::Document, "app.log");
+        harness.event(egui::Event::PointerMoved(view.center()));
+        for _ in 0..3 {
+            let away = egui::vec2(-1e7, 0.0);
+            harness.event(wheel_turn(egui::MouseWheelUnit::Point, away, egui::Modifiers::NONE));
+            harness.run_steps(20);
+        }
+        let texts = painted_texts(&harness);
+        let line = texts.iter().find(|text| text.text.ends_with("END"));
+        let line = line.expect("the END line is painted");
+        assert!(
+            line.rect.max.x <= view.max.x + 1.0,
+            "{filler:?}: the END line ends at {} past the view's right {}",
+            line.rect.max.x,
+            view.max.x
+        );
+    }
+}
+
 // RC-CODE-BLOCK-1.6: wrapped code breaks at a space, and inside a word only when the word alone is
 // wider than the block.
 #[test]
