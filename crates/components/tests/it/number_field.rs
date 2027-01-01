@@ -1041,3 +1041,20 @@ fn assistive_technology_steps_the_number() {
     assert_eq!(harness.state().value, Some(Decimal::from(1500)));
     assert_eq!(harness.state().commits, 4);
 }
+
+// RC-NUMBER-FIELD-9.1, RC-NUMBER-FIELD-1.1: a calculation with an exponent finer than the 36
+// digits a decimal holds is too long: the field keeps its value instead of writing a text of
+// millions of digits.
+#[test]
+fn rc_number_field_9_1_a_fine_exponent_is_too_long() {
+    let mut harness = harness(Some(d("1")), |value| {
+        NumberField::new("Amount", value).units(&[])
+    });
+    harness.run();
+    typed(&mut harness, "Amount", "1e-100000");
+    harness.press(Key::Enter).run();
+    harness.run();
+    assert_eq!(harness.state().value, Some(d("1")));
+    assert_eq!(harness.state().status, ValidationStatus::Invalid);
+    assert!(shown(&harness, "Amount").len() <= 40);
+}

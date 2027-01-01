@@ -34,13 +34,16 @@ ui-components has no counterpart: a progress bar the reader moves, as the timeli
   under the pointer and a drag follows it from the press on, held to the ends; among steps it is the
   nearest one. The bound value is written only when the reader moves it, and the response then says
   `changed()`. A position outside the bounds shows at the nearest end and one that is no number at
-  the start, neither written back.
+  the start, neither written back. A range whose end is no finite number, or that ends before it
+  starts, has one place; finite ends as far apart as `-f64::MAX..=f64::MAX` are a range like any
+  other.
 - **3.2** With focus, Right and Up go one step on and Left and Down one back, Page Up and Page Down ten
   (among steps a tenth of them, at least one), Home and End to the ends. A step of a range is a
   hundredth of it unless `key_step` sets it. The bar takes these keys from what surrounds it, and
   leaves them alone with a modifier held. A press focuses the bar; keyboard focus draws the ring.
 - **3.3** It is a slider named by its label with the position, the ends and the step as numbers, and as
-  text what `format_position` writes: without it the percentage of a range and `3 of 10` of steps.
+  text what `format_position` writes: without it the percentage of a range and `3 of 10` of steps
+  (`0 of 0` for a bar of no steps).
   Assistive technology moves it too (RC-FOCUS-2.1).
 - **3.4** It draws the track of its size with a thumb (10, 14, 16 or 20 px, the zoom control's), as tall
   as a control of that size, so the whole height takes the pointer. The fill ends at the thumb,

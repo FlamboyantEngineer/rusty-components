@@ -142,7 +142,9 @@ ui-components `DockPanelUserMenu` and `DockPanelUserAppearance` (UIC-DOCK-PANEL-
 - **6.2** A segment is a region named by its label with a top border, a 26 px header holding the
   title in small, strong, muted capitals (8 px from the start) and an actions row after it to
   2 px from the end (`DockSegmentUi::actions`), where a `GitGraph` draws its toolbar, then its
-  content (`DockSegmentUi::content`). Its top edge is a 5 px sash, a separator named `Resize
+  content (`DockSegmentUi::content`). A title too long for what the actions leave is cut with an
+  ellipsis, so the actions stay inside the segment; the region and its title keep the whole
+  label. Its top edge is a 5 px sash, a separator named `Resize
   <label>`, invisible until hovered, focused or dragged, when it takes the accent color:
   dragging up or pressing Up grows the segment, by 10 px a key, between `size_range` (120 to
   480 by default) and the room its area leaves 60 px above it. It starts at `default_size` (240)

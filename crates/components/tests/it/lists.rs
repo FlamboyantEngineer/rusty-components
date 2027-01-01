@@ -267,6 +267,26 @@ fn long_lists_draw_the_rows_in_view() {
     assert!(harness.state().load_more);
 }
 
+// RC-LIST-ROW-3.6: the focused row of a long list stays focused while the wheel scrolls it out
+// of view, so the arrows still move on from it.
+#[test]
+fn long_lists_keep_the_focused_row_scrolled_away() {
+    let mut harness = view(numbered_rows("Packet", 500), |list| list.max_height(200.0));
+    harness.run();
+    harness.focus(Role::Row, "Packet 1").run();
+    harness.hover_at(pos2(100.0, 100.0));
+    for _ in 0..10 {
+        harness.event(wheel_event(egui::vec2(0.0, -400.0)));
+        harness.run_steps(2);
+    }
+    harness.run_steps(10);
+    assert!(!harness.shows(Role::Row, "Packet 5"), "the list scrolled");
+    assert_eq!(focused_label(&harness).as_deref(), Some("Packet 1"));
+    harness.key_press(Key::ArrowDown);
+    harness.run_steps(12);
+    assert_eq!(focused_label(&harness).as_deref(), Some("Packet 2"));
+}
+
 // RC-LIST-ROW-3.6: an empty list shows its empty state.
 #[test]
 fn empty_lists_show_their_empty_state() {

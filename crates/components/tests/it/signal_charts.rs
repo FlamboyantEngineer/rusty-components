@@ -11,6 +11,7 @@ use rusty_components::{
     LinkedLineChart, Tone,
 };
 
+use super::drawing::texts;
 use super::support::{Drive as _, button_event, drag, window, window_of};
 
 struct Live {
@@ -122,6 +123,53 @@ fn dragging_to_the_newest_sample_follows_again() {
         (harness.state().visible.1 - 22.0).abs() < 1e-6,
         "{:?}",
         harness.state().visible
+    );
+}
+
+/// A chart of `stream` alone.
+fn stream_harness(stream: Arc<ChannelStream>) -> Harness<'static> {
+    let mut harness = window(vec2(640.0, 520.0), move |ui| {
+        let _ = LinkedLineChart::new("stream", "Stream")
+            .channel(stream.channel())
+            .show_readings(false)
+            .show(ui);
+    });
+    harness.run();
+    harness
+}
+
+/// Whether the frame painted the text `label`.
+fn paints(harness: &Harness<'_>, label: &str) -> bool {
+    texts(&harness.output().shapes).any(|text| text.galley.text() == label)
+}
+
+// RC-CHART-18.1: the fitted y range follows the samples kept: clearing the stream, or a rolling
+// window dropping the spike that stretched it, lets its axis narrow to the samples that remain.
+#[test]
+fn a_stream_refits_its_y_range_once_samples_drop() {
+    let stream = Arc::new(ChannelStream::new(LinkedChannel::new("v", "Voltage", [])));
+    stream.extend((0..20).map(|i| (f64::from(i), if i % 2 == 0 { 100.0 } else { -100.0 })));
+    let mut harness = stream_harness(Arc::clone(&stream));
+    assert!(paints(&harness, "100"), "the axis reaches 100");
+    stream.clear();
+    stream.extend((0..20).map(|i| (f64::from(i), if i % 2 == 0 { 1.0 } else { -1.0 })));
+    harness.run();
+    assert!(
+        !paints(&harness, "100") && paints(&harness, "1.0"),
+        "a cleared stream fits anew"
+    );
+
+    let rolling =
+        Arc::new(ChannelStream::new(LinkedChannel::new("v", "Voltage", [])).keep_last(10));
+    rolling.push(0.0, 100.0);
+    rolling.extend((1..10).map(|i| (f64::from(i), 1.0)));
+    let mut harness = stream_harness(Arc::clone(&rolling));
+    assert!(paints(&harness, "100"), "the spike stretches the axis");
+    rolling.extend((10..15).map(|i| (f64::from(i), -1.0)));
+    harness.run();
+    assert!(
+        !paints(&harness, "100") && paints(&harness, "1.0"),
+        "the spike scrolled out of the window"
     );
 }
 
@@ -365,6 +413,31 @@ fn set_range_tells_narrow_bounds_apart() {
         assert_eq!(field(&harness, "Minimum"), minimum);
         assert_eq!(field(&harness, "Maximum"), maximum);
         assert!(harness.query_by_label_contains("must be below").is_none());
+        harness.click(Role::Button, "Apply");
+        for _ in 0..3 {
+            harness.run();
+        }
+        assert_eq!(*harness.state(), Some(range), "untouched bounds stay exact");
+    }
+}
+
+// RC-CHART-15.9: bounds as large as a field's 36 digits hold, or far below one, open filled in
+// and apply as they are.
+#[test]
+fn set_range_fills_bounds_of_any_size_a_field_holds() {
+    for (range, small) in [((1e35, 4e35), false), ((1e-25, 4e-25), true)] {
+        let mut harness = range_dialog(range);
+        let field = |harness: &Harness<'_, _>, name: &str| {
+            harness.value_of(Role::SpinButton, name).unwrap_or_default()
+        };
+        let (minimum, maximum) = (field(&harness, "Minimum"), field(&harness, "Maximum"));
+        let read = |text: &str| text.replace(',', "").parse::<f64>().unwrap_or(f64::NAN);
+        let near = |text: &str, value: f64| (read(text) / value - 1.0).abs() < 1e-3;
+        assert!(
+            near(&minimum, range.0) && near(&maximum, range.1),
+            "fields {minimum:?} and {maximum:?} for {range:?}"
+        );
+        assert_eq!(small, minimum.starts_with("0.0"));
         harness.click(Role::Button, "Apply");
         for _ in 0..3 {
             harness.run();

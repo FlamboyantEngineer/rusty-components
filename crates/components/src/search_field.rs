@@ -59,6 +59,8 @@ pub struct SearchField<'a> {
     read_only: bool,
     /// It searches what the widget around it shows, so a locked form leaves it usable.
     of_view: bool,
+    /// Which presses of Enter submit: by default the first, whatever the modifiers.
+    enter_rule: CommitRule,
     enabled: bool,
     clear_label: Option<String>,
     clear_text: Option<String>,
@@ -106,6 +108,10 @@ impl<'a> SearchField<'a> {
             pending: false,
             read_only: false,
             of_view: false,
+            enter_rule: CommitRule {
+                first_enter: true,
+                ..CommitRule::default()
+            },
             enabled: true,
             clear_label: None,
             clear_text: None,
@@ -152,6 +158,16 @@ impl<'a> SearchField<'a> {
     /// in a locked form (RC-FORM-1.13).
     pub(crate) fn of_view(mut self) -> Self {
         self.of_view = true;
+        self
+    }
+
+    /// Reads Enter as a find box does: each key repeat submits, and Enter with Alt, Control or
+    /// Command is left to the surface around (RC-FIND-BAR-1.3).
+    pub(crate) fn find_keys(mut self) -> Self {
+        self.enter_rule = CommitRule {
+            free_enter: true,
+            ..CommitRule::default()
+        };
         self
     }
 
@@ -217,15 +233,8 @@ impl<'a> SearchField<'a> {
         // Focus as it was last frame: egui drops it on Escape before the field runs.
         let (mut composing, had_focus): (bool, bool) =
             memory::load(ui.ctx(), composing_id).unwrap_or((false, false));
-        let CommitKeys { enter, escape } = commit_keys(
-            ui,
-            had_focus,
-            &mut composing,
-            CommitRule {
-                first_enter: true,
-                ..CommitRule::default()
-            },
-        );
+        let CommitKeys { enter, escape } =
+            commit_keys(ui, had_focus, &mut composing, self.enter_rule);
         let mut changed = false;
         let mut cleared = false;
         // Escape empties a query and stops there; an empty box lets it go on

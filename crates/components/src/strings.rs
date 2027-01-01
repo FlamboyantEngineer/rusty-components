@@ -157,6 +157,9 @@ pub const VALUE_FALSE: &str = "False";
 /// `valueUnset`: a boolean field's unset value.
 pub const VALUE_UNSET: &str = "Unset";
 
+/// The chip of a value that a multiple value select holds and none of its options has.
+pub const UNLISTED_VALUE: &str = "Unlisted value";
+
 /// `ratingNone`: a rating without a score.
 pub const RATING_NONE: &str = "No rating";
 

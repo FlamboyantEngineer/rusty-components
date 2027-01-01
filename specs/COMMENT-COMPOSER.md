@@ -69,7 +69,9 @@ classes and caller attributes.
   the list, also one that shows only "Loading", a failure or "No results", until the next edit or
   caret move; a second Escape cancels. Backspace or Delete next
   to a pill, or any deletion that takes part of one, removes it whole and announces "<name>
-  removed" in a status region. The caret steps over a pill whole. Typing that arrives in the same
+  removed" in a status region; an edit is placed where the caret is after it, so deleting or
+  typing a plain `@` right before a mention keeps the mention. The caret steps over a pill whole.
+  Typing that arrives in the same
   frame after the choosing key lands after the pill, the next frame, as a browser keeps keys in
   order.
 - **2.3** Tokens: the draft and `submitted` hold plain text in which each pill is its token,

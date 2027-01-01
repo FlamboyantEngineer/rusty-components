@@ -121,6 +121,28 @@ fn images_preview_and_fall_back_to_chips() {
     harness.get_by_label("trick.png");
 }
 
+// RC-ATTACHMENT-1.2, 2.2: a thumbnail address that fails gives way to the file's own address,
+// and to the chip only when that fails too.
+#[test]
+fn a_dead_thumbnail_gives_way_to_the_url() {
+    let mut harness = harness(vec![
+        AttachmentData {
+            thumbnail_url: Some("test://gone".to_owned()),
+            ..image("a", "sky.png", "test://40x30")
+        },
+        AttachmentData {
+            thumbnail_url: Some("test://gone".to_owned()),
+            ..image("b", "lost.png", "test://gone-too")
+        },
+    ]);
+    harness.run();
+    harness.click(Role::Button, "View sky.png").run();
+    harness.get_by_role_and_label(Role::Dialog, "sky.png");
+    harness.press(egui::Key::Escape).run();
+    assert!(!harness.shows(Role::Button, "View lost.png"));
+    harness.get_by_label("lost.png");
+}
+
 // RC-ATTACHMENT-1.1, 1.2, 2.2: a replacement URL restores the tile and the gallery draws the
 // image even when only the file extension identifies it.
 #[test]

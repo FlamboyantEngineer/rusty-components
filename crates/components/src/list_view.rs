@@ -593,6 +593,14 @@ impl ListView {
                     } else {
                         0.0
                     };
+                    let window = ui.max_rect();
+                    let first = range.start;
+                    let held = pass.memory.focused.as_ref().and_then(|focused| {
+                        lines.iter().position(
+                            |line| matches!(line, Line::Item(item) if &item.key == focused),
+                        )
+                    });
+                    let held = held.filter(|at| !range.contains(at));
                     for index in range {
                         if let Some(line) = lines.get(index) {
                             self.draw_line(
@@ -611,6 +619,33 @@ impl ListView {
                         if index + 1 >= lines.len() {
                             load_more = true;
                         }
+                    }
+                    // The focused row always draws, in its own place, so focus never leaves the
+                    // list while it scrolls out of view (RC-LIST-ROW-3.6).
+                    if let Some(at) = held
+                        && let Some(line) = lines.get(at)
+                    {
+                        let rows = at as f32 - first as f32;
+                        let top = window.top() + rows * self.row_height;
+                        let rect = Rect::from_min_size(
+                            pos2(window.left(), top),
+                            vec2(window.width(), self.row_height),
+                        );
+                        let mut row = ui.new_child(
+                            egui::UiBuilder::new()
+                                .max_rect(rect)
+                                .id_salt(id.with("held-row")),
+                        );
+                        self.draw_line(
+                            &mut row,
+                            &mut pass,
+                            &lines,
+                            at,
+                            line,
+                            Some(self.row_height),
+                            trailing,
+                            &theme,
+                        );
                     }
                     pass.scroll_at_edges(ui, above);
                 },

@@ -4522,7 +4522,8 @@ fn mention_sample(ui: &mut Ui, mentions: &mut MentionSamples, participants: &[Ch
                     | InsertOutcome::Disabled
                     | InsertOutcome::Editing
                     | InsertOutcome::Submitting
-                    | InsertOutcome::Unavailable) => {
+                    | InsertOutcome::Unavailable
+                    | InsertOutcome::NoRoom) => {
                         format!("request {id} refused: {other:?}")
                     }
                 });

@@ -14,7 +14,9 @@ caller attributes and hook classes.
 - **1.1** `CodeBlock::new(code)` draws a bordered surface panel (`--ref-radius`) with a header
   (`padding: 2px 4px 2px 12px`, at least a small control tall, a rule under it) holding the title
   in small muted monospace and the actions; the block is a group named by `title`, or else
-  `language`, or else "Code" or "Terminal".
+  `language`, or else "Code" or "Terminal". Its state is keyed by `id_salt`, or without one by
+  its title, its language and its place among such blocks in its `Ui`, so two blocks side by side
+  are two groups.
 - **1.2** The code shows exactly as given, in monospace at 0.9 of the body size with a 1.45 line
   height, `padding: 10px 12px`; the published text match query's hits are marked.
 - **1.3** Long lines do not wrap: code wider than its box scrolls sideways by the wheel (sideways,
@@ -29,7 +31,9 @@ caller attributes and hook classes.
   name ignoring case: `json`, `javascript` (`js`…), `typescript` (`ts`…), `html`, `css`, `sql`,
   `python`, `java`, `markdown`, `c`, `cpp`, `yaml`, `xml` and `shell` (`sh`, `bash`…); any other
   name leaves the code plain. The presets match ui-components' patterns by hand, with Unicode's
-  word characters, decimal digits and white space. `CodeSyntax::new([(type, pattern)])` makes custom
+  word characters and white space and JavaScript's ASCII digits; a keyword or a number is a whole
+  word as ui-components' `wholeWord` has it, with no letter, mark, number, `_` or `$` of any
+  script on either side (`$this` holds no keyword, `١٢` is no number). `CodeSyntax::new([(type, pattern)])` makes custom
   ordered rules in the regex crate's syntax (Unicode classes included), each matched only where it
   starts, with the code before it in view. Lines over 5,000 bytes stay plain, and a custom rule's
   match is at most 10,000 bytes long. Highlighting

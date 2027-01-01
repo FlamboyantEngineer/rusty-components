@@ -345,6 +345,34 @@ impl TextMask {
     }
 }
 
+/// Where `new` differs from `old` when the change ends at byte `caret` of `new`, where a text
+/// box leaves its caret after an edit: their common end, at most what follows the caret, then
+/// their common start in the room left. So in a run of equal characters the change is the one
+/// before the caret, not the last of the run.
+fn changed_range_before(old: &str, new: &str, caret: usize) -> (Range<usize>, usize) {
+    let shorter = old.len().min(new.len());
+    let mut suffix = old
+        .bytes()
+        .rev()
+        .zip(new.bytes().rev())
+        .take(new.len().saturating_sub(caret).min(shorter))
+        .take_while(|(a, b)| a == b)
+        .count();
+    while !new.is_char_boundary(new.len() - suffix) || !old.is_char_boundary(old.len() - suffix) {
+        suffix -= 1;
+    }
+    let mut prefix = old
+        .bytes()
+        .zip(new.bytes())
+        .take(shorter - suffix)
+        .take_while(|(a, b)| a == b)
+        .count();
+    while !new.is_char_boundary(prefix) || !old.is_char_boundary(prefix) {
+        prefix -= 1;
+    }
+    (prefix..new.len() - suffix, old.len() - suffix)
+}
+
 /// Where `new` differs from `old`: the changed bytes of `new`, and where they end in `old`.
 pub(crate) fn changed_range(old: &str, new: &str) -> (Range<usize>, usize) {
     let mut prefix = old
@@ -382,7 +410,20 @@ pub(crate) struct MaskEdit<'e> {
 impl<'e> MaskEdit<'e> {
     /// The edit that turned `old` into `new`: their common start and end around what changed.
     pub fn between(old: &'e str, new: &'e str) -> Self {
-        let (changed, old_end) = changed_range(old, new);
+        Self::of(old, new, changed_range(old, new))
+    }
+
+    /// The edit that turned `old` into `new` and left the caret at byte `caret` of `new`, where
+    /// what it inserted ends; [`Self::between`] without a caret (a selection, say).
+    pub fn around(old: &'e str, new: &'e str, caret: Option<usize>) -> Self {
+        match caret {
+            Some(caret) => Self::of(old, new, changed_range_before(old, new, caret)),
+            None => Self::between(old, new),
+        }
+    }
+
+    /// The edit that changed `changed` of `new`, which ends at `old_end` of `old`.
+    fn of(old: &'e str, new: &'e str, (changed, old_end): (Range<usize>, usize)) -> Self {
         Self {
             before: str_part(old, ..changed.start),
             removed: str_part(old, changed.start..old_end),
@@ -395,6 +436,27 @@ impl<'e> MaskEdit<'e> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // RC-COMMENT-COMPOSER-2.2, RC-MESSAGE-COMPOSER-4.3: the caret places an edit in a run of
+    // equal characters.
+    #[test]
+    fn the_caret_places_an_edit_in_a_run() {
+        let edit = MaskEdit::around("@@x", "@x", Some(0));
+        assert_eq!((edit.before, edit.removed, edit.after), ("", "@", "@x"));
+        let edit = MaskEdit::around("@@x", "@x", Some(1));
+        assert_eq!((edit.before, edit.removed, edit.after), ("@", "@", "x"));
+        let edit = MaskEdit::around("Report ", "RReport ", Some(1));
+        assert_eq!(
+            (edit.before, edit.inserted, edit.after),
+            ("", "R", "Report ")
+        );
+        let edit = MaskEdit::around("aa", "aaa", Some(3));
+        assert_eq!((edit.before, edit.inserted, edit.after), ("aa", "a", ""));
+        let edit = MaskEdit::around("\u{e9}\u{e9}", "\u{e9}", Some(0));
+        assert_eq!((edit.before, edit.removed), ("", "\u{e9}"));
+        let edit = MaskEdit::around("ab", "ab", Some(9));
+        assert_eq!((edit.removed, edit.inserted), ("", ""));
+    }
 
     fn phone() -> TextMask {
         TextMask::parse("(999) 999-9999", &default_mask_tokens())

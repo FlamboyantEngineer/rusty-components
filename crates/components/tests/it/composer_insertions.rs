@@ -20,6 +20,7 @@ struct Host {
     outcomes: Vec<(u64, InsertOutcome)>,
     draft: ComposerMessage,
     sent: Vec<ComposerMessage>,
+    max_length: Option<usize>,
 }
 
 fn host() -> Host {
@@ -32,6 +33,7 @@ fn host() -> Host {
         outcomes: Vec::new(),
         draft: ComposerMessage::default(),
         sent: Vec::new(),
+        max_length: None,
     }
 }
 
@@ -60,6 +62,9 @@ fn harness(host: Host) -> Harness<'static, Host> {
         if let Some(text) = host.editing.clone() {
             composer = composer.edit(1, text);
         }
+        if let Some(limit) = host.max_length {
+            composer = composer.max_length(limit);
+        }
         let out = composer.show(ui);
         host.outcomes.extend(out.insertions);
         host.sent.extend(out.submitted);
@@ -87,6 +92,28 @@ fn expect_ranges_hold_pills(message: &ComposerMessage) {
             "{token:?} in {:?}",
             message.text
         );
+    }
+}
+
+// RC-MESSAGE-COMPOSER-4.10, 1.1: a request whose pills do not all fit under `max_length` changes
+// nothing and says so; one that fits goes in.
+#[test]
+fn a_request_that_does_not_fit_is_refused() {
+    for (limit, outcome, text) in [
+        (20, InsertOutcome::NoRoom, "Hi"),
+        (24, InsertOutcome::Inserted, "Hi @Ada Lee @Sam Rivera "),
+    ] {
+        let mut harness = harness(Host {
+            max_length: Some(limit),
+            ..host()
+        });
+        harness.run_steps(2);
+        type_text(&mut harness, "Hi");
+        harness
+            .click(Role::Button, "Mention selected")
+            .run_steps(10);
+        assert_eq!(harness.state().outcomes, [(0, outcome)], "{limit}");
+        assert_eq!(harness.state().draft.text, text, "{limit}");
     }
 }
 

@@ -445,8 +445,11 @@ fn fast_typing_reaches_every_segment() {
 // reader leaves the field or presses Enter.
 #[test]
 fn a_day_past_the_month_end_is_corrected_on_leaving() {
+    // The day is typed before its month: February's length bounds it only once known.
     let mut harness = single(date, |field| field);
-    type_in(&mut harness, "Month, Due", "02312026");
+    type_in(&mut harness, "Day, Due", "31");
+    type_in(&mut harness, "Month, Due", "02");
+    type_in(&mut harness, "Year, Due", "2026");
     leave(&mut harness);
     assert_eq!(harness.state().value.as_deref(), Some("2026-02-28"));
     assert_eq!(segment_text(&harness, "Day, Due"), "28");
@@ -977,4 +980,33 @@ fn a_date_stepped_without_focus_commits() {
     type_in(&mut harness, "Day, Due", "20");
     assert_eq!(harness.state().value.as_deref(), Some("2026-04-20"));
     assert_eq!(harness.state().seen.commits, 1);
+}
+
+// RC-DATE-TIME-FIELD-5.1: the day takes the month's days, so after `3` in February no digit fits
+// and the next one goes to the year.
+#[test]
+fn rc_date_time_field_5_1_a_day_fits_its_month() {
+    let mut harness = single(date, |field| field);
+    type_in(&mut harness, "Month, Due", "232026");
+    assert_eq!(harness.state().value.as_deref(), Some("2026-02-03"));
+}
+
+// RC-DATE-TIME-FIELD-5.1: digits that set nothing, as `00` in a 12-hour hour, keep focus there.
+#[test]
+fn rc_date_time_field_5_1_digits_that_set_nothing_stay() {
+    let mut harness = single(time, |field| field);
+    type_in(&mut harness, "Hour, Due", "00");
+    assert_eq!(focused_label(&harness).as_deref(), Some("Hour, Due"));
+    type_in(&mut harness, "Hour, Due", "9");
+    assert_eq!(focused_label(&harness).as_deref(), Some("Minute, Due"));
+}
+
+// RC-DATE-TIME-FIELD-5.3: a 12-hour time typed without its day period reads as AM.
+#[test]
+fn rc_date_time_field_5_3_an_unset_day_period_is_am() {
+    let mut harness = single(time, |field| field);
+    type_in(&mut harness, "Hour, Due", "930");
+    leave(&mut harness);
+    assert_eq!(harness.state().value.as_deref(), Some("09:30"));
+    assert_eq!(harness.state().seen.message, None);
 }

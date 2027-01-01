@@ -783,6 +783,7 @@ impl<'a> TextField<'a> {
                 plain_enter: true,
                 first_enter: true,
                 plain_escape: true,
+                ..CommitRule::default()
             },
         );
 

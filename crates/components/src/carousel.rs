@@ -441,8 +441,9 @@ impl<'a> Carousel<'a> {
                 // Arrow keys with focus inside, unless a control on the slide uses them itself
                 // (RC-CAROUSEL-2.1).
                 if focus_inside && several && !crate::common::rove::uses_arrows(ui.ctx()) {
+                    // Alt, Control or Command with an arrow is left alone (UIC-CAROUSEL-2.1).
                     let pressed =
-                        |key| ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
+                        |key| ui.input_mut(|input| crate::common::keys::take_free(input, key));
                     if pressed(Key::ArrowRight) {
                         index = step(index, true);
                     } else if pressed(Key::ArrowLeft) {

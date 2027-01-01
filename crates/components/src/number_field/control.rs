@@ -415,7 +415,12 @@ impl Control<'_> {
                 (increment_rect, !start_up, false),
             ] {
                 let name = self.stepper.name(&self.options.label, up);
-                let active = editable && rules.move_from(shown, up, increment).is_some();
+                // Active where a press moves: past the type's own ends nothing does.
+                let active = editable
+                    && rules
+                        .move_from(shown, up, increment)
+                        .and_then(|next| (link.held)(next))
+                        .is_some_and(|next| Some(next) != shown);
                 // Out of the tab order, as a spinbutton's buttons are.
                 let sense = crate::common::mark_sense(active);
                 let button = ui.interact(rect, id.with(("step", up)), sense);
@@ -450,7 +455,7 @@ impl Control<'_> {
         let told = if draft.edited { shown } else { *value };
         access::accesskit_node(ui.ctx(), control_id, &mut |node| {
             node.set_role(Role::SpinButton);
-            describe_number(node, told, &rules, editable);
+            describe_number(node, told, &rules, link.least, editable);
         });
         let committed = committed_of(&draft);
         let dirty = editable && *value != committed;
@@ -710,13 +715,15 @@ fn describe_number(
     node: &mut egui::accesskit::Node,
     value: Option<Decimal>,
     rules: &Rules,
+    least: Option<Decimal>,
     editable: bool,
 ) {
     let told = |value: Decimal| Some(value.to_f64()).filter(|n| n.is_finite());
     if let Some(value) = value.and_then(told) {
         node.set_numeric_value(value);
     }
-    if let Some(min) = rules.min.and_then(told) {
+    // The least the type holds bounds it too, where the rules set none above it.
+    if let Some(min) = rules.min.max(least).and_then(told) {
         node.set_min_numeric_value(min);
     }
     if let Some(max) = rules.max.and_then(told) {

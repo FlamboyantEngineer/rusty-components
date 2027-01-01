@@ -5,7 +5,7 @@ use egui::{CursorIcon, Id, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 use rusty_theme::{Theme, Weight};
 
 use crate::common::access::Adjustable;
-use crate::common::{focus_visible, galley, memory, paint_focus_inset, setters};
+use crate::common::{focus_visible, memory, paint_focus_inset, setters};
 use crate::layout::{finite_area, length_or};
 use crate::split::{Moves, describe_separator, resize};
 
@@ -15,6 +15,8 @@ const SASH: f32 = 5.0;
 const HEADER: f32 = 26.0;
 const HEADER_START: f32 = 8.0;
 const HEADER_END: f32 = 2.0;
+/// Between the title and the actions.
+const ACTIONS_GAP: f32 = 8.0;
 /// The room the segment leaves above itself in its area.
 const REST_MIN: f32 = 60.0;
 
@@ -212,10 +214,17 @@ impl<'a> DockSegment<'a> {
         segment.set_clip_rect(rect.intersect(ui.clip_rect()));
         crate::common::access::placed_at(ui.ctx(), segment.unique_id(), rect);
         let header = Rect::from_min_size(rect.min, vec2(rect.width(), HEADER));
-        let title = galley(
+        // The actions keep the width they took last pass; the title is cut to what they leave, so
+        // a long title never pushes them out of the segment.
+        let actions_key = self.id.with("actions-width");
+        let actions_width: f32 = memory::recall_drawn(ui.ctx(), actions_key).unwrap_or(0.0);
+        let title_room = header.width() - HEADER_START - HEADER_END - ACTIONS_GAP - actions_width;
+        let (title, _) = crate::fit::one_line(
             &segment,
-            self.label.to_uppercase(),
+            &self.label.to_uppercase(),
             theme.font(theme.tokens.font_size_xs, Weight::Strong),
+            theme.muted(),
+            title_room,
         );
         let title_rect = Rect::from_min_size(
             pos2(
@@ -234,9 +243,10 @@ impl<'a> DockSegment<'a> {
         segment
             .painter()
             .galley(title_rect.min, title, theme.muted());
+        let end = header.max.x - HEADER_END;
         let actions_rect = Rect::from_min_max(
-            pos2(title_rect.max.x + 8.0, header.min.y),
-            pos2(header.max.x - HEADER_END, header.max.y),
+            pos2((title_rect.max.x + ACTIONS_GAP).min(end), header.min.y),
+            pos2(end, header.max.y),
         );
         let mut actions = segment.new_child(
             UiBuilder::new()
@@ -251,5 +261,10 @@ impl<'a> DockSegment<'a> {
             actions: &mut actions,
             content: &mut content,
         });
+        let used = actions.min_rect().width().max(0.0);
+        if (used - actions_width).abs() > 0.5 {
+            ui.ctx().request_repaint();
+        }
+        memory::keep_drawn(ui.ctx(), actions_key, used);
     }
 }

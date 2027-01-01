@@ -999,7 +999,8 @@ fn follow_drag(
         drag.moved = true;
     }
     if drag.moved {
-        let delta = (travel / pixels).round() as i64;
+        // A half rounds up, as `Math.round` does (RC-TIMELINE-2.1).
+        let delta = (travel / pixels + 0.5).floor() as i64;
         drag.draft = dragged_days(drag.source, drag.edge, delta, range);
     }
 }

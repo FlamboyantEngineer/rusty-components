@@ -90,8 +90,8 @@ adds at once).
 - **4.2** In `Multiple`, a Shift drag on the background draws a marquee (`--ref-accent` outline
   over a `--ref-selected` fill) and selects the nodes it touches on release; Escape gives it up.
 - **4.3** With `editing(true)`, dragging a node moves it (with the selection when it is
-  selected), snapping to multiples of `grid_size` (10 by default, also for one that is not finite;
-  0 turns snapping off): the
+  selected), snapping to the nearest multiple of `grid_size`, a half up as `Math.round` (10 by
+  default, also for one that is not finite; 0 turns snapping off): the
   dragged node snaps and the others move by the same amount, so they keep their distances. The
   moved nodes preview their place while dragged and are written on release, which announces
   "<label> moved" or "<n> nodes moved"; a drag that ends where it began moves nothing. Escape, leaving

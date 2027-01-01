@@ -33,6 +33,9 @@ pub enum InsertOutcome {
     Submitting,
     /// Nothing changed: the chat has no composer.
     Unavailable,
+    /// Nothing changed: the pills, which cannot be cut, do not all fit under the composer's
+    /// `max_length`.
+    NoRoom,
 }
 
 /// The host's queue of [`ComposerInsertion`]s for one composer or chat. Push requests from any
