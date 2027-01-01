@@ -160,21 +160,30 @@ impl Widget for Sparkline {
                     + (rect.width() - INSET * 2.0) * index as f32 / (count - 1) as f32
             }
         };
+        // `low` sits at the bottom and `high` at the top, also when `low` is the higher: a
+        // reversed pair draws upside down (ui's sparkline scale).
+        let (bottom, top) = (rect.max.y - INSET, rect.min.y + INSET);
         let y_of = |value: f64| {
             let value = value.clamp(low.min(high), low.max(high));
-            if high <= low {
+            if high.partial_cmp(&low) == Some(std::cmp::Ordering::Equal) {
                 rect.center().y
             } else {
                 let ratio = fraction(value, (low, high)) as f32;
-                rect.max.y - INSET - ratio * (rect.height() - INSET * 2.0)
+                bottom + ratio * (top - bottom)
             }
         };
-        let zero = if low <= 0.0 && 0.0 <= high {
-            y_of(0.0)
-        } else if low > 0.0 || (super::same(high, low) && low >= 0.0) {
-            rect.max.y - INSET
+        // The area meets zero inside the range, else the edge nearest zero (ui's `findBaseline`).
+        let (low_edge, high_edge) = if low <= high {
+            (bottom, top)
         } else {
-            rect.min.y + INSET
+            (top, bottom)
+        };
+        let zero = if 0.0 < low.min(high) {
+            low_edge
+        } else if 0.0 > low.max(high) {
+            high_edge
+        } else {
+            y_of(0.0)
         };
         let runs: Vec<Vec<Pos2>> = path::runs(&self.values, |value| value.is_finite())
             .into_iter()

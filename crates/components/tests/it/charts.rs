@@ -1689,3 +1689,42 @@ fn rc_chart_5_1_a_stack_past_the_largest_number_keeps_proportions() {
         "bars {heights:?}"
     );
 }
+
+// RC-CHART-12.2: a minimum above the maximum draws the line upside down, and a minimum above every
+// value is such a reversed pair too, which holds them all at the top edge rather than the middle.
+#[test]
+fn rc_chart_12_2_a_reversed_range_draws_upside_down() {
+    let mut harness = page_of(0_u8, |ui, case: &mut u8| {
+        let line = match case {
+            0 => Sparkline::new([0.0, 10.0]).min_value(10.0).max_value(0.0),
+            _ => Sparkline::new([1.0, 3.0]).min_value(5.0),
+        };
+        let _ = ui.add(line.label("Trend"));
+    });
+    harness.run();
+    let image = harness.rect_of(Role::Image, "Trend");
+    let line = |harness: &Harness<'_, u8>| {
+        marks(&harness.output().shapes)
+            .lines
+            .first()
+            .map(|line| line.0.clone())
+            .unwrap_or_default()
+    };
+    let points = line(&harness);
+    assert!(
+        matches!(points.as_slice(), [first, last]
+            if (first.y - (image.top() + 3.0)).abs() < 0.5
+                && (last.y - (image.bottom() - 3.0)).abs() < 0.5),
+        "0 at the top and 10 at the bottom: {points:?} in {image:?}"
+    );
+    *harness.state_mut() = 1;
+    harness.run();
+    let points = line(&harness);
+    assert!(
+        points.len() == 2
+            && points
+                .iter()
+                .all(|point| (point.y - (image.top() + 3.0)).abs() < 0.5),
+        "values past the reversed pair sit at its edge: {points:?} in {image:?}"
+    );
+}

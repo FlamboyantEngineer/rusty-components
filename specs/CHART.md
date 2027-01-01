@@ -219,7 +219,9 @@ view, the keyboard's value) and returns a `ChartResponse`.
   not finite leaves a gap.
 - **12.2** Values are spaced evenly inside a 3 px inset, from `min_value` (the lowest) at the
   bottom to `max_value` (the highest) at the top; equal values sit on the middle line, a single
-  value at the centre.
+  value at the centre. A `min_value` above the `max_value` (or above every value, without one)
+  draws upside down, values past the pair held at its edges, and an area fills toward the edge
+  nearest zero.
 - **12.3** `markers` draws 2 px points with a 1 px canvas stroke: `Min` at the first lowest value
   in the danger color, `Max` at the first highest in success, `Last` at the last finite value in
   the accent.
