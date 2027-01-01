@@ -183,7 +183,10 @@ fn menu_close_all_keeps_disabled_tabs() {
     harness.focus(Role::Tab, "Notes").run();
     harness.press_with(Modifiers::SHIFT, Key::F10).run();
     harness.click(Role::MenuItem, "Close all").run();
-    assert_eq!(harness.state().removals[0].keys, vec!["Notes", "Drafts", "Later"]);
+    assert_eq!(
+        harness.state().removals[0].keys,
+        vec!["Notes", "Drafts", "Later"]
+    );
     assert_eq!(harness.state().tabs, vec!["Ideas"]);
 }
 
@@ -196,7 +199,11 @@ fn closing_the_selected_tab_passes_over_a_disabled_one() {
     harness.focus(Role::Tab, "Notes").run();
     harness.press(Key::Delete).run();
     assert_eq!(harness.state().current, "Ideas");
-    assert!(harness.get_by_role_and_label(Role::Tab, "Ideas").is_focused());
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Tab, "Ideas")
+            .is_focused()
+    );
 }
 
 // RC-TABS-3.2 (UIC-TABS-2.8): Delete and Backspace with Shift or Alt held close nothing.
