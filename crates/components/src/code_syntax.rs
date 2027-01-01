@@ -916,6 +916,39 @@ mod tests {
         assert!(is_plain_text_language("TXT"));
     }
 
+    // RC-CODE-BLOCK-1.4: a keyword or a number is a whole word, as ui-components' `wholeWord`:
+    // `$` and letters, marks and numbers of every script are part of a name on either side, and
+    // only ASCII digits make a number.
+    #[test]
+    fn keywords_and_numbers_are_whole_words() {
+        for (language, plain) in [
+            ("javascript", "$this"),
+            ("javascript", "this$"),
+            ("javascript", "$1"),
+            ("javascript", "x \u{661}\u{662}"),
+            ("javascript", "x\u{b2}1"),
+            ("java", "$1L"),
+            ("python", "if$"),
+            ("css", "a\u{b2}1px"),
+            ("c", "#\u{663}"),
+        ] {
+            let tokens = tokenize_code(language, plain).unwrap();
+            assert_eq!(kinds(plain, &tokens), [], "{language}: {plain}");
+        }
+        let code = "if (x$ && this) return 1.5;";
+        let tokens = tokenize_code("js", code).unwrap();
+        assert_eq!(
+            kinds(code, &tokens),
+            [
+                ("if", "keyword"),
+                ("this", "keyword"),
+                ("return", "keyword"),
+                ("1.5", "number")
+            ]
+            .map(|(a, b)| (a.to_owned(), b.to_owned()))
+        );
+    }
+
     // RC-CODE-BLOCK-1.4: a tag ends with `>` or before the next `<`; a `<` in code starts none.
     #[test]
     fn a_less_than_sign_is_no_tag() {
