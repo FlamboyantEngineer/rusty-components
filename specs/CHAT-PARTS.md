@@ -73,6 +73,8 @@ stands), DOM ids, hook classes and caller attributes.
 - **2.9** `web_links(true)` (also on `Chat`) makes web addresses written as plain text links: in
   Markdown text, reasoning and questions as RC-MARKDOWN-2.22 says, and in plain text, which has no
   code or math to leave out, chips with a globe that open them. Off by default.
+- **2.10** `line_breaks(true)` draws every line break of Markdown text parts as one
+  (RC-MARKDOWN-2.24). `Chat::written_line_breaks` turns it on for people's messages.
 
 ## RC-CHAT-PARTS-3 Agent parts
 

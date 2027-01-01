@@ -759,6 +759,13 @@ fn row_with_trail_dyn(
     rect
 }
 
+/// Shows a thin bar while content overflows, not only under the pointer, for a part that may end
+/// at a whole row, where nothing else tells that it goes on.
+pub(crate) fn keep_bars_shown(scroll: &mut egui::style::ScrollStyle) {
+    scroll.floating_width = 4.0;
+    scroll.dormant_handle_opacity = 0.5;
+}
+
 /// Asks for another layout by a size measured this frame. With no size known before (`first`) the
 /// frame is laid out again before it shows, so nothing appears in a wrong place; a size that
 /// changed takes effect in the next frame, which keeps a resize to one layout a frame

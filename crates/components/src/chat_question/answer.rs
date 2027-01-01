@@ -258,7 +258,10 @@ fn choices(
         ui.set_width(options_width);
         focused_option = rows(ui, card, item, title, draft, kept, editable, focus_answer);
         if draft.other && item.allows_other {
-            let focus = std::mem::take(&mut kept.focus_other);
+            // While the click that chose Other lasts, egui takes the focus from all it did not
+            // press: the field gets it in the frame after.
+            let clicking = ui.input(|input| input.pointer.any_click());
+            let focus = !clicking && std::mem::take(&mut kept.focus_other);
             let asked = kept.asking.contains(&item.id);
             let field = answer_field(
                 ui,

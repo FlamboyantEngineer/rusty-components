@@ -32,10 +32,10 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   the reader's own scrolling (a move of a whole pixel or more that is not the scroll range
   clamping) and a move of focus (3.2) stop it; reaching the bottom, by either, or sending a
   message (a `Sent` arrival) follows again.
-- **1.3** Jump to latest: while the reader is more than 2 px from the bottom, an outline button
-  with the arrow-down glyph shows centred 12 px above the log's bottom edge, icon-only and named
-  "Jump to latest", or reading the count of new messages (4.4). Pressing it follows again,
-  clears the count and focuses the latest message.
+- **1.3** Jump to latest: while the reader is more than 2 px from the bottom, an outline button with
+  the arrow-down glyph shows centred 12 px above the log's bottom edge, icon-only and named "Jump to
+  latest", or reading the count of new messages (4.4), on the surface color, so no text shows
+  through it. Pressing it follows again, clears the count and focuses the latest message.
 - **1.5** Anchoring: in `ScrollMode::Anchor` a `Sent` arrival glides to the top of the view
   (below the padding) and is held there while the reply fills in below; a spacer after the feed
   keeps the scroll range. The glide speeds up evenly through the first 6/13 of its time, travels
@@ -83,8 +83,8 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   sent, `Muted` for received), the footer, the error, the reactions and the readers. A message
   takes up to 85 % of the row (`ChatWidth::Inset`), sent ones at the end edge.
 - **2.2** `origin` (sent, received or system: centred, muted, small) and `status` (complete,
-  streaming: busy unless `awaiting_response`, error: the bubble outlined in the danger color,
-  cancelled: "Stopped" in the footer).
+  streaming: busy unless `awaiting_response`, error: the bubble outlined in the danger color, a
+  plain message, which has none, only by its error line, cancelled: "Stopped" in the footer).
 - **2.4** Its name is the author (with the presence, "Ana, Away") and the absolute time.
 - **2.5** An author with a presence `status` draws it on the avatar.
 - **2.6** `group_position`: a middle or last message sits 8 px closer, has no avatar or name, and
@@ -101,9 +101,10 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   and leaves its words to the message's name.
 - **2.9** `error` shows the text in the danger color, small, and with `retry` a Retry button; an
   alert outside a transcript.
-- **2.10** `edited` adds "Edited" in italics to the footer; `deleted` replaces the content with
-  "Message deleted" in muted italics and leaves out the quote, markers, error, reactions and
-  actions.
+- **2.10** `edited` adds "Edited" in italics to the footer, and a received message's markers stand
+  before its footer time, so they start at its bubble and stay there when the time shows; `deleted`
+  replaces the content with "Message deleted" in muted italics and leaves out the quote, markers,
+  error, reactions and actions.
 - **2.11** `quote` shows a `ChatQuote` before the content; with a `message_id` it is a button
   reported in `quote_pressed`.
 - **2.12** `reactions` draw under the content, ending where the message's bubble does; a row wider
@@ -147,9 +148,9 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   `conversation` changes, the transcript starts over: place, focus, measurements, paging, read
   state and announcements. An only message under a new key (1.5) is known again just in a
   transcript with a `conversation`, since another one can start with a sent message too.
-- **3.8** A click or tap inside a message that no control there takes focuses the message, so its
-  actions show on a touch screen and the arrow keys go on from it. A drag, such as one that
-  selects text, does not.
+- **3.8** A click or tap inside a message that no control there takes, and that leaves no control
+  there with the focus, focuses the message, so its actions show on a touch screen and the arrow
+  keys go on from it. A drag, such as one that selects text, does not.
 
 ## RC-CHAT-TRANSCRIPT-4 History and unread
 

@@ -588,7 +588,7 @@ impl Level {
         }
         let id = Self::id(layer);
         memory::store(ui.ctx(), id, self);
-        content(&mut Menu::new(ui, size));
+        Menu::draw(ui, size, content);
         let rows = ui.data_mut(|data| {
             data.remove::<Self>(id);
             data.remove_temp::<Vec<Row>>(Self::rows_id(layer))
@@ -802,12 +802,57 @@ impl<'a> Trigger<'a> {
 pub struct Menu<'u> {
     ui: &'u mut Ui,
     size: Size,
+    lead: Lead,
+}
+
+/// Whether the rows of a menu keep room for a glyph or a check before their labels.
+#[derive(Clone, Copy)]
+struct Lead {
+    /// What the last layout found.
+    kept: bool,
+    /// Whether a row of this layout has a mark there, or asks for its room.
+    found: bool,
+}
+
+impl Lead {
+    fn id(ui: &Ui) -> Id {
+        ui.unique_id().with("rusty-components/menu-lead")
+    }
 }
 
 impl<'u> Menu<'u> {
     fn new(ui: &'u mut Ui, size: Size) -> Self {
         ui.spacing_mut().item_spacing = vec2(0.0, 1.0);
-        Self { ui, size }
+        let lead = Lead {
+            kept: memory::load(ui.ctx(), Lead::id(ui)).unwrap_or(false),
+            found: false,
+        };
+        Self { ui, size, lead }
+    }
+
+    /// Draws a menu's rows. One text edge for all of them: a row learns only from the last layout
+    /// that another has a mark, so the menu is laid out again when that changes (RC-MENU-2.11).
+    fn draw<R>(ui: &mut Ui, size: Size, content: impl FnOnce(&mut Menu<'_>) -> R) -> R {
+        let mut menu = Menu::new(ui, size);
+        let inner = content(&mut menu);
+        let Lead { kept, found } = menu.lead;
+        if kept != found {
+            memory::store(ui.ctx(), Lead::id(ui), found);
+            crate::common::lay_out_again(ui.ctx(), true, "a menu's mark column");
+        }
+        inner
+    }
+
+    /// `item` as a row of this menu, its label at the menu's text edge.
+    fn row(&mut self, item: MenuItem) -> MenuItem {
+        let mut item = item.size(self.size);
+        if item.lead_width() > 0.0 {
+            // Also an inset row, which asks for the room without a mark of its own.
+            self.lead.found = true;
+        } else {
+            item.inset = self.lead.kept;
+        }
+        item
     }
 
     /// Draws a menu in place, in its overlay frame, rather than in a popup: for menus that are
@@ -818,7 +863,7 @@ impl<'u> Menu<'u> {
             .show(ui, |ui| {
                 ui.set_width(220.0);
                 ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
-                    content(&mut Menu::new(ui, size))
+                    Menu::draw(ui, size, content)
                 })
                 .inner
             })
@@ -828,7 +873,7 @@ impl<'u> Menu<'u> {
     /// A menu's rows drawn in place without its frame, filling the width of `ui`.
     pub(crate) fn rows<R>(ui: &mut Ui, size: Size, content: impl FnOnce(&mut Menu<'_>) -> R) -> R {
         ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
-            content(&mut Menu::new(ui, size))
+            Menu::draw(ui, size, content)
         })
         .inner
     }
@@ -840,7 +885,8 @@ impl<'u> Menu<'u> {
 
     /// Adds a row; returns its response, which reports the click that also closes the menu.
     pub fn add(&mut self, item: MenuItem) -> Response {
-        self.ui.add(item.size(self.size))
+        let item = self.row(item);
+        self.ui.add(item)
     }
 
     /// Adds a command row.
@@ -948,7 +994,8 @@ impl<'u> Menu<'u> {
     fn submenu_dyn(&mut self, item: MenuItem, content: &mut dyn FnMut(&mut Menu<'_>)) -> Response {
         let size = self.size;
         let enabled = item.enabled;
-        let response = self.ui.add(item.size(size).submenu());
+        let item = self.row(item).submenu();
+        let response = self.ui.add(item);
         // egui asks the response, which knows the ui's state but not the row's own.
         if !enabled {
             return response;
@@ -996,6 +1043,7 @@ fn menu_style(theme: Theme) -> impl Fn(&mut egui::Style) + Send + Sync + 'static
         style.visuals.window_stroke = egui::Stroke::new(1.0, theme.border());
         style.visuals.menu_corner_radius = rusty_theme::radius(theme.tokens.radius);
         style.visuals.popup_shadow = rusty_theme::shadow(&theme);
+        crate::common::keep_bars_shown(&mut style.spacing.scroll);
     }
 }
 
@@ -1104,7 +1152,7 @@ fn scrolling_rows(
             ui.set_min_width(min_width);
             match level {
                 Some(level) => level.show(ui, size, content),
-                None => content(&mut Menu::new(ui, size)),
+                None => Menu::draw(ui, size, content),
             }
         });
 }
@@ -1236,6 +1284,8 @@ fn show_popup(
         _ => popup,
     };
     let focused = ctx.memory(egui::Memory::focused);
+    #[cfg(feature = "conversation")]
+    let opens = Opening::get(&ctx, id).is_none();
     let shown = popup.show(|ui| {
         Opening::change(&ctx, id, |state| {
             // The trigger, if it can take focus; else what had it.
@@ -1254,10 +1304,47 @@ fn show_popup(
         body(ui);
     });
     let shown = shown.map(|inner| inner.response);
+    #[cfg(feature = "conversation")]
+    if opens && shown.is_some() {
+        memory::store(&ctx, opened_id(), Opened(ctx.cumulative_frame_nr()));
+    }
     if shown.as_ref().is_none_or(Response::should_close) {
         Opening::end(&ctx, id);
     }
     shown
+}
+
+/// The frame in which a menu opened last.
+#[cfg(feature = "conversation")]
+#[derive(Clone, Copy)]
+struct Opened(u64);
+
+#[cfg(feature = "conversation")]
+fn opened_id() -> Id {
+    Id::unique("rusty-components/menu-opened")
+}
+
+/// `target`, or where a secondary click of this frame landed on what stands inside it, such as its
+/// text, `target` as clicked itself: for a part of a page whose menu opens anywhere on it. A click
+/// that opened the menu of something inside, or that a text field took, is not its own.
+#[cfg(feature = "conversation")]
+pub(crate) fn clicked_within(target: &Response) -> Response {
+    let ctx = &target.ctx;
+    let mut target = target.clone();
+    let inside = target.contains_pointer() && ctx.input(|input| input.pointer.secondary_clicked());
+    if inside {
+        let opened = memory::load::<Opened>(ctx, opened_id())
+            .is_some_and(|Opened(frame)| frame == ctx.cumulative_frame_nr());
+        let in_field = ctx
+            .interaction_snapshot(|snapshot| snapshot.clicked)
+            .filter(|clicked| *clicked != target.id)
+            .and_then(|clicked| ctx.read_response(clicked))
+            .is_some_and(|clicked| clicked.sense.is_focusable() && clicked.sense.senses_drag());
+        target
+            .flags
+            .set(egui::response::Flags::CLICKED, !opened && !in_field);
+    }
+    target
 }
 
 /// The style of our menus, closed by egui on a click outside only: a chosen row closes its menu.

@@ -705,6 +705,7 @@ impl<'a> ChatMessage<'a> {
                 })
                 .inner;
             if !self.deleted
+                && !plain
                 && (self.status == ChatStatus::Error || self.delivery == Some(ChatDelivery::Failed))
             {
                 // `outline: 1px solid danger`.
@@ -803,7 +804,7 @@ impl<'a> ChatMessage<'a> {
         // A click or tap on it focuses it, as a control inside it would take focus itself: on a
         // touch screen its actions show so (RC-CHAT-TRANSCRIPT-3.8). From the next frame on, as
         // egui takes focus from what a click did not press while that click lasts.
-        memory.takes_focus = pressed_beside_controls(ui, rect);
+        memory.takes_focus = pressed_beside_controls(ui, response.id, rect);
         if memory.takes_focus {
             ui.ctx().request_repaint();
         }
@@ -936,9 +937,9 @@ impl<'a> ChatMessage<'a> {
             ui.spacing_mut().item_spacing.x = 6.0;
             ui.visuals_mut().override_text_color = Some(theme.muted());
             let mut parts: Vec<FooterPart<'_>> = Vec::new();
-            if let Some(time) = time {
+            let time = time.map(|time| -> FooterPart<'_> {
                 let (now, offset) = (self.now, self.utc_offset_minutes);
-                parts.push(Box::new(move |ui: &mut Ui| {
+                Box::new(move |ui: &mut Ui| {
                     // Shown while the message is hovered or holds focus; its line stays.
                     if open {
                         // `transition: opacity var(--ref-duration) ease-out`: the time fades in
@@ -966,8 +967,8 @@ impl<'a> ChatMessage<'a> {
                         ui.allocate_exact_size(vec2(1.0, size.y), Sense::hover());
                     }
                     false
-                }));
-            }
+                })
+            });
             for (on, words) in [(edited, strings::EDITED), (stopped, strings::CHAT_STOPPED)] {
                 if on {
                     let font = font.clone();
@@ -976,6 +977,12 @@ impl<'a> ChatMessage<'a> {
                         false
                     }));
                 }
+            }
+            // After a received message's markers, which then start where its text does and keep
+            // their place as the time shows; a sent message's end at its end either way.
+            if let Some(time) = time {
+                let at = if sent { 0 } else { parts.len() };
+                parts.insert(at, time);
             }
             if let Some(delivery) = delivery {
                 parts.push(Box::new(move |ui: &mut Ui| {
@@ -1151,14 +1158,25 @@ fn paint_caret(ui: &Ui, theme: &Theme, at: egui::Pos2, line: f32) {
 }
 
 /// Whether the reader clicked or tapped inside `rect` without dragging, and no control there
-/// took the click: selectable text takes a pointer, not focus.
-fn pressed_beside_controls(ui: &Ui, rect: Rect) -> bool {
+/// took the click or the focus: selectable text takes a pointer, not focus.
+fn pressed_beside_controls(ui: &Ui, message: Id, rect: Rect) -> bool {
     if !ui.input(|input| input.pointer.primary_clicked())
         || !crate::common::layer::pointer_over(ui, rect)
     {
         return false;
     }
     let ctx = ui.ctx();
+    // A control that is no Tab stop, such as an option of a question, hands the focus to another.
+    let held = ctx
+        .memory(egui::Memory::focused)
+        .filter(|focused| *focused != message)
+        .and_then(|focused| ctx.read_response(focused))
+        .is_some_and(|focused| {
+            focused.layer_id == ui.layer_id() && rect.contains(focused.rect.center())
+        });
+    if held {
+        return false;
+    }
     ctx.interaction_snapshot(|snapshot| snapshot.clicked)
         .and_then(|clicked| ctx.read_response(clicked))
         .is_none_or(|clicked| !clicked.sense.is_focusable())

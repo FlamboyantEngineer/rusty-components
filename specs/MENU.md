@@ -8,9 +8,10 @@ Reference: ui-components `specs/MENU.md`, `DROPDOWN-MENU.md`, `CONTEXT-MENU.md`,
 - **1.1** Menus draw in a raised frame with the border, `--ref-radius`, the token shadow and 4 px
   padding; rows sit 1 px apart and stretch to the menu's width.
 - **1.2** A menu opens below its trigger, or above it when only that side has the room. One taller
-  than the room on either side takes the side with more and scrolls (`.ui-menu-popover
-  { overflow: auto }`), keeping 8 px clear of the window's edge, so every row can be reached. Its
-  place and height do not change while it is open.
+  than the room on either side takes the side with more and scrolls (`.ui-menu-popover { overflow:
+  auto }`), keeping 8 px clear of the window's edge, so every row can be reached. While it scrolls,
+  a thin bar at its edge shows so, also away from the pointer. Its place and height do not change
+  while it is open.
 
 ## RC-MENU-2 Rows
 
@@ -40,6 +41,8 @@ Reference: ui-components `specs/MENU.md`, `DROPDOWN-MENU.md`, `CONTEXT-MENU.md`,
   (at most 240 px) instead of widening the menu, and read as a label.
 - **2.10** One row is highlighted at a time: the one under the pointer or, once focus is in the
   menu, the focused one, which the moving pointer takes along. The arrows go on from it.
+- **2.11** The labels of a menu start at one edge: once a row has a glyph or a check before its
+  label, or is `inset`, every row keeps that room. A submenu keeps its own.
 
 ## RC-MENU-3 Dropdown menu
 
@@ -123,8 +126,8 @@ gives.
   matches) and a chevron; it keeps the widest option's width so picking never resizes it. Role
   combo box, valued with the current label.
 - **1.2** Its list opens under it, at least as wide as the button, with a check on the current
-  option; choosing one sets the bound value and reports a change. Assistive technology reads it as
-  a list box named like the select, whose options say which is selected.
+  option; choosing one sets the bound value and reports a change. Assistive technology reads it as a
+  list box named like the select, whose options say which is selected.
 - **1.3** The list opens with focus on the current option, scrolled into view; without one, a key
   opens it on the first. Its keys are a menu's (RC-MENU-3.6).
 - **1.4** Closing gives focus back to the button (RC-MENU-3.8); a disabled one closes its list

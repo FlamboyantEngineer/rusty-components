@@ -158,6 +158,7 @@ pub struct ChatParts<'a> {
     math: bool,
     link_schemes: &'a [&'a str],
     web_links: bool,
+    line_breaks: bool,
     images: crate::MarkupImagePolicy,
     #[cfg(feature = "math")]
     math_renderer: Option<crate::MathRenderer<'a>>,
@@ -199,6 +200,7 @@ impl<'a> ChatParts<'a> {
             math: true,
             link_schemes: &[],
             web_links: false,
+            line_breaks: false,
             images: crate::MarkupImagePolicy::Show,
             #[cfg(feature = "math")]
             math_renderer: None,
@@ -254,6 +256,9 @@ impl<'a> ChatParts<'a> {
         /// Makes web addresses written as plain text links (RC-CHAT-PARTS-2.9): a link in Markdown,
         /// a chip in plain text and for a token named by its address; off by default.
         web_links(web_links: bool) = web_links;
+        /// Draws every line break of Markdown text parts as one, as [`Markdown::line_breaks`] does
+        /// (RC-CHAT-PARTS-2.10); off by default.
+        line_breaks(line_breaks: bool) = line_breaks;
         /// How text parts without their own format draw; Markdown by default.
         text_format(format: ChatTextFormat) = format;
         /// Draws plain text parts in italics, as a spoken message's (RC-CHAT-VOICE-4.3).
@@ -626,6 +631,7 @@ impl Drawer<'_, '_> {
                 let mut markdown = Markdown::new("text", part.text.as_str())
                     .citations(&self.citations)
                     .images(self.view.images)
+                    .line_breaks(self.view.line_breaks)
                     .tokens(tokens);
                 #[cfg(feature = "math")]
                 if let Some(found) = &found {

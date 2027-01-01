@@ -164,6 +164,7 @@ pub struct ScrollRegion {
     edge_fades: bool,
     max_height: Option<f32>,
     max_width: Option<f32>,
+    min_scrolled_height: Option<f32>,
     overview: BTreeMap<String, Vec<OverviewMarker>>,
     jump: Option<Vec2>,
 }
@@ -185,6 +186,7 @@ impl ScrollRegion {
             edge_fades: false,
             max_height: None,
             max_width: None,
+            min_scrolled_height: None,
             overview: BTreeMap::new(),
             jump: None,
         }
@@ -220,6 +222,14 @@ impl ScrollRegion {
             .entry(name.into())
             .or_default()
             .extend(markers);
+        self
+    }
+
+    /// The height it takes for taller content, whatever height is left around it; egui's least is
+    /// 64 pixels.
+    #[cfg(feature = "conversation")]
+    pub(crate) fn min_scrolled_height(mut self, height: f32) -> Self {
+        self.min_scrolled_height = Some(height);
         self
     }
 
@@ -266,6 +276,9 @@ impl ScrollRegion {
         }
         if let Some(width) = self.max_width {
             area = area.max_width(width);
+        }
+        if let Some(height) = self.min_scrolled_height {
+            area = area.min_scrolled_height(height);
         }
         area
     }

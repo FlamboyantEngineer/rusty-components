@@ -179,7 +179,10 @@ impl List<'_, '_> {
                             }
                         });
                 });
-            let list_rect = area.inner_rect;
+            // egui answers the room a scroll area was given, not what a short list leaves of it: as
+            // tall as that, the list would take the pointer from a text box under its room.
+            let mut list_rect = area.inner_rect;
+            list_rect.max.y = list_rect.max.y.min(list_rect.min.y + area.content_size.y);
             let label = list.label.to_owned();
             let is_tree = list.tree.is_some();
             let count = list.rows.iter().filter(|row| row.is_choice()).count();

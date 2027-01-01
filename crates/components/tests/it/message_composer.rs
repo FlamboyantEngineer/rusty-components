@@ -15,10 +15,10 @@ use rusty_components::{
 
 use rusty_theme::Theme;
 
-use super::drawing::{rects, texts};
+use super::drawing::{painted_texts, rects, texts};
 use super::support::{
     Drive as _, assert_no_focus_frame, assert_shift_tab_leaves_mentions, choose_then_type,
-    key_held, key_up, page_of, window_of,
+    key_held, key_up, page_of, type_letters, window_of,
 };
 
 #[derive(Default)]
@@ -1467,4 +1467,71 @@ fn rc_message_composer_1_1_no_focus_frame() {
     let mut harness = harness(host());
     type_message(&mut harness, "Hello");
     assert_no_focus_frame(&harness, "Message");
+}
+
+/// A composer whose text box stands under the state's name, with a draft kept under `keep`.
+fn renamed(keep: bool) -> Harness<'static, (&'static str, &'static str)> {
+    window_of(
+        vec2(600.0, 500.0),
+        ("new", "first"),
+        move |ui, (box_name, composer): &mut (&'static str, &'static str)| {
+            ui.add_space(260.0);
+            let mut shown = MessageComposer::new(*composer)
+                .input_id(egui::Id::unique("text box").with(*box_name));
+            if keep {
+                shown = shown.persist_key("walk");
+            }
+            let _ = shown.show(ui);
+        },
+    )
+}
+
+// RC-MESSAGE-COMPOSER-1.9: a text box that gets another id while it has the focus keeps it.
+#[test]
+fn focus_follows_the_text_box_to_its_new_id() {
+    let mut harness = renamed(false);
+    harness.run_steps(2);
+    harness
+        .click(Role::MultilineTextInput, "Message")
+        .run_steps(2);
+    harness.state_mut().0 = "saved";
+    harness.run_steps(3);
+    assert!(harness.has_focus(Role::MultilineTextInput, "Message"));
+    type_letters(&mut harness, "More");
+    let (role, name) = (Role::MultilineTextInput, "Message");
+    assert_eq!(harness.value_of(role, name).as_deref(), Some("More"));
+}
+
+// RC-MESSAGE-COMPOSER-1.1: a kept draft belongs to its key alone, whichever composer shows it.
+#[test]
+fn a_kept_draft_belongs_to_its_key() {
+    let mut harness = renamed(true);
+    harness.run_steps(2);
+    let (role, name) = (Role::MultilineTextInput, "Message");
+    harness.click(role, name).run_steps(2);
+    harness.type_in(role, name, "Bring the map").run_steps(3);
+    harness.state_mut().1 = "second";
+    harness.run_steps(3);
+    assert_eq!(
+        harness.value_of(role, name).as_deref(),
+        Some("Bring the map")
+    );
+}
+
+// RC-MESSAGE-COMPOSER-3.6: the end of a long pasted text, where the caret is, comes into view.
+#[test]
+fn a_long_paste_shows_its_end() {
+    let mut harness = rich();
+    harness
+        .click(Role::MultilineTextInput, "Message")
+        .run_steps(2);
+    let lines: Vec<String> = (0..60).map(|line| format!("row {line}")).collect();
+    harness.event(egui::Event::Paste(lines.join("\n")));
+    harness.run_steps(6);
+    let drawn = painted_texts(&harness)
+        .into_iter()
+        .find(|run| run.text.contains("row 59"))
+        .expect("the pasted text is drawn");
+    let box_bottom = 500.0;
+    assert!(drawn.rect.bottom() <= box_bottom, "{:?}", drawn.rect);
 }

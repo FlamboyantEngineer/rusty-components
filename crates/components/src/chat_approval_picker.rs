@@ -93,6 +93,17 @@ pub struct ChatApprovalPickerResponse {
     pub changed: Option<String>,
 }
 
+/// How much of itself the trigger shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TriggerForm {
+    /// The glyph, the label and a chevron.
+    Full,
+    /// Without its chevron, in a compact row.
+    Compact,
+    /// The glyph alone, in a compact row without room for the label.
+    Glyph,
+}
+
 /// A compact composer control that shows the approval level in force and opens a menu of the
 /// host's levels (RC-CHAT-APPROVAL-PICKER-1). The level is controlled: a choice is reported, and
 /// shows once the host passes it back. A [`crate::ChatController`] with
@@ -132,11 +143,20 @@ impl<'a> ChatApprovalPicker<'a> {
         enabled(enabled: bool) = enabled;
     }
 
-    /// The trigger, without its chevron while `compact`; none without levels.
-    pub(crate) fn button(&self, compact: bool) -> Option<Button> {
+    /// The trigger in `form`, a level without a glyph as [`TriggerForm::Compact`] at the least;
+    /// none without levels.
+    pub(crate) fn button(&self, form: TriggerForm) -> Option<Button> {
         let current = current_level(self.levels, self.level)?;
         let name = strings::chat_approval_trigger(self.label, &current.label);
-        let mut button = Button::new(current.label.clone())
+        let glyph = current.glyph;
+        let button = match (form, glyph) {
+            (TriggerForm::Glyph, Some(glyph)) => Button::icon(glyph, current.label.clone()),
+            (TriggerForm::Full | TriggerForm::Compact, Some(glyph)) => {
+                Button::new(current.label.clone()).start_glyph(glyph)
+            }
+            (_, None) => Button::new(current.label.clone()),
+        };
+        let button = button
             .variant(Variant::Ghost)
             .size(Size::Sm)
             .tooltip(current.note().unwrap_or(&name))
@@ -144,23 +164,19 @@ impl<'a> ChatApprovalPicker<'a> {
             .enabled(self.enabled && self.composer_enabled)
             // Disabled on its own it stays focusable, as the model picker does.
             .focusable_when_disabled(self.composer_enabled);
-        if let Some(glyph) = current.glyph {
-            button = button.start_glyph(glyph);
-        }
-        Some(if compact {
-            button
-        } else {
-            button.end_glyph(Glyph::ChevronDown)
+        Some(match form {
+            TriggerForm::Full => button.end_glyph(Glyph::ChevronDown),
+            TriggerForm::Compact | TriggerForm::Glyph => button,
         })
     }
 
     /// Draws the trigger, and the menu while open.
     pub fn show(self, ui: &mut Ui) -> ChatApprovalPickerResponse {
-        self.show_in_row(ui, false)
+        self.show_in_row(ui, TriggerForm::Full)
     }
 
-    pub(crate) fn show_in_row(self, ui: &mut Ui, compact: bool) -> ChatApprovalPickerResponse {
-        let Some(button) = self.button(compact) else {
+    pub(crate) fn show_in_row(self, ui: &mut Ui, form: TriggerForm) -> ChatApprovalPickerResponse {
+        let Some(button) = self.button(form) else {
             return ChatApprovalPickerResponse::default();
         };
         let current = current_level(self.levels, self.level).map(|level| level.id.as_str());

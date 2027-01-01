@@ -3008,3 +3008,121 @@ fn composer_files_start_at_the_padding() {
         "one row: {removes:?}"
     );
 }
+
+// RC-CHAT-1.17: with written_line_breaks the reader's Markdown text keeps the breaks they typed,
+// and the assistant's reads as Markdown.
+#[test]
+fn written_line_breaks_show_in_the_messages_of_people() {
+    for breaks in [false, true] {
+        let mut harness = window(egui::vec2(700.0, 600.0), move |ui| {
+            let messages = [
+                message("q1", Some("me"), "2026-03-02T10:00:00Z", "Bread\nFigs"),
+                message("r1", Some("bot"), "2026-03-02T10:00:05Z", "Pears\nPlums"),
+            ];
+            let _ = Chat::new("breaks", &messages, &people(), "me")
+                .preset(ChatPreset::Assistant)
+                .now(NOW)
+                .written_line_breaks(breaks)
+                .show(ui);
+        });
+        harness.run_steps(4);
+        let drawn = crate::drawing::painted_texts(&harness);
+        let shows = |text: &str| drawn.iter().any(|run| run.text.trim() == text);
+        assert_eq!(shows("Bread\nFigs"), breaks);
+        assert!(shows("Pears Plums"), "the assistant's");
+    }
+}
+
+// RC-CHAT-MESSAGE-ACTIONS-4.1: a secondary click on the words of a message opens its menu; one on
+// a code block in it opens the block's own, alone.
+#[test]
+fn a_secondary_click_on_a_messages_words_opens_its_menu() {
+    let words = "Take the early train";
+    let mut harness = harness(host(
+        vec![message("m1", Some("ana"), "2026-03-02T09:00:00Z", words)],
+        ChatPreset::Assistant,
+    ));
+    harness.run_steps(4);
+    let at = harness.rect_of_label(words).center();
+    crate::support::right_click(&mut harness, at);
+    harness.run_steps(4);
+    assert!(harness.shows(Role::MenuItem, "Copy"));
+    assert!(harness.shows(Role::MenuItem, "Reply"));
+}
+
+/// RC-CHAT-TRANSCRIPT-3.8: a press on an option of a question in a message that gives a text field
+/// the focus leaves it there, and typing reaches the field.
+#[test]
+fn another_answer_takes_the_keys_at_once() {
+    let question = ChatPart::Question(rusty_components::ChatQuestionData {
+        id: "ask".to_owned(),
+        questions: vec![rusty_components::ChatQuestionItem {
+            options: vec![rusty_components::ChatQuestionOption::new("yes", "Yes")],
+            allows_other: true,
+            ..rusty_components::ChatQuestionItem::new(
+                "go",
+                "Go ahead?",
+                rusty_components::QuestionSelection::Single,
+            )
+        }],
+        status: rusty_components::ChatQuestionStatus::Pending,
+        answers: Vec::new(),
+    });
+    let mut harness = asking(question);
+    let at = harness.rect_of(Role::RadioButton, "Other").center();
+    crate::support::click_with(&mut harness, egui::PointerButton::Primary, at);
+    harness.run_steps(4);
+    assert!(harness.has_focus(Role::MultilineTextInput, "Other answer"));
+}
+
+// RC-MESSAGE-COMPOSER-4.4: a click into the text while the suggestions are open above it keeps the
+// focus there, so the next letter is not lost; the list is no larger than its rows.
+#[test]
+fn a_click_into_the_text_keeps_the_focus_over_open_suggestions() {
+    for (hooks, opener) in [(false, '@'), (true, '%')] {
+        let mut host = host(conversation(), ChatPreset::Assistant);
+        host.hooks = hooks;
+        let mut harness = harness(host);
+        harness.run_steps(4);
+        write(&mut harness, &format!("Ask {opener}"));
+        harness.run_steps(4);
+        let input = harness.rect_of(Role::MultilineTextInput, "Message");
+        let list = harness.get_by_role(Role::ListBox).rect();
+        assert!(list.bottom() <= input.top(), "{list} over {input}");
+        let at = egui::pos2(input.left() + 6.0, input.center().y);
+        crate::support::click_with(&mut harness, egui::PointerButton::Primary, at);
+        harness.run_steps(3);
+        crate::support::type_letters(&mut harness, "x");
+        harness.run_steps(2);
+        assert!(value(&harness).contains('x'), "{opener}");
+    }
+}
+
+// RC-CHAT-TRANSCRIPT-2.2: a reply without a bubble that ended in an error is not outlined; its
+// error line says so. A bubble is.
+#[test]
+fn only_a_bubble_is_outlined_for_an_error() {
+    for (author, outlined) in [("bot", false), ("me", true)] {
+        let mut harness = window(egui::vec2(700.0, 500.0), move |ui| {
+            let mut failed = message("m1", Some(author), "2026-03-02T10:00:00Z", "Half an answer");
+            failed.status = ChatStatus::Error;
+            failed.error = Some("The line was cut.".to_owned());
+            let _ = Chat::new("failed", &[failed], &people(), "me")
+                .preset(ChatPreset::Assistant)
+                .now(NOW)
+                .show(ui);
+        });
+        harness.run_steps(4);
+        let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+        let text = crate::drawing::painted_text(&harness, "Half an answer").rect;
+        let rings = crate::drawing::rings_in(&harness.output().shapes, theme.tokens.danger.color());
+        let around = rings.iter().any(|(ring, _)| ring.contains_rect(text));
+        assert_eq!(around, outlined, "{author}: {rings:?}");
+        assert!(
+            harness
+                .query_all_by_label("The line was cut.")
+                .next()
+                .is_some()
+        );
+    }
+}

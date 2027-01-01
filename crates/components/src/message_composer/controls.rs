@@ -4,6 +4,7 @@
 use egui::{Popup, PopupCloseBehavior, Rect, RectAlign, Response, Ui};
 use rusty_theme::Size;
 
+use crate::chat_approval_picker::TriggerForm;
 use crate::common::access::accesskit_node;
 use crate::{
     Button, EmojiPicker, Glyph, Menu, MenuItem, Placement, PlacementAlign, Variant,
@@ -286,6 +287,8 @@ pub struct ComposerControls<'c> {
     /// How much wider the controls drawn so far are at full size than compact, as they and the
     /// host's own ([`Self::left_out`]) tell (RC-MESSAGE-COMPOSER-6.4).
     pub(crate) saved: f32,
+    /// Where the start group must end to stay clear of the end group; infinite for the end group.
+    pub(crate) start_ends: f32,
     pub(crate) enabled: bool,
     pub(crate) accepts_files: bool,
     pub(crate) own_sections: &'c [ComposerMenuSection],
@@ -547,15 +550,24 @@ impl ComposerControls<'_> {
 
     /// A [`crate::ChatApprovalPicker`] among the controls (RC-CHAT-APPROVAL-PICKER-1.4): disabled
     /// while the composer is, and without its chevron while the row is compact. The level keeps
-    /// its name there, so that the reader always sees it.
+    /// its name there, so that the reader sees it, as long as it fits before the end controls.
     pub fn approval_picker(
         &mut self,
         ui: &mut Ui,
         mut picker: crate::ChatApprovalPicker<'_>,
     ) -> crate::ChatApprovalPickerResponse {
         picker.composer_enabled = self.enabled;
-        let other = picker.button(!self.compact).map(|b| b.natural_width(ui));
-        let out = picker.show_in_row(ui, self.compact);
+        let width = |form| picker.button(form).map(|button| button.natural_width(ui));
+        let room = self.start_ends - ui.cursor().left();
+        let (form, other) = if !self.compact {
+            (TriggerForm::Full, TriggerForm::Compact)
+        } else if width(TriggerForm::Compact).is_some_and(|width| width > room) {
+            (TriggerForm::Glyph, TriggerForm::Full)
+        } else {
+            (TriggerForm::Compact, TriggerForm::Full)
+        };
+        let other = width(other);
+        let out = picker.show_in_row(ui, form);
         if let (Some(other), Some(response)) = (other, &out.response) {
             self.saved += (response.rect.width() - other).abs();
         }

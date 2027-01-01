@@ -9,8 +9,8 @@ use super::{
 use crate::{Glyph, Menu, MenuItem, Tone};
 
 impl ChatMessageActions<'_> {
-    /// Offers the commands in a context menu on `target`, the message: a secondary click,
-    /// Shift+F10 or the Context Menu key with focus inside it opens it. Also draws the open
+    /// Offers the commands in a context menu on `target`, the message: a secondary click anywhere on
+    /// it, Shift+F10 or the Context Menu key with focus inside it opens it. Also draws the open
     /// overlay; overlays opened from the menu are placed against the message.
     pub fn menu(&self, target: &Response) -> ChatMessageActionsResponse {
         let ctx = target.ctx.clone();
@@ -23,7 +23,9 @@ impl ChatMessageActions<'_> {
             });
             let mut state = self.state(&ctx);
             let rating = self.shown_rating(&state);
-            let chosen = crate::menu::context_menu_keyed(target, focus_inside, |menu| {
+            // The message's text takes the click, and the message itself senses none.
+            let clicked = crate::menu::clicked_within(target);
+            let chosen = crate::menu::context_menu_keyed(&clicked, focus_inside, |menu| {
                 self.menu_rows(menu, rating)
             })
             .flatten();

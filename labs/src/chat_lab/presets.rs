@@ -329,6 +329,7 @@ pub(crate) fn presets(ui: &mut Ui, lab: &mut ChatLab) {
                                 .composer(true)
                                 .conversation("lab-preset-standard")
                                 .preset(ChatPreset::Standard)
+                                .written_line_breaks(true)
                                 .title("Boat trip")
                                 .now(LAB_NOW)
                                 .height(560.0)

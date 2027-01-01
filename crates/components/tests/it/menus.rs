@@ -1127,3 +1127,46 @@ fn an_arrow_opens_the_menu_of_an_icon_button_over_its_tooltip() {
         assert_eq!(focused.as_deref(), Some(last), "{keys:?}");
     }
 }
+
+// RC-MENU-2.11: once one row has a check or a glyph, the labels of all rows start at one edge; a
+// menu without any keeps its labels at the padding.
+#[test]
+fn rc_menu_2_11_labels_start_at_one_edge() {
+    for marked in [false, true] {
+        let mut harness = harness((), move |ui, ()| {
+            let _ = DropdownMenu::new("View").show(ui, |menu| {
+                let _ = menu.item("Plain");
+                let item = MenuItem::new("Marked");
+                let _ = menu.add(if marked { item.checked(true) } else { item });
+                let _ = menu.item("Last");
+            });
+        });
+        click(&mut harness, "View");
+        let left = |name| crate::drawing::painted_text(&harness, name).rect.left();
+        assert!((left("Plain") - left("Marked")).abs() < 0.5, "{marked}");
+        assert!((left("Last") - left("Marked")).abs() < 0.5, "{marked}");
+        let inset = left("Plain") - row(&harness, "Plain").left();
+        assert_eq!(inset > 20.0, marked, "{inset}");
+    }
+}
+
+// RC-MENU-1.2: a menu that scrolls shows a bar while the pointer is elsewhere.
+#[test]
+fn a_menu_that_scrolls_shows_a_bar() {
+    let bars = |rows: usize| {
+        let mut harness = sized(vec2(600.0, 200.0), (), long_menu(0.0, rows));
+        click(&mut harness, "Pick");
+        let edge = harness.rect_of(Role::MenuItem, "Row 0").right();
+        crate::drawing::rects(&harness.output().shapes)
+            .filter(|bar| {
+                let rect = bar.rect;
+                (2.0..=6.0).contains(&rect.width())
+                    && rect.height() > 12.0
+                    && rect.left() > edge - 12.0
+                    && bar.fill != egui::Color32::TRANSPARENT
+            })
+            .count()
+    };
+    assert_eq!(bars(3), 0);
+    assert!(bars(40) > 0);
+}

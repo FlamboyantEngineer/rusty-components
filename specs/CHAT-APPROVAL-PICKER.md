@@ -20,7 +20,8 @@ and a [chat controller](CHAT-CONTROLLER.md) keeps the level and applies it.
   menu; a disabled composer disables it too, not focusable.
 - **1.4** In a composer: `controls.approval_picker` disables it with the composer. While the row is
   compact it drops its chevron and keeps the level's label, unlike the other controls, so that the
-  reader always sees what the assistant may do.
+  reader sees what the assistant may do. Only where the label would run into the controls at the
+  row's end does a level with a glyph show that alone, with its name and hint.
 
 ## RC-CHAT-APPROVAL-PICKER-2 Menu
 

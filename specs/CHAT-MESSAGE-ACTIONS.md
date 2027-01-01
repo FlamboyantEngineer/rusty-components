@@ -57,7 +57,8 @@ classes and caller attributes.
 
 ## RC-CHAT-MESSAGE-ACTIONS-4 Context menu
 
-- **4.1** Menu: `menu(&message)` opens, on a secondary click, or on Shift+F10 or the Context Menu
+- **4.1** Menu: `menu(&message)` opens, on a secondary click anywhere on the message that no menu or
+  text field inside it takes, or on Shift+F10 or the Context Menu
   key with focus inside the message, a menu of the bar's commands in its order: Copy, Good response
   and Bad response as checkable rows (checked by the shown rating, each with its glyph), Reply, Add
   reaction, Edit, and Delete in the danger tone. The bar's `label` names it too. Without commands
