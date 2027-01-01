@@ -112,7 +112,10 @@ view, the keyboard's value) and returns a `ChartResponse`.
 - **5.1** A band per category (padding 0.2), a bar per finite value of each shown series, filled
   in its color with a 1 px canvas stroke, 80 % while active. `Grouped` (the default) splits the
   band between the shown series with a tenth of it between bars; `Stacked` piles a category's
-  values, positive up from zero and negative down.
+  values, positive up from zero and negative down. Finite values whose stack would pass the
+  largest number still keep their proportions: the chart sums them divided by a power of two and
+  labels the value axis in scientific notation with three significant digits, leaving out a tick
+  past the largest number.
 - **5.2** `Vertical` bars rise from a bottom category axis against a left value axis;
   `Horizontal` bars grow from a left category axis against a bottom one. Bars past a fixed end
   are cut at the plot's edge.

@@ -1666,3 +1666,26 @@ fn rc_chart_7_1_the_summary_names_the_first_largest() {
         Some("Total 100, largest Alpha at 50%")
     );
 }
+
+// RC-CHART-5.1: a stack whose sum passes the largest number keeps its proportions: two equal
+// values draw two equal bars.
+#[test]
+fn rc_chart_5_1_a_stack_past_the_largest_number_keeps_proportions() {
+    let mut harness = window(vec2(640.0, 420.0), |ui| {
+        let _ = BarChart::new("huge", "Huge")
+            .categories(["Q1"])
+            .series(BarSeries::new("a", "A", [1e308]))
+            .series(BarSeries::new("b", "B", [1e308]))
+            .layout(rusty_components::BarLayout::Stacked)
+            .show(ui);
+    });
+    harness.run();
+    let heights: Vec<f32> = harness
+        .get_all_by_role(Role::Image)
+        .map(|node| node.rect().height())
+        .collect();
+    assert!(
+        matches!(heights.as_slice(), [a, b] if *a > 50.0 && (a - b).abs() < 1.0),
+        "bars {heights:?}"
+    );
+}
