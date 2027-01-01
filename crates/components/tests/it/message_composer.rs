@@ -50,6 +50,7 @@ struct Host {
     compact: bool,
     tokens: Vec<MessageToken>,
     ran: Vec<String>,
+    max_length: Option<usize>,
 }
 
 fn host() -> Host {
@@ -129,6 +130,9 @@ fn harness(host: Host) -> Harness<'static, Host> {
             });
         if let Some(width) = host.width {
             composer = composer.width(width);
+        }
+        if let Some(limit) = host.max_length {
+            composer = composer.max_length(limit);
         }
         if let Some(text) = host.editing.clone() {
             composer = composer.edit(1, text);
@@ -484,6 +488,36 @@ fn a_menu_pill_keeps_focus() {
     harness.run_steps(2);
     assert_eq!(harness.state().draft.text, "NOTE-9 first");
     assert_eq!(harness.state().draft.tokens.len(), 1);
+}
+
+// RC-MESSAGE-COMPOSER-1.1, 5.3: under `max_length` a menu's pill goes in only whole with its
+// space, and is left out when it does not fit; a chosen suggestion likewise leaves the query.
+#[test]
+fn a_pill_that_does_not_fit_is_left_out() {
+    for (limit, text, pills) in [(7, "NOTE-9 ", 1), (6, "", 0)] {
+        let mut harness = harness(Host {
+            rich: true,
+            max_length: Some(limit),
+            ..host()
+        });
+        harness.run_steps(2);
+        harness.click(Role::Button, "Add and more").run_steps(2);
+        harness.get_by_label_contains("Reference NOTE-9").click();
+        harness.run_steps(4);
+        assert_eq!(harness.state().draft.text, text, "{limit}");
+        assert_eq!(harness.state().draft.tokens.len(), pills, "{limit}");
+    }
+    let mut harness = harness(Host {
+        rich: true,
+        max_length: Some(12),
+        ..host()
+    });
+    harness.run_steps(2);
+    type_message(&mut harness, "Ask @be");
+    harness.run_steps(2);
+    harness.press(Key::Enter).run_steps(3);
+    assert_eq!(harness.state().draft.text, "Ask @be");
+    assert_eq!(harness.state().draft.tokens.len(), 0);
 }
 
 // RC-MESSAGE-COMPOSER-3.7: the emoji button opens the emoji picker; the chosen emoji goes in at the

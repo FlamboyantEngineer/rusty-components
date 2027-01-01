@@ -29,7 +29,9 @@ attributes.
   its text box has focus: no focus color or ring, the caret shows where typing goes) holding a multi-line text box named by `label` ("Message" by
   default) with `placeholder`, controlled by `value` or starting at `default_value`, holding at
   most `max_length` characters (an insertion past them is cut between letters, or left out when
-  none fits). It grows from `min_rows` (1) to `max_rows` (8) rows, then
+  none fits; a pill, which cannot be cut, goes in only whole with its spaces, else it is left out
+  and a chosen suggestion leaves its query as typed; in the plain composer a pill's text is cut
+  as text is). It grows from `min_rows` (1) to `max_rows` (8) rows, then
   scrolls. The text stands 6 px from the sides of its box and 4 px from its top and bottom.
 - **1.2** Sending: the send button (a primary icon button with the paper airplane, named "Send")
   and the `send` chords report `submitted` with the text; once the host accepts it, the composer
@@ -186,7 +188,8 @@ attributes.
   (`persist_key`; `None` for whichever is shown): for another one it changes nothing
   (`OtherConversation`), and nothing is held to apply later. It also changes nothing while the
   composer is disabled (`Disabled`), editing a message (`Editing`) or waiting for the host to
-  accept a sent message (`Submitting`); while a reply is pending it inserts. The response lists
+  accept a sent message (`Submitting`), nor when its pills do not all fit under `max_length`
+  (`NoRoom`, 1.1); while a reply is pending it inserts. The response lists
   each request's `InsertOutcome` in `insertions`, by id. Inserted pills are ordinary pills:
   Backspace takes each one whole (4.3), and sending reports them with their byte ranges (4.8).
 - **4.11** Input id and selection: `input_id` puts the host's id on the text box, apart from the

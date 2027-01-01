@@ -1108,9 +1108,17 @@ impl<'a> MessageComposer<'a> {
         let mut inserted = false;
         for request in queue.take() {
             let outcome = gate.refusal(&request, shown.as_deref()).unwrap_or_else(|| {
+                // All of a request's pills, or none when they do not all fit.
+                let mut draft = message.clone();
+                let mut at = selected_bytes(ui, ids.control, &draft.text).end;
                 for token in request.tokens {
-                    insert_pill(ui, ids.control, message, token, true);
+                    match insert_pill(&mut draft, at, token, (true, self.max_length)) {
+                        Some(after) => at = after,
+                        None => return InsertOutcome::NoRoom,
+                    }
                 }
+                *message = draft;
+                set_caret(ui, ids.control, &message.text, at.min(message.text.len()));
                 inserted = true;
                 InsertOutcome::Inserted
             });
@@ -1292,8 +1300,11 @@ impl<'a> MessageComposer<'a> {
             message.replace(at, caret, "");
             ran = Some(token.id);
             at
-        } else {
+        } else if fits_pill(message, (at, caret), &token, self.max_length) {
             message.insert_token(at, caret, token)
+        } else {
+            // A pill cannot be cut: one that does not fit leaves the query as typed.
+            caret
         };
         set_caret(ui, ids.control, &message.text, after);
         memory.active = None;
@@ -1836,7 +1847,16 @@ fn control_insertions(
             ids.hold_focus(ui);
         }
         if let Some(ComposerAction::InsertPill(token)) = &events.action {
-            insert_pill(ui, ids.control, message, token.clone(), pass.marks);
+            let at = selected_bytes(ui, ids.control, &message.text).end;
+            let rules = (pass.marks, max_length);
+            if let Some(after) = insert_pill(message, at, token.clone(), rules) {
+                set_caret(
+                    ui,
+                    ids.control,
+                    &message.text,
+                    after.min(message.text.len()),
+                );
+            }
             // The menu hands focus back to its button as it closes.
             ui.memory_mut(|m| m.request_focus(ids.control));
             ids.hold_focus(ui);
@@ -1992,28 +2012,57 @@ fn insert_text(
     set_caret(ui, control_id, &message.text, from + fitting.len());
 }
 
-/// Inserts a pill after the selection (or the caret), a space before it after a word; in the
-/// plain composer, its text (RC-MESSAGE-COMPOSER-4.10, 5.3).
+/// Inserts a pill at byte `at` (the end of the selection, or the caret), a space before it after
+/// a word, and gives the byte after it; in the plain composer (`rich` false), its text. Under
+/// `limit` characters the plain composer's text is cut between letters, and a pill, which cannot
+/// be cut, goes in only whole, with its spaces; nothing changes when nothing fits
+/// (RC-MESSAGE-COMPOSER-1.1, 4.10, 5.3).
 fn insert_pill(
-    ui: &Ui,
-    control_id: Id,
     message: &mut ComposerMessage,
+    mut at: usize,
     token: MessageToken,
-    rich: bool,
-) {
-    let mut at = selected_bytes(ui, control_id, &message.text).end;
-    if str_part(&message.text, ..at).ends_with(|c: char| !c.is_whitespace()) {
-        message.replace(at, at, " ");
-        at += 1;
-    }
-    let after = if rich {
-        message.insert_token(at, at, token)
+    (rich, limit): (bool, Option<usize>),
+) -> Option<usize> {
+    let lead = if str_part(&message.text, ..at).ends_with(|c: char| !c.is_whitespace()) {
+        " "
     } else {
-        let text = format!("{} ", token.text());
-        message.replace(at, at, &text);
-        at + text.len()
+        ""
     };
-    set_caret(ui, control_id, &message.text, after.min(message.text.len()));
+    let room = limit.map_or(usize::MAX, |limit| {
+        limit.saturating_sub(message.text.chars().count())
+    });
+    if !rich {
+        let text = format!("{lead}{} ", token.text());
+        let fitting = crate::common::whole_prefix(&text, room);
+        if fitting.is_empty() {
+            return None;
+        }
+        message.replace(at, at, fitting);
+        return Some(at + fitting.len());
+    }
+    let trailing = usize::from(!str_part(&message.text, at..).starts_with(' '));
+    let needed = lead.len() + token.text().chars().count() + trailing;
+    if needed > room {
+        return None;
+    }
+    message.replace(at, at, lead);
+    at += lead.len();
+    Some(message.insert_token(at, at, token))
+}
+
+/// Whether the pill of `token` with the space after it fits under `limit` characters in place
+/// of `from..to` of the message (RC-MESSAGE-COMPOSER-1.1).
+fn fits_pill(
+    message: &ComposerMessage,
+    (from, to): (usize, usize),
+    token: &MessageToken,
+    limit: Option<usize>,
+) -> bool {
+    limit.is_none_or(|limit| {
+        let kept = message.text.chars().count() - str_part(&message.text, from..to).chars().count();
+        let trailing = usize::from(!str_part(&message.text, to..).starts_with(' '));
+        kept + token.text().chars().count() + trailing <= limit
+    })
 }
 
 /// Wraps the selection in `marker` (`**`, `_`), keeping it selected, or puts a pair around the
