@@ -1441,3 +1441,44 @@ fn row_variants_draw_their_box() {
     assert_eq!(around("Outlined"), (true, false));
     assert_eq!(around("Muted"), (false, true));
 }
+
+// RC-LIST-ROW-2.15: columns line up from row to row, belong to the row's press and its name, and
+// take their room from a long title.
+#[test]
+fn columns_line_up_and_press_their_row() {
+    use rusty_components::ListColumn;
+    let long = "Runner beans from the south wall of the garden";
+    let mut harness = page_of(Vec::<String>::new(), move |ui, pressed| {
+        ui.set_width(300.0);
+        let shown = List::new("crops").show(ui, |list| {
+            for (title, kind, weight) in [("Peas", "Legume", "840 g"), (long, "", "12.5 kg")] {
+                list.row(ListRow::new(title, title).action().columns([
+                    ListColumn::new(kind, 80.0),
+                    ListColumn::new(weight, 60.0).align_end(true),
+                ]));
+            }
+        });
+        pressed.extend(shown.pressed);
+    });
+    harness.run();
+    let row = harness.rect_of(Role::Button, "Peas, Legume, 840 g");
+    let _ = harness.get_by_role_and_label(Role::Button, &format!("{long}, 12.5 kg"));
+    let shapes = harness.output().shapes.clone();
+    let of = |text: &str| {
+        let found = text_boxes(&shapes).find(|(drawn, _, _)| drawn.starts_with(text));
+        found.expect("drawn").2
+    };
+    // The control pads 8 points at its end.
+    assert!((of("840 g").right() - (row.right() - 8.0)).abs() < 1.0);
+    assert!((of("840 g").right() - of("12.5 kg").right()).abs() < 1.0);
+    assert!((of("Legume").left() - (row.right() - 8.0 - 60.0 - 8.0 - 80.0)).abs() < 1.0);
+    assert!(of("Runner").right() <= of("Legume").left() - 7.0);
+    let at = of("840 g").center();
+    harness.hover_at(at);
+    harness.run();
+    for pressed in [true, false] {
+        harness.event(primary(at, pressed));
+        harness.run();
+    }
+    assert_eq!(harness.state().as_slice(), ["Peas"]);
+}

@@ -1,5 +1,5 @@
 //! The session's details: what the controller keeps of the models, work time and tokens, and the
-//! composer's information button that shows them.
+//! composer's "+" menu item that shows them.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -33,7 +33,7 @@ impl Fixture {
         Self::shown(false)
     }
 
-    /// With `shown`, the chat it sets up carries the information button.
+    /// With `shown`, the chat it sets up offers Session info in its "+" menu.
     fn shown(shown: bool) -> Self {
         let calls = Calls::default();
         let clock = Rc::new(Cell::new(START));
@@ -235,9 +235,17 @@ fn harness(shown: bool) -> Harness<'static, Host> {
     })
 }
 
-// RC-CHAT-4.17, RC-CHAT-CONTROLLER-9.4: with show_session_info, the circled i opens the details.
+/// Opens the composer's "+" menu and chooses Session info.
+fn open_session_info(harness: &mut Harness<'static, Host>) {
+    harness.run_steps(2);
+    harness.click(Role::Button, "Add and more").run_steps(2);
+    harness.click(Role::MenuItem, "Session info").run_steps(3);
+}
+
+// RC-CHAT-4.17, RC-CHAT-CONTROLLER-9.4: with show_session_info, the "+" menu's Session info opens
+// the details above the composer.
 #[test]
-fn rc_chat_4_17_the_information_button_shows_the_sessions_details() {
+fn rc_chat_4_17_the_menu_item_shows_the_sessions_details() {
     let mut harness = harness(true);
     harness
         .state_mut()
@@ -256,9 +264,12 @@ fn rc_chat_4_17_the_information_button_shows_the_sessions_details() {
                 output: 910,
             },
         }));
-    harness.run_steps(2);
-    harness.click(Role::Button, "Session info");
-    harness.run_steps(3);
+    open_session_info(&mut harness);
+    assert!(harness.shows(Role::Dialog, "Session info"));
+    assert!(
+        !harness.shows(Role::MenuItem, "Session info"),
+        "the menu closed"
+    );
     for row in [
         "Provider Northwind",
         "Model atlas-large and brisk-small",
@@ -271,16 +282,18 @@ fn rc_chat_4_17_the_information_button_shows_the_sessions_details() {
     }
 }
 
-// RC-CHAT-4.17: what no reply reported reads so; without show_session_info there is no button.
+// RC-CHAT-4.17: what no reply reported reads so, Escape closes the details, and without
+// show_session_info the menu has no such item.
 #[test]
-fn rc_chat_4_17_unreported_details_and_no_button_by_default() {
+fn rc_chat_4_17_unreported_details_and_no_item_by_default() {
     let mut shown = harness(true);
-    shown.run_steps(2);
-    shown.click(Role::Button, "Session info");
-    shown.run_steps(3);
+    open_session_info(&mut shown);
     assert!(shown.shows(Role::ListItem, "Provider Not reported"));
     assert!(shown.shows(Role::ListItem, "Model work time 0 s"));
+    shown.press(egui::Key::Escape).run_steps(3);
+    assert!(!shown.shows(Role::Dialog, "Session info"));
     let mut hidden = harness(false);
     hidden.run_steps(2);
-    assert!(!hidden.shows(Role::Button, "Session info"));
+    hidden.click(Role::Button, "Add and more").run_steps(2);
+    assert!(!hidden.shows(Role::MenuItem, "Session info"));
 }

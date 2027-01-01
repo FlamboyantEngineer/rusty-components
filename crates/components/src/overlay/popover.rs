@@ -218,6 +218,17 @@ impl Popover {
         };
         let mut close = Close::default();
         let mut close_clicked = false;
+        // A press that closes a list or a menu opened over the popover is that one's alone, to the pass
+        // after the button is up, which may find focus on what it landed on (RC-POPOVER-2.6). Read before the content, which closes it.
+        let covered_id = id.with("covered");
+        let (touched, down) = ctx.input(|input| {
+            let pointer = &input.pointer;
+            let touched = pointer.any_pressed() || pointer.any_released();
+            (touched, pointer.any_down())
+        });
+        let covered = memory::load::<bool>(ctx, covered_id).unwrap_or(false)
+            || touched && egui::Popup::is_any_open(ctx);
+        memory::store_if_changed(ctx, covered_id, covered && (touched || down));
         let name = self
             .title
             .clone()
@@ -304,8 +315,13 @@ impl Popover {
             );
             (side, layer_response.response.layer_id, outside)
         };
-        let mut left = outside.then_some(CloseReason::Outside);
-        if self.non_modal && !opened {
+        let mut left = (outside && !covered).then_some(CloseReason::Outside);
+        if covered {
+            // The press may have focused what it landed on, which does not leave the popover either.
+            if focus_left(ctx, layer, trigger) {
+                focus.move_in_again(ctx);
+            }
+        } else if self.non_modal && !opened {
             // Until focus has moved in it is still where it was before the opening.
             if focus.moved(ctx) && focus_left(ctx, layer, trigger)
                 || trigger.is_some_and(super::out_of_sight)

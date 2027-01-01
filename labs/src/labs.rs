@@ -2,10 +2,11 @@
 
 use egui::{RichText, Ui};
 use rusty_components::{
-    Badge, BadgeVariant, Button, ButtonGroup, Checkbox, ContextMenu, DropPosition, DropdownMenu,
-    Glyph, Link, Menu, MenuItem, Menubar, Pagination, ProgressBar, Radio, SegmentedChoice, Select,
-    Separator, Shortcut, Size, Spinner, StatusDot, Switch, Tabs, Theme, ToggleButton, Tone,
-    TooltipExt as _, TooltipVariant, Underline, Variant, context_menu, theme::Weight, tooltip_with,
+    Badge, BadgeVariant, Button, ButtonGroup, Checkbox, CheckboxMatrix, ContextMenu, DropPosition,
+    DropdownMenu, Glyph, Link, Menu, MenuItem, Menubar, Pagination, ProgressBar, Radio,
+    SegmentedChoice, Select, Separator, Shortcut, Size, Spinner, StatusDot, Switch, Tabs, Theme,
+    ToggleButton, Tone, TooltipExt as _, TooltipVariant, Underline, Variant, context_menu,
+    theme::Weight, tooltip_with,
 };
 
 use crate::arrange_labs::ArrangeState;
@@ -102,6 +103,7 @@ pub struct BasicState {
     pending: Later<()>,
     toggles: [bool; 4],
     checks: [bool; 6],
+    notices: [[bool; 2]; 3],
     radio: u8,
     switches: [bool; 4],
     view: u8,
@@ -128,6 +130,7 @@ impl Default for BasicState {
             pending: Later::default(),
             toggles: [true, false, false, true],
             checks: [false, true, false, true, false, true],
+            notices: [[true, false], [true, true], [false, false]],
             radio: 1,
             switches: [true, false, true, false],
             view: 0,
@@ -488,6 +491,38 @@ pub fn checkbox(ui: &mut Ui, state: &mut BasicState) {
                 }
                 ui.add_enabled(false, Radio::new(&mut state.radio, 9, "Disabled"));
             });
+        },
+    );
+    section(
+        ui,
+        "Matrix",
+        "The same questions for several cases. Where the names have too little room, the rows stack.",
+        |ui| {
+            for (key, width) in [("wide", 420.0), ("narrow", 240.0)] {
+                ui.allocate_ui(egui::vec2(width, 0.0), |ui| {
+                    ui.push_id(key, |ui| {
+                        let shown = CheckboxMatrix::new("Notifications", ["Work", "Home"]).show(
+                            ui,
+                            |rows| {
+                                for (label, values) in [
+                                    "Send a mail",
+                                    "Show a message on every device that is signed in",
+                                    "Play a sound",
+                                ]
+                                .into_iter()
+                                .zip(&mut state.notices)
+                                {
+                                    rows.row(label, values);
+                                }
+                            },
+                        );
+                        if shown.response.changed() {
+                            log(ui, "Notifications changed");
+                        }
+                    });
+                });
+                ui.add_space(12.0);
+            }
         },
     );
 }

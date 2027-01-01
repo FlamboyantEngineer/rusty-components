@@ -22,7 +22,8 @@ use rusty_theme::{Size, Theme, Weight};
 
 pub use disclosure::{PropertyCard, PropertyDisclosureResponse, PropertySection};
 pub use row::{
-    PropertyInheritance, PropertyRow, PropertyRowResponse, PropertyStrip, PropertyStripCell,
+    PropertyDetails, PropertyInheritance, PropertyRow, PropertyRowResponse, PropertyStrip,
+    PropertyStripCell,
 };
 pub(crate) use row::{letter_size, paint_letter_at};
 

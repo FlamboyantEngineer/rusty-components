@@ -241,11 +241,13 @@ the transcript overlay, hook classes and caller attributes.
   (RC-MESSAGE-COMPOSER-3.13). `pasted_files` holds those of the conversation shown;
   `pasted_elsewhere` those pasted in the draft of another just before the host switched, with its
   id.
-- **4.17** `session_info(Some(&info))` places an icon button named "Session info" (a circled i)
-  first among the composer's end controls, before the model picker (UIC-CHAT-3.17). It opens a
-  popover of that title listing the provider, the model (each distinct one, or "Not reported"), the
-  model work time in hours, minutes and seconds as of the frame, and the input, thinking and output
-  tokens with grouped digits. A controller passes its details (RC-CHAT-CONTROLLER-9).
+- **4.17** `session_info(Some(&info))` adds a section headed "Session" to the composer's "+" menu,
+  after the host's and the chat's other sections, holding a "Session info" item with a circled i
+  (UIC-CHAT-3.17); the composer adds its "+" button for it when the host draws none. Choosing it
+  opens a popover of that title above the composer, at its start, listing the provider, the model
+  (each distinct one, or "Not reported"), the model work time in hours, minutes and seconds as of
+  the choice, and the input, thinking and output tokens with grouped digits; Escape or a press
+  outside closes it. A controller passes its details (RC-CHAT-CONTROLLER-9).
 
 ## RC-CHAT-5 Header
 

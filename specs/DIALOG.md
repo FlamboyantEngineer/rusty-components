@@ -79,6 +79,18 @@
 - **8.3** A sheet sits flush against a viewport edge at its size's width (or the full width
   against the top or bottom).
 
+## RC-DIALOG-9 Drafts
+
+- **9.1** `draft(true)` says that the dialog holds what would be lost with it, such as typed text.
+  Escape, Cancel and the close button then ask "Discard what you typed?" over the dialog instead of
+  closing it, with "Keep editing" and a destructive "Discard"; a press outside does nothing. The primary
+  action, the secondary action and the content work as before.
+- **9.2** Escape asks before a field reads it, which would put its text back; an open list or menu and
+  an input method keep the key. "Keep editing", or Escape on the question, goes back to the text that
+  had focus. "Discard" closes the dialog, which reports the way the reader had tried to close it.
+- **9.3** `ask_about_draft` has the open dialog with a draft ask the same, for a host whose window is
+  about to close, and returns whether there is one.
+
 ## RC-DIALOG-21 Confirmation
 
 - **21.1** `ConfirmDialog` asks for a decision: a small alert dialog named by its title and

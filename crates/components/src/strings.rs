@@ -2142,7 +2142,11 @@ pub const CHAT_EFFORT: &str = "Effort";
 /// `chatMoreModels`: names the model picker's item that opens the less used models.
 pub const CHAT_MORE_MODELS: &str = "More models";
 
-/// `chatSessionInfo`: names the composer's information button and heads the details it shows.
+/// `chatSessionSection`: heads the section of the composer's "+" menu that holds the session's
+/// item.
+pub const CHAT_SESSION_SECTION: &str = "Session";
+/// `chatSessionInfo`: names the "+" menu's item that shows the session's details, and heads the
+/// details.
 pub const CHAT_SESSION_INFO: &str = "Session info";
 /// `chatSessionProvider`: names the row of the providers that served the models.
 pub const CHAT_SESSION_PROVIDER: &str = "Provider";
@@ -2505,6 +2509,21 @@ pub const UNSAVED_CHANGES: &str = "Unsaved changes";
 
 /// `discard`: the unsaved changes question's action that drops the changes.
 pub const DISCARD: &str = "Discard";
+
+/// Opens what a row keeps under it; its name follows.
+pub const SHOW_DETAILS: &str = "Show";
+
+/// Closes what a row keeps under it; its name follows.
+pub const HIDE_DETAILS: &str = "Hide";
+
+/// The title of the question a dialog asks before what was typed in it is lost.
+pub const DISCARD_DRAFT: &str = "Discard what you typed?";
+
+/// The message of the question a dialog asks before what was typed in it is lost.
+pub const DISCARD_DRAFT_MESSAGE: &str = "Your text has not been saved or sent.";
+
+/// The action of that question that goes back to the dialog.
+pub const KEEP_EDITING: &str = "Keep editing";
 
 /// `stay`: the unsaved changes question's action that keeps editing.
 pub const STAY: &str = "Stay";

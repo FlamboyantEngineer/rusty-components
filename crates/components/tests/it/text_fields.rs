@@ -1408,3 +1408,27 @@ fn a_press_that_removes_the_field_commits_first() {
     assert_eq!(harness.state().commits.len(), 1);
     assert_eq!(harness.state().names[0], "alpha!");
 }
+
+// RC-TEXT-FIELD-2.1: Enter submits a single line each time, changed or not; a text of several lines
+// takes it as a line break, and leaving the field submits nothing.
+#[test]
+fn enter_submits_a_single_line_changed_or_not() {
+    for (multiline, expected) in [(false, 2), (true, 0)] {
+        let mut harness = page_of((String::new(), 0), move |ui, (text, submits)| {
+            let edit = TextField::new("Stop", text).multiline(multiline).show(ui);
+            *submits += u32::from(edit.submitted);
+            let _ = ui.add(Button::new("Elsewhere"));
+        });
+        let role = if multiline {
+            Role::MultilineTextInput
+        } else {
+            Role::TextInput
+        };
+        harness.focus(role, "Stop").run();
+        harness.type_in(role, "Stop", "5m").run();
+        harness.press(Key::Enter).run();
+        harness.press(Key::Enter).run();
+        harness.focus(Role::Button, "Elsewhere").run();
+        assert_eq!(harness.state().1, expected, "multiline {multiline}");
+    }
+}

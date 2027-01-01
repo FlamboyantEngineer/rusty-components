@@ -1,7 +1,7 @@
 //! Behaviour of the overlays, driven through their accessibility tree as a user would: by role and
 //! label, with clicks and keys.
 
-use egui::{Event, Key, Modifiers, Pos2, Role, vec2};
+use egui::{Event, Key, Modifiers, Pos2, Rect, Role, Sense, vec2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -2364,4 +2364,184 @@ fn enter_that_belongs_to_a_control_runs_no_action() {
         harness.press(Key::Enter).run();
         assert_eq!(harness.state().ran, before + 1, "{label} is composed");
     }
+}
+
+// RC-POPOVER-2.6: a press beside a menu opened over the popover closes the menu and leaves the
+// popover; the next press closes it.
+#[test]
+fn a_press_that_closes_a_menu_leaves_the_popover_under_it() {
+    for non_modal in [false, true] {
+        let mut harness = harness(None::<CloseReason>, move |ui, closed| {
+            let trigger = ui.add(Button::new("Layers"));
+            ui.add_space(400.0);
+            let shown = Popover::new("layers")
+                .label("Layers of the map")
+                .non_modal(non_modal)
+                .show(&trigger, |ui, _| {
+                    let row = ui.add(Button::new("Rivers"));
+                    rusty_components::context_menu(&row, |menu| {
+                        menu.item("Show this only");
+                    });
+                });
+            // A page that takes focus when it is pressed, as a map does.
+            let map = ui.allocate_rect(
+                Rect::from_center_size(egui::pos2(600.0, 600.0), egui::vec2(80.0, 80.0)),
+                Sense::click(),
+            );
+            if map.clicked() {
+                map.request_focus();
+            }
+            *closed = closed.or(shown.closed);
+        });
+        harness.click(Role::Button, "Layers").run();
+        harness
+            .get_by_role_and_label(Role::Button, "Rivers")
+            .click_secondary();
+        harness.run();
+        assert!(harness.shows(Role::MenuItem, "Show this only"));
+        let beside = egui::pos2(600.0, 600.0);
+        click_at(&mut harness, beside);
+        assert!(!harness.shows(Role::MenuItem, "Show this only"));
+        assert!(harness.shows(Role::Dialog, "Layers of the map"));
+        assert_eq!(*harness.state(), None);
+        let focused = focused_label(&harness);
+        assert!(
+            matches!(focused.as_deref(), Some("Layers of the map" | "Rivers")),
+            "{focused:?}"
+        );
+        click_at(&mut harness, beside);
+        assert!(!harness.shows(Role::Dialog, "Layers of the map"));
+        assert_eq!(*harness.state(), Some(CloseReason::Outside));
+    }
+}
+
+/// Presses and releases the pointer at `at`.
+fn click_at(harness: &mut Harness<'_, impl Sized>, at: Pos2) {
+    harness.hover_at(at);
+    harness.run();
+    for pressed in [true, false] {
+        harness.event(primary(at, pressed));
+        harness.run();
+    }
+}
+
+// --- Drafts -------------------------------------------------------------------------------------
+
+#[derive(Default)]
+struct Note {
+    open: bool,
+    text: String,
+    closed: Option<CloseReason>,
+    actions: Vec<DialogActionKind>,
+    asked: Option<bool>,
+}
+
+const QUESTION: &str = "Discard what you typed?";
+
+/// A dialog with a text, which holds a draft once something is typed.
+fn note() -> Harness<'static, Note> {
+    let mut harness = harness(Note::default(), |ui, note| {
+        if ui.add(Button::new("Write")).clicked() {
+            note.open = true;
+        }
+        if note.asked.is_some() {
+            note.asked = Some(rusty_components::ask_about_draft(ui.ctx()));
+        }
+        let shown = Dialog::new("note")
+            .title("Write a note")
+            .show_close_button(true)
+            .draft(!note.text.is_empty())
+            .primary_action(DialogAction::new("Add"))
+            .show(ui.ctx(), &mut note.open, |ui, _| {
+                rusty_components::TextField::new("Note", &mut note.text).show(ui);
+            });
+        note.closed = note.closed.or(shown.closed);
+        note.actions.extend(shown.action);
+    });
+    harness.click(Role::Button, "Write").run();
+    harness.focus(Role::TextInput, "Note").run();
+    harness
+}
+
+// RC-DIALOG-9.1: without a draft the dialog closes at once.
+#[test]
+fn a_dialog_without_a_draft_closes_without_a_question() {
+    let mut harness = note();
+    harness.press(Key::Escape).run();
+    assert!(!harness.shows(Role::Dialog, "Write a note"));
+    assert!(!harness.shows(Role::AlertDialog, QUESTION));
+    assert_eq!(harness.state().closed, Some(CloseReason::Escape));
+}
+
+// RC-DIALOG-9.1, RC-DIALOG-9.2: Escape, Cancel and the close button ask first, and the dialog then
+// reports the way it was left; an answer that keeps the text goes back to it.
+#[test]
+fn a_draft_is_asked_about_before_it_is_lost() {
+    for (way, reason) in [
+        (None, CloseReason::Escape),
+        (Some("Cancel"), CloseReason::CloseButton),
+        (Some("Close"), CloseReason::CloseButton),
+    ] {
+        let leave = |harness: &mut Harness<'_, Note>| match way {
+            None => harness.press(Key::Escape).run(),
+            Some(button) => harness.click(Role::Button, button).run(),
+        };
+        let mut harness = note();
+        harness
+            .type_in(Role::TextInput, "Note", "Water the beds")
+            .run();
+        leave(&mut harness);
+        assert!(harness.shows(Role::AlertDialog, QUESTION), "{way:?}");
+        harness.press(Key::Escape).run();
+        assert!(!harness.shows(Role::AlertDialog, QUESTION), "{way:?}");
+        assert!(harness.shows(Role::Dialog, "Write a note"));
+        assert_eq!(harness.state().text, "Water the beds");
+        if way.is_none() {
+            assert_eq!(focused_label(&harness).as_deref(), Some("Note"));
+        }
+        leave(&mut harness);
+        harness.click(Role::Button, "Keep editing").run();
+        assert!(harness.state().open);
+        leave(&mut harness);
+        harness.click(Role::Button, "Discard").run();
+        assert!(!harness.shows(Role::Dialog, "Write a note"), "{way:?}");
+        assert!(!harness.shows(Role::AlertDialog, QUESTION), "{way:?}");
+        assert_eq!(harness.state().closed, Some(reason));
+        assert_eq!(harness.state().actions, []);
+    }
+}
+
+// RC-DIALOG-9.1: a press outside leaves a draft alone, and the primary action still works.
+#[test]
+fn a_press_outside_leaves_a_draft_alone() {
+    let mut harness = note();
+    harness
+        .type_in(Role::TextInput, "Note", "Water the beds")
+        .run();
+    click_at(&mut harness, egui::pos2(5.0, 690.0));
+    assert!(harness.shows(Role::Dialog, "Write a note"));
+    assert!(!harness.shows(Role::AlertDialog, QUESTION));
+    harness.click(Role::Button, "Add").run();
+    assert_eq!(harness.state().actions, [DialogActionKind::Primary]);
+}
+
+// RC-DIALOG-9.3: a host that is about to close its window has the dialog ask.
+#[test]
+fn a_host_has_the_draft_asked_about() {
+    let mut harness = note();
+    let ask = |harness: &mut Harness<'_, Note>| {
+        harness.state_mut().asked = Some(false);
+        harness.step();
+        harness.state_mut().asked.take()
+    };
+    assert_eq!(ask(&mut harness), Some(false));
+    harness
+        .type_in(Role::TextInput, "Note", "Water the beds")
+        .run();
+    assert_eq!(ask(&mut harness), Some(true));
+    harness.run();
+    assert!(harness.shows(Role::AlertDialog, QUESTION));
+    harness.click(Role::Button, "Discard").run();
+    assert!(!harness.state().open);
+    assert_eq!(ask(&mut harness), Some(false));
 }

@@ -44,6 +44,8 @@ use crate::{
 const STEER_OPTION: &str = "chat-steer-while-pending";
 /// The id of the send-with-a-modifier option in the composer's menu.
 const MODIFIER_OPTION: &str = "chat-send-with-modifier";
+/// The "+" menu's item that shows the session's details (RC-CHAT-4.17).
+const SESSION_INFO_ITEM: &str = "chat-session-info";
 
 type Slot<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
 type Controls<'a> = Box<dyn FnMut(&mut Ui, &mut ComposerControls<'_>) + 'a>;
@@ -306,6 +308,8 @@ struct State {
     /// The reader's sending options while the host holds none.
     steers: bool,
     with_modifier: bool,
+    /// When the reader chose Session info in the "+" menu, while its details are open.
+    session_info_at: Option<i64>,
     /// The queued message whose files the edit shows, its files the reader removed (kept until
     /// Save), and the composer's files when that edit began.
     files_for: Option<String>,
@@ -1177,6 +1181,7 @@ impl<'a> Chat<'a> {
         out: &mut ChatResponse,
         commands: &[ComposerSuggestion],
         event: ComposerMenuEvent,
+        now_ms: i64,
     ) {
         match event {
             ComposerMenuEvent::Toggled(id, on) if id == STEER_OPTION => {
@@ -1186,6 +1191,9 @@ impl<'a> Chat<'a> {
             ComposerMenuEvent::Toggled(id, on) if id == MODIFIER_OPTION => {
                 state.with_modifier = on;
                 out.sends_with_modifier_changed = Some(on);
+            }
+            ComposerMenuEvent::Chosen(id) if id == SESSION_INFO_ITEM => {
+                state.session_info_at = Some(now_ms);
             }
             ComposerMenuEvent::Chosen(id)
                 if commands
@@ -1326,8 +1334,8 @@ impl<'a> Chat<'a> {
         /// The approval picker at the end of the composer's start controls, over the host's levels
         /// (RC-CHAT-4.15); none without levels.
         approval(approval: ChatApproval<'a>) = Some(approval);
-        /// The information button first among the composer's end controls, which shows what the
-        /// session's replies used: the providers, models, work time and tokens (RC-CHAT-4.17).
+        /// A Session info item in the composer's "+" menu, which shows what the session's replies
+        /// used: the providers, models, work time and tokens (RC-CHAT-4.17).
         /// [`crate::ChatController::chat`] gives the controller's with
         /// [`crate::ChatController::show_session_info`].
         session_info(info: Option<&'a crate::ChatSessionInfo>) = info;
@@ -2032,15 +2040,8 @@ impl<'a> Chat<'a> {
         });
         let (mut end, voice) = (self.end_controls.as_mut(), self.voice);
         let asked = &mut out.voice;
-        let session_info = self.session_info;
-        // The chat's clock in milliseconds, which counts the work under way (RC-CHAT-4.17).
-        #[expect(clippy::cast_possible_truncation, reason = "milliseconds of a clock")]
-        let now_ms = (self.now.unwrap_or_default() * 1000.0) as i64;
-        if end.is_some() || voice.is_some() || session_info.is_some() {
+        if end.is_some() || voice.is_some() {
             composer = composer.end_controls(move |ui, controls| {
-                if let Some(info) = session_info {
-                    crate::chat_session_info::session_info_button(ui, info, now_ms);
-                }
                 if let Some(end) = end.as_mut() {
                     end(ui, controls);
                 }
@@ -2049,9 +2050,12 @@ impl<'a> Chat<'a> {
                 }
             });
         }
-        let shown = composer
-            .paste_hooks(self.clipboard_files.take(), self.composer_paste.take())
-            .show(ui);
+        let placed = ui.scope(|ui| {
+            composer
+                .paste_hooks(self.clipboard_files.take(), self.composer_paste.take())
+                .show(ui)
+        });
+        let (shown, composer_rect) = (placed.inner, placed.response.rect);
         state.text_id = Some(shown.response.id);
         state.shown.clone_from(&shown.shown);
         if let Some(draft) = state.draft_to_report(&shown) {
@@ -2096,7 +2100,25 @@ impl<'a> Chat<'a> {
         out.stopped |= shown.stopped;
         out.attach |= shown.attach;
         if let Some(event) = shown.menu {
-            Self::follow_menu(state, out, &commands, event);
+            // The chat's clock in milliseconds, which counts the work under way (RC-CHAT-4.17).
+            #[expect(clippy::cast_possible_truncation, reason = "milliseconds of a clock")]
+            let now_ms = (self.now.unwrap_or_default() * 1000.0) as i64;
+            Self::follow_menu(state, out, &commands, event, now_ms);
+        }
+        self.session_info_panel(ui, state, composer_rect);
+    }
+
+    /// The session's details the reader chose in the "+" menu, above the composer, until closed
+    /// (RC-CHAT-4.17).
+    fn session_info_panel(&self, ui: &Ui, state: &mut State, composer: egui::Rect) {
+        let (Some(info), Some(at)) = (self.session_info, state.session_info_at) else {
+            state.session_info_at = None;
+            return;
+        };
+        let anchor = crate::common::layer::on_screen(ui.ctx(), ui.layer_id(), composer);
+        let id = ("chat-session-info", &self.id_salt);
+        if !crate::chat_session_info::session_info_panel(ui.ctx(), id, (info, at), anchor) {
+            state.session_info_at = None;
         }
     }
 
@@ -2121,8 +2143,8 @@ impl<'a> Chat<'a> {
         self.preset != ChatPreset::Standard
     }
 
-    /// The chat's own sections of the "+" menu: the commands and the sending options
-    /// (RC-CHAT-4.7).
+    /// The chat's own sections of the "+" menu: the commands, the sending options (RC-CHAT-4.7) and
+    /// the session's details (RC-CHAT-4.17).
     fn menu_sections(
         &self,
         commands: &[ComposerSuggestion],
@@ -2173,6 +2195,16 @@ impl<'a> Chat<'a> {
                         format!("{} {chord}", strings::CHAT_SEND_WITH),
                     )
                     .selected(with_modifier),
+                ],
+            ));
+        }
+        if self.session_info.is_some() {
+            sections.push(ComposerMenuSection::new(
+                "chat-session",
+                strings::CHAT_SESSION_SECTION,
+                vec![
+                    ComposerMenuItem::new(SESSION_INFO_ITEM, strings::CHAT_SESSION_INFO)
+                        .glyph(crate::Glyph::InformationCircle),
                 ],
             ));
         }

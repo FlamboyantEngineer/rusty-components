@@ -46,6 +46,7 @@ same pull request.
 | [TABLE.md](TABLE.md) | Table |
 | [PIVOT-TABLE.md](PIVOT-TABLE.md) | Pivot table |
 | [BOOLEAN-FIELD.md](BOOLEAN-FIELD.md) | Boolean field |
+| [CHECKBOX-MATRIX.md](CHECKBOX-MATRIX.md) | Checkboxes in rows and columns |
 | [CHOICE-GROUP.md](CHOICE-GROUP.md) | Choice group, radio group, multiple choice |
 | [RATING-FIELD.md](RATING-FIELD.md) | Rating field, rating |
 | [PIN-INPUT.md](PIN-INPUT.md) | Pin input |

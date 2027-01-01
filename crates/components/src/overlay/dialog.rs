@@ -197,6 +197,7 @@ pub struct Dialog<'a> {
     fill: Option<f32>,
     cancel_closes: bool,
     submit_on_enter: bool,
+    draft: bool,
 }
 
 /// The Enter of a single-line field in a dialog that submits on it (RC-DIALOG-6.4), as the pass
@@ -285,6 +286,7 @@ impl<'a> Dialog<'a> {
             fill: None,
             cancel_closes: true,
             submit_on_enter: false,
+            draft: false,
         }
     }
 
@@ -354,6 +356,10 @@ impl<'a> Dialog<'a> {
         /// Enter in a single-line field runs the primary action when it can run, as a browser
         /// submits a form (RC-DIALOG-6.4). Off by default.
         submit_on_enter(submit: bool) = submit;
+        /// Whether it holds what would be lost with it, such as typed text (RC-DIALOG-9): Escape,
+        /// Cancel and the close button then ask "Discard what you typed?" first, and a press
+        /// outside leaves it open. The primary action and the content close it as before.
+        draft(draft: bool) = draft;
         /// Where focus starts (RC-DIALOG-3.1).
         initial_focus(focus: DialogFocus) => focus = focus;
     }
@@ -455,8 +461,19 @@ impl<'a> Dialog<'a> {
             .then(|| Entry::read(ctx, id, on_top))
             .flatten();
         let escape_dismiss = self.dismiss && self.escape_dismiss;
+        let draft = self.draft;
+        // Before a field reads the key, which would put its text back to what it was. egui has
+        // dropped focus on it, and the question gives focus back to where it was.
+        let mut asks = None;
+        if draft {
+            super::draft::hold(ctx, id);
+            if escape_dismiss && on_top {
+                focus.keep_through_escape(ctx);
+                asks = super::take_escape(ctx, id).then_some(CloseReason::Escape);
+            }
+        }
         // A pending action holds it open against a press outside alone (RC-DIALOG-2.4).
-        let outside_dismiss = self.dismiss && self.outside_dismiss && !self.pending();
+        let outside_dismiss = self.dismiss && self.outside_dismiss && !self.pending() && !draft;
         let cancel_closes = self.cancel_closes;
         let size = self.size;
         let edge = self.side;
@@ -513,16 +530,27 @@ impl<'a> Dialog<'a> {
         if control.run_primary && primary_ready && parts.action.is_none() {
             parts.action = Some(DialogActionKind::Primary);
         }
-        let cancelled =
+        let mut cancelled =
             parts.action == Some(DialogActionKind::Cancel) && cancel_closes || parts.close_clicked;
+        if draft && cancelled {
+            cancelled = false;
+            parts.action = parts
+                .action
+                .filter(|action| *action != DialogActionKind::Cancel);
+            asks = Some(CloseReason::CloseButton);
+        }
+        if let Some(reason) = asks {
+            super::draft::ask(ctx, id, reason);
+        }
+        let discarded = draft.then(|| super::draft::answer(ctx, id)).flatten();
         let closed = settle(
             ctx,
             id,
             &focus,
             open,
             [control.close, cancelled],
-            escape_dismiss,
-            (outside_dismiss && outside).then_some(CloseReason::Outside),
+            escape_dismiss && !draft,
+            discarded.or((outside_dismiss && outside).then_some(CloseReason::Outside)),
         );
         if closed.is_some() {
             ctx.data_mut(|data| data.remove_temp::<(u64, InitialFocus)>(opened_id));

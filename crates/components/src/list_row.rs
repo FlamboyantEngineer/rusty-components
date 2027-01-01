@@ -290,6 +290,41 @@ impl<'a> ListRowContent<'a> {
     }
 }
 
+/// A short text at the end of a [`ListRow`], in a column that lines up with the same one of the
+/// other rows (RC-LIST-ROW-2.15).
+#[derive(Clone, Debug)]
+pub struct ListColumn<'a> {
+    text: Cow<'a, str>,
+    width: f32,
+    end: bool,
+}
+
+impl<'a> ListColumn<'a> {
+    /// A column `width` wide that reads `text`, which an ellipsis cuts where it does not fit. An
+    /// empty text keeps the room.
+    pub fn new(text: impl Into<Cow<'a, str>>, width: f32) -> Self {
+        Self {
+            text: text.into(),
+            width: if width.is_finite() {
+                width.max(0.0)
+            } else {
+                0.0
+            },
+            end: false,
+        }
+    }
+
+    /// Lines the text up with the end of the column, as numbers are.
+    #[must_use]
+    pub fn align_end(mut self, end: bool) -> Self {
+        self.end = end;
+        self
+    }
+}
+
+/// `.ui-list-row { column-gap: 8px }`, between the title and the columns.
+const COLUMN_GAP: f32 = 8.0;
+
 /// One row of a [`List`] (RC-LIST-ROW-2): a primary control holding the row text, and trailing
 /// controls beside it. With [`ListRow::url`] the primary control is a link, with
 /// [`ListRow::action`] a button, and otherwise a focusable read-only body (RC-LIST-ROW-2.1).
@@ -306,6 +341,7 @@ pub struct ListRow<'a> {
     variant: RowVariant,
     header: String,
     footer: String,
+    columns: Vec<ListColumn<'a>>,
 }
 
 /// What a row's primary control is (`data-kind`).
@@ -330,6 +366,7 @@ impl<'a> ListRow<'a> {
             variant: RowVariant::Default,
             header: String::new(),
             footer: String::new(),
+            columns: Vec::new(),
         }
     }
 
@@ -382,6 +419,48 @@ impl<'a> ListRow<'a> {
         header(header: impl Into<String>) = header.into();
         /// A muted line after the trailing controls, across the row (RC-LIST-ROW-2.11).
         footer(footer: impl Into<String>) = footer.into();
+    }
+
+    /// Short muted texts at the end of the primary control, each in a column of its own width, such
+    /// as a kind and a size (RC-LIST-ROW-2.15). They are part of the control: a press on one
+    /// presses the row, and its name has them after the title.
+    pub fn columns(mut self, columns: impl IntoIterator<Item = ListColumn<'a>>) -> Self {
+        self.columns = columns.into_iter().collect();
+        self
+    }
+
+    /// The room the columns take at the end of the primary control.
+    fn columns_width(&self) -> f32 {
+        self.columns.iter().map(|c| c.width + COLUMN_GAP).sum()
+    }
+
+    /// The accessible name: the title, the meta line and the columns that say something.
+    fn name(&self) -> String {
+        let mut name = self.content.name();
+        for column in self.columns.iter().filter(|column| !column.text.is_empty()) {
+            name.push_str(", ");
+            name.push_str(&column.text);
+        }
+        name
+    }
+
+    /// Paints the columns up to `right`, centred on `center_y`.
+    fn paint_columns(&self, ui: &Ui, right: f32, center_y: f32, theme: &Theme) {
+        let font = theme.font(theme.tokens.font_size_sm, Weight::Regular);
+        let mut left = right - self.columns_width();
+        for column in &self.columns {
+            left += COLUMN_GAP;
+            let (galley, _) = one_line(ui, &column.text, font.clone(), theme.muted(), column.width);
+            let size = galley.size();
+            let x = if column.end {
+                left + column.width - size.x
+            } else {
+                left
+            };
+            ui.painter()
+                .galley(pos2(x, center_y - size.y / 2.0), galley, theme.muted());
+            left += column.width;
+        }
     }
 
     fn kind(&self) -> Kind {
@@ -616,9 +695,11 @@ impl ListUi<'_> {
             (true, true) => theme.disabled(theme.text()),
             (false, _) => theme.muted(),
         };
-        let layout = row
-            .content
-            .layout(self.ui, primary_width - 2.0 * pad_x, color);
+        let layout = row.content.layout(
+            self.ui,
+            primary_width - 2.0 * pad_x - row.columns_width(),
+            color,
+        );
         let primary_height = (layout.size.y + 2.0 * pad_y).max(min_height);
         let primary_rect = Rect::from_min_size(
             pos2(primary_left, cursor_y),
@@ -636,7 +717,7 @@ impl ListUi<'_> {
         let response =
             crate::common::press::once(self.ui.interact(primary_rect, primary_id, sense));
         crate::common::access::widget_info(&response, &|| {
-            let name = row.content.name();
+            let name = row.name();
             let role = match kind {
                 Kind::Link if enabled => Role::Link,
                 Kind::Action => Role::Button,
@@ -716,6 +797,12 @@ impl ListUi<'_> {
                 primary_rect.left() + pad_x,
                 primary_rect.center().y,
                 color,
+                &theme,
+            );
+            row.paint_columns(
+                self.ui,
+                primary_rect.right() - pad_x,
+                primary_rect.center().y,
                 &theme,
             );
             for (pos, galley) in row_shapes {
