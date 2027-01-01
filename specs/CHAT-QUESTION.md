@@ -37,7 +37,8 @@ and caller attributes.
   text, without its markup, describes the option. Rows are split by a border within the text's width; a hovered row takes
   the hover fill and a chosen one the raised fill with a border. A chosen radio row ends with a
   check; a checkbox row ends with its box. With `allows_other`, an Other option ends the list;
-  while it is chosen, a required "Other answer" field follows. Choosing Other by a press or Space
+  while it is chosen, a required "Other answer" text area follows (two rows; egui has no resize
+  handle, so it grows with its lines up to six before it scrolls). Choosing Other by a press or Space
   moves focus to the field; an arrow onto it keeps focus on the radio. In a single choice Other
   replaces the chosen option; in a multiple one it adds to them. The words are kept while another
   option is chosen. Pressing the label selects its row even when the surrounding transcript
@@ -64,7 +65,8 @@ and caller attributes.
 - **2.4** Enter: Enter in the free-text or Other field of an answerable card goes on as the
   primary button would: to the next question, from the last one to Submit, or back to an earlier
   question still open. Without an answer, it shows the field's validation instead. The Enter that
-  ends an input method composition is the input method's.
+  ends an input method composition is the input method's. In the Other text area, Enter with a
+  modifier keeps its meaning, so Shift+Enter starts a new line.
 - **2.5** Validation: the answer fields are required: once focus leaves them empty, or Enter finds
   them empty, they are invalid and say "A value is required.".
 - **2.6** Focus once settled: when the card leaves pending with focus inside it, or lost, focus
