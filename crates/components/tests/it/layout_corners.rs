@@ -16,7 +16,7 @@ use rusty_components::{
 };
 
 use super::drawing::texts;
-use super::support::{Drive as _, hold, page_of, primary, window, window_of};
+use super::support::{Drive as _, hold, page_of, press_at, primary, window, window_of};
 
 /// Where the text `words` shows this frame, cut by its clip rectangle; `None` where it is not
 /// painted or wholly cut away.
@@ -161,13 +161,12 @@ fn an_action_row_makes_room_for_a_longer_label() {
     assert!(label.is_some_and(|rect| rect.right() < 392.0), "{label:?}");
 }
 
-// RC-SECTION-HEADER-2.2: two sections of one title open and close each on its own, and a section
-// keeps its state when its title changes.
+// RC-SECTION-HEADER-2.2: two sections of one title open and close each on its own.
 #[test]
 fn sections_of_one_title_keep_apart() {
-    let mut harness = page_of("Details", |ui, title: &mut &'static str| {
+    let mut harness = page_of((), |ui, ()| {
         for body in ["First body", "Second body"] {
-            let _ = Section::new(*title).collapsible(true).show(
+            let _ = Section::new("Details").collapsible(true).show(
                 ui,
                 |_| {},
                 |ui| {
@@ -184,10 +183,87 @@ fn sections_of_one_title_keep_apart() {
     harness.run();
     assert!(!harness.shows_label("First body"));
     assert!(harness.shows_label("Second body"));
+}
+
+// RC-SECTION-HEADER-2.2: a section with an `id_salt` keeps its state when its title changes.
+#[test]
+fn a_salted_section_keeps_its_state_through_a_new_title() {
+    let mut harness = page_of("Details", |ui, title: &mut &'static str| {
+        let _ = Section::new(*title)
+            .id_salt("details")
+            .collapsible(true)
+            .show(
+                ui,
+                |_| {},
+                |ui| {
+                    ui.label("Body");
+                },
+            );
+    });
+    harness.run();
+    harness.click(Role::Button, "Details").run();
+    assert!(!harness.shows_label("Body"));
     *harness.state_mut() = "Details (2)";
     harness.run();
-    assert!(!harness.shows_label("First body"));
-    assert!(harness.shows_label("Second body"));
+    assert!(!harness.shows_label("Body"));
+}
+
+// RC-SECTION-HEADER-2.2: a note that appears before a collapsed section leaves it collapsed,
+// and the section's trigger keeps the focus.
+#[test]
+fn a_section_keeps_its_state_when_a_note_appears_before_it() {
+    let mut harness = page_of(false, |ui, note: &mut bool| {
+        if *note {
+            ui.label("Saving…");
+        }
+        let _ = Section::new("Files").collapsible(true).show(
+            ui,
+            |_| {},
+            |ui| {
+                ui.label("Body");
+            },
+        );
+    });
+    harness.run();
+    harness.focus(Role::Button, "Files").run();
+    harness.press(Key::Enter).run();
+    assert!(!harness.shows_label("Body"));
+    *harness.state_mut() = true;
+    harness.run();
+    assert!(!harness.shows_label("Body"));
+    assert!(harness.has_focus(Role::Button, "Files"));
+}
+
+// RC-SECTION-HEADER-2.2: the trigger senses where it is drawn, 4 px before the text's start: its
+// bounds are the drawn button's.
+#[test]
+fn a_section_trigger_senses_where_it_is_drawn() {
+    let mut harness = page_of((), |ui, ()| {
+        let _ = Section::new("Files").collapsible(true).show(
+            ui,
+            |_| {},
+            |ui| {
+                ui.label("Body");
+            },
+        );
+    });
+    harness.run();
+    let trigger = harness.rect_of(Role::Button, "Files");
+    let heading = harness.rect_of(Role::Heading, "Files");
+    assert!(
+        (trigger.left() - (heading.left() - 4.0)).abs() < 0.5,
+        "{trigger:?} {heading:?}"
+    );
+    let mut click = |at: Pos2| {
+        harness.event(Event::PointerMoved(at));
+        harness.run();
+        press_at(&mut harness, at, true);
+        press_at(&mut harness, at, false);
+        harness.run();
+        harness.shows_label("Body")
+    };
+    // A press at its drawn start toggles it.
+    assert!(!click(pos2(trigger.left() + 1.0, trigger.center().y)));
 }
 
 // RC-SECTION-HEADER-1.6: actions that dropped below the title come back beside it once they fit.
