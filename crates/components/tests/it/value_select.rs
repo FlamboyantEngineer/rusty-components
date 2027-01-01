@@ -234,8 +234,14 @@ fn rc_select_field_11_1_an_unlisted_chip_says_so() {
     harness.run();
     let buttons = names_of(&harness, Role::Button);
     assert!(buttons.contains(&"Remove Gloss".to_owned()), "{buttons:?}");
-    assert!(buttons.contains(&"Remove Unlisted value".to_owned()), "{buttons:?}");
-    assert!(buttons.iter().all(|name| !name.contains('\u{2}')), "{buttons:?}");
+    assert!(
+        buttons.contains(&"Remove Unlisted value".to_owned()),
+        "{buttons:?}"
+    );
+    assert!(
+        buttons.iter().all(|name| !name.contains('\u{2}')),
+        "{buttons:?}"
+    );
     harness.click(Role::Button, "Remove Unlisted value").run();
     assert_eq!(harness.state().0, [Finish::Gloss]);
 }

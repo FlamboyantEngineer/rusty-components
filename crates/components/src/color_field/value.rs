@@ -553,7 +553,10 @@ mod tests {
             assert_eq!(number_text(at_end.to_hsl()[1], 2), "80");
             let back = at_end.with_channel(ColorFormat::Hsl, Channel::Lightness, 50.0);
             assert_eq!(number_text(back.to_hsl()[1], 2), "80");
-            assert_eq!(write_color(back, ColorFormat::Hex, false, Writing::Stored), "#1a80e6");
+            assert_eq!(
+                write_color(back, ColorFormat::Hex, false, Writing::Stored),
+                "#1a80e6"
+            );
         }
     }
 }

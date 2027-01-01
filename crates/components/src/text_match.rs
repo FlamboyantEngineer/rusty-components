@@ -132,6 +132,30 @@ pub(crate) fn fold_base(text: &str) -> String {
     folded
 }
 
+/// The characters of `text` without case, composition or accents, as [`FILTER_MATCH`] folds
+/// them but keeping separators, each with the index of the character of `text` that starts its
+/// cluster.
+pub(crate) fn fold_letters(text: &str) -> Vec<(char, usize)> {
+    let mut folded = Vec::with_capacity(text.len());
+    let mut at = 0;
+    for cluster in clusters(text) {
+        let cluster = str_part(text, cluster);
+        let mut push = |c: char| match c {
+            'ς' => folded.push(('σ', at)),
+            'ı' => folded.push(('i', at)),
+            _ => folded.extend(c.to_lowercase().map(|c| (c, at))),
+        };
+        if cluster.is_ascii() {
+            cluster.chars().for_each(&mut push);
+        } else {
+            let composed: String = cluster.nfc().collect();
+            for_bare_letters(&mut composed.nfd(), &mut push);
+        }
+        at += cluster.chars().count();
+    }
+    folded
+}
+
 /// The text's letters split into clusters (a letter and the marks that continue it), each with
 /// its byte range in the original.
 fn clusters(text: &str) -> Vec<Range<usize>> {

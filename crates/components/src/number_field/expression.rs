@@ -619,7 +619,10 @@ mod tests {
         // long instead of a text of millions of digits.
         assert_eq!(error("1e-37").1, Problem::TooLong);
         assert_eq!(error("1e-99999999").1, Problem::TooLong);
-        assert_eq!(mm("1.5e-35").as_deref(), Ok("0.000000000000000000000000000000000015"));
+        assert_eq!(
+            mm("1.5e-35").as_deref(),
+            Ok("0.000000000000000000000000000000000015")
+        );
         let miles = mm("2 miles").unwrap_err();
         assert_eq!(miles.at, 2);
         assert_eq!(
