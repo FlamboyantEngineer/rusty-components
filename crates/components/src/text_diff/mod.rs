@@ -83,8 +83,10 @@ struct State {
     current: Option<usize>,
     /// A line to focus once drawn: its id and whether it sits in the new pane.
     focus: Option<(String, bool)>,
-    /// The widest content of each pane, for scrolling sideways.
+    /// The widest content of each pane, for scrolling sideways, in the layout they were measured
+    /// in: a unified pane holds both texts' lines, a split one only its own.
     widths: [f32; 2],
+    widths_layout: TextDiffLayout,
     /// Where the diff and its line widgets were drawn last frame, for its keys.
     rect: Option<Rect>,
     widgets: Vec<Rect>,
@@ -208,9 +210,16 @@ impl<'a> TextDiff<'a> {
         let key = egui::util::hash((self.old_text, self.new_text));
         let state: Option<State> = memory::load(ui.ctx(), id);
         match state {
-            Some(state) if state.key == key && state.navigation > 0.0 => state,
+            Some(mut state) if state.key == key && state.navigation > 0.0 => {
+                if state.widths_layout != self.layout {
+                    state.widths = [0.0; 2];
+                    state.widths_layout = self.layout;
+                }
+                state
+            }
             _ => State {
                 key,
+                widths_layout: self.layout,
                 navigation: 64.0,
                 ..State::default()
             },
