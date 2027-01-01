@@ -19,8 +19,9 @@ instead), and tabular figures in the count (egui's fonts have no font features).
   takes no room.
 - **1.3** Previous match (arrow up) and Next match (arrow down) are small icon buttons, 4 pixels
   apart, disabled while there is no match. Enter in
-  the find box reports `next` and Shift+Enter `previous` while there are matches; neither while
-  an input method composes.
+  the find box reports `next` and Shift+Enter `previous` while there are matches, again on each
+  repeat of a held key; neither while an input method composes. Enter with Alt, Ctrl or Cmd is
+  left to the surface around the bar, such as a dialog's primary action.
 
 ## RC-FIND-BAR-2 Options
 
@@ -38,8 +39,9 @@ instead), and tabular figures in the count (egui's fonts have no font features).
   and Replace all buttons (`replace_actions` picks which).
 - **3.2** Replace and Enter in the replacement report `replace` with the text; Replace all
   reports `replace_all`. Both are disabled without matches; `replace_disabled` and
-  `replace_all_disabled` disable them even with matches, and Enter then replaces nothing. The
-  Enter that ends a composition replaces nothing.
+  `replace_all_disabled` disable them even with matches, and Enter then replaces nothing. A held
+  Enter replaces on each repeat; Enter with Alt, Ctrl or Cmd and the Enter that ends a composition
+  replace nothing.
 
 ## RC-FIND-BAR-4 Close and focus
 

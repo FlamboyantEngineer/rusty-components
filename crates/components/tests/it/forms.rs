@@ -13,7 +13,7 @@ use rusty_components::{
     Button, FindBar, FindOption, ReplaceMode, SearchPane, SearchResult, SearchStatus,
 };
 
-use super::support::{Drive as _, names_of, page_of, window, window_of};
+use super::support::{Drive as _, key_held, names_of, page_of, window, window_of};
 
 /// A host of one find bar over `count` matches.
 #[derive(Default)]
@@ -122,6 +122,44 @@ fn find_bar_steps_with_enter_and_the_arrows() {
     focus_find(&mut harness);
     harness.press(Key::Enter).run();
     assert_eq!(harness.state().nexts, 2);
+}
+
+/// Enter pressed once, then held for `repeats` more key repeats, with `modifiers`.
+fn hold_enter(harness: &mut Harness<'_, BarHost>, modifiers: Modifiers, repeats: usize) {
+    for step in 0..=repeats {
+        harness.event_modifiers(key_held(Key::Enter, modifiers, step), modifiers);
+        harness.run();
+    }
+}
+
+// RC-FIND-BAR-1.3, RC-FIND-BAR-3.2: a held Enter steps, or replaces, on every repeat, and Enter
+// with Control or Command is left to the surface around the bar.
+#[test]
+fn rc_find_bar_1_3_held_and_chorded_enter() {
+    let mut harness = bar_harness(BarHost {
+        query: "bed".to_owned(),
+        count: Some(3),
+        replacement: Some("border".to_owned()),
+        ..BarHost::default()
+    });
+    harness.run();
+    focus_find(&mut harness);
+    hold_enter(&mut harness, Modifiers::NONE, 2);
+    assert_eq!(harness.state().nexts, 3);
+    hold_enter(&mut harness, Modifiers::SHIFT, 1);
+    assert_eq!(harness.state().previouses, 2);
+    for chord in [Modifiers::CTRL, Modifiers::COMMAND] {
+        hold_enter(&mut harness, chord, 0);
+    }
+    assert_eq!((harness.state().nexts, harness.state().previouses), (3, 2));
+
+    harness.click(Role::TextInput, "Replace with").run();
+    for chord in [Modifiers::CTRL, Modifiers::COMMAND] {
+        hold_enter(&mut harness, chord, 0);
+    }
+    assert!(harness.state().replaced.is_empty());
+    hold_enter(&mut harness, Modifiers::NONE, 1);
+    assert_eq!(harness.state().replaced, ["border", "border"]);
 }
 
 // RC-FIND-BAR-4.1: Escape anywhere in a closable bar closes it before the find box empties.

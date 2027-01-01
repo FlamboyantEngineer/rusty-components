@@ -106,6 +106,9 @@ pub(crate) struct CommitRule {
     pub(crate) plain_enter: bool,
     /// Enter counts only on the first press, not on key repeat.
     pub(crate) first_enter: bool,
+    /// Enter counts only without Alt, Control or Command, whose chords the surface around keeps;
+    /// Shift is left to the field (ui-components' `isFreeEditKey`).
+    pub(crate) free_enter: bool,
     /// Escape counts only with no modifier held.
     pub(crate) plain_escape: bool,
 }
@@ -160,7 +163,9 @@ fn read_commit_keys(events: &[Event], composing: &mut bool, rule: CommitRule) ->
                 ..
             } if !*composing
                 && (!rule.plain_enter || modifiers.is_none())
-                && (!rule.first_enter || !*repeat) =>
+                && (!rule.first_enter || !*repeat)
+                && (!rule.free_enter
+                    || !(modifiers.alt || modifiers.ctrl || modifiers.command)) =>
             {
                 keys.enter = true;
             }
@@ -246,5 +251,15 @@ mod tests {
         };
         assert!(!read_commit_keys(&repeated, &mut composing, first).enter);
         assert!(read_commit_keys(&repeated, &mut composing, CommitRule::default()).enter);
+        let free = CommitRule {
+            free_enter: true,
+            ..CommitRule::default()
+        };
+        for held in [Modifiers::CTRL, Modifiers::COMMAND, Modifiers::ALT] {
+            let chord = [key(Key::Enter, held, false)];
+            assert!(!read_commit_keys(&chord, &mut composing, free).enter);
+        }
+        let shifted = [key(Key::Enter, Modifiers::SHIFT, true)];
+        assert!(read_commit_keys(&shifted, &mut composing, free).enter);
     }
 }
