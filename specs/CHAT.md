@@ -12,8 +12,7 @@ reacted, deleted, rated, approved…) and the host applies it, answering sends w
 `.submission(…)`, or hands it to a [Chat Controller](CHAT-CONTROLLER.md), which sets the chat up
 with `ChatController::chat` and applies the response with `ChatController::apply`.
 
-Not ported: marking the search terms
-inside messages (the current match is tinted), storing the sending options through a storage adapter
+Not ported: storing the sending options through a storage adapter
 (the host keeps them), the composer handle and range API, host promises (sends settle through
 `Submission`), a controlled rating of `None` (an absent rating keeps the chat's own), custom emoji,
 the transcript overlay, hook classes and caller attributes.

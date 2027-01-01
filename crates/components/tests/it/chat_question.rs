@@ -171,9 +171,11 @@ fn walks_radios_and_answers_other() {
         chosen(&harness, Role::RadioButton, "Rye"),
         Some(Toggled::False)
     );
-    harness.click(Role::TextInput, "Other answer").run_steps(2);
     harness
-        .type_in(Role::TextInput, "Other answer", "Oat")
+        .click(Role::MultilineTextInput, "Other answer")
+        .run_steps(2);
+    harness
+        .type_in(Role::MultilineTextInput, "Other answer", "Oat")
         .run_steps(2);
     harness.click(Role::Tab, "Question 2").run_steps(3);
     harness.get_by_role_and_label(Role::TextInput, "When should it be ready?");
@@ -229,8 +231,12 @@ fn stands_in_its_place_from_the_first_frame() {
 }
 
 fn type_answer(harness: &mut Harness<'_, Host>, name: &str, text: &str) {
-    harness.focus(Role::TextInput, name).run_steps(2);
-    harness.type_in(Role::TextInput, name, text).run_steps(2);
+    type_answer_in(harness, Role::TextInput, name, text);
+}
+
+fn type_answer_in(harness: &mut Harness<'_, Host>, role: Role, name: &str, text: &str) {
+    harness.focus(role, name).run_steps(2);
+    harness.type_in(role, name, text).run_steps(2);
 }
 
 // RC-CHAT-QUESTION-2.4, 2.5: Enter in an answer field goes on to the next question, submits from
@@ -260,11 +266,46 @@ fn enter_goes_on_from_an_answer_field() {
     harness.press(Key::Enter).run_steps(3);
     harness.get_by_role_and_label(Role::Label, "Question 2 of 2");
     harness.click(Role::RadioButton, "Other").run_steps(3);
-    type_answer(&mut harness, "Other answer", "Oat");
+    type_answer_in(
+        &mut harness,
+        Role::MultilineTextInput,
+        "Other answer",
+        "Oat",
+    );
     harness.press(Key::Enter).run_steps(3);
     let answers = harness.state().submitted.first().expect("submitted");
     assert_eq!(answers[0].other_text.as_deref(), Some("Friday"));
     assert_eq!(answers[1].other_text.as_deref(), Some("Oat"));
+}
+
+// RC-CHAT-QUESTION-1.5, 2.4: the Other answer is a text area: Shift+Enter starts a new line and
+// the words keep it, while a plain Enter still goes on and submits.
+#[test]
+fn rc_chat_question_2_4_shift_enter_breaks_the_other_answer() {
+    let mut harness = shown(loaves());
+    harness.click(Role::RadioButton, "Other").run_steps(3);
+    type_answer_in(
+        &mut harness,
+        Role::MultilineTextInput,
+        "Other answer",
+        "Oat",
+    );
+    harness
+        .press_with(egui::Modifiers::SHIFT, Key::Enter)
+        .run_steps(2);
+    harness
+        .type_in(Role::MultilineTextInput, "Other answer", "Spelt")
+        .run_steps(2);
+    harness.get_by_role_and_label(Role::Label, "Question 1 of 2");
+    let field = harness.get_by_role_and_label(Role::MultilineTextInput, "Other answer");
+    assert_eq!(
+        field.accesskit_node().value().as_deref(),
+        Some("Oat\nSpelt")
+    );
+    harness.press(Key::Enter).run_steps(3);
+    harness.get_by_role_and_label(Role::Label, "Question 2 of 2");
+    let field = harness.get_by_role_and_label(Role::TextInput, "When should it be ready?");
+    assert_eq!(field.accesskit_node().value().unwrap_or_default(), "");
 }
 
 // RC-CHAT-QUESTION-1.7: a card in a panel dragged closed draws at every narrow width.

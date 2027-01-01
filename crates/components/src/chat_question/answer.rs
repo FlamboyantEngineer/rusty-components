@@ -1,7 +1,10 @@
 //! The shown question: its title and text, its options, Other and free-text fields, and the
 //! preview of an option (RC-CHAT-QUESTION-1).
 
-use egui::{Frame, Id, Margin, Pos2, Rect, Shape, Stroke, Ui, Vec2, accesskit::Role, pos2, vec2};
+use egui::{
+    Frame, Id, Key, Margin, Modifiers, Pos2, Rect, Shape, Stroke, Ui, Vec2, accesskit::Role, pos2,
+    vec2,
+};
 use rusty_theme::{Size, Theme, Weight};
 
 use super::{Kept, OTHER, model::QuestionDraft, split_question};
@@ -10,10 +13,11 @@ use crate::common::access::accesskit_node;
 use crate::common::memory;
 use crate::common::rove::{Group, focus_clicked};
 use crate::{
-    Badge, ChatQuestionItem, ChatQuestionOption, Glyph, Input, Markdown, QuestionSelection, Tone,
+    Badge, ChatQuestionItem, ChatQuestionOption, Glyph, Input, Markdown, QuestionSelection,
+    Textarea, Tone,
     common::{
         focus_visible,
-        keys::{CommitRule, commit_keys},
+        keys::{CommitRule, commit_keys, has_or_had_focus},
         paint_focus_inset,
     },
     heading::{Heading, next_level},
@@ -64,6 +68,7 @@ pub(super) fn question(
                     editable,
                     asked,
                     focus_answer,
+                    AnswerLines::One,
                 );
                 enter |= field.enter;
                 if field.left || field.enter {
@@ -107,8 +112,21 @@ struct FieldResponse {
     left: bool,
 }
 
-/// A required single-line field for the reader's words, named `name`, showing its message once
-/// `asked` (RC-CHAT-QUESTION-1.4, 2.5).
+/// How many lines an answer field takes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AnswerLines {
+    /// A single-line field, for free text.
+    One,
+    /// A text area, for Other.
+    Several,
+}
+
+/// A required field for the reader's words, named `name`, showing its message once `asked`
+/// (RC-CHAT-QUESTION-1.4, 2.5): one line for free text, a text area for Other (RC-CHAT-QUESTION-1.5, 2.4).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+)]
 fn answer_field(
     ui: &mut Ui,
     salt: &str,
@@ -117,21 +135,61 @@ fn answer_field(
     editable: bool,
     asked: bool,
     focus: bool,
+    lines: AnswerLines,
 ) -> FieldResponse {
+    let multiline = lines == AnswerLines::Several;
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let invalid = asked && editable && text.trim().is_empty();
     // .ui-chat-question__text { max-width: 360px }
     let width = ui.available_width().min(360.0);
-    let response = ui.add(
-        Input::new(text)
-            .label(name)
-            .placeholder(strings::QUESTION_ANSWER_PLACEHOLDER)
-            .width(width)
-            .read_only(!editable)
-            .invalid(invalid)
-            .id_salt(salt),
-    );
+    // The Enter that ends an input method composition is the input method's. Read before the field
+    // draws, so a text area's plain Enter goes on instead of breaking the line (RC-CHAT-QUESTION-2.4).
+    // The field's own id, kept from last pass: its focus decides whether this pass's Enter is its.
+    let kept_id = ui.make_persistent_id(("answer-field", salt));
+    let control: Option<Id> = memory::load(ui.ctx(), kept_id);
+    let composing_id = kept_id.with("composing");
+    let focused = control.is_some_and(|control| has_or_had_focus(ui.ctx(), control));
+    let was_composing = memory::load(ui.ctx(), composing_id).unwrap_or(false);
+    let mut composing = was_composing;
+    let rule = CommitRule {
+        plain_enter: true,
+        ..CommitRule::default()
+    };
+    let enter = commit_keys(ui, focused, &mut composing, rule).enter && editable;
+    if composing != was_composing {
+        memory::store(ui.ctx(), composing_id, composing);
+    }
+    if enter && multiline {
+        ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
+    }
+    let response = if multiline {
+        // .ui-chat-question__other: a text area two rows tall; egui has no resize handle, so it
+        // grows with its lines up to six before it scrolls.
+        ui.add(
+            Textarea::new(text)
+                .label(name)
+                .placeholder(strings::QUESTION_ANSWER_PLACEHOLDER)
+                .rows(2, Some(6))
+                .width(width)
+                .read_only(!editable)
+                .invalid(invalid)
+                .id_salt(salt),
+        )
+    } else {
+        ui.add(
+            Input::new(text)
+                .label(name)
+                .placeholder(strings::QUESTION_ANSWER_PLACEHOLDER)
+                .width(width)
+                .read_only(!editable)
+                .invalid(invalid)
+                .id_salt(salt),
+        )
+    };
+    if control != Some(response.id) {
+        memory::store(ui.ctx(), kept_id, response.id);
+    }
     // The field must be answered: it says so to assistive technology (RC-CHAT-QUESTION-1.4).
     crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
         node.set_required();
@@ -148,19 +206,6 @@ fn answer_field(
             )
             .color(Tone::Danger.color(&theme)),
         );
-    }
-    // The Enter that ends an input method composition is the input method's.
-    let composing_id = response.id.with("composing");
-    let focused = response.has_focus() || response.lost_focus();
-    let was_composing = memory::load(ui.ctx(), composing_id).unwrap_or(false);
-    let mut composing = was_composing;
-    let rule = CommitRule {
-        plain_enter: true,
-        ..CommitRule::default()
-    };
-    let enter = commit_keys(ui, focused, &mut composing, rule).enter && editable;
-    if composing != was_composing {
-        memory::store(ui.ctx(), composing_id, composing);
     }
     if enter {
         response.request_focus();
@@ -223,6 +268,7 @@ fn choices(
                 editable,
                 asked,
                 focus,
+                AnswerLines::Several,
             );
             enter |= field.enter;
             if field.left || field.enter {
