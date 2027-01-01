@@ -51,7 +51,7 @@ names its refs itself).
   anything to show; `GitGraph::show_in` draws it in a dock segment's header, beside the title
   (UIC-GIT-GRAPH-1.4).
 - **1.5** While failed, the graph says `The history could not be read.` as an alert, with a
-  `Refresh` button when refreshable; with no commits and not loading it says `No commits`. While
+  `Refresh` button when refreshable, and still lists the commits it was given under it; with no commits and not loading it says `No commits`. While
   loading the list is busy (UIC-GIT-GRAPH-1.5).
 
 ## RC-GIT-GRAPH-2 Reading
