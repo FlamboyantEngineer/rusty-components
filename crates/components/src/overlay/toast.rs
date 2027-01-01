@@ -415,6 +415,7 @@ pub struct ToastRegion<'q> {
     queue: &'q ToastQueue,
     id: Id,
     label: String,
+    lift: f32,
 }
 
 impl<'q> ToastRegion<'q> {
@@ -424,6 +425,7 @@ impl<'q> ToastRegion<'q> {
             queue,
             id: Id::unique("rusty-components/toast-region"),
             label: "Notifications".to_owned(),
+            lift: 0.0,
         }
     }
 
@@ -432,6 +434,9 @@ impl<'q> ToastRegion<'q> {
         label(label: impl Into<String>) = label.into();
         /// Keys the region, for a page with two.
         id_salt(salt: impl std::hash::Hash + std::fmt::Debug) => id = Id::unique(salt);
+        /// Moves the region up by this much, above controls at the bottom of the screen that have to
+        /// stay free (RC-TOAST-2.4).
+        lift(points: f32) = points.max(0.0);
     }
 
     /// Draws the region and counts down the lifetimes of its toasts, paused while it is hovered
@@ -462,7 +467,7 @@ impl<'q> ToastRegion<'q> {
                 .find(|(seen, _)| *seen == key)
                 .map_or(56.0, |(_, height)| *height)
         };
-        let bottom = screen.bottom() - edge;
+        let bottom = screen.bottom() - edge - self.lift;
         let right = screen.right() - edge;
         let area = Area::new(self.id)
             .order(Order::Tooltip)

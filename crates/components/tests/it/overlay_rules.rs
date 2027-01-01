@@ -349,6 +349,21 @@ fn a_waiting_toast_starts_its_time_when_it_shows() {
     assert_eq!(queue.toasts().len(), 1, "its five seconds run from 60");
 }
 
+// RC-TOAST-2.4: a lifted region leaves the bottom of the screen free.
+#[test]
+fn a_lifted_region_leaves_the_controls_below_it_free() {
+    let bottom = |lift: f32| {
+        let queue = ToastQueue::new();
+        queue.add(ToastContent::new("Saved"), ToastOptions::default());
+        let mut harness = Harness::new_ui(move |ui| {
+            ToastRegion::new(&queue).lift(lift).show(ui.ctx());
+        });
+        harness.run_steps(3);
+        harness.get_by_label("Saved").rect().bottom()
+    };
+    assert!((bottom(0.0) - bottom(120.0) - 120.0).abs() < 1.0);
+}
+
 // --- Placement -----------------------------------------------------------------------------------
 
 /// The panels over the page that reach out of `window`.

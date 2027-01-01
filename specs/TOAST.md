@@ -32,6 +32,8 @@
 - **2.3** Piled, the newest toast shows whole and up to two older ones peek out behind it, each
   10 px higher and 5 % narrower. Hovering or focusing the region spreads them, newest at the
   bottom, 8 px apart.
+- **2.4** `lift` moves the region up, above controls at the bottom end of the screen that have to
+  stay free, such as a composer's buttons.
 
 ## RC-TOAST-3 Toast
 
