@@ -531,7 +531,11 @@ fn the_widest_line_ends_in_reach_beside_narrow_punctuation() {
         harness.event(egui::Event::PointerMoved(view.center()));
         for _ in 0..3 {
             let away = egui::vec2(-1e7, 0.0);
-            harness.event(wheel_turn(egui::MouseWheelUnit::Point, away, egui::Modifiers::NONE));
+            harness.event(wheel_turn(
+                egui::MouseWheelUnit::Point,
+                away,
+                egui::Modifiers::NONE,
+            ));
             harness.run_steps(20);
         }
         let texts = painted_texts(&harness);

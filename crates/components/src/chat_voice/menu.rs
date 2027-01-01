@@ -5,9 +5,7 @@ use egui::Ui;
 use rusty_theme::Size;
 
 use super::words::usage_details;
-use super::{
-    ChatVoiceChoices, ChatVoiceRequest, ChatVoiceState, ChatVoiceSupport, ChatVoiceView,
-};
+use super::{ChatVoiceChoices, ChatVoiceRequest, ChatVoiceState, ChatVoiceSupport, ChatVoiceView};
 use crate::{Button, DropdownMenu, Glyph, Menu, MenuItem, common::setters, strings};
 
 /// A choice of the menu: what it is called, what there is, whether it can be made and whether

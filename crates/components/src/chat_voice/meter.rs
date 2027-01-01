@@ -107,6 +107,9 @@ mod tests {
         assert!(near(meter(Some(0.01), false).height(true), 0.0));
         assert!(near(meter(None, true).height(false), STEADY));
         assert!(near(meter(Some(f32::NAN), false).height(false), 0.0));
-        assert!(near(meter(Some(f32::NAN), true).height(false), 0.0), "a bad number is silence");
+        assert!(
+            near(meter(Some(f32::NAN), true).height(false), 0.0),
+            "a bad number is silence"
+        );
     }
 }

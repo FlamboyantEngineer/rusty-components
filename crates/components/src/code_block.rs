@@ -318,7 +318,11 @@ impl<'a> CodeBlock<'a> {
         let salt = self.id_salt.unwrap_or_else(|| {
             crate::common::memory::own_salt(
                 ui,
-                ("rusty-code-block", self.title.as_deref(), self.language.as_deref()),
+                (
+                    "rusty-code-block",
+                    self.title.as_deref(),
+                    self.language.as_deref(),
+                ),
             )
         });
         let id = ui.make_persistent_id(salt);

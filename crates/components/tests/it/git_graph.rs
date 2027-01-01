@@ -3,13 +3,13 @@
 
 use egui::{Key, Role, vec2};
 use egui_kittest::kittest::Queryable as _;
+use rusty_components::Button;
 use rusty_components::{
     DockPane, DockPanel, DockSegment, GitBranchKind, GitChangeStats, GitCommit, GitCommitLink,
     GitGraph, GitGraphController, GitLineKind, GitLogSource, GitPerson, GitRead, GitReadOptions,
     GitRef, GitRefKind, GitRepository, layout_git_graph, order_git_commits, read_git_branches,
     read_git_log,
 };
-use rusty_components::Button;
 
 use super::support::{Drive as _, window_of};
 
@@ -548,7 +548,10 @@ fn a_long_segment_title_leaves_the_actions_inside() {
     harness.run();
     let region = harness.rect_of(Role::Region, title);
     let act = harness.rect_of(Role::Button, "Act");
-    assert!(region.contains_rect(act), "segment {region:?} action {act:?}");
+    assert!(
+        region.contains_rect(act),
+        "segment {region:?} action {act:?}"
+    );
     assert!(
         harness.shows(Role::Label, title),
         "the title keeps its whole name"
