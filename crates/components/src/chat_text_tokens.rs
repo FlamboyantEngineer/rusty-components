@@ -32,7 +32,8 @@ impl TokenMarker {
         if text.contains("&#") {
             collect_keys(&decode_codes(text), &mut keys);
         }
-        let key = (0_usize..)
+        // One of the numbers up to the count of keys is free.
+        let key = (0..=keys.len())
             .map(|key| key.to_string())
             .find(|key| !keys.contains(key))
             .unwrap_or_default();
@@ -64,15 +65,12 @@ fn decode_codes(text: &str) -> String {
             .find(';')
             .filter(|end| *end <= 12)
             .and_then(|end| Some((character_code(str_part(code, ..=end))?, end)));
-        match closed {
-            Some((character, end)) => {
-                decoded.push(character);
-                rest = str_part(code, end + 1..);
-            }
-            None => {
-                decoded.push_str("&#");
-                rest = str_part(code, 2..);
-            }
+        if let Some((character, end)) = closed {
+            decoded.push(character);
+            rest = str_part(code, end + 1..);
+        } else {
+            decoded.push_str("&#");
+            rest = str_part(code, 2..);
         }
     }
     decoded.push_str(rest);
