@@ -2142,6 +2142,36 @@ pub const CHAT_EFFORT: &str = "Effort";
 /// `chatMoreModels`: names the model picker's item that opens the less used models.
 pub const CHAT_MORE_MODELS: &str = "More models";
 
+/// `chatSessionInfo`: names the composer's information button and heads the details it shows.
+pub const CHAT_SESSION_INFO: &str = "Session info";
+/// `chatSessionProvider`: names the row of the providers that served the models.
+pub const CHAT_SESSION_PROVIDER: &str = "Provider";
+/// `chatSessionModel`: names the row of the models that answered.
+pub const CHAT_SESSION_MODEL: &str = "Model";
+/// `chatSessionWorkTime`: names the row of how long the model worked.
+pub const CHAT_SESSION_WORK_TIME: &str = "Model work time";
+/// `chatSessionInputTokens`: names the row of the tokens the model read.
+pub const CHAT_SESSION_INPUT_TOKENS: &str = "Input tokens";
+/// `chatSessionThinkingTokens`: names the row of the tokens the model spent thinking.
+pub const CHAT_SESSION_THINKING_TOKENS: &str = "Thinking tokens";
+/// `chatSessionOutputTokens`: names the row of the tokens the model wrote.
+pub const CHAT_SESSION_OUTPUT_TOKENS: &str = "Output tokens";
+/// `chatSessionUnknown`: stands for a provider or model no reply reported.
+pub const CHAT_SESSION_UNKNOWN: &str = "Not reported";
+
+/// `chatSessionDuration`: a work time in whole hours, minutes and seconds, the larger units left
+/// out while they are 0: `5 s`, `2 min 5 s`, `1 h 2 min 5 s`.
+#[must_use]
+pub fn chat_session_duration(hours: u64, minutes: u64, seconds: u64) -> String {
+    if hours > 0 {
+        format!("{hours} h {minutes} min {seconds} s")
+    } else if minutes > 0 {
+        format!("{minutes} min {seconds} s")
+    } else {
+        format!("{seconds} s")
+    }
+}
+
 /// Names the approval picker's trigger: what the choice is called, then the level in force.
 #[must_use]
 pub fn chat_approval_trigger(label: &str, level: &str) -> String {

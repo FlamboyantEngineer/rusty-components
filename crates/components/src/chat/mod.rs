@@ -615,6 +615,7 @@ pub struct Chat<'a> {
     start_controls: Option<Controls<'a>>,
     end_controls: Option<Controls<'a>>,
     approval: Option<ChatApproval<'a>>,
+    session_info: Option<&'a crate::ChatSessionInfo>,
     voice: Option<crate::ChatVoiceView<'a>>,
     disclaimer: Option<String>,
     searchable: bool,
@@ -729,6 +730,7 @@ impl<'a> Chat<'a> {
             start_controls: None,
             end_controls: None,
             approval: None,
+            session_info: None,
             voice: None,
             disclaimer: None,
             searchable: false,
@@ -1314,6 +1316,11 @@ impl<'a> Chat<'a> {
         /// The approval picker at the end of the composer's start controls, over the host's levels
         /// (RC-CHAT-4.15); none without levels.
         approval(approval: ChatApproval<'a>) = Some(approval);
+        /// The information button first among the composer's end controls, which shows what the
+        /// session's replies used: the providers, models, work time and tokens (RC-CHAT-4.17).
+        /// [`crate::ChatController::chat`] gives the controller's with
+        /// [`crate::ChatController::show_session_info`].
+        session_info(info: Option<&'a crate::ChatSessionInfo>) = info;
         /// Voice beside the text chat (RC-CHAT-VOICE-4): a start button among the composer's
         /// controls, the session's bar above the composer and the turns being spoken under the
         /// messages. [`crate::ChatController::chat`] gives the controller's; none shows nothing.
@@ -2015,8 +2022,15 @@ impl<'a> Chat<'a> {
         });
         let (mut end, voice) = (self.end_controls.as_mut(), self.voice);
         let asked = &mut out.voice;
-        if end.is_some() || voice.is_some() {
+        let session_info = self.session_info;
+        // The chat's clock in milliseconds, which counts the work under way (RC-CHAT-4.17).
+        #[expect(clippy::cast_possible_truncation, reason = "milliseconds of a clock")]
+        let now_ms = (self.now.unwrap_or_default() * 1000.0) as i64;
+        if end.is_some() || voice.is_some() || session_info.is_some() {
             composer = composer.end_controls(move |ui, controls| {
+                if let Some(info) = session_info {
+                    crate::chat_session_info::session_info_button(ui, info, now_ms);
+                }
                 if let Some(end) = end.as_mut() {
                     end(ui, controls);
                 }

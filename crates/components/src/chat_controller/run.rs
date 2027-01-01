@@ -56,6 +56,8 @@ fn event_part_id(event: &ChatStreamEvent) -> Option<&str> {
         ChatStreamEvent::TextDelta(_)
         | ChatStreamEvent::Question { .. }
         | ChatStreamEvent::Usage(_)
+        | ChatStreamEvent::Model { .. }
+        | ChatStreamEvent::Tokens(_)
         | ChatStreamEvent::Source(_)
         | ChatStreamEvent::File(_)
         | ChatStreamEvent::Code(_)
@@ -191,6 +193,8 @@ impl ChatController {
                     | ChatStreamEvent::PlanStep { .. }
                     | ChatStreamEvent::Compaction(_)
                     | ChatStreamEvent::Usage(_)
+                    | ChatStreamEvent::Model { .. }
+                    | ChatStreamEvent::Tokens(_)
                     | ChatStreamEvent::Source(_)
                     | ChatStreamEvent::File(_)
                     | ChatStreamEvent::Code(_)
@@ -221,7 +225,7 @@ impl ChatController {
             self.apply_reaction(emoji, message_id.as_deref(), *reacted);
             return Ok(());
         }
-        if self.context.follow(event) {
+        if self.context.follow(event) || self.session.follow(event) {
             return Ok(());
         }
         let now = self.now_ms();
@@ -314,6 +318,8 @@ impl ChatController {
             self.continuations.insert(&reply_id, id.to_owned());
         } else if awaits {
             run.awaited.insert(id.to_owned(), kind);
+            // The model waits for the reader until the response comes (RC-CHAT-CONTROLLER-9.2).
+            self.stop_work();
         }
     }
 
@@ -410,6 +416,7 @@ impl ChatController {
         for id in &run.earlier {
             self.close_earlier(id, outcome, &run.starts);
         }
+        self.stop_work();
         self.pending = false;
         self.settle(&run.reply_id, complete);
         if self.run.is_none() {
@@ -493,6 +500,7 @@ impl ChatController {
         // The queue now waits on this reply: how it ends decides whether the queue goes on.
         self.held_for_edit = false;
         self.pending = true;
+        self.start_work();
         self.reply_id = Some(reply_id);
         let level = self.approval.level().map(str::to_owned);
         let sent = self.messages.get(..count).unwrap_or(&self.messages);
@@ -523,6 +531,9 @@ impl ChatController {
         {
             run.awaited.remove(&target.part_id);
             run.shared.resolve(&target.part_id, response);
+            if run.awaited.is_empty() {
+                self.start_work();
+            }
         } else if continues
             && matches!(response, ChatReaderResponse::Question { .. })
             && self
