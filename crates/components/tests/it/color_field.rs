@@ -410,3 +410,23 @@ fn a_line_stands_between_the_swatch_and_the_text() {
     let width = input.right() + 9.0 - button.left();
     assert!((width - 126.0).abs() < 1.5, "{input} {button}");
 }
+
+/// RC-COLOR-FIELD-2.4: a lightness of 100 and back keeps the HSL saturation, so the color is not
+/// left gray.
+#[test]
+fn rc_color_field_2_4_white_and_back_keeps_the_saturation() {
+    let mut harness = field(Some("#336699"), |field| {
+        field
+            .formats([ColorFormat::Hsl])
+            .default_format(ColorFormat::Hsl)
+    });
+    open(&mut harness);
+    assert_eq!(input_text(&harness, "Saturation"), "50%");
+    type_into(&mut harness, "Lightness", "100");
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().value.as_deref(), Some("#ffffff"));
+    type_into(&mut harness, "Lightness", "40");
+    harness.press(Key::Enter).run();
+    assert_eq!(input_text(&harness, "Saturation"), "50%");
+    assert_eq!(harness.state().value.as_deref(), Some("#336699"));
+}

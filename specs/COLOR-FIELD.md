@@ -47,7 +47,8 @@ open state and locales other than English.
   each under its initial, then Alpha while the picker offers opacity, where the hex input is
   labelled `#`. The hue reads with `°` and percentages with `%`; a typed value may leave the sign
   out, and the hue takes `deg` too. The arrow keys up and down step a channel by 1 (alpha by 1%), and a typed value
-  sets it on Enter or when focus leaves. The hex input reads any color text the field reads (4.1)
+  sets it on Enter or when focus leaves. An HSL saturation set at lightness 0 or 100 stays when
+  the lightness comes back, as it does in ui-components' HSL color. The hex input reads any color text the field reads (4.1)
   and never changes the alpha; text that is no color stays, marked invalid, and the field reports
   "Enter a color, such as #3366ff." until it is corrected or the picker closes; empty text puts
   the color's text back.

@@ -119,6 +119,9 @@ pub(super) struct Hsba {
     pub saturation: f64,
     pub brightness: f64,
     pub alpha: f64,
+    /// The HSL saturation set at lightness 0 or 100, where HSB cannot hold it, so that it
+    /// survives a lightness that comes back, as in ui-components' HSL color.
+    pub hsl_saturation: Option<f64>,
 }
 
 impl Rgba {
@@ -132,6 +135,7 @@ impl Rgba {
             saturation: if max == 0.0 { 0.0 } else { delta / max * 100.0 },
             brightness: max * 100.0,
             alpha: self.alpha,
+            hsl_saturation: None,
         }
     }
 }
@@ -162,7 +166,7 @@ impl Hsba {
         let (s, v) = (self.saturation / 100.0, self.brightness / 100.0);
         let lightness = v * (1.0 - s / 2.0);
         let saturation = if lightness <= 0.0 || lightness >= 1.0 {
-            0.0
+            self.hsl_saturation.unwrap_or(0.0) / 100.0
         } else {
             (v - lightness) / lightness.min(1.0 - lightness)
         };
@@ -172,16 +176,17 @@ impl Hsba {
     pub fn from_hsl(hue: f64, saturation: f64, lightness: f64, alpha: f64) -> Self {
         let (s, l) = (saturation / 100.0, lightness / 100.0);
         let brightness = l + s * l.min(1.0 - l);
-        let saturation = if brightness == 0.0 {
+        let hsb_saturation = if brightness == 0.0 {
             0.0
         } else {
             2.0 * (1.0 - l / brightness)
         };
         Self {
             hue,
-            saturation: saturation * 100.0,
+            saturation: hsb_saturation * 100.0,
             brightness: brightness * 100.0,
             alpha,
+            hsl_saturation: (l <= 0.0 || l >= 1.0).then_some(saturation),
         }
     }
 
@@ -222,6 +227,7 @@ impl Hsba {
                     | Channel::Brightness
                     | Channel::Alpha => rgba.blue = value,
                 }
+                // `to_hsba` holds no HSL saturation: an RGB edit sets every channel anew.
                 let mut next = rgba.to_hsba();
                 // A gray has no hue of its own: keep the one it had.
                 if next.saturation == 0.0 {
@@ -244,9 +250,11 @@ impl Hsba {
                 Self::from_hsl(hue, saturation, lightness, self.alpha)
             }
             _ => match channel {
+                // The hue leaves the HSL saturation as it was; the other channels set it anew.
                 Channel::Hue => Self { hue: value, ..self },
                 Channel::Saturation => Self {
                     saturation: value,
+                    hsl_saturation: None,
                     ..self
                 },
                 Channel::Red
@@ -256,6 +264,7 @@ impl Hsba {
                 | Channel::Brightness
                 | Channel::Alpha => Self {
                     brightness: value,
+                    hsl_saturation: None,
                     ..self
                 },
             },
@@ -532,5 +541,19 @@ mod tests {
         assert!((edited.hue - 210.0).abs() < 1e-9);
         let hsl = gray.with_channel(ColorFormat::Hsl, Channel::Lightness, 40.0);
         assert_eq!(number_text(hsl.to_hsl()[2], 2), "40");
+    }
+
+    // RC-COLOR-FIELD-2.4: an HSL saturation survives a lightness of 0 or 100 and back, which HSB
+    // alone cannot hold.
+    #[test]
+    fn keeps_the_hsl_saturation_through_white_and_black() {
+        let color = parse_hsba("hsl(210, 80%, 50%)").unwrap();
+        for end in [100.0, 0.0] {
+            let at_end = color.with_channel(ColorFormat::Hsl, Channel::Lightness, end);
+            assert_eq!(number_text(at_end.to_hsl()[1], 2), "80");
+            let back = at_end.with_channel(ColorFormat::Hsl, Channel::Lightness, 50.0);
+            assert_eq!(number_text(back.to_hsl()[1], 2), "80");
+            assert_eq!(write_color(back, ColorFormat::Hex, false, Writing::Stored), "#1a80e6");
+        }
     }
 }
