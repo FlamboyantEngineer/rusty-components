@@ -5,7 +5,7 @@ use crate::{
     motion::{self, Ease},
 };
 use egui::{
-    Align2, Color32, CornerRadius, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, Widget,
+    Align2, Color32, CornerRadius, Id, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, Widget,
     WidgetInfo, WidgetText, pos2, vec2,
 };
 use rusty_theme::{Flavor, Size, Theme, Weight};
@@ -118,6 +118,7 @@ pub struct Button {
     height: Option<f32>,
     toggle: bool,
     inline: bool,
+    id: Option<Id>,
 }
 
 impl Button {
@@ -150,6 +151,7 @@ impl Button {
             height: None,
             toggle: false,
             inline: false,
+            id: None,
         }
     }
 
@@ -283,6 +285,13 @@ impl Button {
     /// As tall as `height` instead of its size's control, as a button in a field's frame is.
     pub(crate) fn height(mut self, height: f32) -> Self {
         self.height = Some(height);
+        self
+    }
+
+    /// Takes `id` instead of the next place's, so focus stays with the button when the buttons
+    /// drawn before it change.
+    pub(crate) fn id(mut self, id: Id) -> Self {
+        self.id = Some(id);
         self
     }
 
@@ -723,7 +732,14 @@ impl Widget for Button {
         } = this.lay_out(ui, &theme);
         let is_link = this.is_bare_link(&theme);
         let underlines = this.variant == Variant::Link;
-        let (rect, response) = ui.allocate_exact_size(desired, this.sense());
+        let response = match this.id {
+            Some(id) => {
+                let (rect, _) = ui.allocate_exact_size(desired, Sense::hover());
+                ui.interact(rect, id, this.sense())
+            }
+            None => ui.allocate_exact_size(desired, this.sense()).1,
+        };
+        let rect = response.rect;
         let response = crate::common::press::once(response);
         this.describe(ui, &response);
 
