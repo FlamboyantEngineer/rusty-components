@@ -452,7 +452,8 @@ impl Default for AudioLevelOptions {
 }
 
 /// How loud `samples` (from -1 to 1) are, from 0 to 1: their root mean square, 0 below the floor,
-/// raised by the gain and held to 1 (RC-VOICE-ORB-3.1). No samples are silence.
+/// raised by the gain and held to 0 to 1 (RC-VOICE-ORB-3.1). No samples, or a gain that gives no
+/// finite number, are silence.
 pub fn measure_level(samples: &[f32], options: AudioLevelOptions) -> f32 {
     if samples.is_empty() {
         return 0.0;
@@ -465,16 +466,19 @@ pub fn measure_level(samples: &[f32], options: AudioLevelOptions) -> f32 {
         })
         .sum();
     let loudness = (sum / samples.len() as f32).sqrt();
-    if loudness < options.floor {
+    let raised = loudness * options.gain;
+    if loudness < options.floor || !raised.is_finite() {
         0.0
     } else {
-        (loudness * options.gain).min(1.0)
+        raised.clamp(0.0, 1.0)
     }
 }
 
 /// The envelope of a loudness: its mean over the last half second by default, counting the time
 /// before the first reading as silence, so a sound takes the window to reach its full level and
-/// the window to fall silent (RC-VOICE-ORB-3.2). Feed it the time and the loudness each frame.
+/// the window to fall silent (RC-VOICE-ORB-3.2). Feed it the time and the loudness each frame. A
+/// reading stands for at most a fifth of the window before it, so a gap in the readings counts as
+/// silence, and a time earlier than the last (a clock that starts again) starts over from silence.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AudioLevel {
     window: f64,
@@ -514,10 +518,15 @@ impl AudioLevel {
         } else {
             0.0
         };
-        if let Some(last) = self.last.filter(|last| at > *last) {
-            self.spans.push((last, at, loudness));
+        match self.last {
+            Some(last) if at < last => self.spans.clear(),
+            Some(last) if at > last => {
+                let from = last.max(at - self.window / 5.0);
+                self.spans.push((from, at, loudness));
+            }
+            Some(_) | None => {}
         }
-        self.last = Some(self.last.map_or(at, |last| last.max(at)));
+        self.last = Some(at);
         let start = at - self.window;
         self.spans.retain(|(_, to, _)| *to > start);
         let total: f64 = self

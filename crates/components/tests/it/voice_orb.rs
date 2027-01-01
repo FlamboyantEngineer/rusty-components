@@ -282,7 +282,56 @@ fn audio_level_is_a_half_second_envelope() {
     assert!(near(level.follow(11.5, 0.0), 0.0));
     assert!(near(level.follow(11.5, f32::NAN), 0.0));
     let mut short = AudioLevel::with_window(0.1);
-    short.follow(0.0, 1.0);
-    assert!(near(short.follow(0.05, 1.0), 0.5));
-    assert!(near(short.follow(0.2, 1.0), 1.0));
+    let mut shown = Vec::new();
+    for frame in 0..=20 {
+        shown.push(short.follow(f64::from(frame) * 0.01, 1.0));
+    }
+    assert!(near(shown[5], 0.5), "{shown:?}");
+    assert!(near(shown[20], 1.0), "{shown:?}");
+}
+
+// RC-VOICE-ORB-3.2: a clock that starts again (a new stream) starts the envelope over from
+// silence, instead of holding the old level until the new clock catches up.
+#[test]
+fn audio_level_starts_over_when_the_clock_goes_back() {
+    let mut level = AudioLevel::new();
+    for frame in 0..=300 {
+        level.follow(f64::from(frame) / 60.0, 1.0);
+    }
+    assert!(level.level() > 0.99, "{}", level.level());
+    assert!(level.follow(0.0, 0.0) < 1e-6, "{}", level.level());
+    for frame in 1..=120 {
+        level.follow(f64::from(frame) / 60.0, 0.0);
+    }
+    assert!(level.level() < 1e-6, "{}", level.level());
+    for frame in 121..=135 {
+        level.follow(f64::from(frame) / 60.0, 1.0);
+    }
+    assert!(
+        (level.level() - 0.5).abs() < 0.01,
+        "a new sound rises over the window: {}",
+        level.level()
+    );
+}
+
+// RC-VOICE-ORB-3.2: a gap in the readings counts as silence, so the first loud reading after a
+// pause does not show the full level at once.
+#[test]
+fn audio_level_counts_a_gap_as_silence() {
+    let mut level = AudioLevel::new();
+    level.follow(0.0, 0.0);
+    let shown = level.follow(3.0, 1.0);
+    assert!((shown - 0.2).abs() < 1e-4, "a fifth of the window: {shown}");
+}
+
+// RC-VOICE-ORB-3.1: the level stays from 0 to 1 whatever the gain; a gain that gives no number
+// is silence.
+#[test]
+fn measure_level_stays_from_0_to_1() {
+    let loud = [0.5, -0.5];
+    let gain = |gain: f32| AudioLevelOptions { floor: 0.02, gain };
+    assert!(measure_level(&loud, gain(-3.0)).abs() < 1e-6);
+    assert!(measure_level(&loud, gain(f32::NAN)).abs() < 1e-6);
+    assert!(measure_level(&loud, gain(f32::INFINITY)).abs() < 1e-6);
+    assert!((measure_level(&loud, gain(3.0)) - 1.0).abs() < 1e-6);
 }
