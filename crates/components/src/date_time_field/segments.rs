@@ -189,7 +189,9 @@ impl Part {
         if filled == 0 {
             return Fill::Empty;
         }
-        if filled < kinds.len() {
+        // An unset day period reads as AM once every other segment is filled.
+        let period_unset = kinds.contains(&Kind::Period) && self.get(Kind::Period).is_none();
+        if filled + usize::from(period_unset) < kinds.len() {
             return Fill::Partial;
         }
         let date = kinds.contains(&Kind::Day).then(|| {
@@ -256,7 +258,8 @@ impl Part {
         cycle: HourCycle,
     ) -> bool {
         let (min, _) = kind.range(cycle);
-        let max = kind.range(cycle).1;
+        // The day's own month bounds it, so a digit no longer day fits moves on.
+        let max = self.max(kind, cycle);
         let mut text = format!("{typed}{digit}");
         let mut number: u32 = text.parse().unwrap_or(0);
         let too_long = text.len() > kind.digits();
@@ -264,14 +267,16 @@ impl Part {
             text = digit.to_string();
             number = digit.to_digit(10).unwrap_or(0);
         }
-        self.set(kind, (number >= min).then_some(number));
-        let done = text.len() >= kind.digits() || number * 10 > max;
-        if done {
+        let set = number >= min;
+        self.set(kind, set.then_some(number));
+        let full = text.len() >= kind.digits() || number * 10 > max;
+        if full {
             typed.clear();
         } else {
             *typed = text;
         }
-        done
+        // Focus stays where the digits set nothing, as `00` in a 12-hour hour.
+        set && full
     }
 
     /// Sets the day period from a typed `a` or `p`.
