@@ -208,8 +208,10 @@ An addition of this port. `units` turns it on, and an empty table reads calculat
 - **9.2** A unit follows a number or a bracket: `2in + 3mm`, `(1 + 1)in`. A quotient ends before it:
   `1/2 in` is half an inch, `pi/2 rad` a right angle. A number without a unit is in the field's own.
   Amounts add up, take a number as a factor or divisor, and divide by one another to a plain number.
-  Capital and small letters are alike, except between units that differ by nothing else. A number in a
-  unit with an offset stands alone.
+  Capital and small letters are alike, except between units that differ by nothing else: there the
+  letters as typed choose, and letters that fit both alike (`mw` for `mW` and `MW`) are no unit. A
+  number in a unit with an offset stands alone. A run of constants after a number (`2 pi`) counts
+  against the depth brackets have.
 - **9.3** An error has a place in the text and a message: a word that is no unit names the units there
   are.
 
