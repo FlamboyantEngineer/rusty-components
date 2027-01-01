@@ -30,11 +30,6 @@ pub(crate) fn is_closer(c: char) -> bool {
     matches!(c, ')' | ']' | '}')
 }
 
-/// The spaces of one level of indentation (`indent`, 2 by default).
-pub(crate) fn unit(size: usize) -> usize {
-    size.clamp(1, 10)
-}
-
 /// An edit that replaces `range` with `text`, then selects `selection`.
 pub(crate) fn edit(range: Range<usize>, text: impl Into<String>, selection: Range<usize>) -> Edit {
     Edit {

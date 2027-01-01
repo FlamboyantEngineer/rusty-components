@@ -112,6 +112,7 @@ pub struct CodeEditor<'a> {
     enabled: bool,
     invalid: bool,
     indent: usize,
+    tab_characters: bool,
     indent_with_tab: bool,
     auto_close_brackets: bool,
     submits: bool,
@@ -161,6 +162,7 @@ impl<'a> CodeEditor<'a> {
             enabled: true,
             invalid: false,
             indent: 2,
+            tab_characters: false,
             indent_with_tab: false,
             auto_close_brackets: false,
             submits: false,
@@ -220,6 +222,10 @@ impl<'a> CodeEditor<'a> {
         invalid(invalid: bool) = invalid;
         /// Spaces per indentation level, 2 by default (RC-CODE-EDITOR-6.2).
         indent(spaces: usize) = spaces.clamp(1, 10);
+        /// A level of indentation is a tab character rather than [`CodeEditor::indent`] spaces, for
+        /// tab-separated text and sources indented with tabs (RC-CODE-EDITOR-6.6): the Tab key,
+        /// with [`CodeEditor::indent_with_tab`], then inserts one. Off by default.
+        tab_characters(on: bool) = on;
         /// Tab and Shift+Tab indent rather than move focus (RC-CODE-EDITOR-6.3).
         indent_with_tab(on: bool) = on;
         /// Typed brackets and quotes get their partner (RC-CODE-EDITOR-6.4).
@@ -596,7 +602,11 @@ impl<'a> CodeEditor<'a> {
     fn typing_keys(&mut self, ui: &Ui, text_id: Id, memory: &mut Memory) -> keys::Outcome {
         let options = keys::Options {
             multiline: self.multiline,
-            indent: self.indent,
+            indent: if self.tab_characters {
+                indent::Level::TAB
+            } else {
+                self.indent.into()
+            },
             indent_with_tab: self.indent_with_tab,
             auto_close_brackets: self.auto_close_brackets,
             submits: self.submits,
