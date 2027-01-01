@@ -131,7 +131,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
   nearest it.
 - **6.3** A y that is not finite is missing: it breaks the line, takes no name, focus or place in
   the summary, unless `connects_missing(true)` draws across it.
-- **6.4** The table has a row per distinct x of any series in x order, each series' first value
+- **6.4** The table has a row per distinct x of any series in x order (x values a rounding step
+  apart, such as `0.3` and `0.1 + 0.2`, are two rows), each series' first value
   there or a blank.
 - **6.5** A run longer than twice the plot's width in pixels keeps only each pixel column's first,
   lowest, highest and last value; `downsample(bool)` forces it on or off.

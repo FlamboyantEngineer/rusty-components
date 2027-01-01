@@ -1569,3 +1569,19 @@ fn donut_slices_match_their_legend_in_every_look() {
         assert_eq!(slices, swatches, "{flavor:?} {mode:?}");
     }
 }
+
+// RC-CHART-6.4: a row per exact x, so x values a rounding step apart (0.3 and 0.1 + 0.2) keep each
+// series' value in the table.
+#[test]
+fn rc_chart_6_4_close_x_values_keep_their_cells() {
+    let mut harness = window(vec2(640.0, 420.0), |ui| {
+        let _ = LineChart::new("close", "Close")
+            .series(LineSeries::new("a", "A", [(0.3, 1.0)]))
+            .series(LineSeries::new("b", "B", [(0.1 + 0.2, 2.0)]))
+            .default_table_view(true)
+            .show(ui);
+    });
+    harness.run();
+    let _ = harness.get_by_role_and_label(Role::Cell, "1");
+    let _ = harness.get_by_role_and_label(Role::Cell, "2");
+}
