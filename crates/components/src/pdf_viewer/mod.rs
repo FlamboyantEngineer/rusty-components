@@ -249,6 +249,9 @@ struct PageTexture {
     texture: TextureHandle,
 }
 
+/// `.ui-toolbar-row { gap: 8px }`.
+const TOOLBAR_GAP: f32 = 8.0;
+
 /// The pixels a page shown at `size` points is drawn at: the screen's, fewer for a page of more
 /// than [`MAX_PAGE_PIXELS`] or with a side longer than the graphics card takes (RC-PDF-VIEWER-2.1).
 fn bitmap_size(ui: &Ui, size: Vec2, pixels_per_point: f32) -> [u32; 2] {
@@ -298,10 +301,20 @@ impl Source {
         }
     }
 
-    /// Whether `given` is the document these bytes are, which takes released bytes back.
+    /// Whether `given` is the document these bytes are, in whichever `Arc` they come: then the
+    /// host's own is held from here on, so the same one needs no second look.
     fn accept(&mut self, given: Option<&Arc<[u8]>>) -> bool {
         match (&*self, given) {
-            (Self::Held(held), Some(given)) => Arc::ptr_eq(held, given),
+            (Self::Held(held), Some(given)) => {
+                if Arc::ptr_eq(held, given) {
+                    return true;
+                }
+                let same = held == given;
+                if same {
+                    *self = Self::Held(Arc::clone(given));
+                }
+                same
+            }
             (Self::Released { len, hash }, Some(given)) => {
                 let same = *len == given.len() && *hash == egui::util::hash(given);
                 if same {
@@ -345,6 +358,8 @@ struct Inner {
     position: Option<PdfPosition>,
     zoom_requested: bool,
     nudge_x: f32,
+    /// The toolbar leaves out the zoom slider: with it, the controls do not fit beside the menu.
+    slim: bool,
     texts: HashMap<usize, Arc<PageText>>,
     text_requested: HashSet<usize>,
     text_failed: HashSet<usize>,
@@ -389,6 +404,7 @@ impl Inner {
             wheel_travel: self.wheel_travel,
             zoom_requested: self.zoom_requested,
             nudge_x: self.nudge_x,
+            slim: self.slim,
             find,
             reported_selection: self.reported_selection.take(),
             sidebar,
@@ -904,40 +920,45 @@ impl<'a> PdfViewer<'a> {
             .inner_margin(Margin::symmetric(8, 4))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ScrollArea::horizontal()
-                    .id_salt(id.with("toolbar-scroll"))
-                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                    .show(ui, |ui| {
-                        let layout = Layout::left_to_right(Align::Center);
-                        let height = ui.spacing().interact_size.y;
-                        ui.allocate_ui_with_layout(
-                            vec2(ui.available_width(), height),
-                            layout,
-                            |ui| {
-                                // `.ui-toolbar-row { gap: 8px }`
-                                ui.spacing_mut().item_spacing.x = 8.0;
-                                let roves = rove::begin(ui, id, rove::Rove::default());
-                                let toggle = Button::icon(Glyph::ViewColumns, strings::SIDEBAR)
-                                    .variant(Variant::Ghost)
-                                    .size(Size::Sm)
-                                    .selected(ready && inner.sidebar.open)
-                                    .enabled(ready);
-                                if ui.add(toggle).clicked() {
-                                    inner.sidebar.open = !inner.sidebar.open;
-                                }
-                                self.zoom_group(ui, inner, levels, ready);
-                                group_start(ui);
-                                Self::page_group(ui, inner, ready);
-                                if self.find_controls {
-                                    group_start(ui);
-                                    Self::find_group(ui, inner, out);
-                                }
-                                group_start(ui);
-                                self.commands(ui, inner, ready, out);
-                                roves.end(ui);
-                            },
-                        );
+                let row = vec2(ui.available_width(), ui.spacing().interact_size.y);
+                ui.allocate_ui_with_layout(row, Layout::left_to_right(Align::Center), |ui| {
+                    // `.ui-toolbar-row { gap: 8px }`
+                    ui.spacing_mut().item_spacing.x = TOOLBAR_GAP;
+                    let roves = rove::begin(ui, id, rove::Rove::default());
+                    // The menu keeps its place in sight: after the controls, or at the end.
+                    let menu = Size::Sm.control_height(theme.tokens) + 1.0 + TOOLBAR_GAP * 2.0;
+                    let room = (row.x - menu).max(0.0);
+                    self.scrolling_controls(ui, id, room, |viewer, ui| {
+                        let toggle = Button::icon(Glyph::ViewColumns, strings::SIDEBAR)
+                            .variant(Variant::Ghost)
+                            .size(Size::Sm)
+                            .selected(ready && inner.sidebar.open)
+                            .enabled(ready);
+                        if ui.add(toggle).clicked() {
+                            inner.sidebar.open = !inner.sidebar.open;
+                        }
+                        viewer.zoom_group(ui, inner, levels, ready);
+                        group_start(ui);
+                        Self::page_group(ui, inner, ready);
+                        if viewer.find_controls {
+                            group_start(ui);
+                            Self::find_group(ui, inner, out);
+                        }
+                        let full = ui.min_rect().width()
+                            + if inner.slim {
+                                ZoomControl::slider_room(Size::Sm)
+                            } else {
+                                0.0
+                            };
+                        if inner.slim != (full > room + 0.5) {
+                            inner.slim = !inner.slim;
+                            crate::common::lay_out_again(ui.ctx(), true, "a PDF toolbar measured");
+                        }
                     });
+                    group_start(ui);
+                    self.commands(ui, inner, ready, out);
+                    roves.end(ui);
+                });
             });
         toolbar.response.describe(&|| {
             egui::WidgetInfo::labeled(
@@ -952,12 +973,38 @@ impl<'a> PdfViewer<'a> {
         ui.painter().rect_filled(line, 0.0, theme.border());
     }
 
+    /// The toolbar's controls before its menu, in at most `room`: those past it scroll, by the wheel
+    /// too, and fade out where more follow.
+    fn scrolling_controls(
+        &mut self,
+        ui: &mut Ui,
+        id: Id,
+        room: f32,
+        controls: impl FnOnce(&mut Self, &mut Ui),
+    ) {
+        ui.scope(|ui| {
+            ui.style_mut().always_scroll_the_only_direction = true;
+            ui.spacing_mut().scroll.fade.strength = 1.0;
+            let strip = ScrollArea::horizontal()
+                .id_salt(id.with("toolbar-scroll"))
+                .max_width(room)
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                .show(ui, |ui| {
+                    let row = vec2(0.0, ui.spacing().interact_size.y);
+                    let layout = Layout::left_to_right(Align::Center);
+                    ui.allocate_ui_with_layout(row, layout, |ui| controls(self, ui));
+                });
+            crate::common::hold_strip_wheel(ui, &strip, 0);
+        });
+    }
+
     fn zoom_group(&mut self, ui: &mut Ui, inner: &mut Inner, levels: &[f64], ready: bool) {
         let mut percent = inner.applied.unwrap_or(100.0).round();
         let zoom = ZoomControl::new(&mut percent)
             .levels(levels.to_vec())
             .size(Size::Sm)
             .enabled(ready)
+            .slider(!inner.slim)
             .show(ui);
         if let Some(requested) = zoom.requested {
             // A step from a fit lands on the next level from the zoom it applies.

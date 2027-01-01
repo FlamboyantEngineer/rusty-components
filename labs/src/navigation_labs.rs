@@ -495,6 +495,17 @@ pub fn zoom_control(ui: &mut Ui, state: &mut NavigationState) {
             }
         },
     );
+    section(
+        ui,
+        "Without the slider",
+        "A narrow toolbar leaves the slider out: the buttons, the value and the wheel stay.",
+        |ui| {
+            let _ = ZoomControl::new(&mut state.zoom_small)
+                .slider(false)
+                .label("Zoom without slider")
+                .show(ui);
+        },
+    );
 }
 
 /// The drag handle lab.

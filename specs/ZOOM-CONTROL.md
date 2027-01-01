@@ -28,6 +28,8 @@ Reference: ui-components `specs/ZOOM-CONTROL.md`, `labs/reference/zoom-control.c
   (Ctrl or Cmd) and sideways wheels are left alone; `zooms_on_wheel(false)` turns it off.
 - **1.12** Several controls in one place, with the same label too, are apart: each has its own
   slider, focus and keys.
+- **1.13** `slider(false)` leaves the slider out, for a toolbar without the room: the buttons, the
+  value and the wheel stay.
 
 Not ported: the caller's own step buttons (UIC-ZOOM-CONTROL-1.8) and `formatOptions` for the
 percentage.

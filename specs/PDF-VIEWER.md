@@ -14,8 +14,9 @@ elsewhere, hook classes and caller attributes.
 ## RC-PDF-VIEWER-1 Document
 
 - **1.1** `PdfViewer::new(id_salt, source)` reads `source`, the document's bytes as an
-  `Option<&Arc<[u8]>>`. A different `Arc`, even with the same bytes, is a new document, except after
-  a release (RC-PDF-VIEWER-1.8); each new document, and each retry, is a new lifetime: the engine's
+  `Option<&Arc<[u8]>>`. Other bytes are a new document; the same bytes in another `Arc`, as from a
+  host that read the file again, are the same one, and the reader's place, zoom and sidebar stay.
+  Each new document, and each retry, is a new lifetime: the engine's
   work of the previous one is dropped and its late results change nothing. Natively the engine opens
   documents and draws pages on a worker thread; on the web, where a page cannot leave the UI thread,
   it runs one job a frame.
@@ -188,7 +189,9 @@ elsewhere, hook classes and caller attributes.
 
 - **6.1** The controls sit above the pages in a horizontally scrolling toolbar named
   "{label} controls": the sidebar toggle, zoom, the fit modes, then page navigation, the find
-  row and the commands menu, each after a separator. The toolbar is one Tab stop, and the arrow
+  row and the commands menu, each after a separator. In a narrow viewer the zoom slider goes first;
+  the controls that still do not fit scroll, by the vertical wheel too, and fade out at the edge
+  they go past, while the commands menu keeps its place at the end. The toolbar is one Tab stop, and the arrow
   keys move between its controls (RC-FOCUS-1.6).
 
 ## RC-PDF-VIEWER-7 Overlays
