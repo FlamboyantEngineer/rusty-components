@@ -1728,3 +1728,29 @@ fn rc_chart_12_2_a_reversed_range_draws_upside_down() {
         "values past the reversed pair sit at its edge: {points:?} in {image:?}"
     );
 }
+
+// RC-CHART-4.1: the ninth and later series cycle the eight category colors.
+#[test]
+fn rc_chart_4_1_later_series_cycle_the_colors() {
+    let names = ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10"];
+    let series = names
+        .iter()
+        .zip(1..)
+        .map(|(name, at)| level(name, &[f64::from(at), f64::from(at) + 1.0]))
+        .collect();
+    let harness = levels_chart(series, |chart| chart);
+    let colors: Vec<egui::Color32> = marks(&harness.output().shapes)
+        .lines
+        .iter()
+        .map(|line| line.2)
+        .collect();
+    let (first, rest) = colors.split_at(8.min(colors.len()));
+    assert_eq!(
+        rest,
+        first.get(..2).unwrap_or_default(),
+        "series 9 and 10 take 1 and 2"
+    );
+    let mut distinct = first.to_vec();
+    distinct.dedup();
+    assert_eq!(distinct.len(), 8, "the first eight differ: {first:?}");
+}

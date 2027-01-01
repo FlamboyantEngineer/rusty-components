@@ -62,7 +62,7 @@ view, the keyboard's value) and returns a `ChartResponse`.
 ## RC-CHART-4 Drawn values
 
 - **4.1** Series take `--ref-category-0` to `-7` by their position among all series (which does
-  not change when others hide), their tone's color when they have one, `--ref-border-strong` for
+  not change when others hide), the ninth and later cycling those eight, their tone's color when they have one, `--ref-border-strong` for
   the neutral tone.
 - **4.2** Each drawn value is an image named `<series>, <place>: <value>` (`Apples, Q1: 42`);
   values are written with thousands separators and at most three decimals, a half rounding away
