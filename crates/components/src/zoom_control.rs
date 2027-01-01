@@ -135,6 +135,7 @@ pub struct ZoomControl<'a> {
     presets: Vec<ZoomPreset>,
     enabled: bool,
     wheel: bool,
+    slider: bool,
     label: String,
 }
 
@@ -149,6 +150,7 @@ impl<'a> ZoomControl<'a> {
             presets: Vec::new(),
             enabled: true,
             wheel: true,
+            slider: true,
             label: "Zoom".to_owned(),
         }
     }
@@ -166,6 +168,9 @@ impl<'a> ZoomControl<'a> {
         enabled(enabled: bool) = enabled;
         /// Whether the wheel over the control steps the zoom; on by default (RC-ZOOM-CONTROL-1.11).
         zooms_on_wheel(wheel: bool) => wheel = wheel;
+        /// Whether the slider shows between the buttons; on by default. Without it the control is
+        /// for a narrow toolbar (RC-ZOOM-CONTROL-1.13).
+        slider(slider: bool) = slider;
         /// Names the group; "Zoom" by default.
         label(label: impl Into<String>) = label.into();
     }
@@ -201,7 +206,10 @@ impl<'a> ZoomControl<'a> {
             if ui.add(step(Glyph::Minus, "Zoom out", previous)).clicked() {
                 requested = previous;
             }
-            if let Some(level) = self.slider(ui, id.with("slider"), &levels, value, enabled) {
+            if self.slider
+                && let Some(level) =
+                    self.show_slider(ui, id.with("slider"), &levels, value, enabled)
+            {
                 requested = Some(level);
             }
             if ui.add(step(Glyph::Plus, "Zoom in", next)).clicked() {
@@ -276,8 +284,26 @@ impl<'a> ZoomControl<'a> {
         }
     }
 
+    /// The slider's width, track and thumb: --ref-zoom-control-slider-width, -track and -thumb by
+    /// size.
+    fn slider_sizes(size: Size) -> (f32, f32, f32) {
+        match size {
+            Size::Xs => (72.0, 2.0, 10.0),
+            Size::Sm => (96.0, 4.0, 14.0),
+            Size::Md => (112.0, 4.0, 16.0),
+            Size::Lg => (136.0, 6.0, 20.0),
+        }
+    }
+
+    /// How much wider the control is with its slider: its margins and its gap included.
+    #[cfg(feature = "pdf")]
+    pub(crate) fn slider_room(size: Size) -> f32 {
+        let (width, ..) = Self::slider_sizes(size);
+        width + 4.0 * 3.0
+    }
+
     /// The slider over the stops; returns the level it requests this frame.
-    fn slider(
+    fn show_slider(
         &self,
         ui: &mut Ui,
         id: Id,
@@ -287,13 +313,7 @@ impl<'a> ZoomControl<'a> {
     ) -> Option<f64> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
-        // --ref-zoom-control-slider-width, -track and -thumb by size.
-        let (width, track, thumb) = match self.size {
-            Size::Xs => (72.0, 2.0, 10.0),
-            Size::Sm => (96.0, 4.0, 14.0),
-            Size::Md => (112.0, 4.0, 16.0),
-            Size::Lg => (136.0, 6.0, 20.0),
-        };
+        let (width, track, thumb) = Self::slider_sizes(self.size);
         let height = self.size.control_height(tokens);
         // .ui-zoom-control__slider { margin: 0 4px }
         ui.add_space(4.0);

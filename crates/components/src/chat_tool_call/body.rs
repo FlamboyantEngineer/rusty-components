@@ -61,7 +61,7 @@ pub(super) fn show(ui: &mut Ui, data: &ToolCallData, row: bool, custom: Option<s
         for (value, title, copy) in parts {
             if let Some(value) = value {
                 any = true;
-                part(ui, &data.id, value, title, copy, row);
+                part(ui, data, value, (title, copy), row);
             }
         }
         if !any {
@@ -95,8 +95,13 @@ fn error_line(ui: &mut Ui, error: &str) {
     });
 }
 
+/// The tallest a part's text gets before it scrolls.
+const PART_HEIGHT: f32 = 240.0;
+
 /// One part: its title and copy button over its text in a scrolling box.
-fn part(ui: &mut Ui, id: &str, value: &str, title: &str, copy: &str, row: bool) {
+fn part(ui: &mut Ui, data: &ToolCallData, value: &str, (title, copy): (&str, &str), row: bool) {
+    // What the reader decides on, or decided on, is there to read from end to end.
+    let wraps = data.approval.is_some() || data.status == ToolCallStatus::ApprovalRequested;
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     // Formatted once while the part is drawn (RC-CHAT-TOOL-CALL-2.1).
@@ -153,26 +158,26 @@ fn part(ui: &mut Ui, id: &str, value: &str, title: &str, copy: &str, row: bool) 
         };
         let members = crate::common::access::Members::of(ui);
         let inner = boxed.show(ui, |ui| {
-            ScrollRegion::new((id, title))
-                .axis(ScrollAxis::Both)
-                .max_height(240.0)
+            crate::common::keep_bars_shown(&mut ui.spacing_mut().scroll);
+            ScrollRegion::new((data.id.as_str(), title))
+                .axis(if wraps {
+                    ScrollAxis::Y
+                } else {
+                    ScrollAxis::Both
+                })
+                .max_height(PART_HEIGHT)
+                // The height left in a card that grows with its content is no bound.
+                .min_scrolled_height(PART_HEIGHT)
                 .max_width(ui.available_width())
                 .show(ui, |ui| {
                     // pre { padding: 6px 8px; font: font-size-sm / 1.45 mono }
                     Frame::new()
                         .inner_margin(Margin::symmetric(8, 6))
                         .show(ui, |ui| {
-                            ui.add(
-                                egui::Label::new(
-                                    crate::common::rich(
-                                        &theme,
-                                        &text,
-                                        theme.mono(tokens.font_size_sm),
-                                    )
-                                    .color(theme.text()),
-                                )
-                                .extend(),
-                            );
+                            let font = theme.mono(tokens.font_size_sm);
+                            let value = crate::common::rich(&theme, &text, font);
+                            let label = egui::Label::new(value.color(theme.text()));
+                            ui.add(if wraps { label.wrap() } else { label.extend() });
                         });
                 })
         });

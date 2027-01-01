@@ -12,6 +12,7 @@ use rusty_components::{
     ToolCallVariant,
 };
 
+use super::drawing::painted_texts;
 use super::support::{Drive as _, copied_texts, window, window_of};
 
 struct Host {
@@ -449,4 +450,35 @@ fn a_letter_mark_shows_a_whole_letter() {
         });
         crate::drawing::assert_painted(&harness, letter);
     }
+}
+
+// RC-CHAT-TOOL-CALL-2.1: a call that asks for approval shows its whole long argument, wrapped
+// inside the card, also in a row of a conversation, whose content has no height of its own to give.
+#[test]
+fn a_call_to_approve_shows_all_of_a_long_command() {
+    let mut harness = window(egui::vec2(480.0, 900.0), |ui| {
+        rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        let words = ["sift the flour and fold it in"; 8].join(" and then ");
+        let mut call = asking();
+        call.args = Some(format!("{{\"steps\":\"{words} and serve at last\"}}"));
+        let _ = rusty_components::ChatMessage::new("m").show(ui, |ui| {
+            let _ = ChatToolCall::new(&call)
+                .approvable(true)
+                .deniable(true)
+                .show(ui);
+        });
+    });
+    harness.run_steps(4);
+    let drawn: Vec<_> = painted_texts(&harness)
+        .into_iter()
+        .filter(|run| run.text.contains("sift the flour"))
+        .collect();
+    let [args] = drawn.as_slice() else {
+        panic!("the arguments are drawn once: {}", drawn.len());
+    };
+    assert!(args.text.contains("serve at last"));
+    assert!(args.rect.right() <= 480.0, "{:?}", args.rect);
+    assert!(args.rect.height() > 60.0, "{:?}", args.rect);
+    let approve = harness.rect_of(Role::Button, "Approve");
+    assert!(args.rect.bottom() < approve.top(), "nothing of it is cut");
 }

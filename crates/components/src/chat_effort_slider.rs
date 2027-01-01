@@ -59,8 +59,9 @@ impl EffortSlider<'_> {
         let last = self.names.len().saturating_sub(1);
         let enabled = self.enabled && last > 0;
         // `.ui-chat-model-picker__slider { width: 280px; padding: 10px 12px; gap: 8px }`.
-        // A fixed width: the popup sizes itself to its content, so taking the available width
-        // would widen it every frame. 280px less the 12px padding on each side.
+        // At least: the popup sizes itself to its content, so asking for the available width
+        // would widen it every frame, and its justified rows take the width of its widest. 280px
+        // less the 12px padding on each side.
         let width = 256.0;
         ui.add_space(6.0);
         let header_font = theme.font(tokens.font_size_sm, Weight::Regular);
@@ -90,7 +91,8 @@ impl EffortSlider<'_> {
         } else {
             Sense::hover()
         };
-        let (outer, response) = ui.allocate_exact_size(vec2(width, THUMB), sense);
+        let response = ui.allocate_response(vec2(width, THUMB), sense);
+        let outer = response.rect;
         let response = response.on_hover_cursor(if enabled {
             CursorIcon::Grab
         } else {

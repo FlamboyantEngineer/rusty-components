@@ -73,7 +73,8 @@ marked `custom_page` instead of a callback per section.
 - **4.1** `SettingsDialog::new(id, &sections).show(ctx, &mut state, &mut values, control)` draws
   a dialog (RC-DIALOG) while `state.open`, titled `title` ("Settings" by default), `Xl` wide by
   default, its panel 640 pixels tall or 85 % of the viewport when shorter, the view filling the
-  body without padding. The host opens it by setting `state.open`. With
+  body without padding. The host opens it by setting `state.open`. Its page shows from its top each
+  time it opens, also the one that was scrolled as it closed. With
   `SettingsApplyMode::Immediate` (the default) it has a close button and no footer, and changes
   reach the values at once; `closed` reports the frame it closes.
 - **4.2** With `SettingsApplyMode::Save` the controls edit a draft taken from the values each

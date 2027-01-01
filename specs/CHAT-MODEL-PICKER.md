@@ -76,14 +76,14 @@ classes and caller attributes.
   `controls.model_picker` takes the submenus style; any other takes sections.
 - **5.2** Order: `order` sets the order of the parts (`Models`, `Effort`, `More`); each is drawn
   once, at its first place, and the parts it leaves out follow in that default order.
-- **5.3** Effort slider: `effort_display(Slider)` draws the efforts the model takes, while it
-  takes one, as a slider in the menu's popup instead of rows: above the menu when `Effort` comes
-  first in the order, below it otherwise, apart by a separator. A header shows "Effort" (muted)
-  and the current effort's label; the 20 px rounded track has a dot per step, a fill up to the
-  current one and a 24 px round thumb (`.ui-chat-model-picker__slider-*`). It is a slider named
-  "Effort" whose value is the effort's label. A press or drag on the track, or the arrow keys,
-  Home and End while it has focus, choose the effort at that step, report it and keep the menu
-  open. A model that takes one effort shows it disabled.
+- **5.3** Effort slider: `effort_display(Slider)` draws the efforts the model takes, while it takes
+  one, as a slider in the menu's popup instead of rows: above the menu when `Effort` comes first in
+  the order, below it otherwise, apart by a separator, as wide as the menu. A header shows "Effort"
+  (muted) and the current effort's label; the 20 px rounded track has a dot per step, a fill up to
+  the current one and a 24 px round thumb (`.ui-chat-model-picker__slider-*`). It is a slider named
+  "Effort" whose value is the effort's label. A press or drag on the track, or the arrow keys, Home
+  and End while it has focus, choose the effort at that step, report it and keep the menu open. A
+  model that takes one effort shows it disabled.
 - **5.4** Info text: `models_info`, `effort_info` and `more_models_info` lead their part with
   muted, wrapping info text (RC-MENU-2.9): the common models, the efforts' section or submenu,
   the More models submenu; the slider shows `effort_info` below its track.

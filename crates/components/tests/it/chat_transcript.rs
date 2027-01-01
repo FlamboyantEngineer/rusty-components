@@ -13,7 +13,7 @@ use rusty_components::{
     ScrollMode, TranscriptEntry, TranscriptMessage,
 };
 
-use super::drawing::{fill_around, rects};
+use super::drawing::{fill_around, fills_in, rects};
 use super::support::{Drive as _, primary, wheel_event, window, window_of};
 
 /// The clock the samples read their times against.
@@ -2153,5 +2153,46 @@ fn reactions_stand_at_their_own_bubble() {
     assert!(
         (chip.right() - bubble.right()).abs() < 1.5,
         "{bubble:?} {chip:?}"
+    );
+}
+
+// RC-CHAT-TRANSCRIPT-2.10: "Edited" in a received message's footer starts at its bubble, and stays
+// there when the time shows beside it.
+#[test]
+fn edited_stays_in_place_when_the_time_shows() {
+    let mut harness = window(vec2(600.0, 300.0), |ui| {
+        let _ = ChatMessage::new("1")
+            .author(ChatAuthor::new("Ben Okafor"))
+            .group_position(rusty_components::GroupPosition::Last)
+            .time("2025-12-15T11:00:00Z")
+            .now(NOW)
+            .edited(true)
+            .show_text(ui, "Noon works");
+    });
+    harness.run_steps(4);
+    let edited = harness.rect_of_label("Edited");
+    let text = harness.rect_of_label("Noon works");
+    assert!(
+        (0.0..20.0).contains(&(text.left() - edited.left())),
+        "{edited} {text}"
+    );
+    harness.hover_at(text.center());
+    harness.run_steps(6);
+    assert!(harness.query_by_label_contains("11:00").is_some());
+    assert_eq!(harness.rect_of_label("Edited"), edited);
+}
+
+// RC-CHAT-TRANSCRIPT-1.3: the jump button stands on an opaque ground, so that no message shows
+// through it.
+#[test]
+fn the_jump_button_covers_what_is_under_it() {
+    let harness = with_unread("new");
+    let button = harness.rect_of(Role::Button, "1 new message");
+    let surface = rusty_components::Theme::of_ctx(&harness.ctx).surface();
+    assert!(surface.is_opaque());
+    assert!(
+        fills_in(&harness, surface)
+            .iter()
+            .any(|ground| ground.contains_rect(button.shrink(1.0)) && ground.width() < 300.0)
     );
 }

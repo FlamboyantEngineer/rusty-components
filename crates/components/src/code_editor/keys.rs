@@ -6,7 +6,7 @@
 use crate::common::part::str_part;
 use std::ops::Range;
 
-use super::indent::{Edit, backspace, close, indent, newline, outdent};
+use super::indent::{Edit, Level, backspace, close, indent, newline, outdent};
 use egui::{Event, FocusDirection, Id, ImeEvent, Key, Modifiers, Ui};
 
 use super::{Memory, apply_edit, edit};
@@ -14,7 +14,7 @@ use super::{Memory, apply_edit, edit};
 /// How the editor treats its keys.
 pub(crate) struct Options {
     pub multiline: bool,
-    pub indent: usize,
+    pub indent: Level,
     pub indent_with_tab: bool,
     pub auto_close_brackets: bool,
     pub submits: bool,
@@ -191,7 +191,7 @@ pub(crate) fn take_keys(
     }
     let mut sel = edit::selection(ui, id, text).unwrap_or(text.len()..text.len());
     forget_passed_closers(text, sel.start, memory);
-    let unit = edit::unit(options.indent);
+    let unit = options.indent;
     let mut taken = 0;
     let mut tabbed = false;
     for (at, press) in presses {
@@ -272,7 +272,7 @@ fn typed(
     c: char,
     options: &Options,
     memory: &Memory,
-    unit: usize,
+    unit: Level,
 ) -> Option<Edit> {
     if options.auto_close_brackets && sel.is_empty() {
         let at = text.len() - sel.start;

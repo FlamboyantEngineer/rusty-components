@@ -952,3 +952,49 @@ fn an_image_in_a_link_is_italic_text() {
     assert_eq!(italic("Seed tray"), Some(true));
     assert_eq!(italic("Plain words"), Some(false));
 }
+
+// RC-MARKDOWN-1.14: a name with a bar over it, `~{…}`, strikes nothing; other tildes strike.
+#[test]
+fn rc_markdown_1_14_a_bar_over_a_name_strikes_nothing() {
+    for source in ["Hold ~{RESET}/~{READY} low", "Hold ~{RESET} or ~A~{B}"] {
+        let document = parse_markdown(source);
+        let [MarkdownBlock::Paragraph(words)] = document.children.as_slice() else {
+            panic!("one paragraph: {document:?}");
+        };
+        assert_eq!(markdown_plain_text(words), source);
+        assert!(
+            !format!("{document:?}").contains("Strikethrough"),
+            "{document:?}"
+        );
+    }
+    for source in ["~gone~", "~~gone~~", "~~{gone}~~"] {
+        let document = parse_markdown(source);
+        assert!(
+            format!("{document:?}").contains("Strikethrough"),
+            "{source}: {document:?}"
+        );
+    }
+    // What stands between keeps its own marks.
+    let document = parse_markdown("~{A} is **on** ~{B}");
+    assert!(format!("{document:?}").contains("Strong"));
+}
+
+// RC-MARKDOWN-2.24: single line breaks draw as breaks when asked for, and as spaces otherwise.
+#[test]
+fn rc_markdown_2_24_line_breaks_draw_as_typed() {
+    for breaks in [false, true] {
+        let mut harness = window(egui::vec2(600.0, 200.0), move |ui| {
+            let _ = Markdown::new("typed", "Bread\nFigs")
+                .line_breaks(breaks)
+                .show(ui);
+        });
+        harness.run_steps(2);
+        let drawn: Vec<_> = crate::drawing::painted_texts(&harness);
+        let line = |word: &str| {
+            drawn
+                .iter()
+                .any(|run| run.text.split('\n').any(|line| line.trim() == word))
+        };
+        assert_eq!(line("Bread") && line("Figs"), breaks);
+    }
+}

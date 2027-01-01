@@ -180,7 +180,7 @@ impl<'a, V: Clone + PartialEq> SettingsDialog<'a, V> {
         if !state.open {
             state.draft = None;
             state.asking = false;
-            state.view.refusal = None;
+            state.view.leave();
             return result;
         }
         let save = self.apply_mode == SettingsApplyMode::Save;
@@ -275,7 +275,7 @@ impl<'a, V: Clone + PartialEq> SettingsDialog<'a, V> {
         if !state.open {
             state.draft = None;
             state.asking = false;
-            state.view.refusal = None;
+            state.view.leave();
             result.closed = true;
         }
         result

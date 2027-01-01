@@ -213,5 +213,14 @@ pub(crate) fn jump_button(ui: &mut Ui, log: Rect, at_top: bool, id: Id, button: 
             .layout(Layout::top_down(Align::Center)),
     );
     let button = button.variant(Variant::Outline).size(Size::Sm);
-    child.push_id(id, |ui| ui.add(button)).inner.clicked()
+    // The feed runs under the button, whose own fill is a tint at most.
+    let ground = child.painter().add(egui::Shape::Noop);
+    let response = child.push_id(id, |ui| ui.add(button)).inner;
+    let theme = Theme::of(ui);
+    let corner = rusty_theme::radius(theme.tokens.radius);
+    child.painter().set(
+        ground,
+        egui::Shape::rect_filled(response.rect, corner, theme.surface()),
+    );
+    response.clicked()
 }

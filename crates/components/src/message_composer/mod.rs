@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use egui::{
     Event, Id, IdSalt, Key, Layout, Margin, Modifiers, Rect, Response, Sense, Shape, Stroke,
-    TextEdit, Ui, UiBuilder, text::CCursorRange, vec2,
+    TextEdit, Ui, UiBuilder, style::ScrollAnimation, text::CCursorRange, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -152,6 +152,10 @@ struct Awaiting {
 #[derive(Clone, Debug, Default)]
 struct Memory {
     started: bool,
+    /// The text box's id last frame.
+    control: Option<Id>,
+    /// The last frame added lines to the text: the caret comes into view.
+    grown: bool,
     /// The uncontrolled draft and the key it belongs to.
     draft: Option<ComposerMessage>,
     owner: Option<String>,
@@ -588,8 +592,16 @@ impl<'a> MessageComposer<'a> {
     fn show_upright(mut self, ui: &mut Ui) -> MessageComposerResponse {
         crate::install_color_emoji(ui.ctx());
         let ids = self.ids(ui);
-        self.keep_focus(ui, &ids);
         let mut memory: Memory = memory::load(ui.ctx(), ids.memory).unwrap_or_default();
+        // A host names the text box after its conversation: as a new one gets its name, the box
+        // stays the one the reader types in (RC-MESSAGE-COMPOSER-1.9).
+        let before = memory.control.replace(ids.control);
+        if before.is_some_and(|before| {
+            before != ids.control && ui.memory(|memory| memory.has_focus(before))
+        }) {
+            ui.memory_mut(|memory| memory.request_focus(ids.control));
+        }
+        self.keep_focus(ui, &ids);
         let enabled = self.enabled && ui.is_enabled() && !crate::form::read_only(ui);
         let now = ui.input(|i| i.time);
         let touch = self.touch.unwrap_or_else(|| {
@@ -698,8 +710,23 @@ impl<'a> MessageComposer<'a> {
         let text_before = message.text.clone();
         let pills = pill_tokens(&message);
         let mut text = message.text.clone();
-        let input = self.text_box(&mut inner, &pass, (&pills, &text_before), &mut text);
+        // egui follows the caret as the text box takes typing, not where the composer puts it.
+        let placed = egui::text_edit::TextEditState::load(ui.ctx(), ids.control)
+            .and_then(|state| state.cursor.char_range());
+        // A paste taller than the box has its room only in the pass after it.
+        let grown = std::mem::take(&mut memory.grown);
+        let reveals = grown || memory.selection.is_some() && placed != memory.selection;
+        let input = self.text_box(
+            &mut inner,
+            &pass,
+            (&pills, &text_before, reveals),
+            &mut text,
+        );
         crate::common::reveal_focus(&input);
+        if text.lines().count() > text_before.lines().count() {
+            memory.grown = true;
+            ui.ctx().request_repaint();
+        }
         let text_focused = input.has_focus();
         let pills = follow_text_edit(
             ui,
@@ -961,6 +988,10 @@ impl<'a> MessageComposer<'a> {
         if awaiting.owner == self.persist_key {
             if *draft == awaiting.text {
                 draft.clear();
+                // The pass compares with the draft as it is from here on, so the emptied one is kept now.
+                if self.value.is_none() {
+                    store_draft(ui, id, self.persist_key.as_deref(), draft);
+                }
             }
         } else if self.value.is_none()
             && load_draft(ui, id, awaiting.owner.as_deref()).as_ref() == Some(&awaiting.text)
@@ -1158,7 +1189,7 @@ impl<'a> MessageComposer<'a> {
         &self,
         inner: &mut Ui,
         pass: &Pass,
-        (pills, read): (&[Token], &str),
+        (pills, read, reveals): (&[Token], &str, bool),
         text: &mut String,
     ) -> Response {
         let (control_id, enabled) = (pass.ids.control, pass.enabled);
@@ -1209,6 +1240,11 @@ impl<'a> MessageComposer<'a> {
                     let mut output = edit.show(ui);
                     before.settle(&mut output.response.response, text);
                     crate::common::keys::note_lines(&output.response.response);
+                    if let Some(caret) = output.cursor_range.filter(|_| reveals) {
+                        let caret = output.galley.pos_from_cursor(caret.primary);
+                        let at = caret.translate(output.galley_pos.to_vec2());
+                        ui.scroll_to_rect_animation(at, None, ScrollAnimation::none());
+                    }
                     if !pills.is_empty() {
                         let shown = output.galley.job.text.as_str();
                         let shapes = pill_shapes(
@@ -1476,6 +1512,7 @@ impl<'a> MessageComposer<'a> {
             enabled: pass.enabled,
             accepts_files: self.accepts_files,
             saved: 0.0,
+            start_ends: f32::INFINITY,
             own_sections: &self.menu_sections,
             root: memory.root.unwrap_or(Rect::NOTHING),
             action,
@@ -1488,6 +1525,7 @@ impl<'a> MessageComposer<'a> {
         // Ids of their own: what comes or goes above the composer, such as the bar of a voice
         // session, takes no focus from a control and closes no menu.
         let ids = pass.ids.control;
+        controls.start_ends = row.right() - memory.end_width - GAP;
         let mut start_ui =
             inner.new_child(crate::common::row_in(row).scope_id(ids.with("start controls")));
         start_ui.spacing_mut().item_spacing = vec2(GAP, 0.0);
@@ -1501,6 +1539,7 @@ impl<'a> MessageComposer<'a> {
         controls.draft_links(&mut start_ui, links);
         let start_width = start_ui.min_rect().width();
         let start_saved = controls.saved;
+        controls.start_ends = f32::INFINITY;
         let end_left = (row.right() - memory.end_width).max(row.left());
         let end_row = Rect::from_min_max(egui::pos2(end_left, row.top()), row.max);
         let mut end_ui =
@@ -2086,13 +2125,32 @@ fn wrap_selection(ui: &Ui, control_id: Id, message: &mut ComposerMessage, marker
 /// The stored draft under `key`: in egui's persisted memory only when the host named one
 /// (RC-MESSAGE-COMPOSER-3.6).
 fn load_draft(ui: &Ui, id: Id, key: Option<&str>) -> Option<ComposerMessage> {
-    composer_drafts::load_draft(ui.ctx(), id.with(("draft", key)), key.is_some())
+    let own = id.with(("draft", key));
+    let ctx = ui.ctx();
+    let Some(key) = key else {
+        return composer_drafts::load_draft(ctx, own, false);
+    };
+    let id = keyed_draft_id(key);
+    composer_drafts::load_draft(ctx, id, true).or_else(|| {
+        // Saved by an earlier version, under the composer's own id too.
+        let draft: ComposerMessage = composer_drafts::load_draft(ctx, own, true)?;
+        composer_drafts::store_draft::<ComposerMessage>(ctx, own, true, None);
+        composer_drafts::store_draft(ctx, id, true, Some(draft.clone()));
+        Some(draft)
+    })
 }
 
 /// Stores the draft under `key`; an empty draft removes it.
 fn store_draft(ui: &Ui, id: Id, key: Option<&str>, draft: &ComposerMessage) {
     let kept = (!draft.is_empty()).then(|| draft.clone());
-    composer_drafts::store_draft(ui.ctx(), id.with(("draft", key)), key.is_some(), kept);
+    let id = key.map_or_else(|| id.with(("draft", key)), keyed_draft_id);
+    composer_drafts::store_draft(ui.ctx(), id, key.is_some(), kept);
+}
+
+/// Where the draft the host keeps under `key` is saved: by the key alone, as the composer's own id
+/// may hold something of the run, such as a session's number.
+fn keyed_draft_id(key: &str) -> Id {
+    Id::unique(("rusty-components/composer-draft", key))
 }
 
 #[cfg(test)]

@@ -694,3 +694,19 @@ fn the_caption_is_quiet() {
         theme.control_font(rusty_components::Size::Sm, rusty_theme::Weight::Medium)
     );
 }
+
+/// RC-CHAT-MODEL-PICKER-5.3: the slider is as wide as the menu, whose rows are wider than it.
+#[test]
+fn the_effort_slider_fills_the_menu() {
+    let mut harness = grouped(Grouped {
+        style: Some(ChatModelMenuStyle::Submenus),
+        slider: true,
+        ..Grouped::default()
+    });
+    harness.run_steps(2);
+    open(&mut harness, "Model: Balanced, Medium effort");
+    harness.run_steps(3);
+    let row = harness.rect_of(Role::MenuItemCheckBox, "Balanced");
+    let slider = harness.rect_of(Role::Slider, "Effort");
+    assert!(slider.width() >= row.width() - 24.5, "{slider} {row}");
+}

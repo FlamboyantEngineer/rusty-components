@@ -547,7 +547,14 @@ pub fn segmented(ui: &mut Ui, state: &mut BasicState) {
 }
 
 /// The tabs of the reorder and close sample.
-const OPEN_TABS: [&str; 6] = ["Start", "Drafts", "Ideas", "Later", "Archive", "Shared"];
+const OPEN_TABS: [&str; 6] = [
+    "Start",
+    "Drafts",
+    "Ideas",
+    "Later",
+    "Archive",
+    "Letters to the members of the garden club, spring",
+];
 
 pub fn tabs(ui: &mut Ui, state: &mut BasicState) {
     section(ui, "With a panel", "", |ui| {

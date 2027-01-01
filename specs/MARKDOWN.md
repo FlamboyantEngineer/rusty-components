@@ -31,6 +31,8 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
 - **1.10** to **1.11** Emphasis, strong, `~`/`~~` strikethrough, code spans, escapes and
   character references; inline, reference and autolinks (an email autolink gets `mailto:`), with
   their titles; images with the plain text of their description as `alt`.
+- **1.14** A pair of single tildes of which one stands right before a `{` strikes nothing and stays
+  as written: `~{RESET}/~{READY}` are names with a bar over them. `~~` strikes there too.
 - **1.12** Raw HTML stays text. A link whose destination is not relative or `http`, `https`,
   `mailto` or `tel` (`is_safe_url`) is replaced by its content, and an image whose source is not
   relative or `http` or `https` by its alt text.
@@ -131,6 +133,9 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
   that opens it.
 - **2.23** `link_schemes` keeps links of the host's own schemes, which are only reported
   (RC-LINK-3.1); a document the host parsed itself has lost them already.
+- **2.24** `line_breaks(true)` draws each line break inside a paragraph, a heading or a list item as
+  a line break, for text a person typed line by line; without it a single one is a space, as
+  Markdown says. The document keeps the same `\n`.
 
 ## RC-MARKDOWN-3 Accessibility
 

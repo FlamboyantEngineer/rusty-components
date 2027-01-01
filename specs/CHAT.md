@@ -90,6 +90,9 @@ the transcript overlay, hook classes and caller attributes.
 - **1.16** `web_links(true)` makes web addresses written as plain text links in the messages
   (RC-CHAT-PARTS-2.9) and in the composer (RC-MESSAGE-COMPOSER-4.15, 4.16): a sent address is a
   chip in the reader's message. `clicked_link` reports one opened from the draft too.
+- **1.17** `written_line_breaks(true)` draws people's messages with the line breaks they typed also
+  where text is Markdown (RC-CHAT-PARTS-2.10): the reader's, and between people everyone's. An
+  assistant's replies keep to Markdown. Off by default.
 
 ## RC-CHAT-2 Message commands
 

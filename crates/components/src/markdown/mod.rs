@@ -139,6 +139,7 @@ pub struct Markdown<'a> {
     small: bool,
     link_schemes: &'a [&'a str],
     web_links: bool,
+    line_breaks: bool,
     #[cfg(feature = "math")]
     math: MarkdownMath<'a>,
 }
@@ -171,6 +172,7 @@ struct Context<'c, 'r> {
     document: &'c Arc<MarkdownDocument>,
     id: Id,
     images: MarkupImagePolicy,
+    line_breaks: bool,
     render_block: Option<&'c mut MarkdownRenderBlock<'r>>,
     scroll_to: Option<String>,
     clicked: Option<String>,
@@ -235,6 +237,7 @@ impl<'a> Markdown<'a> {
             small: false,
             link_schemes: &[],
             web_links: false,
+            line_breaks: false,
             #[cfg(feature = "math")]
             math: MarkdownMath::default(),
         }
@@ -279,6 +282,9 @@ impl<'a> Markdown<'a> {
         /// Makes each web address written as plain text in a text source a link to it
         /// (RC-MARKDOWN-2.22), leaving links, code, math and HTML as written; off by default.
         web_links(web_links: bool) = web_links;
+        /// Draws every line break of a paragraph as one, as the reader typed it, where Markdown
+        /// makes a single one a space (RC-MARKDOWN-2.24); off by default.
+        line_breaks(line_breaks: bool) = line_breaks;
         /// Draws blocks in place of the widget's own drawing (RC-MARKDOWN-2.8).
         render_block(render: MarkdownRenderBlock<'a>) = Some(render);
     }
@@ -326,6 +332,7 @@ impl<'a> Markdown<'a> {
             document: &document,
             id,
             images: self.images,
+            line_breaks: self.line_breaks,
             render_block: self.render_block.as_mut(),
             scroll_to: state.scroll_to.take(),
             clicked: None,
@@ -1303,7 +1310,7 @@ fn layout_inlines(
         };
         match node {
             MarkdownInline::Text(text) => {
-                let text: Cow<'_, str> = if text.contains('\n') {
+                let text: Cow<'_, str> = if text.contains('\n') && !context.line_breaks {
                     text.replace('\n', " ").into()
                 } else {
                     text.as_str().into()

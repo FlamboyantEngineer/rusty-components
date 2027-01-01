@@ -120,6 +120,25 @@ fn arrows_and_enter_pick_an_option() {
     assert_eq!(picks.inputs.last(), Some(&ComboboxInputChangeReason::Sync));
 }
 
+// RC-COMBOBOX-2.4: Enter takes the option whose label was typed whole, without the arrows; text
+// that is only part of labels picks nothing.
+#[test]
+fn enter_picks_the_option_the_text_names() {
+    let mut harness = single(|combobox| combobox);
+    type_into(&mut harness, "pear");
+    harness.press(Key::Enter).run();
+    let picks = harness.state();
+    assert_eq!(picks.value.as_deref(), Some("pear"));
+    assert_eq!(picks.text, "Pear");
+    assert!(!picks.open);
+
+    let mut harness = single(|combobox| combobox);
+    type_into(&mut harness, "ap");
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().value, None);
+    assert!(!harness.state().open);
+}
+
 // RC-COMBOBOX-2.4: a press on an option picks it.
 #[test]
 fn a_press_picks_an_option() {

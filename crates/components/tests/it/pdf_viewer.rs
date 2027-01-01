@@ -18,7 +18,10 @@ use rusty_components::{
     resolve_zoom_levels, resolve_zoom_percent, zoom_scale,
 };
 
-use super::support::{Drive as _, button_event, copied_texts, opened_links, wheel_turn, window_of};
+use super::support::{
+    Drive as _, button_event, copied_texts, names_of, opened_links, wheel_event, wheel_turn,
+    window_of,
+};
 
 use wakes::Wakes;
 
@@ -353,11 +356,18 @@ fn rc_pdf_viewer_1_1_2_1_opens_the_document_and_draws_its_pages() {
     assert!(!document.accesskit_node().is_busy());
     harness.get_by_role_and_label(Role::Toolbar, "Report controls");
     assert!(harness.shows_label("of 3"));
-    // The same bytes in a new `Arc` are a new document, which starts at its first page.
+    // The same bytes in a new `Arc`, as read again by the host, are the same document.
     harness.state_mut().controls_page = false;
     harness.click(Role::Button, "Next page").run_steps(3);
     assert_eq!(harness.state().page, 1);
     harness.state_mut().source = Some(report());
+    for _ in 0..4 {
+        harness.step();
+        assert_eq!(harness.state().status, PdfStatus::Open);
+        assert_eq!(harness.state().page, 1);
+    }
+    // Other bytes are a new document, which starts at its first page.
+    harness.state_mut().source = Some(other_report());
     wait(&mut harness, |host| {
         host.status == PdfStatus::Open && host.page == 0
     });
@@ -855,7 +865,7 @@ fn rc_pdf_viewer_10_3_11_1_reads_the_outline_and_page_text() {
         "{text}"
     );
     // A new document closes the handle.
-    harness.state_mut().source = Some(report());
+    harness.state_mut().source = Some(other_report());
     harness.run_steps(2);
     assert_eq!(document.page_text(0), PdfPageTextRead::Closed);
 }
@@ -974,7 +984,7 @@ fn rc_pdf_viewer_9_1_9_2_turns_every_page() {
     wait(&mut harness, |host| host.rotation == 270 && !host.drawing);
     assert_eq!(harness.state().rotations, [90, 0, 270]);
     // A new document opens unturned.
-    harness.state_mut().source = Some(report());
+    harness.state_mut().source = Some(other_report());
     wait(&mut harness, |host| {
         host.status == PdfStatus::Open && host.rotation == 0
     });
@@ -1761,4 +1771,29 @@ fn a_page_tells_its_text_by_lines() {
     wait(&mut harness, |host| host.rotation == 90 && !host.drawing);
     let turned = line(&harness).expect("the turned page's line");
     assert!(turned.height() > turned.width());
+}
+
+/// The report with a line of blanks after its end: other bytes that read the same.
+fn other_report() -> Arc<[u8]> {
+    REPORT.iter().copied().chain(*b"\n").collect()
+}
+
+// RC-PDF-VIEWER-6.1, RC-ZOOM-CONTROL-1.13: in a narrow viewer the slider goes first, the commands
+// menu stays in sight, and the controls that do not fit scroll by the vertical wheel.
+#[test]
+fn rc_pdf_viewer_6_1_a_narrow_toolbar_keeps_its_menu() {
+    let wide = open_sized(Host::new(Some(report())), vec2(1100.0, 600.0));
+    assert_eq!(names_of(&wide, Role::Slider).len(), 1);
+    let mut harness = open_sized(Host::new(Some(report())), vec2(240.0, 600.0));
+    assert_eq!(names_of(&harness, Role::Slider), Vec::<String>::new());
+    let menu = harness.rect_of(Role::Button, "More options");
+    assert!(menu.left() >= 0.0 && menu.right() <= 240.0, "{menu:?}");
+    let before = harness.rect_of(Role::Button, "Sidebar");
+    harness.hover_at(before.center());
+    harness.step();
+    harness.event(wheel_event(vec2(0.0, -60.0)));
+    harness.run_steps(20);
+    let after = harness.rect_of(Role::Button, "Sidebar");
+    assert!(after.left() < before.left() - 20.0, "{before:?} {after:?}");
+    assert_eq!(harness.rect_of(Role::Button, "More options"), menu);
 }

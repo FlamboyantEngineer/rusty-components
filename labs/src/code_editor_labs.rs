@@ -173,6 +173,7 @@ const COMPLETING: &str = "// Type w, ctrl+space or bed. to complete.\nconst bed 
 #[derive(Debug)]
 pub struct CodeEditorState {
     script: String,
+    table: String,
     field: String,
     field_committed: Option<String>,
     broken: String,
@@ -200,6 +201,7 @@ impl Default for CodeEditorState {
     fn default() -> Self {
         Self {
             script: SCRIPT.to_owned(),
+            table: "bed\trows\tcrop\nnorth\t4\tkale\nsouth\t6\tbeans\n".to_owned(),
             field: "{\"season\":\"spring\",\"beds\":[\"north\",\"south\"],\"minutesPerDay\":25}"
                 .to_owned(),
             field_committed: None,
@@ -265,6 +267,22 @@ pub fn code_editor(ui: &mut Ui, state: &mut CodeEditorState) {
                         .unwrap_or("Ctrl+Enter submits the source.")
                 ),
             );
+        },
+    );
+    section(
+        ui,
+        "Tab characters",
+        "A level of indentation is a tab here, so Tab adds a column to text whose columns tabs \
+         separate.",
+        |ui| {
+            let _ = CodeEditor::new(&mut state.table)
+                .label("Table")
+                .language("text")
+                .line_numbers(true)
+                .indent_with_tab(true)
+                .tab_characters(true)
+                .width(460.0)
+                .show(ui);
         },
     );
     section(

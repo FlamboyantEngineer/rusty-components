@@ -1460,3 +1460,36 @@ fn matching_brackets_are_marked_in_place_while_focused() {
         "a bracket alone"
     );
 }
+
+// RC-CODE-EDITOR-6.6: with tab characters a level is a tab: Tab inserts one at the caret or before
+// each line, Shift+Tab takes one off, and Enter after an opening bracket adds one.
+#[test]
+fn a_level_can_be_a_tab_character() {
+    let mut harness = harness("pears", |editor| {
+        editor
+            .indent_with_tab(true)
+            .auto_close_brackets(true)
+            .tab_characters(true)
+    });
+    focus(&mut harness, Role::MultilineTextInput);
+    harness.press(Key::Tab).run();
+    harness
+        .type_in(Role::MultilineTextInput, "Source", "3")
+        .run();
+    assert_eq!(harness.state().text, "pears\t3");
+    harness.press(Key::Enter).run();
+    harness
+        .type_in(Role::MultilineTextInput, "Source", "figs")
+        .run();
+    harness.press_with(Modifiers::COMMAND, Key::A).run();
+    harness.press(Key::Tab).run();
+    assert_eq!(harness.state().text, "\tpears\t3\n\tfigs");
+    harness.press_with(Modifiers::SHIFT, Key::Tab).run();
+    assert_eq!(harness.state().text, "pears\t3\nfigs");
+    harness.press_with(Modifiers::COMMAND, Key::End).run();
+    harness
+        .type_in(Role::MultilineTextInput, "Source", "{")
+        .run();
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().text, "pears\t3\nfigs{\n\t\n}");
+}

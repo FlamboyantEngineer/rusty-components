@@ -175,6 +175,10 @@ paragraphs that changed).
   outline; a bracket without a partner on the danger tint with a danger outline. Brackets match
   by type in order; a mismatched one in between leaves it unmatched; brackets in strings, keys
   and comments do not count.
+- **6.6** `tab_characters(true)` makes a level a tab character instead of `indent` spaces: Tab
+  inserts one at the caret, in place of the selection, or before each non-blank line of a selection across lines, and
+  Enter after an opening bracket adds one. Shift+Tab takes one tab or up to 4 spaces off. An
+  addition of this port.
 
 ## RC-CODE-EDITOR-7 Find and replace
 

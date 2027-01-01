@@ -624,3 +624,27 @@ fn a_select_field_reports_its_setting() {
     assert_eq!(harness.state().0.as_deref(), Some("cherry"));
     assert_eq!(harness.state().1, ["language"]);
 }
+
+// RC-SETTINGS-DIALOG-4.1: a dialog opened again shows its page from the top.
+#[test]
+fn a_dialog_opens_again_at_the_top() {
+    let mut harness = opened(roomy(), long_sections(), |ui, lab| {
+        SettingsDialog::new("again", &lab.sections).show(
+            ui.ctx(),
+            &mut lab.state,
+            &mut lab.values,
+            control,
+        )
+    });
+    let top = harness.rect_of_label("Setting 0-0").top();
+    harness.hover_at(pos2(600.0, 400.0));
+    harness.run();
+    harness.event(wheel_event(vec2(0.0, -600.0)));
+    harness.run();
+    let scrolled = harness.query_by_label("Setting 0-0");
+    assert!(scrolled.is_none_or(|row| row.rect().top() < top - 100.0));
+    harness.click(Role::Button, "Close").run();
+    harness.state_mut().state.open = true;
+    harness.run();
+    assert!((harness.rect_of_label("Setting 0-0").top() - top).abs() < 1.0);
+}

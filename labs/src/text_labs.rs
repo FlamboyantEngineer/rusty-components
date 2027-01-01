@@ -1119,6 +1119,18 @@ pub fn markdown(ui: &mut Ui, state: &mut TextState) {
     );
     section(
         ui,
+        "Line breaks and names with a bar",
+        "Above as Markdown reads it, below with every line break drawn as typed. ~{NAME} is a name with a bar over it and strikes nothing.",
+        |ui| {
+            let typed = "Bring the map\nand the ~{OPEN}/~{SHUT} sign,\nnot the ~~tent~~.";
+            for (id, breaks) in [("lab-markdown-joined", false), ("lab-markdown-typed", true)] {
+                let _ = Markdown::new(id, typed).line_breaks(breaks).show(ui);
+                ui.add_space(8.0);
+            }
+        },
+    );
+    section(
+        ui,
         "References, tables and host links",
         "Table cells draw emphasis, code, links and reference chips. Links into the page itself (here the /guides/ and /notes/ addresses) are reported and never opened; others open as before. Drag across the paragraph to select it, chip included, and copy it.",
         |ui| {

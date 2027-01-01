@@ -32,7 +32,8 @@ attributes.
   none fits; a pill, which cannot be cut, goes in only whole with its spaces, else it is left out
   and a chosen suggestion leaves its query as typed; in the plain composer a pill's text is cut
   as text is). It grows from `min_rows` (1) to `max_rows` (8) rows, then
-  scrolls. The text stands 6 px from the sides of its box and 4 px from its top and bottom.
+  scrolls. The view follows the caret, also where a paste, an insertion or a recalled message
+  puts it. The text stands 6 px from the sides of its box and 4 px from its top and bottom.
 - **1.2** Sending: the send button (a primary icon button with the paper airplane, named "Send")
   and the `send` chords report `submitted` with the text; once the host accepts it, the composer
   empties. `shortcuts` (`ComposerShortcuts`) names the chords of `send` (Enter and Ctrl+Enter by
@@ -55,6 +56,8 @@ attributes.
   and the row of controls below it: `start_controls` at the start, then `end_controls` at the
   end, each laid out by a closure given the `ComposerControls`, followed by the send button
   unless a closure placed it.
+- **1.9** Renamed text box: when `input_id` changes while the text box has focus, as when a new
+  conversation gets its id with its first message, the focus goes on to it and no typing is lost.
 - **1.8** Type and sizes: the text, its placeholder and its pills are in the body size, as a sent
   message shows them. The action (Send, Stop or Save) is a medium button; the controls beside it
   are small and centred on it.
@@ -84,7 +87,8 @@ attributes.
   The arrows recall only while the composer is empty or shows a recalled entry unchanged.
 - **3.6** Draft: with `persist_key`, the uncontrolled draft is kept under that key (persisted
   with the `persistence` feature) and read again when the key changes; an empty draft removes
-  the key. The saved drafts are one value, so a long one drops no other, and the 200 changed last
+  the key. It goes by the key alone, so it is found in the next run
+  whatever the composer's id salt holds. The saved drafts are one value, so a long one drops no other, and the 200 changed last
   are kept. Without it the draft lasts as long as the app and is never written to disk. A
   controlled draft is the host's.
 - **3.7** Emoji: `ComposerControls::emoji` draws the emoji button ("Insert emoji") opening an
@@ -255,7 +259,8 @@ attributes.
   closure calls `ComposerControls::send`, which draws it there instead.
 - **6.4** Compact row: the composer turns compact when the row's content at full size is wider
   than the row, and back once it fits; while compact, selects and toggles with an icon show the
-  icon alone, named by their label. `compact` reports it. The host's control closures run once a
+  icon alone, named by their label. An approval picker keeps its level's label as long as it fits
+  before the end controls (RC-CHAT-APPROVAL-PICKER-1.4). `compact` reports it. The host's control closures run once a
   pass: the row measures what it shows, and while it is compact the selects, toggles and model
   pickers tell how much they left out, so the mode follows controls that change (a list that
   loads, a shorter caption, controls that come or go). A pass that finds the row in the wrong mode

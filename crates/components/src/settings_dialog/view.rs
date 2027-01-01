@@ -106,6 +106,12 @@ impl SettingsViewState {
             .or_else(|| first_page_section(sections))
     }
 
+    /// The view goes with its dialog: its page shows from the top when that opens again.
+    pub(super) fn leave(&mut self) {
+        self.refusal = None;
+        self.shown = None;
+    }
+
     /// Shows a refused Save under the heading of the page its section opens, or of the one that
     /// shows when no section has that id, and gives that heading the focus
     /// (RC-SETTINGS-DIALOG-4.3).

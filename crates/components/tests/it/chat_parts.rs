@@ -1303,3 +1303,22 @@ fn a_source_marker_is_raised() {
         "{drawn:?} {marker:?}"
     );
 }
+
+/// RC-CHAT-PARTS-2.10
+#[test]
+fn text_parts_can_keep_their_line_breaks() {
+    for breaks in [false, true] {
+        let mut harness = window(egui::vec2(600.0, 200.0), move |ui| {
+            let parts = [ChatPart::Text(ChatTextPart {
+                text: "Bread\nFigs".to_owned(),
+                ..ChatTextPart::default()
+            })];
+            let _ = ChatParts::new("m", &parts).line_breaks(breaks).show(ui);
+        });
+        harness.run_steps(2);
+        let kept = crate::drawing::painted_texts(&harness)
+            .iter()
+            .any(|run| run.text.trim() == "Bread\nFigs");
+        assert_eq!(kept, breaks);
+    }
+}

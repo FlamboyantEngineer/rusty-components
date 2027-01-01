@@ -10,6 +10,7 @@ use pulldown_cmark::{
 };
 
 use super::headings::{HeadingIds, markdown_plain_text};
+use crate::common::part::str_part;
 use crate::link_rules::LinkRules;
 use crate::safe_url::{DEFAULT_URL_SCHEMES, is_safe_url};
 
@@ -176,6 +177,8 @@ enum InlineFrame {
     },
     /// A container past the depth limit: its content joins the parent.
     Flat,
+    /// Single tildes that stay as written: the content joins the parent, then the closing one.
+    Tildes,
 }
 
 /// What collects the current inline run: a paragraph, heading, table cell or a tight item.
@@ -193,7 +196,7 @@ impl Inlines {
                 | InlineFrame::Strong(children)
                 | InlineFrame::Strikethrough(children)
                 | InlineFrame::Link { children, .. } => return children,
-                InlineFrame::Image { .. } | InlineFrame::Flat => {}
+                InlineFrame::Image { .. } | InlineFrame::Flat | InlineFrame::Tildes => {}
             }
         }
         &mut self.roots
@@ -206,7 +209,8 @@ impl Inlines {
             | InlineFrame::Strong(_)
             | InlineFrame::Strikethrough(_)
             | InlineFrame::Link { .. }
-            | InlineFrame::Flat => None,
+            | InlineFrame::Flat
+            | InlineFrame::Tildes => None,
         })
     }
 
@@ -243,7 +247,8 @@ impl Inlines {
     fn open(&mut self, frame: InlineFrame) {
         // Past the depth limit, or inside an image's description, a container keeps only its
         // text.
-        let frame = if self.frames.len() >= MAX_INLINE_DEPTH || self.in_image().is_some() {
+        let flat = self.frames.len() >= MAX_INLINE_DEPTH || self.in_image().is_some();
+        let frame = if flat && !matches!(frame, InlineFrame::Tildes) {
             InlineFrame::Flat
         } else {
             frame
@@ -257,6 +262,10 @@ impl Inlines {
         };
         let node = match frame {
             InlineFrame::Flat => return,
+            InlineFrame::Tildes => {
+                self.push_text("~");
+                return;
+            }
             InlineFrame::Emphasis(children) => MarkdownInline::Emphasis(children),
             InlineFrame::Strong(children) => MarkdownInline::Strong(children),
             InlineFrame::Strikethrough(children) => MarkdownInline::Strikethrough(children),
@@ -531,6 +540,10 @@ impl<'s> Builder<'s> {
             }
             Tag::Emphasis => self.inline_frame(InlineFrame::Emphasis(Vec::new())),
             Tag::Strong => self.inline_frame(InlineFrame::Strong(Vec::new())),
+            Tag::Strikethrough if self.names_overbar(&range) => {
+                self.inline_frame(InlineFrame::Tildes);
+                self.inlines.push_text("~");
+            }
             Tag::Strikethrough => self.inline_frame(InlineFrame::Strikethrough(Vec::new())),
             Tag::Link {
                 link_type,
@@ -568,6 +581,15 @@ impl<'s> Builder<'s> {
             | Tag::Subscript
             | Tag::MetadataBlock(_) => {}
         }
+    }
+
+    /// Whether the strikethrough at `range` is written with single tildes of which one stands right
+    /// before a `{`: that is a name with a bar over it, as in `~{RESET}/~{READY}`, and strikes
+    /// nothing (RC-MARKDOWN-1.14).
+    fn names_overbar(&self, range: &Range<usize>) -> bool {
+        let written = str_part(self.source, range.clone());
+        !written.starts_with("~~")
+            && (written.starts_with("~{") || str_part(self.source, range.end..).starts_with('{'))
     }
 
     fn inline_frame(&mut self, frame: InlineFrame) {

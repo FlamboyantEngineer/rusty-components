@@ -177,3 +177,37 @@ fn a_compact_row_keeps_the_label_and_drops_the_chevron() {
     assert!(narrow > 60.0, "the label stays: {narrow}");
     width(600.0, false);
 }
+
+/// RC-CHAT-APPROVAL-PICKER-1.4: in a row too narrow for the level's label and the controls at its
+/// end, the level shows as its glyph, still under its full name, and overlaps none of them.
+#[test]
+fn a_label_without_room_gives_way_to_its_glyph() {
+    for (width, labelled) in [(560.0, true), (200.0, false)] {
+        let mut harness = window(egui::vec2(600.0, 400.0), move |ui| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            ui.add_space(200.0);
+            let levels = [
+                ChatApprovalLevel::new("ask", "Ask before every single change")
+                    .glyph(Glyph::HandRaised),
+            ];
+            let _ = MessageComposer::new("narrow")
+                .width(width)
+                .accepts_files(true)
+                .start_controls(|ui, controls| {
+                    let _ = controls
+                        .approval_picker(ui, ChatApprovalPicker::new("picker", &levels, None));
+                })
+                .end_controls(|ui, controls| {
+                    controls.attach(ui);
+                })
+                .show(ui);
+        });
+        harness.run_steps(6);
+        let picker = harness.rect_of(Role::Button, "Approval: Ask before every single change");
+        let end = harness.rect_of(Role::Button, "Attach files");
+        assert!(picker.right() <= end.left(), "{width}: {picker} {end}");
+        let drawn = crate::drawing::painted_texts(&harness);
+        let shown = drawn.iter().any(|run| run.text.starts_with("Ask before"));
+        assert_eq!(shown, labelled, "{width}");
+    }
+}

@@ -44,7 +44,7 @@ caller attributes.
   default), `Start`, or `LastAnchor` (the latest marked row at the top of the view, as far as the
   scroll range allows). The opening position is held against the rows' measured heights until it
   settles or the reader scrolls. History prepended while reading keeps the first visible message
-  at the same offset. `jump_button(edge, label)` adds a small outline button over the viewport's
+  at the same offset. `jump_button(edge, label)` adds a small outline button on the surface color over the viewport's
   top (`ScrollerEdge::Start`, "Scroll backward" by default, an up arrow) or bottom (`End`, "Jump to
   latest", a down arrow), shown while that edge is out of view; pressing it scrolls the edge into
   view at once, reports the edge in `ScrollerResponse::jumped` and returns focus to the viewport.

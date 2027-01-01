@@ -579,6 +579,7 @@ pub struct Chat<'a> {
     apply_code: Option<String>,
     updates: bool,
     text_format: ChatTextFormat,
+    written_line_breaks: bool,
     math: bool,
     link_schemes: &'a [&'a str],
     web_links: bool,
@@ -694,6 +695,7 @@ impl<'a> Chat<'a> {
             apply_code: None,
             updates: true,
             text_format: ChatTextFormat::default(),
+            written_line_breaks: false,
             math: true,
             link_schemes: &[],
             web_links: false,
@@ -962,6 +964,10 @@ impl<'a> Chat<'a> {
         updates(shown: bool) = shown;
         /// How text parts read (`textFormat`).
         text_format(format: ChatTextFormat) = format;
+        /// Draws every line break in the Markdown text of people's messages, sent and received,
+        /// as they typed it; an assistant's stays Markdown, where a single one is a space
+        /// (RC-CHAT-1.17). Off by default.
+        written_line_breaks(line_breaks: bool) = line_breaks;
         /// What Markdown images in messages draw
         /// (RC-CHAT-PARTS-2.6): the picture, fetched from its address once it comes near the view (the
         /// default), or, for writers the reader does not trust, a link, which fetches nothing until
