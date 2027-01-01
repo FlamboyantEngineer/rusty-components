@@ -537,13 +537,11 @@ fn dock_segment_resizes_and_hosts_the_toolbar() {
 fn a_long_segment_title_leaves_the_actions_inside() {
     let title = "A very long segment title for history";
     let mut harness = window_of(vec2(200.0, 400.0), (), move |ui, ()| {
-        drop(
-            DockSegment::new("long-segment", title, |mut segment| {
-                segment.actions(|ui| drop(ui.add(Button::new("Act"))));
-                segment.content(|ui| drop(ui.label("Body")));
-            })
-            .show(ui),
-        );
+        DockSegment::new("long-segment", title, |mut segment| {
+            segment.actions(|ui| drop(ui.add(Button::new("Act"))));
+            segment.content(|ui| drop(ui.label("Body")));
+        })
+        .show(ui);
     });
     harness.run();
     let region = harness.rect_of(Role::Region, title);

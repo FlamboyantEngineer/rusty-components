@@ -200,11 +200,11 @@ fn a_translucent_color_paints_a_translucent_disc() {
         })
         .flatten()
         .collect();
-    assert!(!painted.is_empty());
+    assert!(!painted.is_empty(), "the disc paints");
     let clear = painted
         .iter()
         .filter(|color| color.a() < 160)
-        .map(|color| color.to_srgba_unmultiplied())
+        .map(Color32::to_srgba_unmultiplied)
         .collect::<Vec<_>>();
     assert!(!clear.is_empty(), "some of the disc shows through");
     assert!(

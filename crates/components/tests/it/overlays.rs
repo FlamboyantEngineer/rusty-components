@@ -648,7 +648,7 @@ fn swiping_a_toast_springs_back_then_dismisses() {
 fn closed_toasts_leave_no_state() {
     let queue = ToastQueue::new();
     let mut harness = toasts(&queue);
-    let mut round = |harness: &mut Harness<'_, Vec<ToastKey>>, count: usize| {
+    let round = |harness: &mut Harness<'_, Vec<ToastKey>>, count: usize| {
         for at in 0..count {
             let content = ToastContent::new(format!("Saved {at}"));
             let key = queue.add(content, ToastOptions::default().timeout(0));
