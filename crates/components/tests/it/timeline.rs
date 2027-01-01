@@ -262,6 +262,13 @@ fn dragging_moves_by_whole_days_and_reports_once() {
         harness.state().selection,
         BTreeSet::from(["sketches".to_owned()])
     );
+    // A day and a half to the left rounds up, as `Math.round`, to one day.
+    let from = harness.rect_of(Role::Button, "Sketches").center();
+    drag(&mut harness, from, from - egui::vec2(48.0, 0.0), 4);
+    assert_eq!(
+        days(&harness, "sketches"),
+        (day("2026-03-06"), day("2026-03-12"))
+    );
 }
 
 #[test]

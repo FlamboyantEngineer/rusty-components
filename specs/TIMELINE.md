@@ -61,7 +61,8 @@ groups are collapsed).
 ## RC-TIMELINE-2 Editing and selection
 
 - **2.1** With `editable`, a primary drag on a movable item, once it has travelled 3 px, moves it by
-  whole days (the travel over the pixels per day, rounded); a drag on a bar's 6 px end handles moves
+  whole days (the travel over the pixels per day, rounded with a half up, as `Math.round`: 1.5
+  days left moves 1); a drag on a bar's 6 px end handles moves
   that end, never past the other. With an explicit range a drag stops where the item would keep no
   day in it. The item shows its new days as it goes, with a shadow, and the release reports one
   change with the item as it was, when the days changed. A drag is given up when the item's days or

@@ -273,11 +273,11 @@ pub fn diagram_bounds(rects: impl IntoIterator<Item = Rect>, padding: f32) -> Op
         .map(|rect| rect.expand(padding))
 }
 
-/// `value` rounded to the nearest multiple of `grid`, or unchanged without a grid
-/// (`snapToGrid`).
+/// `value` rounded to the nearest multiple of `grid`, a half up as `Math.round` does, or unchanged
+/// without a grid (`snapToGrid`, RC-DIAGRAM-CANVAS-4.3).
 pub fn snap_to_grid(value: f32, grid: f32) -> f32 {
     if grid > 0.0 {
-        (value / grid).round() * grid
+        (value / grid + 0.5).floor() * grid
     } else {
         value
     }
@@ -485,5 +485,13 @@ mod tests {
         assert_eq!(texts(outgoing), ["B", "C"]);
         assert_eq!(texts(incoming), ["A", "B"]);
         assert_eq!(links.of_node("d"), (Vec::new(), Vec::new()));
+    }
+
+    // RC-DIAGRAM-CANVAS-4.3: a half snaps up, as `Math.round` does, on either side of 0.
+    #[test]
+    fn halves_snap_up() {
+        let snapped = [-30.0, -10.0, 10.0, 14.0, -16.0].map(|value| snap_to_grid(value, 20.0));
+        assert_eq!(snapped, [-20.0, 0.0, 20.0, 20.0, -20.0]);
+        assert!((snap_to_grid(-7.5, 0.0) + 7.5).abs() < f32::EPSILON);
     }
 }
