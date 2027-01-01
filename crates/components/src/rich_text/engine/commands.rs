@@ -240,24 +240,30 @@ fn set_link(state: &mut EditorState, href: Option<&str>) -> CommandResult {
             None => commands::unset_mark(state, kind),
         };
     };
-    if let Some((range, _)) = link_run(state, caret, kind) {
-        // Select the link, change it, and put the caret back.
+    if let Some((range, current)) = link_run(state, caret, kind) {
+        // Select the link, change it, and put the caret back; all or nothing, so a change that
+        // does not apply leaves the caret where it was. Applying the address the link already
+        // has applies, as ui-components' `setLink` dispatches it, and changes nothing.
         let whole = Selection::Text {
             anchor: Point::new(caret.block, range.start),
             head: Point::new(caret.block, range.end),
         };
-        let selected = commands::set_selection(state, whole);
-        let changed = then(selected, || match href {
-            Some(href) => commands::set_mark(state, &mark(href)),
-            None => commands::unset_mark(state, kind),
-        })?;
-        return match changed {
-            Some(update) if update.doc_changed() => fold(
-                update,
-                commands::set_selection(state, Selection::caret(caret)),
-            ),
-            _ => Ok(None),
-        };
+        let unchanged = href == Some(current.as_str());
+        return state.atomic(|state| {
+            let selected = commands::set_selection(state, whole);
+            let changed = then(selected, || match href {
+                Some(_) if unchanged => Ok(None),
+                Some(href) => commands::set_mark(state, &mark(href)),
+                None => commands::unset_mark(state, kind),
+            })?;
+            match changed {
+                Some(update) if unchanged || update.doc_changed() => fold(
+                    update,
+                    commands::set_selection(state, Selection::caret(caret)),
+                ),
+                Some(_) | None => Ok(None),
+            }
+        });
     }
     let Some(href) = href else {
         return Ok(None);

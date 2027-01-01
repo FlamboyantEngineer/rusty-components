@@ -26,7 +26,7 @@ use crate::{
     picker::{PickerAvatar, PickerOption},
     strings,
     text_field::{FocusRing, TextBox, TokenBox, text_box},
-    token_text::{Token, TokenLook, repair_announced, snap_caret, unquoted_runs},
+    token_text::{Token, TokenLook, edit_caret, repair_announced, snap_caret, unquoted_runs},
 };
 
 /// Where a submitted comment or message stands, as the host reports it the frames after
@@ -446,10 +446,17 @@ impl<'a> CommentComposer<'a> {
                 // An edit that cut into a pill takes the whole pill (RC-COMMENT-COMPOSER-2.2).
                 let edited = draft != draft_before;
                 memory.failed &= !edited;
+                // The caret places the edit in a run of equal characters.
+                let edit_caret = edit_caret(ui.ctx(), control_id, &draft);
                 if edited
                     && tokens_on
-                    && let Some(caret) =
-                        repair_announced(ui.ctx(), &draft_before, &mut draft, &tokens, announcer)
+                    && let Some(caret) = repair_announced(
+                        ui.ctx(),
+                        &draft_before,
+                        &mut draft,
+                        &tokens,
+                        (announcer, edit_caret),
+                    )
                 {
                     set_caret(ui, control_id, &draft, caret);
                 }

@@ -444,6 +444,7 @@ pub(crate) fn records_from_sidebar(ui: &mut Ui, lab: &mut ChatLab) {
                         InsertOutcome::Disabled => "disabled",
                         InsertOutcome::Editing => "editing",
                         InsertOutcome::Unavailable => "unavailable",
+                        InsertOutcome::NoRoom => "no room",
                     }
                     .clone_into(&mut state.outcome);
                 }

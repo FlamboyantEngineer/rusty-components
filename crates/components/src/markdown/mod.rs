@@ -45,8 +45,8 @@ use crate::{
     chat_parts::resolve_reference,
     chat_sources::{CitationPiece, citation_card, split_citation_markers},
     chat_text_tokens::{
-        TokenPiece, list_text_tokens, restore_token_labels, split_token_markers, token_format,
-        token_label, write_token_source,
+        TokenMarker, TokenPiece, list_text_tokens, restore_token_labels, split_token_markers,
+        token_format, token_label, write_token_source,
     },
     common::memory::{self, memo},
     inline_links::{InlineLink, interact_links_with},
@@ -179,6 +179,8 @@ struct Context<'c, 'r> {
     citations: &'c [ChatSource],
     /// The pills of the source's token markers: their text and kind, by position.
     pills: Vec<(String, TokenKind)>,
+    /// The opening of the source's token markers.
+    marker: TokenMarker,
     /// The host's presentation of each pill that is a record reference, by position.
     chips: Vec<Option<(String, MessageReferencePresentation)>>,
     /// The math among the pills.
@@ -301,6 +303,12 @@ impl<'a> Markdown<'a> {
         };
         let document = self.document(ui, id, &listed, &rules);
         let mut state: State = memory::load(ui.ctx(), id).unwrap_or_default();
+        let marker = match self.source {
+            MarkdownSource::Text(text) if !listed.is_empty() => TokenMarker::of(text),
+            MarkdownSource::Text(_) | MarkdownSource::Document(_) | MarkdownSource::Shared(_) => {
+                TokenMarker::of("")
+            }
+        };
         let pills = listed
             .iter()
             .map(|token| (token_label(token), token.kind))
@@ -324,6 +332,7 @@ impl<'a> Markdown<'a> {
             followed: None,
             citations: self.citations,
             pills,
+            marker,
             chips,
             #[cfg(feature = "math")]
             math: self.math,
@@ -430,10 +439,11 @@ impl<'a> Markdown<'a> {
                             .iter()
                             .map(|token| str_part(text, token.range.clone()).to_owned())
                             .collect();
+                        let marker = TokenMarker::of(text);
                         parse_markdown_with(
-                            &linked(&write_token_source(text, listed)),
+                            &linked(&write_token_source(text, listed, &marker)),
                             rules,
-                            &|literal| restore_token_labels(literal, &written),
+                            &|literal| restore_token_labels(literal, &written, &marker),
                         )
                     })
                 })
@@ -574,7 +584,7 @@ fn draw_block(ui: &mut Ui, context: &mut Context<'_, '_>, block: &MarkdownBlock,
             let node = text.unwrap_or_else(|| response.clone());
             // The label is built only when the accessibility tree asks for it.
             node.describe(&|| {
-                let label = words(children, &context.pills);
+                let label = words(children, &context.pills, &context.marker);
                 WidgetInfo::labeled(Role::Heading, true, label)
             });
             let level = usize::from(*level);
@@ -602,7 +612,7 @@ fn draw_block(ui: &mut Ui, context: &mut Context<'_, '_>, block: &MarkdownBlock,
                 Role::Paragraph
             };
             text.unwrap_or(response).describe(&|| {
-                let label = words(children, &context.pills).replace('\n', " ");
+                let label = words(children, &context.pills, &context.marker).replace('\n', " ");
                 WidgetInfo::labeled(role, true, label)
             });
         }
@@ -647,7 +657,7 @@ fn draw_code_block(ui: &mut Ui, context: &mut Context<'_, '_>, text: &str) {
     let tokens = theme.tokens;
     let key = context.key();
     let font = theme.mono(context.size * 0.9);
-    let restored = restore_pill_text(text, &context.pills);
+    let restored = restore_pill_text(text, &context.pills, &context.marker);
     let code = restored.strip_suffix('\n').unwrap_or(&restored);
     let code_info = || {
         let mut info = WidgetInfo::labeled(Role::Code, true, "");
@@ -733,7 +743,7 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
             let label = match blocks.first() {
                 Some(MarkdownBlock::Paragraph(children)) => {
                     blocks = slice_part(blocks, 1..);
-                    words(children, &context.pills).replace('\n', " ")
+                    words(children, &context.pills, &context.marker).replace('\n', " ")
                 }
                 _ => String::new(),
             };
@@ -812,7 +822,7 @@ fn draw_table(ui: &mut Ui, context: &mut Context<'_, '_>, table: &MarkdownTable)
             Some(MarkdownAlign::End) => ColumnAlign::End,
             Some(MarkdownAlign::Start) | None => ColumnAlign::Start,
         };
-        ProseColumn::new(words(cell, &context.pills)).align(align)
+        ProseColumn::new(words(cell, &context.pills, &context.marker)).align(align)
     });
     let rows = table.rows.iter().map(|_| ProseRow::default());
     let prose = ProseTable::new(columns).rows(rows);
@@ -835,7 +845,7 @@ fn draw_table(ui: &mut Ui, context: &mut Context<'_, '_>, table: &MarkdownTable)
             let headings: Vec<_> = table
                 .header
                 .iter()
-                .map(|cell| words(cell, &context.pills))
+                .map(|cell| words(cell, &context.pills, &context.marker))
                 .collect();
             WidgetInfo::labeled(Role::Group, true, headings.join(", "))
         });
@@ -921,7 +931,7 @@ impl TableCells for MarkdownCells<'_, '_, '_> {
     }
 
     fn plain(&self, at: CellAt) -> String {
-        words(self.nodes(at), &self.context.pills).replace('\n', " ")
+        words(self.nodes(at), &self.context.pills, &self.context.marker).replace('\n', " ")
     }
 
     fn job(&self, ui: &Ui, at: CellAt, strong: bool, wrap: f32) -> LayoutJob {
@@ -1201,21 +1211,22 @@ fn draw_text_piece(
 }
 
 /// The words of `nodes`, their pills as the reader sees them.
-fn words(nodes: &[MarkdownInline], pills: &[(String, TokenKind)]) -> String {
-    restore_pill_text(markdown_plain_text(nodes), pills).into_owned()
+fn words(nodes: &[MarkdownInline], pills: &[(String, TokenKind)], marker: &TokenMarker) -> String {
+    restore_pill_text(markdown_plain_text(nodes), pills, marker).into_owned()
 }
 
 /// Text with its token markers written back as the pills' text.
 fn restore_pill_text<'t>(
     text: impl Into<Cow<'t, str>>,
     pills: &[(String, TokenKind)],
+    marker: &TokenMarker,
 ) -> Cow<'t, str> {
     let text = text.into();
     if pills.is_empty() {
         return text;
     }
     let labels: Vec<String> = pills.iter().map(|(label, _)| label.clone()).collect();
-    Cow::Owned(restore_token_labels(&text, &labels))
+    Cow::Owned(restore_token_labels(&text, &labels, marker))
 }
 
 /// The href that marks a citation link, which only this widget makes: `cite:` and the number.
@@ -1299,7 +1310,7 @@ fn layout_inlines(
                 };
                 let in_link = run.in_link();
                 let count = if in_link { 0 } else { context.citations.len() };
-                let runs = split_token_markers(&text, context.pills.len());
+                let runs = split_token_markers(&text, context.pills.len(), &context.marker);
                 for piece in runs {
                     let text = match piece {
                         TokenPiece::Text(text) => text,
@@ -1397,7 +1408,7 @@ fn layout_inlines(
                 }
             }
             MarkdownInline::InlineCode(code) => {
-                let code = restore_pill_text(code.as_str(), &context.pills);
+                let code = restore_pill_text(code.as_str(), &context.pills, &context.marker);
                 let mut boxed = format(style, true);
                 // `.ui-markdown__code { padding: 0.1em 0.35em; border-radius: var(--ref-radius) }`:
                 // room beside the code, no part of its text.

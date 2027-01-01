@@ -599,7 +599,10 @@ fn recorded_readings() -> Vec<(String, String, Vec<Typed>)> {
 // (escapes, numbers with exponents and suffixes, Unicode letters, digits and spaces, `ſ` and the
 // Kelvin sign under ignored case, unclosed forms), into exactly the tokens ui-components' regular
 // expressions give: `tests/fixtures/code_tokens.jsonl` recorded them with a regular expression
-// engine (regex-automata, Unicode classes) before the presets were matched by hand.
+// engine (regex-automata, Unicode classes) before the presets were matched by hand; the readings
+// where ui-components' whole words (`$` and every script's letters and numbers at a keyword's or
+// number's edges) and its ASCII `\d` differ from that were recorded again from ui-components'
+// own tokenizer.
 #[test]
 fn presets_read_as_their_regular_expressions_did() {
     let readings = recorded_readings();

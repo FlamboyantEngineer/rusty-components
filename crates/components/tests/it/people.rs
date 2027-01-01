@@ -23,6 +23,20 @@ fn initials_from_names() {
     assert_eq!(initials("   "), "?");
 }
 
+// RC-AVATAR-1.2: initials take each word's first letter or digit, skip words without one and keep
+// a letter whose capital is two letters, as ui-components' getInitials.
+#[test]
+fn initials_take_letters_as_ui_components() {
+    assert_eq!(initials("Ana Lopez (Guest)"), "AG");
+    assert_eq!(initials("(Guest)"), "GU");
+    assert_eq!(initials("Ana \u{1f389}"), "AN");
+    assert_eq!(initials("Ana -"), "AN");
+    assert_eq!(initials("\u{df}en Ort"), "\u{df}O");
+    assert_eq!(initials("\u{df}"), "SS");
+    assert_eq!(initials("\u{1f389} -"), "\u{1f389}-");
+    assert_eq!(initials("--"), "--");
+}
+
 // RC-AVATAR-1.3: the color slot is ui-components' rolling hash, so both libraries agree.
 #[test]
 fn color_slots_match_ui_components() {
@@ -270,9 +284,15 @@ fn a_long_description_label_wraps_beside_its_value() {
 // accent or vowel sign.
 #[test]
 fn initials_keep_characters_whole() {
-    assert_eq!(initials("\u{1f1f5}\u{1f1f9} Team"), "\u{1f1f5}\u{1f1f9}T");
+    assert_eq!(
+        initials("\u{1f1f5}\u{1f1f9} \u{1f1e7}\u{1f1f7}"),
+        "\u{1f1f5}\u{1f1f9}\u{1f1e7}\u{1f1f7}"
+    );
     let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
-    assert_eq!(initials(&format!("{family} Costa")), format!("{family}C"));
+    assert_eq!(
+        initials(&format!("{family} \u{2014}")),
+        format!("{family}\u{2014}")
+    );
     assert_eq!(initials("e\u{301}va"), "E\u{301}V");
     assert_eq!(
         initials("\u{915}\u{93f}\u{930}\u{923}"),

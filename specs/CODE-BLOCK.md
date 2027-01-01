@@ -29,7 +29,9 @@ caller attributes and hook classes.
   name ignoring case: `json`, `javascript` (`js`…), `typescript` (`ts`…), `html`, `css`, `sql`,
   `python`, `java`, `markdown`, `c`, `cpp`, `yaml`, `xml` and `shell` (`sh`, `bash`…); any other
   name leaves the code plain. The presets match ui-components' patterns by hand, with Unicode's
-  word characters, decimal digits and white space. `CodeSyntax::new([(type, pattern)])` makes custom
+  word characters and white space and JavaScript's ASCII digits; a keyword or a number is a whole
+  word as ui-components' `wholeWord` has it, with no letter, mark, number, `_` or `$` of any
+  script on either side (`$this` holds no keyword, `١٢` is no number). `CodeSyntax::new([(type, pattern)])` makes custom
   ordered rules in the regex crate's syntax (Unicode classes included), each matched only where it
   starts, with the code before it in view. Lines over 5,000 bytes stay plain, and a custom rule's
   match is at most 10,000 bytes long. Highlighting
