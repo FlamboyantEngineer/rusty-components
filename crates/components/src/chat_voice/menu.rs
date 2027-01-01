@@ -5,7 +5,9 @@ use egui::Ui;
 use rusty_theme::Size;
 
 use super::words::usage_details;
-use super::{ChatVoiceChoices, ChatVoiceRequest, ChatVoiceSupport, ChatVoiceView};
+use super::{
+    ChatVoiceChoices, ChatVoiceRequest, ChatVoiceState, ChatVoiceSupport, ChatVoiceView,
+};
 use crate::{Button, DropdownMenu, Glyph, Menu, MenuItem, common::setters, strings};
 
 /// A choice of the menu: what it is called, what there is, whether it can be made and whether
@@ -44,10 +46,17 @@ impl<'a> ChatVoiceMenu<'a> {
         round(round: bool) = round;
     }
 
+    /// Whether a session runs that a choice changes: active and not ending, as the controller takes
+    /// requests (RC-CHAT-CONTROLLER-7.5).
+    fn session_open(&self) -> bool {
+        let state = self.voice.status.state;
+        state.is_active() && state != ChatVoiceState::Ending
+    }
+
     fn choices(&self) -> impl Iterator<Item = Choice<'a>> {
         let setup = self.voice.setup;
         let offered = &setup.capabilities;
-        let restarts = self.voice.status.state.is_active();
+        let restarts = self.session_open();
         let always = &ChatVoiceSupport::Available;
         [
             Choice {
@@ -171,7 +180,7 @@ impl<'a> ChatVoiceMenu<'a> {
     /// Sharing and the settings.
     fn extras(&self, menu: &mut Menu<'_>) -> Option<ChatVoiceRequest> {
         let mut asked = None;
-        let open = self.voice.status.state.is_active();
+        let open = self.session_open();
         for (label, support, on, request) in self.sharing() {
             if !support.is_shown() {
                 continue;
