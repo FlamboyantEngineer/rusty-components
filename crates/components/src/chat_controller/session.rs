@@ -64,7 +64,7 @@ impl ChatController {
         self.session.info.working_since = working.then(|| self.now_ms());
     }
 
-    /// Offers the session's details in the composer, behind an information button
+    /// Offers the session's details in the composer, behind a Session info item of its "+" menu
     /// (RC-CHAT-CONTROLLER-9.4, RC-CHAT-4.17); off at first.
     #[must_use]
     pub fn show_session_info(mut self, shown: bool) -> Self {
@@ -72,7 +72,7 @@ impl ChatController {
         self
     }
 
-    /// Shows or hides the information button at any time (RC-CHAT-CONTROLLER-9.4).
+    /// Shows or hides the Session info item at any time (RC-CHAT-CONTROLLER-9.4).
     pub fn set_shows_session_info(&mut self, shown: bool) {
         self.session.shown = shown;
     }

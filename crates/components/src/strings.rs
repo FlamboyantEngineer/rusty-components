@@ -2142,7 +2142,11 @@ pub const CHAT_EFFORT: &str = "Effort";
 /// `chatMoreModels`: names the model picker's item that opens the less used models.
 pub const CHAT_MORE_MODELS: &str = "More models";
 
-/// `chatSessionInfo`: names the composer's information button and heads the details it shows.
+/// `chatSessionSection`: heads the section of the composer's "+" menu that holds the session's
+/// item.
+pub const CHAT_SESSION_SECTION: &str = "Session";
+/// `chatSessionInfo`: names the "+" menu's item that shows the session's details, and heads the
+/// details.
 pub const CHAT_SESSION_INFO: &str = "Session info";
 /// `chatSessionProvider`: names the row of the providers that served the models.
 pub const CHAT_SESSION_PROVIDER: &str = "Provider";
