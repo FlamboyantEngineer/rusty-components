@@ -1267,8 +1267,11 @@ impl<'a> PdfViewer<'a> {
                     .error(incorrect.then_some(strings::PASSWORD_INCORRECT))
                     .id_salt(id.with("password-field"))
                     .show(ui);
-                // The reader types the password at once, unless they type elsewhere.
-                if std::mem::take(&mut inner.ask_password) && !ui.ctx().text_edit_focused() {
+                // The reader types the password at once, unless they type elsewhere. A field out of sight
+                // would scroll the page to itself.
+                let in_sight = ui.clip_rect().contains_rect(field.response.rect);
+                let asks = std::mem::take(&mut inner.ask_password) && in_sight;
+                if asks && !ui.ctx().text_edit_focused() {
                     field.response.request_focus();
                 }
                 if field.changed && incorrect {
