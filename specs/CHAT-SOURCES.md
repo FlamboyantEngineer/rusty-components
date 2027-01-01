@@ -21,7 +21,8 @@ instead), an external-link mark after an outbound marker, hook classes and calle
   numbering continues across lists of one message.
 - **1.3** Summary: each source shows its title (a link when its URL is safe: http, https, mailto
   or tel, or in a web page a relative address; plain text otherwise), then its site name, else its
-  URL's host, small and muted, then its snippet, clamped to two lines.
+  URL's host as ui-components' `URL.hostname` reads it (an `http` or `https` address in any case,
+  or `//host`: lower case, without the user and the port) without `www.`, small and muted, then its snippet, clamped to two lines.
 - **1.4** The panel opens and closes by easing its height over `--ref-duration`, its list
   clipped to it ([MOTION](MOTION.md)).
 

@@ -62,21 +62,16 @@ impl ChatSource {
             .filter(|url| !url.is_empty() && is_openable_url(url, &DEFAULT_URL_SCHEMES))
     }
 
-    /// The site: its name, else the host of an absolute URL without `www.`.
+    /// The site: its name, else the host of a web URL in lower case without `www.` and the port.
     fn site(&self) -> Option<String> {
         if let Some(name) = self.site_name.as_deref().filter(|name| !name.is_empty()) {
             return Some(name.to_owned());
         }
-        let url = self.url.as_deref()?;
-        let rest = url
-            .strip_prefix("https://")
-            .or_else(|| url.strip_prefix("http://"))?;
-        let host = rest
-            .split(['/', '?', '#'])
-            .next()
-            .filter(|host| !host.is_empty())?;
-        let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
-        Some(host.strip_prefix("www.").unwrap_or(host).to_owned())
+        let host = crate::safe_url::external_host(self.url.as_deref()?)?;
+        Some(match host.strip_prefix("www.") {
+            Some(site) => site.to_owned(),
+            None => host,
+        })
     }
 }
 

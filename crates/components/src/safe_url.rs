@@ -112,6 +112,35 @@ pub(crate) fn leaves_page(url: &str) -> bool {
     }
 }
 
+/// The host an external address names, as ui-components' `readExternalHost` (`URL.hostname`):
+/// for `http:` or `https:` in any case, or `//host`, also written with backslashes, the host in
+/// lower case without the user, the password and the port; none for any other address. An
+/// `https:` address without `//` names no host of its own (a page reads it as its own path).
+#[cfg(feature = "conversation")]
+pub(crate) fn external_host(url: &str) -> Option<String> {
+    let compact = compact(url).replace('\\', "/");
+    let rest = match scheme(&compact) {
+        Some(scheme) if lists(&["http", "https"], scheme) => {
+            let rest = str_part(&compact, scheme.len() + 1..compact.len());
+            if scheme.eq_ignore_ascii_case("https") && !rest.starts_with("//") {
+                return None;
+            }
+            rest
+        }
+        Some(_) => return None,
+        None => compact.strip_prefix("//")?,
+    };
+    let authority = rest.trim_start_matches('/').split(['/', '?', '#']).next()?;
+    let host = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    let host = match host.strip_prefix('[') {
+        Some(inner) => format!("[{}]", inner.split(']').next()?),
+        None => host.split(':').next()?.to_owned(),
+    };
+    (!host.is_empty() && host != "[]").then(|| host.to_lowercase())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -156,6 +185,30 @@ mod tests {
             r"C:\x.html",
         ] {
             assert!(!opens(url, false) && !opens(url, true), "{url}");
+        }
+    }
+
+    // RC-CHAT-SOURCES-1.3: a site is the URL's host as a browser reads it: any scheme case, no
+    // port or user, lower case, `//host` too.
+    #[cfg(feature = "conversation")]
+    #[test]
+    fn external_hosts_read_as_a_browser() {
+        for (url, host) in [
+            (
+                "https://www.example.com:8443/guide",
+                Some("www.example.com"),
+            ),
+            ("HTTPS://Example.com/guide", Some("example.com")),
+            ("http://user:pw@Example.org?q=1", Some("example.org")),
+            ("//cdn.example.net/x", Some("cdn.example.net")),
+            ("https:\\\\example.com\\x", Some("example.com")),
+            ("http://[::1]:80/", Some("[::1]")),
+            ("https:page", None),
+            ("mailto:a@example.com", None),
+            ("/guide", None),
+            ("https://", None),
+        ] {
+            assert_eq!(external_host(url).as_deref(), host, "{url}");
         }
     }
 
