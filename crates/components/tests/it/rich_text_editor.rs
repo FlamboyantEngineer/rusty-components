@@ -340,6 +340,28 @@ fn the_link_editor_links_and_unlinks() {
     assert_eq!(content(&harness)[0]["content"][0].get("marks"), None);
 }
 
+// RC-RICH-TEXT-EDITOR-6.3, 5.4: applying the address a link already has at a caret inside it closes
+// the link editor and leaves the caret where it was and the link as it was, with nothing to undo.
+#[test]
+fn applying_a_links_own_address_keeps_the_caret() {
+    let linked = json!({ "type": "doc", "content": [{ "type": "paragraph", "content": [
+        { "type": "text", "text": "Guide",
+          "marks": [{ "type": "link", "attrs": { "href": "https://example.org" } }] },
+    ]}]});
+    let mut harness = with_toolbars(linked.clone());
+    focus(&mut harness);
+    press(&mut harness, Modifiers::NONE, Key::ArrowRight);
+    press(&mut harness, Modifiers::NONE, Key::ArrowRight);
+    formatting(&harness).get_by_label("Link").click();
+    harness.run();
+    harness.click_label("Apply").run();
+    harness.run();
+    assert!(!harness.shows(Role::TextInput, "Link address"));
+    assert!(!harness.shows(Role::Toolbar, "Selection formatting"));
+    assert_eq!(content(&harness), linked["content"]);
+    assert!(harness.is_disabled_label("Undo"));
+}
+
 // RC-RICH-TEXT-EDITOR-5.4: at a caret outside any link, the address goes in as linked text.
 #[test]
 fn a_link_at_a_caret_inserts_the_address() {
