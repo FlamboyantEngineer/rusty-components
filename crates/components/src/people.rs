@@ -15,7 +15,7 @@ use crate::{
 };
 
 /// The initials an avatar shows for `name`, as ui-components' `getInitials`: the first letter or
-/// digit ([`leading_letter`]) of the first and last words of a name of two or more words, else the
+/// digit (as `leading_letter` reads it) of the first and last words of a name of two or more words, else the
 /// first two characters of the name without punctuation, spaces and invisible marks, upper-cased;
 /// `?` for a blank name. A word without a letter or a digit (an emoji, a dash) counts only in a
 /// name that has no other. A character is what a reader sees as one, so a flag or a letter with
