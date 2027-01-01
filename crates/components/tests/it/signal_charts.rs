@@ -421,6 +421,31 @@ fn set_range_tells_narrow_bounds_apart() {
     }
 }
 
+// RC-CHART-15.9: bounds as large as a field's 36 digits hold, or far below one, open filled in
+// and apply as they are.
+#[test]
+fn set_range_fills_bounds_of_any_size_a_field_holds() {
+    for (range, small) in [((1e35, 4e35), false), ((1e-25, 4e-25), true)] {
+        let mut harness = range_dialog(range);
+        let field = |harness: &Harness<'_, _>, name: &str| {
+            harness.value_of(Role::SpinButton, name).unwrap_or_default()
+        };
+        let (minimum, maximum) = (field(&harness, "Minimum"), field(&harness, "Maximum"));
+        let read = |text: &str| text.replace(',', "").parse::<f64>().unwrap_or(f64::NAN);
+        let near = |text: &str, value: f64| (read(text) / value - 1.0).abs() < 1e-3;
+        assert!(
+            near(&minimum, range.0) && near(&maximum, range.1),
+            "fields {minimum:?} and {maximum:?} for {range:?}"
+        );
+        assert_eq!(small, minimum.starts_with("0.0"));
+        harness.click(Role::Button, "Apply");
+        for _ in 0..3 {
+            harness.run();
+        }
+        assert_eq!(*harness.state(), Some(range), "untouched bounds stay exact");
+    }
+}
+
 // RC-CHART-15.2: a reading keeps up to twelve digits, and a power of ten where it is tiny.
 #[test]
 fn readings_keep_twelve_digits() {
