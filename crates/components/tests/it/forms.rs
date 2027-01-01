@@ -157,7 +157,7 @@ fn rc_find_bar_1_3_held_and_chorded_enter() {
     for chord in [Modifiers::CTRL, Modifiers::COMMAND] {
         hold_enter(&mut harness, chord, 0);
     }
-    assert!(harness.state().replaced.is_empty());
+    assert_eq!(harness.state().replaced, Vec::<String>::new());
     hold_enter(&mut harness, Modifiers::NONE, 1);
     assert_eq!(harness.state().replaced, ["border", "border"]);
 }
