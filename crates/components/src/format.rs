@@ -55,12 +55,10 @@ pub(crate) fn reading(value: f64) -> String {
     if value == 0.0 || !value.is_finite() {
         return fixed(value, 0, true);
     }
-    let rounded = format!("{value:.11e}");
     if !(1e-6..1e15).contains(&magnitude) {
-        let (digits, power) = rounded.split_once('e').unwrap_or((&rounded, "0"));
-        let digits = digits.trim_end_matches('0').trim_end_matches('.');
-        return format!("{digits}E{power}");
+        return scientific(value, 12);
     }
+    let rounded = format!("{value:.11e}");
     let decimals = 11_i32.saturating_sub(order(value)).clamp(0, 20);
     let rounded = rounded.parse().unwrap_or(value);
     fixed(rounded, decimals.unsigned_abs() as usize, true)
@@ -72,7 +70,8 @@ pub(crate) fn number_with(value: f64, decimals: usize) -> String {
     fixed(value, decimals, false)
 }
 
-/// The decimals a tick step needs: 0 for 5, 1 for 0.5, 2 for 0.05.
+/// The decimals a tick step needs: 0 for 5, 1 for 0.5, 2 for 0.05, however many (`countDecimals`
+/// in ui-components).
 #[cfg(feature = "charts")]
 pub(crate) fn step_decimals(step: f64) -> usize {
     if step.is_nan() || step <= 0.0 || !step.is_finite() {
@@ -82,9 +81,37 @@ pub(crate) fn step_decimals(step: f64) -> usize {
     if decimals <= 0.0 {
         0
     } else {
-        // At most 20 decimals; a step that fine reads as noise anyway.
-        (decimals as usize).min(20)
+        decimals as usize
     }
+}
+
+/// The most decimals a step's multiples are written with; past them, 15 significant digits.
+#[cfg(feature = "charts")]
+pub(crate) const MOST_STEP_DECIMALS: usize = 100;
+
+/// `value` as an axis of `step` labels it: with the step's decimals and `extra` more, or past
+/// [`MOST_STEP_DECIMALS`] with 15 significant digits and a power of ten (`createLabelFormat` in
+/// ui-components).
+#[cfg(feature = "charts")]
+pub(crate) fn step_label(value: f64, step: f64, extra: usize) -> String {
+    let decimals = step_decimals(step);
+    if decimals > MOST_STEP_DECIMALS {
+        return scientific(value, 15);
+    }
+    number_with(value, decimals + extra)
+}
+
+/// `value` with at most `figures` significant digits and a power of ten: `1.25E308`.
+#[cfg(feature = "charts")]
+pub(crate) fn scientific(value: f64, figures: usize) -> String {
+    let rounded = format!("{value:.*e}", figures.saturating_sub(1));
+    let (digits, power) = rounded.split_once('e').unwrap_or((&rounded, "0"));
+    let digits = if digits.contains('.') {
+        digits.trim_end_matches('0').trim_end_matches('.')
+    } else {
+        digits
+    };
+    format!("{digits}E{power}")
 }
 
 /// A share of a whole as a percentage with at most `decimals` decimals (`12.5%`).

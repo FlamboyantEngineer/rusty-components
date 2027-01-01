@@ -160,13 +160,13 @@ impl Reference {
 }
 
 /// The color of the series at `slot`: its tone's color, the strong border for a neutral tone,
-/// else the category color of its position (RC-CHART-4.1).
+/// else the category color of its position, the ninth and later cycling the eight (RC-CHART-4.1).
 pub fn series_color(theme: &Theme, slot: usize, tone: Option<Tone>) -> Color32 {
     let tokens = theme.tokens;
     match tone {
         Some(Tone::Neutral) => theme.border_strong(),
         Some(tone) => tone.color(theme),
-        None => match slot {
+        None => match slot % 8 {
             1 => tokens.category_1.color(),
             2 => tokens.category_2.color(),
             3 => tokens.category_3.color(),

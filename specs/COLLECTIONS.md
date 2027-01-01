@@ -40,7 +40,7 @@
   start, at most a third of their width.
 - **1.3** Segments fill with their tone (`--ref-tone-fill`), neutral with the strong border. A
   track's segment, a ring's arc and the legend's swatch of one segment have the same color.
-- **1.4** The legend lists a swatch, the label, the count (strong) and the share as a percentage
+- **1.4** The legend lists a swatch, the label, the count as 1.2 counts it (strong) and the share as a percentage
   with at most one decimal (muted). `show_legend` draws it; otherwise only assistive technology
   reads it.
 - **1.5** The total reads "N total" and describes the group; `show_total(false)` hides it; `format` formats counts and

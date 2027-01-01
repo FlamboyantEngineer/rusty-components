@@ -59,7 +59,7 @@ fn row_ticks(
             let step = tick_step(axis.domain.1 - axis.domain.0, 2);
             let end = |value: f64| match (channel.axis_format(), step) {
                 (None, Some(step)) if axis.scale == AxisScale::Linear => {
-                    format::number_with(value, format::step_decimals(step) + 1)
+                    format::step_label(value, step, 1)
                 }
                 _ => channel.write(value),
             };

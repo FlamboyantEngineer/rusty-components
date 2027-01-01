@@ -1569,3 +1569,188 @@ fn donut_slices_match_their_legend_in_every_look() {
         assert_eq!(slices, swatches, "{flavor:?} {mode:?}");
     }
 }
+
+// RC-CHART-6.4: a row per exact x, so x values a rounding step apart (0.3 and 0.1 + 0.2) keep each
+// series' value in the table.
+#[test]
+fn rc_chart_6_4_close_x_values_keep_their_cells() {
+    let mut harness = window(vec2(640.0, 420.0), |ui| {
+        let _ = LineChart::new("close", "Close")
+            .series(LineSeries::new("a", "A", [(0.3, 1.0)]))
+            .series(LineSeries::new("b", "B", [(0.1 + 0.2, 2.0)]))
+            .default_table_view(true)
+            .show(ui);
+    });
+    harness.run();
+    let _ = harness.get_by_role_and_label(Role::Cell, "1");
+    let _ = harness.get_by_role_and_label(Role::Cell, "2");
+}
+
+/// The centres of the named values, in the order the tree lists them.
+fn value_centres(harness: &Harness<'_>) -> Vec<egui::Pos2> {
+    harness
+        .get_all_by_role(Role::Image)
+        .map(|node| node.rect().center())
+        .collect()
+}
+
+// RC-CHART-3.3: values far below one (a step under 1e-20) still spread over the plot, on a line
+// chart's value axis and a scatter chart's x axis.
+#[test]
+fn rc_chart_3_3_tiny_values_spread_over_the_plot() {
+    let mut line = window(vec2(640.0, 420.0), |ui| {
+        let _ = LineChart::new("tiny", "Tiny")
+            .series(LineSeries::new("a", "A", [(0.0, 1e-25), (1.0, 5e-25)]))
+            .show(ui);
+    });
+    line.run();
+    let ys: Vec<f32> = value_centres(&line).iter().map(|at| at.y).collect();
+    assert!(
+        matches!(ys.as_slice(), [a, b] if (a - b).abs() > 10.0),
+        "points at {ys:?}"
+    );
+    let mut scatter = window(vec2(640.0, 420.0), |ui| {
+        let _ = ScatterChart::new("tiny", "Tiny")
+            .series(ScatterSeries::new(
+                "a",
+                "A",
+                [ScatterPoint::new(1e-25, 1.0), ScatterPoint::new(5e-25, 2.0)],
+            ))
+            .show(ui);
+    });
+    scatter.run();
+    let xs: Vec<f32> = value_centres(&scatter).iter().map(|at| at.x).collect();
+    assert!(
+        matches!(xs.as_slice(), [a, b] if (a - b).abs() > 10.0),
+        "points at {xs:?}"
+    );
+}
+
+// RC-CHART-14.1: a logarithmic axis zoomed inside one decade labels linear ticks.
+#[test]
+fn rc_chart_14_1_a_log_axis_inside_a_decade_has_ticks() {
+    let mut harness = window(vec2(640.0, 300.0), |ui| {
+        let _ = EventChart::new("log", "Log")
+            .events([
+                ChartEvent::point("a", "A", 1.0),
+                ChartEvent::point("b", "B", 1000.0),
+            ])
+            .x_scale(rusty_components::AxisScale::Log)
+            .visible_range(31.0, 39.0)
+            .show(ui);
+    });
+    harness.run();
+    let numbers: Vec<String> = texts(&harness.output().shapes)
+        .map(|text| text.galley.text().to_owned())
+        .filter(|text| {
+            text.parse::<f64>()
+                .is_ok_and(|value| (31.0..=39.0).contains(&value))
+        })
+        .collect();
+    assert!(numbers.len() >= 2, "tick labels {numbers:?}");
+}
+
+// RC-CHART-7.1: of equally largest segments the summary names the first.
+#[test]
+fn rc_chart_7_1_the_summary_names_the_first_largest() {
+    let mut harness = window(vec2(640.0, 420.0), |ui| {
+        let _ = DonutChart::new("tie", "Tie")
+            .segment(DonutSegment::new("a", "Alpha", 50.0))
+            .segment(DonutSegment::new("b", "Beta", 50.0))
+            .show(ui);
+    });
+    harness.run();
+    let figure = harness.get_by_role_and_label(Role::Figure, "Tie");
+    assert_eq!(
+        figure.accesskit_node().description().as_deref(),
+        Some("Total 100, largest Alpha at 50%")
+    );
+}
+
+// RC-CHART-5.1: a stack whose sum passes the largest number keeps its proportions: two equal
+// values draw two equal bars.
+#[test]
+fn rc_chart_5_1_a_stack_past_the_largest_number_keeps_proportions() {
+    let mut harness = window(vec2(640.0, 420.0), |ui| {
+        let _ = BarChart::new("huge", "Huge")
+            .categories(["Q1"])
+            .series(BarSeries::new("a", "A", [1e308]))
+            .series(BarSeries::new("b", "B", [1e308]))
+            .layout(rusty_components::BarLayout::Stacked)
+            .show(ui);
+    });
+    harness.run();
+    let heights: Vec<f32> = harness
+        .get_all_by_role(Role::Image)
+        .map(|node| node.rect().height())
+        .collect();
+    assert!(
+        matches!(heights.as_slice(), [a, b] if *a > 50.0 && (a - b).abs() < 1.0),
+        "bars {heights:?}"
+    );
+}
+
+// RC-CHART-12.2: a minimum above the maximum draws the line upside down, and a minimum above every
+// value is such a reversed pair too, which holds them all at the top edge rather than the middle.
+#[test]
+fn rc_chart_12_2_a_reversed_range_draws_upside_down() {
+    let mut harness = page_of(0_u8, |ui, case: &mut u8| {
+        let line = match case {
+            0 => Sparkline::new([0.0, 10.0]).min_value(10.0).max_value(0.0),
+            _ => Sparkline::new([1.0, 3.0]).min_value(5.0),
+        };
+        let _ = ui.add(line.label("Trend"));
+    });
+    harness.run();
+    let image = harness.rect_of(Role::Image, "Trend");
+    let line = |harness: &Harness<'_, u8>| {
+        marks(&harness.output().shapes)
+            .lines
+            .first()
+            .map(|line| line.0.clone())
+            .unwrap_or_default()
+    };
+    let points = line(&harness);
+    assert!(
+        matches!(points.as_slice(), [first, last]
+            if (first.y - (image.top() + 3.0)).abs() < 0.5
+                && (last.y - (image.bottom() - 3.0)).abs() < 0.5),
+        "0 at the top and 10 at the bottom: {points:?} in {image:?}"
+    );
+    *harness.state_mut() = 1;
+    harness.run();
+    let points = line(&harness);
+    assert!(
+        points.len() == 2
+            && points
+                .iter()
+                .all(|point| (point.y - (image.top() + 3.0)).abs() < 0.5),
+        "values past the reversed pair sit at its edge: {points:?} in {image:?}"
+    );
+}
+
+// RC-CHART-4.1: the ninth and later series cycle the eight category colors.
+#[test]
+fn rc_chart_4_1_later_series_cycle_the_colors() {
+    let names = ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10"];
+    let series = names
+        .iter()
+        .zip(1..)
+        .map(|(name, at)| level(name, &[f64::from(at), f64::from(at) + 1.0]))
+        .collect();
+    let harness = levels_chart(series, |chart| chart);
+    let colors: Vec<egui::Color32> = marks(&harness.output().shapes)
+        .lines
+        .iter()
+        .map(|line| line.2)
+        .collect();
+    let (first, rest) = colors.split_at(8.min(colors.len()));
+    assert_eq!(
+        rest,
+        first.get(..2).unwrap_or_default(),
+        "series 9 and 10 take 1 and 2"
+    );
+    let mut distinct = first.to_vec();
+    distinct.dedup();
+    assert_eq!(distinct.len(), 8, "the first eight differ: {first:?}");
+}
