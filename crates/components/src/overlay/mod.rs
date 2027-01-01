@@ -6,6 +6,7 @@ pub(crate) mod announcer;
 pub(crate) mod backdrop;
 pub(crate) mod dialog;
 pub(crate) mod disclosure;
+pub(crate) mod draft;
 pub(crate) mod drawer;
 pub(crate) mod hover_card;
 pub(crate) mod keeper;
@@ -520,7 +521,7 @@ impl Focus {
 
     /// Gives focus back to the overlay's widget that an Escape nobody took dropped it from: egui
     /// lets go of focus on every Escape, where a browser leaves it.
-    fn keep_through_escape(&self, ctx: &Context) {
+    pub(crate) fn keep_through_escape(&self, ctx: &Context) {
         let unused = ctx.input(|input| input.key_pressed(Key::Escape))
             && !egui::Popup::is_any_open(ctx)
             && ctx.memory(|memory| memory.focused().is_none());
@@ -550,6 +551,17 @@ impl Focus {
                 data.insert_temp(self.id, state);
             }
         });
+    }
+
+    /// Moves focus into the open overlay as on its opening, after something outside took it.
+    pub(crate) fn move_in_again(&self, ctx: &Context) {
+        if let Some(mut state) = memory::load::<FocusState>(ctx, self.id) {
+            state.before = ctx.memory(egui::Memory::focused);
+            state.by_pointer = true;
+            state.stage = 1;
+            memory::store(ctx, self.id, state);
+            ctx.request_repaint();
+        }
     }
 
     /// Whether focus has moved, into the overlay or elsewhere, since it opened.

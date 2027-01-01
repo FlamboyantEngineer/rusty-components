@@ -905,10 +905,12 @@ impl<'a> TextField<'a> {
             ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape));
         }
         let reverting = reverted && escape;
+        let mut submitted = false;
 
-        // Enter on a single line commits; a multiline field takes it as a line break.
+        // Enter on a single line commits and submits; a multiline field takes it as a line break.
         if enter && (had_focus || response.has_focus()) && !self.multiline && !reverting {
             commit = true;
+            submitted = true;
             // Enter in a form's text field submits it, as a browser does (RC-FORM-1.9).
             crate::form::request_submit(ui);
         }
@@ -1006,6 +1008,7 @@ impl<'a> TextField<'a> {
                 response,
                 changed,
                 committed,
+                submitted,
                 reverted,
                 dirty,
                 validation,
@@ -1196,6 +1199,10 @@ pub struct TextFieldResponse {
     /// The value the field committed this frame, on Enter or as focus left it, when it differed
     /// from the committed value (`onCommit`).
     pub committed: Option<String>,
+    /// Enter was pressed in the text this frame, whether or not the value changed: what the field
+    /// is for can start, such as a search or a run (RC-TEXT-FIELD-2.1). A multiline text never
+    /// reports it, nor does an Enter of an input method.
+    pub submitted: bool,
     /// Escape or the restore button put the committed value back this frame.
     pub reverted: bool,
     /// The value differs from the committed value.

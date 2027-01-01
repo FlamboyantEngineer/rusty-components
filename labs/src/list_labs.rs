@@ -4,9 +4,9 @@ use std::collections::BTreeSet;
 
 use egui::Ui;
 use rusty_components::{
-    Button, DragTrigger, DropPosition, Glyph, Leading, LeadingVariant, List, ListLoading, ListMove,
-    ListRow, ListView, ListViewEntry, ListViewItem, ListViewSection, RowVariant, SelectionBehavior,
-    SelectionMode, Size, Switch, Tone, Variant,
+    Button, DragTrigger, DropPosition, Glyph, Leading, LeadingVariant, List, ListColumn,
+    ListLoading, ListMove, ListRow, ListView, ListViewEntry, ListViewItem, ListViewSection,
+    RowVariant, SelectionBehavior, SelectionMode, Size, Switch, Tone, Variant,
 };
 
 use crate::section::{listed, log, row, section};
@@ -204,6 +204,44 @@ pub fn list_row(ui: &mut Ui, state: &mut ListState) {
                         list.ui().add_space(4.0);
                     }
                 });
+        },
+    );
+    section(
+        ui,
+        "Columns",
+        "A kind and a weight that line up from row to row. A press on them presses the row; the menu \
+         at the end is a control of its own.",
+        |ui| {
+            let response = List::new("columns").label("Harvest").show(ui, |list| {
+                for (key, kind, weight) in [
+                    ("Blue potatoes", "Root", "12.5 kg"),
+                    ("Runner beans from the south wall", "Legume", "840 g"),
+                    ("Squash", "Cucurbit, winter", ""),
+                ] {
+                    list.row_with(
+                        ListRow::new(key, key)
+                            .size(Size::Xs)
+                            .columns([
+                                ListColumn::new(kind, 78.0),
+                                ListColumn::new(weight, 56.0).align_end(true),
+                            ])
+                            .action(),
+                        |ui| {
+                            let _more = ui.add(
+                                Button::icon(
+                                    Glyph::EllipsisHorizontal,
+                                    format!("More about {key}"),
+                                )
+                                .variant(Variant::Ghost)
+                                .size(Size::Xs),
+                            );
+                        },
+                    );
+                }
+            });
+            if let Some(key) = response.pressed {
+                log(ui, format!("list: pressed {key}"));
+            }
         },
     );
     section(

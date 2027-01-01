@@ -1134,3 +1134,52 @@ fn list_width(page: f32) -> f32 {
     harness.run();
     *harness.state()
 }
+
+// RC-DESCRIPTION-LIST-1.6: the reader drags over a value and copies it.
+#[test]
+fn a_value_of_a_selectable_list_can_be_copied() {
+    let copied = |selectable: bool| {
+        let mut harness = window(egui::vec2(320.0, 200.0), move |ui| {
+            ui.add(
+                DescriptionList::new([DescriptionRow::new("City", "Northfield")])
+                    .quiet(true)
+                    .selectable(selectable),
+            );
+        });
+        harness.run();
+        let row = harness.get_by_role_and_label(Role::ListItem, "City Northfield");
+        let y = row.rect().top() + 8.0;
+        let (from, to) = (
+            egui::pos2(row.rect().left(), y),
+            egui::pos2(row.rect().right(), y),
+        );
+        harness.drag_at(from);
+        harness.run();
+        harness.hover_at(to);
+        harness.run();
+        harness.event(egui::Event::Copy);
+        harness.step();
+        harness
+            .output()
+            .platform_output
+            .commands
+            .iter()
+            .any(|command| matches!(command, egui::OutputCommand::CopyText(text) if text == "Northfield"))
+    };
+    assert!(copied(true));
+    assert!(!copied(false));
+}
+
+// RC-DESCRIPTION-LIST-1.5: the labels of a quiet list step back behind its values.
+#[test]
+fn the_labels_of_a_quiet_list_are_fainter_than_its_values() {
+    for quiet in [false, true] {
+        let mut harness = window(egui::vec2(320.0, 200.0), move |ui| {
+            ui.add(DescriptionList::new([DescriptionRow::new("City", "Northfield")]).quiet(quiet));
+        });
+        harness.run();
+        let label = painted_text(&harness, "City").color;
+        let value = painted_text(&harness, "Northfield").color;
+        assert_eq!(label != value, quiet, "{label:?} {value:?}");
+    }
+}

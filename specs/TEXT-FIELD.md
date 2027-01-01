@@ -44,6 +44,8 @@ rule (no regular expressions in the library: a caller checks a format with `vali
   the committed value itself: a value the caller changes while no part of the field has focus
   (another record in the form, a late load) is the committed one from then on. With it the caller controls
   it, and the field stays dirty after a commit until the caller passes the new one.
+  `TextFieldResponse::submitted` reports every such Enter on a single line, whether or not the value
+  changed, for a field whose Enter starts something, such as a run.
 - **2.2** Escape pressed while the field is dirty puts the committed value back, keeps focus in
   the text and consumes the key (`reverted`). With nothing to revert, Escape takes focus away as
   in any egui widget.

@@ -54,6 +54,7 @@ mod chat_tool_call;
 mod chat_transcript;
 #[cfg(feature = "conversation")]
 mod chat_voice;
+mod checkbox_matrix;
 #[cfg(feature = "code")]
 mod code_block;
 #[cfg(feature = "code")]

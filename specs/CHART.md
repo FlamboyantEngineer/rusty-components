@@ -122,6 +122,11 @@ view, the keyboard's value) and returns a `ChartResponse`.
 - **5.3** The table has the categories (headed by `category_label`, `Category` by default) and a
   column per series, hidden ones included, blank for values that are not finite.
 
+- **5.4** `distribution` shows how values are spread: ranges of equal width from the lowest to the
+  highest value, each a category named from the value at its middle, and one series that counts the
+  values in each, the highest value in the last. Values that are not finite are left out; values that
+  are all the same make one bar, and no values an empty chart.
+
 ## RC-CHART-6 Line chart
 
 - **6.1** Points are `(x, y)` with x a number or a `Date`; the first point decides which axis.

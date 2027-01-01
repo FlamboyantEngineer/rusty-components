@@ -34,6 +34,9 @@
   its first focusable element, such as a picker's search field.
 - **2.5** It closes when its trigger is disabled, by itself or by the region around it (a
   `LoadingRegion` that starts to block).
+- **2.6** A press outside that closes a list or a menu opened over it, such as the context menu of a
+  row in it, closes that alone, and focus stays in the popover whatever the press landed on; the next
+  press outside closes the popover.
 
 ## RC-POPOVER-3 Naming
 

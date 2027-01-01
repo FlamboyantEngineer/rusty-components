@@ -16,7 +16,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::fit::one_line_job;
 use crate::{
-    Glyph, Spinner, TooltipExt as _,
+    Glyph, Spinner, Tone, TooltipExt as _,
     common::{
         access::{accesskit_node, widget_info},
         galley, live_region, rich, row_scope, setters,
@@ -169,6 +169,11 @@ pub enum LabelStyle {
     Body,
     /// Quiet secondary text, such as a hint or a detail: muted and small.
     Muted,
+    /// Text that stands out of the text around it, such as the name of what follows: strong.
+    Strong,
+    /// Text that a machine reads or wrote, such as a path, a command or an identifier: small, in
+    /// the monospace font.
+    Code,
     /// The title of a run of content: extra small, strong, muted capitals. Assistive technology
     /// reads the text as it was given.
     Overline,
@@ -176,13 +181,21 @@ pub enum LabelStyle {
 
 impl LabelStyle {
     /// Every style.
-    pub const ALL: [Self; 3] = [Self::Body, Self::Muted, Self::Overline];
+    pub const ALL: [Self; 5] = [
+        Self::Body,
+        Self::Muted,
+        Self::Strong,
+        Self::Code,
+        Self::Overline,
+    ];
 
     /// The style's name, as labs print it.
     pub fn name(self) -> &'static str {
         match self {
             Self::Body => "body",
             Self::Muted => "muted",
+            Self::Strong => "strong",
+            Self::Code => "code",
             Self::Overline => "overline",
         }
     }
@@ -209,6 +222,7 @@ pub struct Label {
     grow: bool,
     text_hidden: bool,
     color: Option<egui::Color32>,
+    tone: Tone,
     font_size: Option<f32>,
     weight: Option<Weight>,
     style: LabelStyle,
@@ -254,11 +268,14 @@ impl Label {
         grow(grow: bool) = grow;
         /// Draws the glyph only; the text still names it.
         hide_label(hide: bool) => text_hidden = hide;
-        /// The text and glyph color; the style's by default.
+        /// Colors the text and its glyph as news of that tone, such as a warning or a failure
+        /// (RC-LABEL-1.12); `Neutral` (the default) leaves the style's color.
+        tone(tone: Tone) = tone;
+        /// The text and glyph color; the tone's or the style's by default.
         color(color: egui::Color32) = Some(color);
         /// The type size; the style's by default.
         font_size(size: f32) = Some(size).filter(|size| size.is_finite() && *size > 0.0);
-        /// The type weight; the style's by default.
+        /// The type weight; the style's by default. The monospace font has one weight.
         weight(weight: Weight) = Some(weight);
     }
 
@@ -278,26 +295,37 @@ impl Label {
         self.spinner || self.glyph.is_some()
     }
 
-    /// Its color, type size and weight: its own, else its style's.
-    fn look(&self, theme: &Theme) -> (egui::Color32, f32, Weight) {
+    /// Its color and font: its own, else its tone's or style's.
+    fn look(&self, theme: &Theme) -> (egui::Color32, FontId) {
         let tokens = theme.tokens;
         let (color, size, weight) = match self.style {
             LabelStyle::Body => (theme.text(), tokens.font_size, Weight::Regular),
             LabelStyle::Muted => (theme.muted(), tokens.font_size_sm, Weight::Regular),
+            LabelStyle::Strong => (theme.text(), tokens.font_size, Weight::Strong),
+            LabelStyle::Code => (theme.text(), tokens.font_size_sm, Weight::Regular),
             // `.ui-property-group__heading`, the muted capitals of a run of rows.
             LabelStyle::Overline => (theme.muted(), tokens.font_size_xs, Weight::Strong),
         };
-        (
-            self.color.unwrap_or(color),
-            self.font_size.unwrap_or(size),
-            self.weight.unwrap_or(weight),
-        )
+        let color = match self.tone {
+            Tone::Neutral => color,
+            tone @ (Tone::Info | Tone::Success | Tone::Warning | Tone::Danger) => tone.color(theme),
+        };
+        let size = self.font_size.unwrap_or(size);
+        let font = match self.style {
+            LabelStyle::Code => theme.mono(size),
+            LabelStyle::Body | LabelStyle::Muted | LabelStyle::Strong | LabelStyle::Overline => {
+                theme.font(size, self.weight.unwrap_or(weight))
+            }
+        };
+        (self.color.unwrap_or(color), font)
     }
 
     /// The text as drawn.
     fn drawn(&self) -> std::borrow::Cow<'_, str> {
         match self.style {
-            LabelStyle::Body | LabelStyle::Muted => self.text.as_str().into(),
+            LabelStyle::Body | LabelStyle::Muted | LabelStyle::Strong | LabelStyle::Code => {
+                self.text.as_str().into()
+            }
             LabelStyle::Overline => self.text.to_uppercase().into(),
         }
     }
@@ -359,8 +387,7 @@ impl Label {
 impl Widget for Label {
     fn ui(self, ui: &mut Ui) -> Response {
         let theme = Theme::of(ui);
-        let (color, font_size, weight) = self.look(&theme);
-        let font = theme.font(font_size, weight);
+        let (color, font) = self.look(&theme);
         let show_text = !self.text_hidden && !self.text.is_empty();
         let marked = self.has_mark();
         let wraps = self.wrap && !self.truncate;

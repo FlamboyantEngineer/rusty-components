@@ -2510,6 +2510,21 @@ pub const UNSAVED_CHANGES: &str = "Unsaved changes";
 /// `discard`: the unsaved changes question's action that drops the changes.
 pub const DISCARD: &str = "Discard";
 
+/// Opens what a row keeps under it; its name follows.
+pub const SHOW_DETAILS: &str = "Show";
+
+/// Closes what a row keeps under it; its name follows.
+pub const HIDE_DETAILS: &str = "Hide";
+
+/// The title of the question a dialog asks before what was typed in it is lost.
+pub const DISCARD_DRAFT: &str = "Discard what you typed?";
+
+/// The message of the question a dialog asks before what was typed in it is lost.
+pub const DISCARD_DRAFT_MESSAGE: &str = "Your text has not been saved or sent.";
+
+/// The action of that question that goes back to the dialog.
+pub const KEEP_EDITING: &str = "Keep editing";
+
 /// `stay`: the unsaved changes question's action that keeps editing.
 pub const STAY: &str = "Stay";
 

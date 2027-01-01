@@ -8,7 +8,7 @@ use rusty_components::{
     IndicatorPosition, LeaveCheck, LeaveDecision, Link, LoadingCard, LoadingPresentation,
     LoadingRegion, Placement, PlacementAlign, Popover, SegmentedChoice, Side, Size, Switch,
     TextField, Theme, ToastContent, ToastOptions, ToastQueue, ToastRegion, Tone, Tour, TourStep,
-    TourTarget, UnsavedChangesGuard, UnsavedEditor, Variant, theme::Weight,
+    TourTarget, UnsavedChangesGuard, UnsavedEditor, Variant, context_menu, theme::Weight,
 };
 
 use crate::section::{Later, caption, cycled, log, row, section};
@@ -27,6 +27,8 @@ pub struct OverlayState {
     profile_name: String,
     saving: Later<()>,
     sheet_open: bool,
+    draft_open: bool,
+    draft: String,
     non_modal_open: bool,
     confirm_open: bool,
     confirm_tone: Tone,
@@ -56,6 +58,8 @@ impl Default for OverlayState {
             dialog_open: false,
             dialog_size: 1,
             form_dialog: false,
+            draft_open: false,
+            draft: String::new(),
             profile_name: "Ada Finch".to_owned(),
             saving: Later::default(),
             sheet_open: false,
@@ -258,11 +262,16 @@ pub fn popover(ui: &mut Ui, state: &mut OverlayState) {
                             ui.set_width(240.0);
                             caption(ui, "People with the link can view.");
                             ui.add_space(6.0);
-                            let _ = ui.add(
+                            let copy = ui.add(
                                 Button::new("Copy link")
                                     .start_glyph(Glyph::Link)
                                     .size(Size::Sm),
                             );
+                            // A press beside this menu closes it and leaves the popover.
+                            context_menu(&copy, |menu| {
+                                menu.item("Copy as Markdown");
+                                menu.item("Copy as HTML");
+                            });
                         },
                     );
                 if let Some(reason) = response.closed {
@@ -349,6 +358,9 @@ pub fn dialog(ui: &mut Ui, state: &mut OverlayState) {
                 if ui.add(Button::new("Edit profile")).clicked() {
                     state.form_dialog = true;
                 }
+                if ui.add(Button::new("Write a note")).clicked() {
+                    state.draft_open = true;
+                }
                 if ui.add(Button::new("Open sheet")).clicked() {
                     state.sheet_open = true;
                 }
@@ -412,6 +424,26 @@ pub fn dialog(ui: &mut Ui, state: &mut OverlayState) {
         Some(DialogActionKind::Primary) => state.saving = Later::due_in(ui, 1.0, ()),
         Some(DialogActionKind::Secondary) => log(ui, "Preview"),
         _ => {}
+    }
+    let draft = Dialog::new("note")
+        .title("Write a note")
+        .size(DialogSize::Sm)
+        .show_close_button(true)
+        .draft(!state.draft.trim().is_empty())
+        .primary_action(DialogAction::new("Add note").enabled(!state.draft.trim().is_empty()))
+        .show(&ctx, &mut state.draft_open, |ui, _| {
+            TextField::new("Note", &mut state.draft).show(ui);
+            caption(
+                ui,
+                "With a text in it, Escape, Cancel and the close button ask before they discard it.",
+            );
+        });
+    if draft.action == Some(DialogActionKind::Primary) {
+        state.draft_open = false;
+        log(ui, "Note added");
+    }
+    if !state.draft_open {
+        state.draft.clear();
     }
     let _ = Dialog::new("sheet")
         .title("Filters")

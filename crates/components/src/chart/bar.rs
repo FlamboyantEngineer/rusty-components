@@ -140,6 +140,47 @@ impl BarChart {
         self
     }
 
+    /// Shows how `values` are spread instead of categories of the caller's (RC-CHART-5.4): `bars`
+    /// ranges of the same width from the lowest value to the highest, each named by `name` from
+    /// the value at its middle, and one series keyed `id` and named `label` that counts the values
+    /// in each. Values that are not finite count nowhere; values that are all the same make one
+    /// bar.
+    pub fn distribution(
+        self,
+        id: impl Into<String>,
+        label: impl Into<String>,
+        values: impl IntoIterator<Item = f64>,
+        bars: usize,
+        name: impl Fn(f64) -> String,
+    ) -> Self {
+        let values: Vec<f64> = values.into_iter().filter(|v| v.is_finite()).collect();
+        let low = values.iter().copied().fold(f64::INFINITY, f64::min);
+        let high = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let bars = match values.len() {
+            0 => 0,
+            // Halves, as the whole spread of two large numbers can pass the largest one.
+            _ if high / 2.0 - low / 2.0 > 0.0 => bars.max(1),
+            _ => 1,
+        };
+        let edge = |at: f64| low * (1.0 - at) + high * at;
+        let mut counts = vec![0_u32; bars];
+        for value in &values {
+            let share = (value / 2.0 - low / 2.0) / (high / 2.0 - low / 2.0);
+            // Not a number where all values are the same, which the cast reads as 0.
+            let bar = ((share * bars as f64) as usize).min(bars.saturating_sub(1));
+            if let Some(count) = counts.get_mut(bar) {
+                *count = count.saturating_add(1);
+            }
+        }
+        let names: Vec<String> = (0..bars)
+            .map(|bar| name(edge((bar as f64 + 0.5) / bars as f64)))
+            .collect();
+        let counts = counts.into_iter().map(f64::from);
+        let mut chart = self.categories(names);
+        chart.series = vec![BarSeries::new(id, label, counts)];
+        chart
+    }
+
     setters! {
         /// Fixes the value axis's low end.
         min_value(value: f64) = Some(value);

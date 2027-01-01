@@ -1337,3 +1337,37 @@ fn a_label_can_be_a_heading() {
     });
     assert!(harness.shows(Role::Heading, "Rules"));
 }
+
+// RC-LABEL-1.7, RC-LABEL-1.12: a tone colors the text whatever its style, a color of the label's own
+// wins, and code draws in the monospace font.
+#[test]
+fn a_tone_colors_a_label() {
+    let mut harness = window(egui::vec2(300.0, 300.0), |ui| {
+        ui.add(Label::new("Late").tone(Tone::Warning));
+        ui.add(
+            Label::new("Lost")
+                .style(LabelStyle::Muted)
+                .tone(Tone::Danger),
+        );
+        ui.add(Label::new("Plain").tone(Tone::Neutral));
+        let own = egui::Color32::from_rgb(1, 2, 3);
+        ui.add(Label::new("Own").tone(Tone::Danger).color(own));
+        ui.add(Label::new("Name").style(LabelStyle::Strong));
+        ui.add(Label::new("iiii").style(LabelStyle::Code));
+        ui.add(Label::new("WWWW").style(LabelStyle::Code));
+    });
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let drawn = crate::drawing::painted_texts(&harness);
+    let color = |text: &str| {
+        let found = drawn.iter().find(|drawn| drawn.text == text);
+        found.expect("drawn").color
+    };
+    assert_eq!(color("Late"), Tone::Warning.color(&theme));
+    assert_eq!(color("Lost"), Tone::Danger.color(&theme));
+    assert_eq!(color("Plain"), theme.text());
+    assert_eq!(color("Name"), theme.text());
+    assert_eq!(color("Own"), egui::Color32::from_rgb(1, 2, 3));
+    let width = |text: &str| harness.rect_of(Role::Label, text).width();
+    assert!((width("iiii") - width("WWWW")).abs() < 0.5);
+}
