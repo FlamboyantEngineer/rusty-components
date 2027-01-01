@@ -332,7 +332,8 @@ impl Widget for ChatReadReceipts {
                 .max_visible(self.max_visible)
                 .label(label.clone()),
         );
-        let id = ui.make_persistent_id(("chat-read-receipts", &names));
+        // Repeats with the same readers keep apart by their number (RC-FIELD-6.8).
+        let id = crate::common::memory::own_id(ui, ("chat-read-receipts", &names));
         let button = crate::common::press::button(ui, group.rect, id);
         crate::common::access::info_labeled(&button, Role::Button, true, &label);
         if focus_visible(&button) {

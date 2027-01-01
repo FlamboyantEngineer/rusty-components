@@ -1021,6 +1021,22 @@ fn arrows_inside_turn_the_page_and_carry_focus() {
     assert_eq!(*outside.state(), 0);
 }
 
+// RC-CAROUSEL-2.1 (UIC-CAROUSEL-2.1): an arrow held with Alt or Control turns no page.
+#[test]
+fn arrow_chords_turn_no_page() {
+    let mut harness = mounted(rusty_components::MountSlides::All);
+    harness.focus(Role::Button, "Open 1").run();
+    harness
+        .press_with(egui::Modifiers::ALT, Key::ArrowRight)
+        .run();
+    harness
+        .press_with(egui::Modifiers::CTRL, Key::ArrowRight)
+        .run();
+    assert_eq!(harness.state().0, 0);
+    harness.press(Key::ArrowRight).run();
+    assert_eq!(harness.state().0, 1);
+}
+
 // RC-OUTLINE-1.1, RC-OUTLINE-5.1: with nobody listening, the entries out of view that Tab does not
 // stop at only take their room.
 #[test]

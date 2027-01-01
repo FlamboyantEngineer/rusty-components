@@ -178,7 +178,7 @@ fn header(
                     crate::common::access::accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
                         crate::common::access::set_level(node, level);
                     });
-                    trigger_button(ui, &parts.title, trigger.expanded);
+                    trigger_button(ui, id.with("trigger"), &parts.title, trigger.expanded);
                 });
             }
             None => {
@@ -221,15 +221,16 @@ fn header(
 }
 
 /// The button that toggles a collapsible section: a 16 pixel chevron, then the title.
-fn trigger_button(ui: &mut Ui, title: &str, expanded: &mut bool) -> Response {
+fn trigger_button(ui: &mut Ui, id: Id, title: &str, expanded: &mut bool) -> Response {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let text = galley(ui, title, theme.font(tokens.font_size_lg, Weight::Strong));
     // padding: 2px 4px; gap: 4px; margin-inline-start: -4px.
     let size = vec2(4.0 + 16.0 + 4.0 + text.size().x + 4.0, text.size().y + 4.0);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    let response = crate::common::press::once(response);
-    let rect = rect.translate(vec2(-4.0, 0.0));
+    // The margin moves the whole button, where it senses too.
+    let (slot, _) = ui.allocate_exact_size(size, Sense::hover());
+    let rect = slot.translate(vec2(-4.0, 0.0));
+    let response = crate::common::press::once(ui.interact(rect, id, Sense::click()));
     if response.clicked() {
         *expanded = !*expanded;
     }
@@ -288,6 +289,7 @@ pub struct Section {
     space: Space,
     collapsible: bool,
     default_expanded: bool,
+    id_salt: Option<egui::IdSalt>,
 }
 
 impl Section {
@@ -301,6 +303,7 @@ impl Section {
             space: Space::Xxl,
             collapsible: false,
             default_expanded: true,
+            id_salt: None,
         }
     }
 
@@ -318,6 +321,13 @@ impl Section {
         default_expanded(expanded: bool) = expanded;
     }
 
+    /// Keys the section's state (whether it is expanded) by `id_salt` instead of its title, so a
+    /// title may change and keep it (RC-SECTION-HEADER-2.2).
+    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
+        self.id_salt = Some(egui::IdSalt::new(id_salt));
+        self
+    }
+
     /// Shows the section with `actions` in its header and `content` under it.
     pub fn show<R>(
         self,
@@ -329,8 +339,12 @@ impl Section {
             .parts
             .heading_level
             .unwrap_or_else(|| heading::next_level(ui));
-        // By its place: two of one title keep apart, and a title may change.
-        let id = ui.next_auto_id().with("section");
+        // By its salt, else its title: what is drawn before it moves nothing, and repeats of one
+        // keep apart by their number (RC-SECTION-HEADER-2.2).
+        let id = match self.id_salt {
+            Some(salt) => memory::own_id(ui, ("section", salt)),
+            None => memory::own_id(ui, ("section", &self.parts.title)),
+        };
         let state_id = id.with("expanded");
         let mut expanded = !self.collapsible
             || memory::load::<bool>(ui.ctx(), state_id).unwrap_or(self.default_expanded);

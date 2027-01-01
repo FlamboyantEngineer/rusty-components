@@ -3,7 +3,7 @@
 
 use crate::drawing::{flat, painted_text, paths, rects, segments, text_boxes, texts};
 use egui::{
-    Role,
+    Key, Role,
     load::{ImageLoadResult, ImagePoll, LoadError},
 };
 use egui_kittest::{
@@ -188,6 +188,22 @@ fn pagination_moves_between_pages() {
     harness.get_by_role_and_label(Role::Button, "Page 12");
 }
 
+// RC-PAGINATION-1.3: a page pressed from the keyboard keeps the focus, also when the listed pages
+// change around it.
+#[test]
+fn pagination_focus_stays_on_the_pressed_page() {
+    let mut harness = page_of(1_usize, |ui, page: &mut usize| {
+        Pagination::new(page, 20).show(ui);
+    });
+    harness.run();
+    harness.focus(Role::Button, "Page 5").run();
+    harness.press(Key::Enter).run();
+    assert_eq!(*harness.state(), 5);
+    assert!(harness.has_focus(Role::Button, "Page 5"));
+    harness.press(Key::Enter).run();
+    assert_eq!(*harness.state(), 5, "the second press is on the same page");
+}
+
 #[derive(Default)]
 struct Loads {
     count: usize,
@@ -242,6 +258,27 @@ fn load_more_loads_in_view_until_no_progress() {
     });
     harness.run_steps(6);
     assert_eq!(harness.state().count, 1, "nothing new arrived, so it stops");
+}
+
+// RC-LOAD-MORE-1.7: an auto-loading control that is enabled while in reach comes into reach then,
+// and loads (ui watches only while enabled).
+#[test]
+fn load_more_loads_once_enabled_in_reach() {
+    let mut harness = page_of((false, 0_usize), |ui, (enabled, count)| {
+        if LoadMore::new("auto")
+            .auto_load(true)
+            .enabled(*enabled)
+            .show(ui)
+            .load
+        {
+            *count += 1;
+        }
+    });
+    harness.run_steps(3);
+    assert_eq!(harness.state().1, 0, "a disabled control loads nothing");
+    harness.state_mut().0 = true;
+    harness.run_steps(4);
+    assert_eq!(harness.state().1, 1);
 }
 
 // RC-SEGMENTED-BAR-1.2, RC-SEGMENTED-BAR-1.4: shares of the whole, with a larger total leaving

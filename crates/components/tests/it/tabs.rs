@@ -18,6 +18,7 @@ struct Strip {
     reorder: bool,
     closable: bool,
     pinned: Vec<bool>,
+    disabled: Vec<bool>,
     moves: Vec<TabMove<&'static str>>,
     removals: Vec<TabRemoval<&'static str>>,
     extra: u32,
@@ -31,6 +32,7 @@ impl Strip {
             reorder,
             closable,
             pinned: Vec::new(),
+            disabled: Vec::new(),
             moves: Vec::new(),
             removals: Vec::new(),
             extra: 0,
@@ -47,6 +49,7 @@ fn harness(strip: Strip) -> Harness<'static, Strip> {
             .reorder(strip.reorder)
             .closable(strip.closable)
             .pinned(strip.pinned.clone())
+            .disabled(strip.disabled.clone())
             .menu(|menu, _| {
                 if menu.item("Pin").clicked() {
                     *extra += 1;
@@ -69,6 +72,14 @@ fn harness(strip: Strip) -> Harness<'static, Strip> {
             strip.moves.push(tab_move);
         }
         if let Some(removal) = out.removal {
+            let mut disabled = strip.disabled.iter();
+            strip.disabled = strip
+                .tabs
+                .iter()
+                .filter_map(|tab| Some((tab, *disabled.next()?)))
+                .filter(|(tab, _)| !removal.keys.contains(tab))
+                .map(|(_, flag)| flag)
+                .collect();
             strip.tabs.retain(|tab| !removal.keys.contains(tab));
             strip.removals.push(removal);
         }
@@ -160,6 +171,51 @@ fn menu_close_all_keeps_pinned_tabs() {
     harness.click(Role::MenuItem, "Close all").run();
     assert_eq!(harness.state().tabs, vec!["Notes"]);
     assert_eq!(harness.state().current, "Notes");
+}
+
+// RC-TABS-3.3, 3.4 (UIC-TABS-3.5): Close all from an enabled tab's menu leaves a disabled tab,
+// which refuses its own presses too.
+#[test]
+fn menu_close_all_keeps_disabled_tabs() {
+    let mut strip = Strip::new(false, true);
+    strip.disabled = vec![false, false, true, false];
+    let mut harness = harness(strip);
+    harness.focus(Role::Tab, "Notes").run();
+    harness.press_with(Modifiers::SHIFT, Key::F10).run();
+    harness.click(Role::MenuItem, "Close all").run();
+    assert_eq!(
+        harness.state().removals[0].keys,
+        vec!["Notes", "Drafts", "Later"]
+    );
+    assert_eq!(harness.state().tabs, vec!["Ideas"]);
+}
+
+// RC-TABS-3.5: closing the selected tab selects the next tab that stays and is not disabled.
+#[test]
+fn closing_the_selected_tab_passes_over_a_disabled_one() {
+    let mut strip = Strip::new(false, true);
+    strip.disabled = vec![false, true, false, false];
+    let mut harness = harness(strip);
+    harness.focus(Role::Tab, "Notes").run();
+    harness.press(Key::Delete).run();
+    assert_eq!(harness.state().current, "Ideas");
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Tab, "Ideas")
+            .is_focused()
+    );
+}
+
+// RC-TABS-3.2 (UIC-TABS-2.8): Delete and Backspace with Shift or Alt held close nothing.
+#[test]
+fn modified_delete_keeps_the_tab() {
+    let mut harness = harness(Strip::new(false, true));
+    harness.focus(Role::Tab, "Drafts").run();
+    harness.press_with(Modifiers::SHIFT, Key::Delete).run();
+    harness.press_with(Modifiers::ALT, Key::Backspace).run();
+    assert_eq!(harness.state().removals, []);
+    harness.press(Key::Backspace).run();
+    assert_eq!(harness.state().tabs, vec!["Notes", "Ideas", "Later"]);
 }
 
 // RC-TABS-3.4: a pinned tab draws no close mark and Delete leaves it.

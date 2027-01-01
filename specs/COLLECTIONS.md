@@ -77,7 +77,8 @@
   `aria-current="page"`.
 - **1.3** Pressing a page, previous or next sets the page and marks the response changed;
   pressing the current page does nothing. Previous is disabled on the first page and next on the
-  last, and both stay focusable.
+  last, and both stay focusable. Each button keeps its own id (a page's is its number), so focus stays on the
+  pressed page when the listed pages change.
 - **1.4** Up to seven pages are all listed; past that the first and last pages, the current page
   with one on each side, and a muted gap (no node) where pages are skipped; a gap that would
   stand for one page shows it instead, so seven entries show.

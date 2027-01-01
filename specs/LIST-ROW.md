@@ -117,7 +117,8 @@ acts on, reorders, searches by typing or scrolls through at length.
   what shows of the page, wherever it starts, and in a row that grows with its content at most what
   shows at once. Unset, the list virtualizes itself
   past 100 rows unless headers stick, and `Some(false)` draws every row. A focus move to a row
-  out of view scrolls it in. With `loads_more`, `load_more` is reported when the end of the rows,
+  out of view scrolls it in, and the focused row stays drawn while the list scrolls it out of
+  view, so the keys still move on from it. With `loads_more`, `load_more` is reported when the end of the rows,
   or an empty list, is in view while nothing loads: once for each number of rows, and again after
   the end left the view; `loading` draws a small loading empty state after the rows,
   alone while there are none. `empty_state` is drawn, muted and italic, for an empty list.
