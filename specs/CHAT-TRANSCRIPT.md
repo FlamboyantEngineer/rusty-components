@@ -199,7 +199,8 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   polite status that stays (empty) when nobody types.
 - **5.5** `ChatReadReceipts`: an extra-small avatar group of at most `max_visible` (3) with a
   `+N` count, one button named "Seen by Ana, Ben, and Cleo" or "Seen by Ana, Ben and 3 others"
-  that opens a popover listing every reader.
+  that opens a popover listing every reader. Receipts of the same readers in one Ui are buttons
+  of their own.
 
 ## RC-CHAT-TRANSCRIPT-6 Grouping
 

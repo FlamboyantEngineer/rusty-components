@@ -1198,6 +1198,25 @@ fn read_receipts_name_and_list_the_readers() {
     harness.get_by_label("Eli");
 }
 
+// RC-CHAT-TRANSCRIPT-5.5: two receipts of the same readers in one Ui are two buttons, each
+// opening its own popover.
+#[test]
+fn read_receipts_of_the_same_readers_keep_apart() {
+    let mut harness = window(vec2(400.0, 400.0), |ui| {
+        ui.add(ChatReadReceipts::new([Avatar::new("Ana")]));
+        ui.add(ChatReadReceipts::new([Avatar::new("Ana")]));
+    });
+    harness.run_steps(2);
+    let buttons = harness.query_all_by_role_and_label(Role::Button, "Seen by Ana");
+    assert_eq!(buttons.count(), 2);
+    let second = harness
+        .query_all_by_role_and_label(Role::Button, "Seen by Ana")
+        .nth(1);
+    second.expect("the second receipt").click();
+    harness.run_steps(4);
+    assert_eq!(harness.query_all_by_role(Role::Dialog).count(), 1);
+}
+
 /// Two messages drawn on their own, as a host places them.
 fn two_messages(
     build: impl Fn(ChatMessage<'_>, bool) -> ChatMessage<'_> + 'static,
