@@ -297,6 +297,11 @@ the transcript overlay, hook classes and caller attributes.
   focus stays in the search field. Enter or a click reports `history_selected` with
   the conversation id for the host to open. Selection, Escape and outside clicks close the menu.
   This dropdown is separate from searching the open conversation (5.3) and prompt recall (4.2).
+- **5.6** `conversation_locked(Some(reason))` keeps the reader in the open conversation, for
+  example while its reply runs. The history and New chat buttons stay in place, disabled and
+  focusable, and their tooltips read the button's name and the reason ("New chat: Stop the reply
+  first."), which also describes them to assistive technology. Pressing them reports nothing, and
+  an open history dropdown closes. AI settings and the search keep working.
 
 ## RC-CHAT-46 Seen messages and tool calls
 

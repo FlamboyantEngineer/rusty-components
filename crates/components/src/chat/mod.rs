@@ -620,7 +620,7 @@ pub struct Chat<'a> {
     voice: Option<crate::ChatVoiceView<'a>>,
     disclaimer: Option<String>,
     searchable: bool,
-    header_buttons: header::HeaderButtons,
+    header_buttons: header::HeaderButtons<'a>,
     recent_chats: Option<history::Rows<'a>>,
     queue: &'a [ChatQueuedMessage],
     queue_changes: bool,
@@ -801,6 +801,10 @@ impl<'a> Chat<'a> {
         /// A New chat button at the header's end; pressing it reports [`ChatResponse::new_chat`]
         /// (`onNewChat`, RC-CHAT-5.4).
         new_chat_button(shown: bool) => header_buttons.new_chat = shown;
+        /// Keeps the reader in this conversation: with a reason, the history and New chat buttons
+        /// are disabled and say it in their tooltips (RC-CHAT-5.6). `None`, the default, leaves
+        /// them enabled.
+        conversation_locked(reason: Option<&'a str>) => header_buttons.locked = reason;
         /// The messages waiting for the running reply to end (`queue`, RC-CHAT-4.5).
         queue(queue: &'a [ChatQueuedMessage]) = queue;
         /// The reader can edit, reorder and remove queued messages (`onQueueChange`).
@@ -1449,7 +1453,7 @@ impl<'a> Chat<'a> {
         let gap = 8.0;
         column.spacing_mut().item_spacing.y = gap;
         let buttons = self.header_buttons;
-        if !buttons.history || self.recent_chats.is_none() {
+        if !buttons.history || buttons.locked.is_some() || self.recent_chats.is_none() {
             state.history_menu = history::Menu::default();
         }
         let history_open = state.history_menu.open;
@@ -1496,7 +1500,7 @@ impl<'a> Chat<'a> {
         out.settings_opened = presses.settings;
         if let Some(trigger) = presses.history {
             out.history_opened = trigger.clicked() && !history_open;
-            if let Some(chats) = self.recent_chats {
+            if let Some(chats) = self.recent_chats.filter(|_| buttons.locked.is_none()) {
                 out.history_selected = state.history_menu.show(&trigger, rect, chats, &self);
             }
         }
