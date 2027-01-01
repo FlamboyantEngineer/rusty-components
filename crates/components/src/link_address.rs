@@ -45,7 +45,7 @@ pub(crate) fn show_link_address(
 
 /// Whether a character draws nothing or turns the text around it: control characters, the marks
 /// and overrides of text direction, and spaces without width.
-fn misleads(c: char) -> bool {
+pub(crate) fn misleads(c: char) -> bool {
     c.is_control()
         || matches!(
             c,

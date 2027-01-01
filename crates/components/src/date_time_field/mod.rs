@@ -1318,7 +1318,7 @@ impl Pass {
         if let Some(refocus) = left_popup(button, pressed, &[popup], own.as_slice()) {
             run.set_open(false);
             if refocus {
-                button.request_focus();
+                crate::common::focus_in_place(&button.ctx, button.id);
             }
         }
     }

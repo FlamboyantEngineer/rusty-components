@@ -2,7 +2,7 @@
 //! case, and the edits that replace them.
 
 use crate::common::part::str_part;
-use std::ops::Range;
+use std::{ops::Range, sync::Arc};
 
 use super::indent::Edit;
 
@@ -61,6 +61,61 @@ pub(crate) fn first_from(matches: &[Range<usize>], caret: usize) -> Option<usize
     )
 }
 
+/// The find row's state.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SearchMemory {
+    pub(crate) open: bool,
+    pub(crate) query: String,
+    pub(crate) replacement: String,
+    /// The match the row is on.
+    pub(crate) current: Option<usize>,
+    /// The find box takes focus next frame.
+    pub(crate) focus_query: bool,
+    /// The matches last searched for.
+    pub(crate) found: Option<Found>,
+}
+
+/// The matches of a query in a source of this `hash`.
+#[derive(Clone, Debug)]
+pub(crate) struct Found {
+    hash: u64,
+    query: String,
+    matches: Arc<Vec<Range<usize>>>,
+}
+
+impl SearchMemory {
+    /// The query's matches in `source`, searched for again only when either changes.
+    pub(crate) fn matches(&mut self, source: &str) -> Arc<Vec<Range<usize>>> {
+        let hash = egui::util::hash(source);
+        if let Some(found) = &self.found
+            && found.hash == hash
+            && found.query == self.query
+        {
+            return Arc::clone(&found.matches);
+        }
+        let matches = Arc::new(find_matches(source, &self.query));
+        self.found = Some(Found {
+            hash,
+            query: self.query.clone(),
+            matches: Arc::clone(&matches),
+        });
+        matches
+    }
+
+    /// Goes on to the next of `matches`, or back to the one before, round either end.
+    pub(crate) fn step(&mut self, on: bool, matches: &[Range<usize>]) -> Option<Range<usize>> {
+        let current = self.current.unwrap_or(0);
+        let last = matches.len().checked_sub(1)?;
+        let next = if on {
+            if current >= last { 0 } else { current + 1 }
+        } else {
+            current.checked_sub(1).unwrap_or(last)
+        };
+        self.current = Some(next);
+        matches.get(next).cloned()
+    }
+}
+
 /// Replaces every match in one edit, selecting nothing new: the caret goes after the last one.
 pub(crate) fn replace_all(source: &str, matches: &[Range<usize>], with: &str) -> Option<Edit> {
     let first = matches.first()?.start;
@@ -91,13 +146,13 @@ mod tests {
     // RC-CODE-EDITOR-7.2: frames with the same source and query share one search.
     #[test]
     fn a_source_is_searched_once_per_query() {
-        let mut search = crate::code_editor::SearchMemory {
+        let mut search = SearchMemory {
             query: "a".to_owned(),
             ..Default::default()
         };
         let first = search.matches("a b a");
         assert_eq!(*first, [0..1, 4..5]);
-        assert!(std::sync::Arc::ptr_eq(&first, &search.matches("a b a")));
+        assert!(Arc::ptr_eq(&first, &search.matches("a b a")));
         assert_eq!(*search.matches("b a"), vec![2..3; 1], "another source");
         search.query = "b".to_owned();
         assert_eq!(*search.matches("b a"), vec![0..1; 1], "another query");

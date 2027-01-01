@@ -210,7 +210,7 @@ impl NavigationMenu {
                     .and_then(|key| trigger_ids.iter().find(|(k, _)| k == key))
                     .map(|(_, trigger)| *trigger)
                 {
-                    ui.memory_mut(|memory| memory.request_focus(trigger));
+                    crate::common::focus_in_place(ui.ctx(), trigger);
                 }
                 state.open = None;
             }

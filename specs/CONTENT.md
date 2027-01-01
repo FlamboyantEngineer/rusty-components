@@ -16,6 +16,20 @@
   takes the row's free width.
 - **1.4** `hide_label` draws only the glyph; the text still names it.
 - **1.6** A cut label shows its full text in a tooltip on hover; a label that fits shows none.
+- **1.7** `style` says what the text is for and sets the color, size and weight the label does not:
+  `Body` (the default) the text color in the body size, `Muted` the muted color in the small size,
+  `Overline` the muted color in the extra small size, strong and in capitals, which titles a run of
+  content; assistive technology reads its text as it was given.
+- **1.8** `spinner(true)` turns a spinner in the glyph's place, of the same size, gap and baseline,
+  while the work the text names runs. The label is then a status, read politely and busy; under
+  reduced motion the spinner stands still (RC-MOTION-1.3).
+- **1.9** `wrap(true)` lets the text take several lines within the width, a glyph or a spinner staying
+  on the first; without it a label is one line. In a wrapping row a text without either goes on from
+  line to line of the row. The lines align as the layout around places its widgets.
+- **1.10** `selectable(true)` lets the reader select and copy the text with the pointer; the label is
+  still no tab stop.
+- **1.11** `heading(level)` makes the text a heading of that level to assistive technology, whatever its
+  style; a label with a spinner stays a status.
 
 ## RC-META-LINE-1 Meta line
 

@@ -104,9 +104,12 @@ same pull request.
 | [CHAT-PARTS.md](CHAT-PARTS.md) | A message's parts: text, agent steps, sources, files, code, diffs |
 | [MESSAGE-REFERENCE.md](MESSAGE-REFERENCE.md) | A record's chip: host content, label link, icon links, removal |
 | [CHAT-LIST.md](CHAT-LIST.md) | Conversations to open: rows, search, selection, loading, menus |
-| [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
-| [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
+| [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field: exact decimals and numbers of any type, units, calculations |
+| [PROGRESS.md](PROGRESS.md) | Spinner, progress bar, seek bar |
 | [VOICE-ORB.md](VOICE-ORB.md) | Voice orb: an animated picture of a voice, and reading a level |
+| [LEGEND.md](LEGEND.md) | Legend: marks, texts and values |
+| [VIEW-OVERLAY.md](VIEW-OVERLAY.md) | Controls and notes over a canvas, a 3D view, a map or a picture |
+| [TOOL-CARD.md](TOOL-CARD.md) | A card over a view for a tool in use |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |
 | [SPLIT.md](SPLIT.md) | Resize handle, split view, fixed split |
 | [SPLIT-TABS.md](SPLIT-TABS.md) | Split tabs: tabs in views side by side or stacked, dragged between views |
@@ -135,6 +138,7 @@ same pull request.
 | [TRACE.md](TRACE.md) | Trace |
 | [REACTION-BAR.md](REACTION-BAR.md) | Reaction bar |
 | [LIST-ROW.md](LIST-ROW.md) | List, list row, row content, list view |
+| [MEASURED-LIST.md](MEASURED-LIST.md) | A long list of items of any height, drawn near the view |
 | [CARD.md](CARD.md) | Card, card grid |
 | [ATTRIBUTION.md](ATTRIBUTION.md) | Attribution |
 | [CONTENT.md](CONTENT.md) | Marker, label, meta line, skeleton |

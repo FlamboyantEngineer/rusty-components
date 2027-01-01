@@ -60,3 +60,5 @@ splitters of a [SplitView](SPLIT.md). The layout is plain data the caller keeps 
 - **2.6** Each tab's panel has widget state of its own: a scroll position, a caret or a draft in
   one tab's panel never shows in another's, and is there again when its tab is selected again, in
   whichever place its tab then has. A tab that moves to another view starts afresh there.
+- **2.7** `.status(|key| ..)` gives a tab a [status dot](TEXT.md), drawn as RC-TABS-1.13 says, in
+  whichever view it is. With `.closable(true)` a middle click closes a tab (RC-TABS-3.6).

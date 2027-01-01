@@ -1,13 +1,43 @@
 //! How a number field writes and reads its decimal (RC-NUMBER-FIELD-2.2), after ui-components'
 //! `decimal-locale.ts` in English: `,` groups thousands, `.` is the decimal sign.
 
-use super::decimal::{Decimal, DecimalError};
+use super::decimal::{Decimal, DecimalError, Rounding};
 
 /// How the value is written: grouping and the fraction digits shown at least (`formatOptions`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Format {
     pub grouping: bool,
     pub min_fraction_digits: u32,
+    /// The fraction digits shown at most; the value keeps the rest.
+    pub max_fraction_digits: Option<u32>,
+    /// The significant digits shown at most; the whole part always shows whole.
+    pub significant_digits: Option<u32>,
+    /// The significant digits the value's type is good for, unless the caller says others.
+    pub type_digits: Option<u32>,
+    /// The number was converted from another unit, so its digits may have no end.
+    pub converted: bool,
+}
+
+/// Fraction digits past which a converted number shows only [`CONVERTED_DIGITS`].
+const LONG_FRACTION: u32 = 15;
+/// The significant digits shown of a converted number that does not end.
+const CONVERTED_DIGITS: u32 = 10;
+
+impl Format {
+    /// The value as the reader sees it (RC-NUMBER-FIELD-7.3).
+    pub fn rounded(&self, value: Decimal) -> Decimal {
+        let endless = self.converted && value.fraction_digits() > LONG_FRACTION;
+        let own = if endless {
+            Some(CONVERTED_DIGITS)
+        } else {
+            self.type_digits
+                .filter(|_| self.max_fraction_digits.is_none())
+        };
+        let digits = self.significant_digits.or(own);
+        let value = digits.map_or(value, |digits| value.round_significant(digits));
+        self.max_fraction_digits
+            .map_or(value, |digits| value.round(digits, Rounding::HalfExpand))
+    }
 }
 
 impl Default for Format {
@@ -15,13 +45,18 @@ impl Default for Format {
         Self {
             grouping: true,
             min_fraction_digits: 0,
+            max_fraction_digits: None,
+            significant_digits: None,
+            type_digits: None,
+            converted: false,
         }
     }
 }
 
 /// The decimal's text: the whole part grouped by threes, then every fraction digit, padded with
-/// zeros to the minimum. Nothing is rounded.
+/// zeros to the minimum. Nothing is rounded unless the format says so.
 pub(crate) fn write(value: Decimal, format: Format) -> String {
+    let value = format.rounded(value);
     let mut text = value.to_string();
     if format.grouping {
         text = crate::format::group_whole(&text);
@@ -41,6 +76,16 @@ const MINUS_SIGNS: [char; 5] = ['\u{2212}', '\u{2012}', '\u{2013}', '\u{fe63}', 
 /// which come along with text copied from a page.
 fn is_skipped(c: char) -> bool {
     c.is_whitespace() || matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{feff}')
+}
+
+/// [`read`] for a field that takes a decimal comma: the only `,` of a text without a `.` is the
+/// decimal sign (RC-NUMBER-FIELD-2.9).
+pub(crate) fn read_with(text: &str, decimal_comma: bool) -> Result<Option<Decimal>, DecimalError> {
+    if decimal_comma && !text.contains('.') && text.matches(',').count() == 1 {
+        read(&text.replace(',', "."))
+    } else {
+        read(text)
+    }
 }
 
 /// The decimal a reader's text spells, `Ok(None)` for text without a sign or a digit. It skips
@@ -124,6 +169,7 @@ mod tests {
         let plain = Format {
             grouping: false,
             min_fraction_digits: 2,
+            ..format
         };
         assert_eq!(write(d("3.3"), plain), "3.30");
         assert_eq!(write(d("1.125"), plain), "1.125");

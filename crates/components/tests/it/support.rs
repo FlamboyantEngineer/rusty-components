@@ -315,11 +315,15 @@ pub(super) fn rows_down<S>(harness: &Harness<'_, S>, names: &[&str]) -> Vec<Stri
 }
 
 /// Clicks the secondary button at `at`.
-#[cfg(any(feature = "canvas", feature = "data-views"))]
 pub(super) fn right_click<S>(harness: &mut Harness<'_, S>, at: Pos2) {
+    click_with(harness, PointerButton::Secondary, at);
+}
+
+/// Clicks `button` at `at`.
+pub(super) fn click_with<S>(harness: &mut Harness<'_, S>, button: PointerButton, at: Pos2) {
     send(harness, Event::PointerMoved(at));
     for pressed in [true, false] {
-        send(harness, button_event(at, PointerButton::Secondary, pressed));
+        send(harness, button_event(at, button, pressed));
     }
     harness.run();
 }

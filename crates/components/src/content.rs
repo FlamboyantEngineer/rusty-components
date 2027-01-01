@@ -1,15 +1,26 @@
 //! Marker, label and meta line: small pieces of text with a glyph or a separator
 //! (`specs/CONTENT.md`).
 
+use std::sync::Arc;
+
 use egui::{
-    Align, Rect, Response, Role, Sense, Stroke, Ui, UiBuilder, Vec2, Widget, WidgetInfo, pos2, vec2,
+    Align, FontId, Galley, Rect, Response, Role, Sense, Stroke, Ui, UiBuilder, Vec2, Widget,
+    WidgetInfo,
+    accesskit::{Live, Node},
+    pos2,
+    text::LayoutJob,
+    text_selection::LabelSelectionState,
+    vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::fit::one_line_job;
 use crate::{
-    Glyph, TooltipExt as _,
-    common::{galley, row_scope, setters},
+    Glyph, Spinner, TooltipExt as _,
+    common::{
+        access::{accesskit_node, widget_info},
+        galley, live_region, rich, row_scope, setters,
+    },
 };
 
 /// How a marker sets itself apart (`data-variant`).
@@ -149,8 +160,45 @@ impl Widget for Marker {
     }
 }
 
-/// A glyph followed by a text, sized together, with no role of its own: the text names it
-/// (RC-LABEL-1).
+/// What a [`Label`]'s text is for, which sets its color, size and weight where the label does not
+/// (RC-LABEL-1.7).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum LabelStyle {
+    /// Text of the page, in the text color and the body size.
+    #[default]
+    Body,
+    /// Quiet secondary text, such as a hint or a detail: muted and small.
+    Muted,
+    /// The title of a run of content: extra small, strong, muted capitals. Assistive technology
+    /// reads the text as it was given.
+    Overline,
+}
+
+impl LabelStyle {
+    /// Every style.
+    pub const ALL: [Self; 3] = [Self::Body, Self::Muted, Self::Overline];
+
+    /// The style's name, as labs print it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Body => "body",
+            Self::Muted => "muted",
+            Self::Overline => "overline",
+        }
+    }
+}
+
+/// A text, with a glyph or a spinner before it sized with it; it has no role of its own: the text
+/// names it (RC-LABEL-1).
+///
+/// ```no_run
+/// # fn page(ui: &mut egui::Ui) {
+/// use rusty_components::{Label, LabelStyle};
+///
+/// ui.add(Label::new("Changes apply to new documents.").style(LabelStyle::Muted).wrap(true));
+/// ui.add(Label::new("Searching…").spinner(true));
+/// # }
+/// ```
 #[must_use = "add it with `ui.add(label)`"]
 #[derive(Clone, Debug, Default)]
 pub struct Label {
@@ -162,7 +210,12 @@ pub struct Label {
     text_hidden: bool,
     color: Option<egui::Color32>,
     font_size: Option<f32>,
-    weight: Weight,
+    weight: Option<Weight>,
+    style: LabelStyle,
+    spinner: bool,
+    wrap: bool,
+    selectable: bool,
+    heading: Option<u8>,
 }
 
 impl Label {
@@ -177,21 +230,36 @@ impl Label {
     setters! {
         /// A decorative glyph before the text.
         glyph(glyph: Glyph) = Some(glyph);
+        /// Turns a spinner in the glyph's place, of its size, while the work the text names runs:
+        /// assistive technology reads the text politely and as busy (RC-LABEL-1.8). Under reduced
+        /// motion it stands still.
+        spinner(spinner: bool) = spinner;
+        /// What the text is for: its color, size and weight.
+        style(style: LabelStyle) = style;
         /// The glyph and gap size: `Sm` 12/4, `Md` 16/8 (the default), `Lg` 20/12.
         size(size: Size) = Some(size);
         /// Keeps the text on one line and cuts it with an ellipsis; the full text shows in a
         /// tooltip while it is cut (RC-LABEL-1.3).
         truncate(truncate: bool) = truncate;
+        /// Lets the text take several lines within the width (RC-LABEL-1.9); it keeps to one by
+        /// default. In a wrapping row a text without a glyph goes on from line to line of the row.
+        /// [`Label::truncate`] wins over it.
+        wrap(wrap: bool) = wrap;
+        /// Lets the reader select and copy the text (RC-LABEL-1.10).
+        selectable(selectable: bool) = selectable;
+        /// Makes the text a heading of `level`, from 1, for assistive technology (RC-LABEL-1.11),
+        /// such as an [`LabelStyle::Overline`] that titles a part of the page; 0 for none.
+        heading(level: u8) = Some(level).filter(|level| *level > 0);
         /// Takes the row's free width.
         grow(grow: bool) = grow;
         /// Draws the glyph only; the text still names it.
         hide_label(hide: bool) => text_hidden = hide;
-        /// The text and glyph color; the text color by default.
+        /// The text and glyph color; the style's by default.
         color(color: egui::Color32) = Some(color);
-        /// The type size; the body size by default.
+        /// The type size; the style's by default.
         font_size(size: f32) = Some(size).filter(|size| size.is_finite() && *size > 0.0);
-        /// The type weight; regular by default.
-        weight(weight: Weight) = weight;
+        /// The type weight; the style's by default.
+        weight(weight: Weight) = Some(weight);
     }
 
     fn icon_and_gap(&self, theme: &Theme) -> (f32, f32) {
@@ -204,64 +272,185 @@ impl Label {
     }
 }
 
+impl Label {
+    /// Whether a glyph or a spinner stands before the text.
+    fn has_mark(&self) -> bool {
+        self.spinner || self.glyph.is_some()
+    }
+
+    /// Its color, type size and weight: its own, else its style's.
+    fn look(&self, theme: &Theme) -> (egui::Color32, f32, Weight) {
+        let tokens = theme.tokens;
+        let (color, size, weight) = match self.style {
+            LabelStyle::Body => (theme.text(), tokens.font_size, Weight::Regular),
+            LabelStyle::Muted => (theme.muted(), tokens.font_size_sm, Weight::Regular),
+            // `.ui-property-group__heading`, the muted capitals of a run of rows.
+            LabelStyle::Overline => (theme.muted(), tokens.font_size_xs, Weight::Strong),
+        };
+        (
+            self.color.unwrap_or(color),
+            self.font_size.unwrap_or(size),
+            self.weight.unwrap_or(weight),
+        )
+    }
+
+    /// The text as drawn.
+    fn drawn(&self) -> std::borrow::Cow<'_, str> {
+        match self.style {
+            LabelStyle::Body | LabelStyle::Muted => self.text.as_str().into(),
+            LabelStyle::Overline => self.text.to_uppercase().into(),
+        }
+    }
+
+    /// Tells assistive technology the text, and that its work runs while it has a spinner.
+    fn describe(&self, ui: &Ui, response: &Response) {
+        let role = if self.spinner {
+            Role::Status
+        } else if self.heading.is_some() {
+            Role::Heading
+        } else {
+            Role::Label
+        };
+        widget_info(response, &|| WidgetInfo::labeled(role, true, &self.text));
+        if self.spinner {
+            live_region(ui, response.id, role, Live::Polite);
+            accesskit_node(ui.ctx(), response.id, &mut Node::set_busy);
+        } else if let Some(level) = self.heading {
+            let level = usize::from(level);
+            accesskit_node(ui.ctx(), response.id, &mut |node| {
+                crate::common::access::set_level(node, level);
+            });
+        }
+    }
+
+    /// The text laid out in `room`: one line, one line cut to it, or as many as it takes.
+    fn lines(&self, ui: &Ui, font: FontId, color: egui::Color32, room: f32) -> Arc<Galley> {
+        let text = self.drawn();
+        if self.truncate {
+            let job = LayoutJob::simple_singleline(text.into_owned(), font, color);
+            return one_line_job(ui, job, room);
+        }
+        if !self.wrap {
+            return galley(ui, text, font);
+        }
+        let job = egui::WidgetText::from(rich(&Theme::of(ui), text, font).color(color))
+            .into_layout_job(ui.style(), egui::FontSelection::Default, Align::Center);
+        let mut job = Arc::unwrap_or_clone(job);
+        job.wrap.max_width = room;
+        if !self.has_mark() {
+            job.halign = ui.layout().horizontal_placement();
+        }
+        ui.fonts_mut(|fonts| fonts.layout_job(job))
+    }
+
+    /// Paints the glyph or the spinner in `rect`.
+    fn paint_mark(&self, ui: &Ui, rect: Rect, color: egui::Color32) {
+        if self.spinner {
+            Spinner::new()
+                .size(rect.width())
+                .color(color)
+                .paint(ui, rect);
+        } else if let Some(glyph) = self.glyph {
+            glyph.paint(ui.painter(), rect, color);
+        }
+    }
+}
+
 impl Widget for Label {
     fn ui(self, ui: &mut Ui) -> Response {
         let theme = Theme::of(ui);
-        let color = self.color.unwrap_or_else(|| theme.text());
-        let font = theme.font(
-            self.font_size.unwrap_or(theme.tokens.font_size),
-            self.weight,
-        );
-        let (icon, gap) = self.icon_and_gap(&theme);
+        let (color, font_size, weight) = self.look(&theme);
+        let font = theme.font(font_size, weight);
         let show_text = !self.text_hidden && !self.text.is_empty();
-        let full = galley(ui, self.text.as_str(), font.clone());
-        let glyph_width = self.glyph.map_or(0.0, |_| icon);
-        let between = if self.glyph.is_some() && show_text {
-            gap
-        } else {
-            0.0
+        let marked = self.has_mark();
+        let wraps = self.wrap && !self.truncate;
+        let row = ui.layout().main_dir().is_horizontal() && ui.layout().main_wrap();
+        if wraps && row && show_text && !marked && !self.grow {
+            // egui's label alone goes on from line to line of a wrapping row.
+            let text = rich(&theme, self.drawn(), font).color(color);
+            let label = egui::Label::new(text).wrap().selectable(self.selectable);
+            let response = ui.add(label);
+            self.describe(ui, &response);
+            return response;
+        }
+        let (icon, gap) = self.icon_and_gap(&theme);
+        let lead = match (marked, show_text) {
+            (true, true) => icon + gap,
+            (true, false) => icon,
+            (false, _) => 0.0,
         };
-        let natural = glyph_width + between + if show_text { full.size().x } else { 0.0 };
         let available = ui.available_width();
+        let full = galley(ui, self.drawn(), font.clone());
+        let natural = lead + if show_text { full.size().x } else { 0.0 };
         let width = if self.grow {
-            available.max(glyph_width)
-        } else if self.truncate {
+            available.max(lead)
+        } else if self.truncate || wraps {
             natural.min(available)
         } else {
             natural
         };
-        let text_room = (width - glyph_width - between).max(0.0);
-        let cut = show_text && self.truncate && full.size().x > text_room + 0.5;
-        let text = if cut {
-            let job = egui::text::LayoutJob::simple_singleline(self.text.clone(), font, color);
-            one_line_job(ui, job, text_room)
+        let text_room = (width - lead).max(0.0);
+        let over = show_text && full.size().x > text_room + 0.5;
+        let cut = over && self.truncate;
+        let text = if cut || wraps {
+            // Not the text's own width, whose rounding could wrap its last word.
+            self.lines(
+                ui,
+                font,
+                color,
+                text_room.max(1.0) + if over { 0.0 } else { 1.0 },
+            )
         } else {
             full
         };
-        let height = text
-            .size()
-            .y
-            .max(if self.glyph.is_some() { icon } else { 0.0 });
-        let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-        crate::common::access::widget_info(&response, &|| {
-            WidgetInfo::labeled(Role::Label, true, &self.text)
-        });
+        // The mark is centred on the first line, and that line on the mark.
+        let first = text.rows.first().map_or(0.0, |row| row.height());
+        let mark = if marked { icon } else { 0.0 };
+        let top = ((mark - first) / 2.0).max(0.0);
+        let height = if show_text {
+            (top + text.size().y).max(mark)
+        } else {
+            text.size().y.max(mark)
+        };
+        let sense = if self.selectable && show_text {
+            // As egui's label: a drag selects, and the text is no Tab stop.
+            let mut sense = Sense::click_and_drag();
+            sense -= Sense::FOCUSABLE;
+            sense
+        } else {
+            Sense::hover()
+        };
+        let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
+        self.describe(ui, &response);
         if ui.is_rect_visible(rect) {
-            let painter = ui.painter();
-            let mut x = rect.min.x;
-            if let Some(glyph) = self.glyph {
-                glyph.paint(
-                    painter,
-                    Rect::from_center_size(
-                        pos2(x + icon / 2.0, rect.center().y),
-                        Vec2::splat(icon),
-                    ),
-                    color,
-                );
-                x += icon + between;
+            if marked {
+                let middle = if show_text {
+                    rect.min.y + top + first / 2.0
+                } else {
+                    rect.center().y
+                };
+                let at = pos2(rect.min.x + icon / 2.0, middle);
+                self.paint_mark(ui, Rect::from_center_size(at, Vec2::splat(icon)), color);
             }
             if show_text {
-                painter.galley(pos2(x, rect.center().y - text.size().y / 2.0), text, color);
+                let x = match text.job.halign {
+                    Align::Min => rect.min.x + lead,
+                    Align::Center => rect.center().x,
+                    Align::Max => rect.max.x,
+                };
+                let at = pos2(x, rect.min.y + top);
+                if self.selectable {
+                    LabelSelectionState::label_text_selection(
+                        ui,
+                        &response,
+                        at,
+                        text,
+                        color,
+                        Stroke::NONE,
+                    );
+                } else {
+                    ui.painter().galley(at, text, color);
+                }
             }
         }
         if cut {
@@ -303,7 +492,7 @@ impl MetaItem {
     fn is_empty(&self) -> bool {
         match self {
             Self::Text(text) => text.trim().is_empty(),
-            Self::Label(label) => label.glyph.is_none() && label.text.trim().is_empty(),
+            Self::Label(label) => !label.has_mark() && label.text.trim().is_empty(),
         }
     }
 }

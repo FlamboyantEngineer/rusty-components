@@ -1,4 +1,4 @@
-# Spinner and progress bar
+# Spinner, progress bar and seek bar
 
 ## RC-PROGRESS-1 Spinner
 
@@ -24,3 +24,30 @@
 - **2.4** It is a progress indicator named by its label, whose value is the percentage, from 0 to
   100, and whose text is the one drawn; an
   indeterminate bar reports no value.
+
+## RC-PROGRESS-3 Seek bar
+
+ui-components has no counterpart: a progress bar the reader moves, as the timeline of a player.
+
+- **3.1** `ProgressBar::seek(&mut position, range)` binds the bar to a place in a range of numbers and
+  `ProgressBar::steps(&mut step, count)` to one of `count` steps, from 0. A click puts the position
+  under the pointer and a drag follows it from the press on, held to the ends; among steps it is the
+  nearest one. The bound value is written only when the reader moves it, and the response then says
+  `changed()`. A position outside the bounds shows at the nearest end and one that is no number at
+  the start, neither written back.
+- **3.2** With focus, Right and Up go one step on and Left and Down one back, Page Up and Page Down ten
+  (among steps a tenth of them, at least one), Home and End to the ends. A step of a range is a
+  hundredth of it unless `key_step` sets it. The bar takes these keys from what surrounds it, and
+  leaves them alone with a modifier held. A press focuses the bar; keyboard focus draws the ring.
+- **3.3** It is a slider named by its label with the position, the ends and the step as numbers, and as
+  text what `format_position` writes: without it the percentage of a range and `3 of 10` of steps.
+  Assistive technology moves it too (RC-FOCUS-2.1).
+- **3.4** It draws the track of its size with a thumb (10, 14, 16 or 20 px, the zoom control's), as tall
+  as a control of that size, so the whole height takes the pointer. The fill ends at the thumb,
+  without easing, and stays the accent at the end. The thumb keeps inside the bar, which is as
+  narrow as `width` asks, down to its thumb, so it never lies on its neighbours.
+- **3.5** The label shows above the bar unless `show_label(false)`, which still names it, and the
+  position's text only with `show_value(true)`. `ui.add(bar).tooltip(…)` explains it on hover and
+  keyboard focus.
+- **3.6** A bar with one place, or in a disabled scope, draws dimmed, takes no press or focus and is
+  a disabled slider.

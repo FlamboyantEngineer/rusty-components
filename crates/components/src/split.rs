@@ -499,6 +499,7 @@ pub struct SplitView {
     panes: Vec<Pane>,
     handle_size: Size,
     persist: bool,
+    bordered: bool,
     given: Option<Vec<f32>>,
 }
 
@@ -513,6 +514,7 @@ impl SplitView {
             panes: Vec::new(),
             handle_size: Size::Md,
             persist: false,
+            bordered: true,
             given: None,
         }
     }
@@ -535,6 +537,9 @@ impl SplitView {
         /// Keeps the sizes across runs in egui's persisted memory (needs the `persistence` feature;
         /// without it the sizes last as long as the app).
         persist(persist: bool) = persist;
+        /// A line around the panes (the default); without it they reach the edges, as inside a panel
+        /// that has its own.
+        bordered(bordered: bool) = bordered;
     }
 
     /// The panes' sizes, held by the caller, who takes them over once `changed_end` reports new
@@ -603,7 +608,7 @@ impl SplitView {
         }
         sizes::fit(&mut state, &self.panes);
         // The split's own border, as `.ui-split-view[data-resizable]` draws it.
-        let inner = outer.shrink(1.0);
+        let inner = outer.shrink(if self.bordered { 1.0 } else { 0.0 });
         let length = inner.size()[axis];
         let handles = thickness * count.saturating_sub(1) as f32;
         // What is drawn and dragged; `state` keeps the sizes a larger split takes again.
@@ -712,12 +717,14 @@ impl SplitView {
                 response.enabled(),
             );
         }
-        ui.painter().rect_stroke(
-            outer,
-            CornerRadius::ZERO,
-            Stroke::new(1.0, theme.border()),
-            egui::StrokeKind::Inside,
-        );
+        if self.bordered {
+            ui.painter().rect_stroke(
+                outer,
+                CornerRadius::ZERO,
+                Stroke::new(1.0, theme.border()),
+                egui::StrokeKind::Inside,
+            );
+        }
         ui.allocate_rect(outer, Sense::hover());
         // The kept state is written only when it differs from what was read.
         if loaded.as_ref() != Some(&state) {

@@ -24,8 +24,8 @@ use crate::{
     field::{FrameState, ValidationStatus, set_control_frame},
     overlay::out_of_sight,
     picker::{
-        Row, RowKey, chips, entry_rows, filtered_entries, fold_case, list, picker_options,
-        small_corner, toggle_id,
+        Row, RowKey, chips, entry_rows, filtered_entries, fold_case, list, may_open,
+        picker_options, small_corner, toggle_id,
     },
     strings,
 };
@@ -157,11 +157,28 @@ impl Memory {
 }
 
 /// The source of the suggestions.
-enum Source {
+enum Source<'a> {
     /// The combobox filters these by the typed text (`defaultItems`).
     Filtered(Vec<PickerEntry>),
     /// The caller filtered these (`items`).
     Given(Vec<PickerEntry>),
+    /// Filtered as well, and built only for a list that is open or can open now.
+    Built(Box<dyn FnOnce() -> Vec<PickerEntry> + 'a>),
+}
+
+impl Source<'_> {
+    /// The source with its options built where the list of the combobox `id` is open or can open in
+    /// this pass, and whether they are not (RC-COMBOBOX-2.9).
+    fn built(self, ctx: &egui::Context, memory: &Memory, (id, input_id): (Id, Id)) -> (Self, bool) {
+        let Self::Built(build) = self else {
+            return (self, false);
+        };
+        let parts = [input_id, id.with("toggle"), id.with("frame")];
+        let needed =
+            memory.open || memory.query.is_some() || parts.iter().any(|part| may_open(ctx, *part));
+        let options = if needed { build() } else { Vec::new() };
+        (Self::Filtered(options), !needed)
+    }
 }
 
 use crate::picker::list::Header;
@@ -172,7 +189,7 @@ use crate::picker::list::Header;
 pub struct Combobox<'a> {
     id_salt: egui::IdSalt,
     value: ComboboxValue<'a>,
-    source: Source,
+    source: Source<'a>,
     input: Option<&'a mut String>,
     label: String,
     placeholder: Option<String>,
@@ -252,6 +269,12 @@ impl<'a> Combobox<'a> {
         /// Suggestions shown as given, which the caller filters from the typed text (`items`).
         items(entries: impl IntoIterator<Item = impl Into<PickerEntry>>) => source =
             Source::Given(entries.into_iter().map(Into::into).collect());
+        /// As [`Self::default_items`], built by `build` only while the list is open or a press or key
+        /// can open it, so that a closed combobox over thousands of options costs nothing. Give the
+        /// chosen option with [`Self::known_options`], which names it meanwhile
+        /// (RC-COMBOBOX-2.9).
+        default_items_with(build: impl FnOnce() -> Vec<PickerEntry> + 'a) => source =
+            Source::Built(Box::new(build));
         /// Holds the typed text in `text` (`inputValue`); the combobox keeps it otherwise.
         input_value(text: &'a mut String) => input = Some(text);
         /// Names the input (`aria-label`).
@@ -585,9 +608,11 @@ impl Combobox<'_> {
         let editable = enabled && !self.read_only;
         let multiple = self.value.is_multiple();
         let source = std::mem::replace(&mut self.source, Source::Given(Vec::new()));
+        let (source, unbuilt) = source.built(ui.ctx(), &run.memory, (id, input_id));
         let (all, filtered): (&[PickerEntry], bool) = match &source {
             Source::Filtered(entries) => (entries, true),
             Source::Given(entries) => (entries, false),
+            Source::Built(_) => (&[], true),
         };
         // The entries shown for a query, borrowed when nothing is filtered out.
         let shown_for = |query: &str| -> Cow<'_, [PickerEntry]> {
@@ -921,6 +946,7 @@ impl Combobox<'_> {
             ComboboxValue::Multiple(_) => None,
         };
         let result_open = run.memory.open;
+        crate::picker::ask_for_options(ui.ctx(), result_open && unbuilt);
         memory::store(ui.ctx(), id, run.memory);
         ComboboxResponse {
             response: crate::common::marked(response, run.changed.is_some()),

@@ -8,8 +8,9 @@ use egui_kittest::{
 };
 use rusty_components::{
     Banner, Bubble, Button, CopyButton, EmptyState, EmptyVariant, ExpandToggle, FeedbackAction,
-    Glyph, InlineError, Label, Marker, MarkerVariant, Message, MessageAlign, MetaItem, MetaLine,
-    SavePhase, SaveStatus, Section, SectionHeader, Skeleton, SkeletonText, Tone, format_meta_line,
+    Glyph, InlineError, Label, LabelStyle, Marker, MarkerVariant, Message, MessageAlign, MetaItem,
+    MetaLine, SavePhase, SaveStatus, Section, SectionHeader, Skeleton, SkeletonText, Tone,
+    format_meta_line,
 };
 
 use super::drawing::{circles_in, rects, texts};
@@ -1231,4 +1232,108 @@ fn skeletons_are_rounded() {
     let small = rusty_theme::radius(theme.tokens.radius_sm);
     assert!(small.nw > 0);
     assert_eq!(corners, [small, small, egui::CornerRadius::same(20)]);
+}
+
+// RC-LABEL-1.8: a label with a spinner is a busy, polite status whose text stands where the one of a
+// label with a glyph does.
+#[test]
+fn a_label_with_a_spinner_tells_that_it_is_busy() {
+    let mut harness = window(egui::vec2(400.0, 200.0), |ui| {
+        ui.add(Label::new("Searching…").spinner(true));
+        ui.add(Label::new("Found").glyph(Glyph::Check));
+    });
+    harness.run_steps(3);
+    let busy = harness.get_by_role_and_label(Role::Status, "Searching…");
+    assert!(is_busy(&busy));
+    assert_eq!(live(&busy), Live::Polite);
+    let found = harness.get_by_role_and_label(Role::Label, "Found");
+    assert!(!is_busy(&found));
+    assert!((busy.rect().height() - found.rect().height()).abs() < 0.5);
+    let start = |text: &str| crate::drawing::assert_painted(&harness, text).left();
+    assert!((start("Searching…") - start("Found")).abs() < 0.5);
+}
+
+// RC-LABEL-1.7, RC-LABEL-1.9: the muted style is small and muted, and wraps only when asked; the
+// overline draws capitals and reads as it was written.
+#[test]
+fn label_styles_set_the_look_and_wrapping_is_opt_in() {
+    let long = "Changes apply to the documents you open from now on, not to those open already.";
+    let mut harness = window(egui::vec2(200.0, 300.0), move |ui| {
+        ui.add(Label::new(long).style(LabelStyle::Muted).wrap(true));
+        ui.add(Label::new("One line").style(LabelStyle::Muted));
+        ui.add(Label::new("Colors").style(LabelStyle::Overline));
+        let row = "Another text that goes on over the lines of a wrapping row";
+        ui.horizontal_wrapped(|ui| {
+            ui.add(Label::new("Read this:"));
+            ui.add(Label::new(row).wrap(true));
+        });
+    });
+    harness.run();
+    let line = harness.rect_of(Role::Label, "One line").height();
+    let wrapped = harness.rect_of(Role::Label, long);
+    assert!(wrapped.height() > 2.0 * line && wrapped.width() <= 200.0);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let drawn = crate::drawing::painted_texts(&harness);
+    let of = |text: &str| drawn.iter().find(|drawn| drawn.text == text);
+    let muted = of("One line").expect("drawn");
+    assert_eq!(muted.color, theme.muted());
+    assert!(of("COLORS").is_some() && of("Colors").is_none());
+    assert!(harness.shows(Role::Label, "Colors"));
+    let row = harness.rect_of(
+        Role::Label,
+        "Another text that goes on over the lines of a wrapping row",
+    );
+    let lead = harness.rect_of(Role::Label, "Read this:");
+    assert!(row.left() <= lead.left() + 0.5, "{row:?} beside {lead:?}");
+}
+
+// RC-LABEL-1.10: a selectable label's text can be dragged over and copied, and is no Tab stop.
+#[test]
+fn a_selectable_label_can_be_copied() {
+    let mut harness = window(egui::vec2(300.0, 100.0), |ui| {
+        ui.add(
+            Label::new("Order 4711")
+                .style(LabelStyle::Muted)
+                .selectable(true),
+        );
+        ui.add(Button::new("Next"));
+    });
+    harness.run();
+    let rect = harness.rect_of(Role::Label, "Order 4711");
+    let (from, to) = (
+        rect.left_center(),
+        rect.right_center() + egui::vec2(4.0, 0.0),
+    );
+    harness.event(egui::Event::PointerMoved(from));
+    harness.event(super::support::primary(from, true));
+    harness.run();
+    harness.event(egui::Event::PointerMoved(to));
+    harness.run();
+    harness.event(super::support::primary(to, false));
+    harness.run();
+    harness.event(egui::Event::Copy);
+    harness.step();
+    let commands = &harness.output().platform_output.commands;
+    assert!(
+        commands.iter().any(
+            |command| matches!(command, egui::OutputCommand::CopyText(text) if text == "Order 4711")
+        ),
+        "{commands:?}"
+    );
+    harness.press(egui::Key::Tab).run();
+    assert!(harness.has_focus(Role::Button, "Next"));
+}
+
+// RC-LABEL-1.11: a label can be a heading, read as it was given though it draws capitals.
+#[test]
+fn a_label_can_be_a_heading() {
+    let harness = page_of((), |ui, ()| {
+        let label = rusty_components::Label::new("Rules");
+        ui.add(
+            label
+                .style(rusty_components::LabelStyle::Overline)
+                .heading(3),
+        );
+    });
+    assert!(harness.shows(Role::Heading, "Rules"));
 }

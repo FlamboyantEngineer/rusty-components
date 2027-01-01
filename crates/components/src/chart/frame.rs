@@ -39,6 +39,10 @@ pub(crate) struct Memory {
     /// The series whose legend item is hovered or focused, or was just shown again, while it
     /// shows: a line chart draws it last (RC-CHART-2.4).
     pub highlight: Option<String>,
+    /// Whether the pointer last went down on the values, so its lift is a click on them.
+    pub pressed: bool,
+    /// The value clicked this frame, which the chart hands to its response.
+    pub clicked: Option<ValueRef>,
 }
 
 impl Memory {
@@ -85,6 +89,10 @@ pub struct ChartResponse {
     pub view_changed: bool,
     /// The hovered or focused value.
     pub active: Option<ValueRef>,
+    /// The value clicked this frame, or pressed with Enter or Space while focused; in a line chart
+    /// a click anywhere on the plot counts for the value nearest to it. The legend and the view
+    /// toggle never set it (RC-CHART-4.8).
+    pub clicked: Option<ValueRef>,
 }
 
 /// One series' toggle in a legend.
@@ -201,6 +209,7 @@ pub(crate) fn show(
         table_view: memory.table,
         view_changed,
         active,
+        clicked: memory.clicked.take(),
     };
     memory.store(ui, id);
     response

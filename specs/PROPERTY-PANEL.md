@@ -19,6 +19,15 @@ another pass.
 - **1.2** The panel's query is the caller's (`query(&mut String)`) or its own; it filters also
   without a search box. `query_changed` reports a change; `filter` replaces the term matching.
 - **1.3** `enabled(false)` disables every row's control; section and card triggers keep working.
+- **1.4** `title` names what the panel describes: a strong heading in the extra large size, on a line
+  of its own at the top of the header, 8 pixels over the `header` content. It is one level under the
+  heading around the panel (2 outside any), the sections one under it. A title too long for the
+  line is cut with an ellipsis and shows whole in a tooltip.
+- **1.5** `fill(true)` makes the panel as tall as the room it is given: the header stays in place and
+  the parts under it scroll as one page. The place they are scrolled to is kept under the panel's
+  id, so it stays while the panel is redrawn or shows other values.
+- **1.6** `scroll_to_top(true)` scrolls a filling panel to its first part in that pass, for one that
+  starts to describe something else.
 
 ## RC-PROPERTY-PANEL-2 Sections
 

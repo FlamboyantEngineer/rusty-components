@@ -59,6 +59,12 @@ tooltips on options, the composed input/content parts, native form reset, the ty
   results", or "Loading" while loading.
 - **2.7** The list floats 4 px below the field, at the field's width, in the raised panel with
   the border and shadow; it scrolls within 320 px.
+- **2.8** An option can have a color (`swatch`): a color swatch of the icon's size before the label,
+  after an icon. A select field shows it on its trigger as well. An addition of this port.
+- **2.9** `default_items_with` takes a closure that builds the suggestions, called only while the
+  list is open or being typed into, and in a pass whose press, key or request of assistive
+  technology can open it. Hovering or focusing the field calls it never. `known_options` names the
+  chosen value meanwhile. An addition of this port.
 
 ## RC-COMBOBOX-3 Picking and entering
 

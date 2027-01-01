@@ -68,6 +68,11 @@ stands), DOM ids, hook classes and caller attributes.
   `clicked_link` (also on `ChatReasoning`, `ChatQuestion` and `Chat`), as in RC-MARKDOWN-2.3, so a
   host can follow an address of its own, such as `#record`, which outside a web page opens
   nothing.
+- **2.8** `link_schemes` (also on `Chat`) keeps the links of the host's own schemes in text, reasoning
+  and questions, which are only reported in `clicked_link` (RC-LINK-3.1).
+- **2.9** `web_links(true)` (also on `Chat`) makes web addresses written as plain text links: in
+  Markdown text, reasoning and questions as RC-MARKDOWN-2.22 says, and in plain text, which has no
+  code or math to leave out, chips with a globe that open them. Off by default.
 
 ## RC-CHAT-PARTS-3 Agent parts
 

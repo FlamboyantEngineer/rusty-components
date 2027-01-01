@@ -234,7 +234,7 @@ pub(crate) fn enter(ctx: &Context, id: Id, seconds: f32, ease: Ease) -> f32 {
 
 /// Draws `content` through its entrance: fading in from transparent and sliding in from
 /// `from` (`translate`) over `seconds`, as a `[data-entering]` keyframe animation does
-/// (RC-MOTION-1.5). Layout is untouched; only the drawing moves.
+/// (RC-MOTION-1.5). Layout and ids are untouched; only the drawing moves.
 pub(crate) fn entrance<R>(
     ui: &mut Ui,
     id: Id,
@@ -250,12 +250,12 @@ pub(crate) fn entrance<R>(
     let start = ui
         .ctx()
         .graphics_mut(|graphics| graphics.entry(layer).next_idx());
-    let inner = ui
-        .scope(|ui| {
-            ui.multiply_opacity(progress);
-            content(ui)
-        })
-        .inner;
+    // Without a scope, which would give the content other ids than it has once it stands: a press
+    // that starts during the entrance and ends after it would be lost.
+    let opacity = ui.opacity();
+    ui.multiply_opacity(progress);
+    let inner = content(ui);
+    ui.set_opacity(opacity);
     let offset = from * (1.0 - progress);
     ui.ctx().graphics_mut(|graphics| {
         let list = graphics.entry(layer);

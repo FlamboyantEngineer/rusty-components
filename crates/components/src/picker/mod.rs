@@ -4,6 +4,7 @@
 pub(crate) mod chips;
 pub(crate) mod list;
 pub mod tree;
+pub(crate) mod values;
 pub(crate) mod window;
 
 use std::sync::Arc;
@@ -39,6 +40,8 @@ pub struct PickerOption {
     pub description: Option<String>,
     /// A glyph before the label.
     pub icon: Option<Glyph>,
+    /// A color before the label (RC-COMBOBOX-2.8).
+    pub swatch: Option<Color32>,
     /// The option cannot be picked.
     pub disabled: bool,
     /// A person's avatar before the label, on the row and on a chip (a people picker).
@@ -79,6 +82,7 @@ impl PickerOption {
             label: label.into(),
             description: None,
             icon: None,
+            swatch: None,
             disabled: false,
             avatar: None,
             suffix: None,
@@ -92,6 +96,9 @@ impl PickerOption {
         /// A glyph before the label.
         #[must_use]
         icon(icon: Glyph) = Some(icon);
+        /// A color before the label (RC-COMBOBOX-2.8).
+        #[must_use]
+        swatch(color: Color32) = Some(color);
         /// Whether the option cannot be picked.
         #[must_use]
         disabled(disabled: bool) = disabled;
@@ -444,6 +451,7 @@ pub(crate) fn option_row(
     let avatar_size = crate::field_value::smaller(look.size);
     let person_side = crate::people::avatar_side(avatar_size);
     let lead = option.icon.map_or(0.0, |_| icon + 8.0)
+        + option.swatch.map_or(0.0, |_| icon + 8.0)
         + option.avatar.as_ref().map_or(0.0, |_| person_side + 8.0)
         + look.checkbox.map_or(0.0, |_| 16.0 + 8.0)
         + tree_lead;
@@ -587,6 +595,16 @@ pub(crate) fn option_row(
             glyph.paint(&painter, glyph_rect, fade(color));
             x += icon + 8.0;
         }
+        if let Some(color) = option.swatch {
+            let center = pos2(x + icon / 2.0, top + label.size().y / 2.0);
+            paint_swatch(
+                &painter,
+                Rect::from_center_size(center, Vec2::splat(icon)),
+                color,
+                &theme,
+            );
+            x += icon + 8.0;
+        }
         if let Some(avatar) = &option.avatar {
             let avatar_rect = Rect::from_min_size(
                 pos2(x, rect.center().y - person_side / 2.0),
@@ -625,6 +643,53 @@ pub(crate) fn option_row(
     }
 }
 
+/// Paints an option's color in `rect`, as a color swatch of its size does.
+pub(crate) fn paint_swatch(painter: &egui::Painter, rect: Rect, color: Color32, theme: &Theme) {
+    // `.ui-color-swatch[data-size='xs'] { --checker: 4px }`.
+    let look = (theme.tokens.radius_sm, 4.0);
+    crate::color_swatch::paint_swatch(painter, rect, Some(color), look, theme, true);
+}
+
+/// Whether the closed list of the control `id` can open in this pass: it is pressed, a key goes to
+/// it, or assistive technology asks for it. An owner that builds its options only then has them
+/// ready as the list opens (RC-SELECT-FIELD-11.3).
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's input events: this reads only the ones it names, and egui adds more"
+)]
+pub(crate) fn may_open(ctx: &egui::Context, id: Id) -> bool {
+    let Some(response) = ctx.read_response(id) else {
+        return false;
+    };
+    let focused = ctx.memory(|memory| memory.has_focus(id));
+    let target = id.accesskit_id();
+    ctx.input(|input| {
+        let pressed = input.pointer.any_pressed() || input.pointer.any_released();
+        pressed && response.contains_pointer()
+            || input.events.iter().any(|event| match event {
+                egui::Event::Key { pressed: true, .. }
+                | egui::Event::Text(_)
+                | egui::Event::Paste(_)
+                | egui::Event::Ime(_) => focused,
+                // Moving the focus opens nothing by itself.
+                egui::Event::AccessKitActionRequest(request) => {
+                    request.target_node == target
+                        && request.action != egui::accesskit::Action::Focus
+                }
+                _ => false,
+            })
+    })
+}
+
+/// Asks for another pass where a list opened `without` its options, by something [`may_open`] did
+/// not tell of, such as focus moving in.
+pub(crate) fn ask_for_options(ctx: &egui::Context, without: bool) {
+    if without {
+        ctx.request_discard("the options of a picker");
+        ctx.request_repaint();
+    }
+}
+
 /// The sense of an option row.
 fn row_sense(look: &RowLook<'_>, disabled: bool) -> Sense {
     if disabled {
@@ -642,6 +707,7 @@ fn row_height_key(option: &PickerOption, look: &RowLook<'_>, width: f32) -> u64 
     option.suffix.hash(&mut hasher);
     option.description.hash(&mut hasher);
     option.icon.is_some().hash(&mut hasher);
+    option.swatch.is_some().hash(&mut hasher);
     option.avatar.is_some().hash(&mut hasher);
     look.size.hash(&mut hasher);
     look.checkbox.is_some().hash(&mut hasher);

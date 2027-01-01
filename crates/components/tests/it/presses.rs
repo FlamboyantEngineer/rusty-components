@@ -501,3 +501,20 @@ fn a_held_key_decides_a_tool_call_once() {
     hold(&mut harness, Modifiers::COMMAND, Key::Enter, |_| ());
     assert_eq!(*harness.state(), ["approved"]);
 }
+
+// RC-LINK-1.5: a link that wraps stays in its room on more lines, and is one press anywhere on it.
+#[test]
+fn a_link_wraps_in_its_room() {
+    let name = "Measured values of the second trial, with the notes of both readers";
+    let mut harness = page_of(0, move |ui, clicks: &mut usize| {
+        ui.set_max_width(200.0);
+        *clicks += usize::from(ui.add(Link::new("One line")).clicked());
+        *clicks += usize::from(ui.add(Link::new(name).wrap(true)).clicked());
+    });
+    let single = harness.rect_of(Role::Link, "One line");
+    let link = harness.rect_of(Role::Link, name);
+    assert!(link.width() <= 200.0, "{link:?}");
+    assert!(link.height() > single.height() * 1.5, "{link:?} {single:?}");
+    harness.click(Role::Link, name).run();
+    assert_eq!(*harness.state(), 1);
+}

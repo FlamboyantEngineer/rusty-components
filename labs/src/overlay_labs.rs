@@ -6,9 +6,9 @@ use rusty_components::{
     Accordion, Badge, Button, Checkbox, ConfirmDialog, ConfirmOutcome, Dialog, DialogAction,
     DialogActionKind, DialogSize, Disclosure, Drawer, DrawerSize, Edge, Glyph, HoverCard,
     IndicatorPosition, LeaveCheck, LeaveDecision, Link, LoadingCard, LoadingPresentation,
-    LoadingRegion, Placement, PlacementAlign, Popover, SegmentedChoice, Side, Size, Switch, Theme,
-    ToastContent, ToastOptions, ToastQueue, ToastRegion, Tone, Tour, TourStep, TourTarget,
-    UnsavedChangesGuard, UnsavedEditor, Variant, theme::Weight,
+    LoadingRegion, Placement, PlacementAlign, Popover, SegmentedChoice, Side, Size, Switch,
+    TextField, Theme, ToastContent, ToastOptions, ToastQueue, ToastRegion, Tone, Tour, TourStep,
+    TourTarget, UnsavedChangesGuard, UnsavedEditor, Variant, theme::Weight,
 };
 
 use crate::section::{Later, caption, cycled, log, row, section};
@@ -24,6 +24,7 @@ pub struct OverlayState {
     dialog_open: bool,
     dialog_size: usize,
     form_dialog: bool,
+    profile_name: String,
     saving: Later<()>,
     sheet_open: bool,
     non_modal_open: bool,
@@ -55,6 +56,7 @@ impl Default for OverlayState {
             dialog_open: false,
             dialog_size: 1,
             form_dialog: false,
+            profile_name: "Ada Finch".to_owned(),
             saving: Later::default(),
             sheet_open: false,
             non_modal_open: false,
@@ -390,9 +392,12 @@ pub fn dialog(ui: &mut Ui, state: &mut OverlayState) {
         .size(DialogSize::Sm)
         .outside_dismiss_disabled(true)
         .status("Changes apply to every workspace.")
+        .submit_on_enter(true)
         .primary_action(DialogAction::new("Save").pending(state.saving.is_waiting()))
         .secondary_action(DialogAction::new("Preview"))
         .show(&ctx, &mut state.form_dialog, |ui, _| {
+            TextField::new("Name", &mut state.profile_name).show(ui);
+            ui.add_space(4.0);
             let _ = ui.add(Switch::new(
                 &mut state.notifications,
                 "Show my email to members",
@@ -400,7 +405,7 @@ pub fn dialog(ui: &mut Ui, state: &mut OverlayState) {
             ui.add_space(4.0);
             caption(
                 ui,
-                "Outside presses leave a form open; Save stays pending for a second.",
+                "Enter in the name saves. Outside presses leave a form open; Save stays pending for a second.",
             );
         });
     match response.action {

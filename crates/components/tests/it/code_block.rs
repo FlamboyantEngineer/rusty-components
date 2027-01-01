@@ -8,8 +8,8 @@ use egui_kittest::{
 
 use rusty_components::{CodeBlock, CodeBlockVariant};
 
-use super::drawing::{rects, segments, texts};
-use super::support::{Drive as _, copied_texts, wheel_turn, window_of};
+use super::drawing::{assert_painted, painted_texts, rects, segments, texts};
+use super::support::{Drive as _, copied_texts, press_at, primary, wheel_turn, window_of};
 
 #[derive(Default)]
 struct Host {
@@ -617,4 +617,202 @@ fn presets_read_as_their_regular_expressions_did() {
             .collect();
         assert_eq!(typed, expected, "{language}: {code:?}");
     }
+}
+
+/// The numbered lines of a long log.
+fn log_of(lines: usize) -> String {
+    (0..lines)
+        .map(|n| format!("line {n} of the log\n"))
+        .collect::<Vec<_>>()
+        .concat()
+}
+
+/// What a viewer's host keeps: the text and the selection it was told.
+#[derive(Default)]
+struct Reader {
+    text: String,
+    selected: Option<String>,
+}
+
+fn reader(text: String) -> Harness<'static, Reader> {
+    let state = Reader {
+        text,
+        selected: None,
+    };
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(420.0, 300.0))
+        // Short steps keep two clicks within egui's double click delay.
+        .with_step_dt(0.02)
+        .build_ui_state(
+            |ui, state: &mut Reader| {
+                let response = CodeBlock::new(&state.text)
+                    .title("app.log")
+                    .line_numbers(true)
+                    .view_height(200.0)
+                    .bare(true)
+                    .allows_search(true)
+                    .show(ui);
+                let selected = response.selection.and_then(|range| state.text.get(range));
+                state.selected = selected.map(str::to_owned);
+            },
+            state,
+        );
+    harness.run();
+    harness
+}
+
+/// The lines a viewer lays out, top down.
+fn lines_shown(harness: &Harness<'_, Reader>) -> Vec<String> {
+    painted_texts(harness)
+        .into_iter()
+        .map(|painted| painted.text)
+        .filter(|text| text.contains("line"))
+        .collect()
+}
+
+/// The middle of the first letters of the line that reads `text`.
+fn start_of(harness: &Harness<'_, Reader>, text: &str) -> egui::Pos2 {
+    let line = assert_painted(harness, text);
+    line.left_center()
+}
+
+// RC-CODE-BLOCK-4.1, 4.2: only the lines in view are laid out, whatever the text's length; the keys
+// scroll to its end, whose last line stands in the box on whole rows, and back.
+#[test]
+fn a_long_text_lays_out_the_lines_in_view() {
+    let mut harness = reader(log_of(300_000));
+    let shown = lines_shown(&harness);
+    assert!((8..20).contains(&shown.len()), "{} lines", shown.len());
+    assert_eq!(shown[0], "line 0 of the log");
+    harness.focus(Role::Document, "app.log").run();
+    harness.press(Key::ArrowDown).run();
+    harness.press(Key::PageDown).run();
+    assert!(!lines_shown(&harness).contains(&"line 1 of the log".to_owned()));
+    harness.press(Key::End).run();
+    let shown = lines_shown(&harness);
+    assert!(shown.len() < 20, "{} lines", shown.len());
+    let last = assert_painted(&harness, "line 299999 of the log");
+    let before = assert_painted(&harness, "line 299998 of the log");
+    let view = harness.rect_of(Role::Document, "app.log");
+    assert!(view.y_range().contains(last.max.y), "{last:?} in {view:?}");
+    assert!(last.min.y - before.min.y > 10.0, "{before:?} over {last:?}");
+    assert_painted(&harness, "300000");
+    harness.press(Key::Home).run();
+    assert_painted(&harness, "line 0 of the log");
+}
+
+// RC-CODE-BLOCK-4.3: a drag selects from place to place over lines and the platform's copy takes the
+// text; a double click selects a word, a triple one its line and Ctrl+A all.
+#[test]
+fn text_in_view_is_selected_and_copied() {
+    let mut harness = reader(log_of(50));
+    let from = start_of(&harness, "line 1 of the log");
+    let to = start_of(&harness, "line 2 of the log");
+    press_at(&mut harness, from + egui::vec2(0.5, 0.0), true);
+    harness.run();
+    harness.hover_at(to + egui::vec2(0.5, 0.0));
+    harness.run();
+    press_at(&mut harness, to + egui::vec2(0.5, 0.0), false);
+    harness.run();
+    let selected = harness.state().selected.clone();
+    assert_eq!(selected.as_deref(), Some("line 1 of the log\n"));
+    harness.event(egui::Event::Copy);
+    harness.step();
+    assert_eq!(copied_texts(&harness), ["line 1 of the log\n"]);
+    let mut clicks = |count: usize| {
+        for _ in 0..count {
+            for pressed in [true, false] {
+                harness.event(primary(to + egui::vec2(8.0, 0.0), pressed));
+                harness.step();
+            }
+        }
+        harness.run();
+        let selected = harness.state().selected.clone();
+        // egui counts clicks that follow each other within a short time.
+        harness.run_steps(60);
+        selected
+    };
+    assert_eq!(clicks(1), None);
+    assert_eq!(clicks(2).as_deref(), Some("line"));
+    assert_eq!(clicks(3).as_deref(), Some("line 2 of the log\n"));
+    harness.press_with(egui::Modifiers::COMMAND, Key::A).run();
+    assert_eq!(harness.state().selected, Some(log_of(50)));
+}
+
+// RC-CODE-BLOCK-4.3: text added at the end keeps the selection, other text clears it.
+#[test]
+fn a_growing_text_keeps_its_selection() {
+    let mut harness = reader("first\nsecond".to_owned());
+    harness.focus(Role::Document, "app.log").run();
+    harness.press_with(egui::Modifiers::COMMAND, Key::A).run();
+    harness.state_mut().text.push_str(" and more\nthird\n");
+    harness.run();
+    assert_eq!(harness.state().selected.as_deref(), Some("first\nsecond"));
+    assert_painted(&harness, "second and more");
+    assert_painted(&harness, "third");
+    harness.state_mut().text = "another text".to_owned();
+    harness.run();
+    assert_eq!(harness.state().selected, None);
+    assert_painted(&harness, "another text");
+}
+
+// RC-CODE-BLOCK-4.1: a line of a megabyte is laid out where it is in view, and its end is reached.
+#[test]
+fn a_very_long_line_is_laid_out_in_part() {
+    for letter in ["x", "é"] {
+        let text = format!("{}end", letter.repeat(400_000));
+        let mut harness = reader(text);
+        let longest = |harness: &Harness<'_, Reader>| {
+            let texts = painted_texts(harness).into_iter();
+            texts.map(|painted| painted.text.len()).max()
+        };
+        assert!(longest(&harness).is_some_and(|length| (20..400).contains(&length)));
+        let view = harness.rect_of(Role::Document, "app.log").center();
+        harness.hover_at(view);
+        for _ in 0..3 {
+            let all = egui::vec2(-1e7, 0.0);
+            harness.event(wheel_turn(
+                egui::MouseWheelUnit::Point,
+                all,
+                egui::Modifiers::NONE,
+            ));
+            harness.run_steps(20);
+        }
+        let end = painted_texts(&harness)
+            .into_iter()
+            .find(|t| t.text.ends_with("end"));
+        assert!(end.is_some_and(|end| end.text.len() < 400), "{letter}");
+    }
+}
+
+// RC-CODE-BLOCK-4.5: Ctrl+F finds text ignoring case, scrolls to the match and selects it; closing
+// the bar gives the text focus.
+#[test]
+fn a_long_text_is_searched() {
+    let mut harness = reader(log_of(20_000));
+    harness.focus(Role::Document, "app.log").run();
+    harness.press_with(egui::Modifiers::COMMAND, Key::F).run();
+    harness.event(egui::Event::Text("LINE 1500".to_owned()));
+    harness.run();
+    assert_eq!(harness.state().selected.as_deref(), Some("line 1500"));
+    assert_painted(&harness, "line 1500 of the log");
+    assert!(harness.shows_label("1 of 11"));
+    harness.press(Key::Enter).run();
+    assert_painted(&harness, "line 15000 of the log");
+    harness.press(Key::Escape).run();
+    assert!(harness.has_focus(Role::Document, "app.log"));
+}
+
+// RC-CODE-BLOCK-4.4, 4.6: the text reads as a document whose value is what is in view, and a bare
+// block has no Copy button.
+#[test]
+fn a_viewer_reads_the_lines_in_view() {
+    let harness = reader(log_of(300_000));
+    let value = harness
+        .value_of(Role::Document, "app.log")
+        .unwrap_or_default();
+    assert!(value.starts_with("line 0 of the log\nline 1"), "{value}");
+    assert!(value.len() < 1_000, "{} bytes", value.len());
+    assert!(harness.shows(Role::Group, "app.log"));
+    assert!(!harness.shows(Role::Button, "Copy code"));
 }

@@ -70,7 +70,8 @@ caller attributes.
   the same line and while a reply box would show, such as a `MessageComposer` with mention pills
   and its emoji button; the host posts what it sends.
 - **1.22** `utc_offset_minutes` puts the comments' days and absolute times on the reader's clock;
-  UTC by default.
+  UTC by default. `time_zone` takes a time zone instead, as `Chat` does: each time reads with the
+  offset the zone had then, so one of the other half of the year is not an hour off.
 - **1.23** The thread draws at any width, down to none.
 
 ## RC-COMMENT-THREAD-2 Comments
@@ -151,3 +152,6 @@ caller attributes.
   an image is left out, and the resolver is asked only for the host's own tokens.
   `CommentText::show` and the thread's response report the link followed in a comment's text in
   `clicked_link`: a Markdown link or a chip's link.
+- **3.10** Not in ui-components: `link_schemes` keeps the links of the host's own schemes in Markdown
+  text (RC-LINK-3.1), and `web_links(true)` makes web addresses written there as plain text links
+  (RC-MARKDOWN-2.22), on `CommentText` and the thread; both report in `clicked_link`.

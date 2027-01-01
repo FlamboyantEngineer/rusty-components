@@ -18,6 +18,8 @@ and `ui.add_enabled` disables a link.
   still reported.
 - **1.4** An external link opens in a new tab, and with a URL its name ends in "(opens in a new
   tab)"; a disabled one opens nothing and does not say so (UIC-LINK-2.2).
+- **1.5** A link is one line. With `.wrap(true)` it goes on over more lines where the room ends,
+  each underlined, the arrow of an external link after the last; the whole block takes the press.
 
 ## RC-LINK-2 Host links
 
@@ -32,6 +34,19 @@ ui-components follows a link to its own page through the provider's `navigate`
   `clicked`). Other links open as before; without a policy every link does.
 - **2.2** `host_link_followed(ctx)` reports the accepted link followed in the pass, whichever
   widget the reader followed it in. `clear_host_links(ctx)` removes the policy.
+
+## RC-LINK-3 Host schemes
+
+Authored text keeps only links with a web, mail or phone address, or a relative one. A host whose
+texts name its own records by a scheme, such as `[Item 12](item:12)`, lists that scheme.
+
+- **3.1** `link_schemes(&["item"])` on `Markdown`, `CommentText`, `CommentThread`, `ChatParts` and
+  `Chat` keeps links of those schemes, in any case, as links. A followed one is only reported, as
+  any followed link is (`clicked_link`): the platform never opens it, whatever `set_host_links`
+  says, nor one of a reference chip inside those texts. `javascript`, `vbscript`, `data`, `file`,
+  `blob` and `about` stay refused though listed, as does an address with a control character. A
+  widget's schemes hold for the texts it contains, those a host draws in a thread's `body`
+  included.
 
 ## RC-BADGE-1 Badge
 
@@ -53,6 +68,15 @@ ui-components follows a link to its own page through the provider's `navigate`
   technology reads the uncapped count, or `n or more` with more beyond it.
 - **2.3** A count of zero shows by default, as `showZero` does; `show_zero(false)` draws nothing
   and takes no room while the count is zero and nothing more is beyond it.
+
+## RC-STATUS-DOT-1 Status dot
+
+- **1.1** `StatusDot::new(tone, description)` is a 6 px dot in the tone's fill that a widget draws on
+  the thing it is about: a [tab](CHOICE.md) (RC-TABS-1.13) or a [tree](TREE.md) row (RC-TREE-3.12).
+  It never stands without its words: the description is part of the accessible description of the
+  tab or row.
+- **1.2** The description shows in a tooltip while the pointer rests on the dot. The dot takes no
+  press and no focus: a press on it is one on the tab or row under it.
 
 ## RC-SHORTCUT-1 Shortcut
 

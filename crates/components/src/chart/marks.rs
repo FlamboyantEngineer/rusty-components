@@ -7,14 +7,14 @@ use crate::common::access;
 use crate::common::access::Describe as _;
 use crate::common::sort::OrderOnce as _;
 use egui::{
-    Color32, EventFilter, Frame, Id, Key, Margin, Modifiers, Pos2, Rect, Role, Sense, Ui, Vec2,
-    WidgetInfo, pos2, vec2,
+    Color32, Event, EventFilter, Frame, Id, Key, Margin, Modifiers, Pos2, Rect, Role, Sense, Ui,
+    Vec2, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
 use super::frame::{Key2, Memory, Place, ValueRef};
 use crate::common::focus_visible;
-use crate::common::layer::{in_layer, pointer_over};
+use crate::common::layer::{in_layer, interact_pos, pointer_over};
 
 /// Where a drawn value takes the pointer.
 #[derive(Clone, Copy, Debug)]
@@ -160,6 +160,14 @@ impl Mark<'_> {
     /// What the chart keeps of the value between frames.
     fn key(&self) -> Key2 {
         (self.series.id.to_owned(), self.place)
+    }
+
+    /// The value as the chart reports it.
+    fn value(&self) -> ValueRef {
+        ValueRef {
+            series: self.series.id.to_owned(),
+            index: self.index,
+        }
     }
 }
 
@@ -354,6 +362,15 @@ pub(crate) fn interact(
     } else {
         None
     };
+    if ui.input(|input| input.pointer.primary_pressed()) {
+        memory.pressed = pointer_over(ui, area);
+    }
+    if let Some(at) = click_on(ui, area, memory) {
+        memory.clicked = marks
+            .iter()
+            .rfind(|mark| mark.hit.contains(at))
+            .map(Mark::value);
+    }
     if let Some(hovered) = hovered
         && ui.input(|input| input.pointer.primary_pressed())
         && let Some(hovered_id) = id_at(hovered)
@@ -383,6 +400,9 @@ pub(crate) fn interact(
         });
         if index == current && response.has_focus() {
             focused = Some((index, focus_visible(&response)));
+            if ui.is_enabled() && ui.input(chosen) {
+                memory.clicked = Some(mark.value());
+            }
         }
     }
     let active = hovered.or(focused.map(|(index, _)| index));
@@ -413,13 +433,44 @@ pub(crate) fn interact(
     }
 }
 
+/// Whether Enter or Space went down this frame, alone; a held key's repeats do not count.
+fn chosen(input: &egui::InputState) -> bool {
+    input.events.iter().any(|event| {
+        matches!(
+            event,
+            Event::Key { key: Key::Enter | Key::Space, pressed: true, repeat: false, modifiers, .. }
+                if modifiers.is_none()
+        )
+    })
+}
+
+/// Where a click that began and ended on the values in `area` landed.
+fn click_on(ui: &Ui, area: Rect, memory: &Memory) -> Option<Pos2> {
+    let clicked = memory.pressed
+        && ui.is_enabled()
+        && ui.input(|input| input.pointer.primary_clicked())
+        && pointer_over(ui, area);
+    clicked.then(|| interact_pos(ui)).flatten()
+}
+
+/// Takes a click beside the values in `area` for the value drawn nearest to it, as a line's points
+/// are too small to aim at (RC-CHART-4.8). Call it after [`interact`].
+pub(crate) fn click_nearest(ui: &Ui, area: Rect, marks: &[Mark<'_>], memory: &mut Memory) {
+    if memory.clicked.is_some() {
+        return;
+    }
+    if let Some(at) = click_on(ui, area, memory) {
+        let far = |mark: &Mark<'_>| mark.hit.bounds().center().distance_sq(at);
+        memory.clicked = marks
+            .iter()
+            .min_by(|a, b| far(a).total_cmp(&far(b)))
+            .map(Mark::value);
+    }
+}
+
 /// The active value as the chart reports it.
 pub(crate) fn active_ref(marks: &[Mark<'_>], state: State) -> Option<ValueRef> {
-    let mark = marks.get(state.active?)?;
-    Some(ValueRef {
-        series: mark.series.id.to_owned(),
-        index: mark.index,
-    })
+    marks.get(state.active?).map(Mark::value)
 }
 
 /// The tooltip: the place, a swatch in the series' color, the series and the value in strong

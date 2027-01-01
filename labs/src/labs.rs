@@ -2,10 +2,10 @@
 
 use egui::{RichText, Ui};
 use rusty_components::{
-    Badge, BadgeVariant, Button, ButtonGroup, Checkbox, DropPosition, DropdownMenu, Glyph, Link,
-    Menu, MenuItem, Menubar, Pagination, ProgressBar, Radio, SegmentedChoice, Select, Separator,
-    Shortcut, Size, Spinner, Switch, Tabs, Theme, ToggleButton, Tone, TooltipExt as _,
-    TooltipVariant, Underline, Variant, context_menu, theme::Weight, tooltip_with,
+    Badge, BadgeVariant, Button, ButtonGroup, Checkbox, ContextMenu, DropPosition, DropdownMenu,
+    Glyph, Link, Menu, MenuItem, Menubar, Pagination, ProgressBar, Radio, SegmentedChoice, Select,
+    Separator, Shortcut, Size, Spinner, StatusDot, Switch, Tabs, Theme, ToggleButton, Tone,
+    TooltipExt as _, TooltipVariant, Underline, Variant, context_menu, theme::Weight, tooltip_with,
 };
 
 use crate::arrange_labs::ArrangeState;
@@ -29,6 +29,7 @@ use crate::file_labs::FileState;
 use crate::form_labs::FormState;
 use crate::layout_labs::LayoutState;
 use crate::list_labs::ListState;
+use crate::measured_list_lab::MeasuredState;
 use crate::navigation_labs::NavigationState;
 use crate::number_field_lab::NumberFieldState;
 use crate::overlay_labs::OverlayState;
@@ -70,6 +71,7 @@ pub struct State {
     pub number_field: NumberFieldState,
     pub navigation: NavigationState,
     pub list: ListState,
+    pub measured: MeasuredState,
     pub card: CardState,
     pub attribution: AttributionState,
     pub chart: ChartState,
@@ -90,6 +92,7 @@ pub struct State {
     pub emoji: EmojiState,
     pub overlay: OverlayState,
     pub git_graph: crate::git_graph_lab::GitGraphState,
+    pub view_overlay: crate::view_overlay_lab::ViewOverlayLab,
     pub voice_orb: crate::voice_orb_lab::VoiceOrbLab,
 }
 
@@ -116,6 +119,7 @@ pub struct BasicState {
     fruit: Option<&'static str>,
     zoom: u8,
     progress: f32,
+    seek: crate::seek_bar_lab::SeekState,
 }
 
 impl Default for BasicState {
@@ -141,6 +145,7 @@ impl Default for BasicState {
             fruit: Some("Pear"),
             zoom: 2,
             progress: 0.62,
+            seek: crate::seek_bar_lab::SeekState::default(),
         }
     }
 }
@@ -367,6 +372,18 @@ pub fn link(ui: &mut Ui) {
             ui.label(".");
         });
     });
+    section(
+        ui,
+        "In a narrow place",
+        "A link that wraps goes on over more lines.",
+        |ui| {
+            ui.scope(|ui| {
+                ui.set_max_width(200.0);
+                let name = "Measured values of the second trial, with the notes of both readers";
+                let _ = ui.add(Link::new(name).wrap(true));
+            });
+        },
+    );
 }
 
 pub fn badge(ui: &mut Ui) {
@@ -563,15 +580,21 @@ pub fn tabs(ui: &mut Ui, state: &mut BasicState) {
     section(
         ui,
         "Reorder, close and tab menu",
-        "Drag a tab, or Alt+Left and Alt+Right. Close with its mark or Delete; right-click or Shift+F10 for Close, Close others and Close all. Start is pinned.",
+        "Drag a tab, or Alt+Left and Alt+Right. Close with its mark, a middle click or Delete; the dot marks a tab with unsaved changes; right-click or Shift+F10 for Close, Close others and Close all. Start is pinned.",
         |ui| {
             let tabs: Vec<_> = state.open_tabs.iter().map(|tab| (*tab, *tab)).collect();
             let pinned = state.open_tabs.iter().map(|tab| *tab == "Start").collect();
+            let edited = (state.open_tabs.iter().enumerate())
+                .map(|(place, _)| {
+                    (place == 1).then(|| StatusDot::new(Tone::Warning, "Unsaved changes"))
+                })
+                .collect();
             let note = &mut state.tab_note;
             let out = Tabs::new(&mut state.open_tab, tabs)
                 .reorder(true)
                 .closable(true)
                 .pinned(pinned)
+                .statuses(edited)
                 .menu(|menu, tab| {
                     if menu.item("Duplicate").clicked() {
                         *note = format!("Duplicate asked for {tab}.");
@@ -859,6 +882,125 @@ pub fn context(ui: &mut Ui, state: &mut BasicState) {
             log(ui, format!("Chose {label}"));
         }
     });
+    surface_menu(ui);
+}
+
+/// The shapes of the surface menu's drawing: a name, a place and a size.
+const SHAPES: [(&str, egui::Vec2, egui::Vec2); 3] = [
+    ("Kite", egui::vec2(24.0, 24.0), egui::vec2(96.0, 56.0)),
+    ("Raft", egui::vec2(160.0, 56.0), egui::vec2(120.0, 40.0)),
+    ("Tent", egui::vec2(320.0, 32.0), egui::vec2(72.0, 72.0)),
+];
+
+/// One menu for a drawing of several shapes.
+fn surface_menu(ui: &mut Ui) {
+    section(
+        ui,
+        "One menu for a whole surface",
+        "Right-click a shape or the paper around it: the menu keeps the shape it was opened for, outlined while it is open. Press the drawing, then Shift+F10 or the Menu key for the menu of the pressed shape, below it.",
+        |ui| {
+            let theme = Theme::of(ui);
+            let (rect, surface) = ui.allocate_exact_size(
+                egui::vec2(ui.available_width(), 128.0),
+                egui::Sense::click(),
+            );
+            surface.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Canvas, true, "Drawing of shapes")
+            });
+            let picked_id = surface.id.with("picked");
+            let mut picked: usize = ui.data(|data| data.get_temp(picked_id)).unwrap_or(0);
+            let place = |index: usize| {
+                SHAPES
+                    .get(index)
+                    .map(|(_, at, size)| egui::Rect::from_min_size(rect.min + *at, *size))
+            };
+            let shape_at = |at: egui::Pos2| {
+                (0..SHAPES.len())
+                    .find(|index| place(*index).is_some_and(|shape| shape.contains(at)))
+            };
+            if surface.clicked() {
+                surface.request_focus();
+                if let Some(index) = surface.interact_pointer_pos().and_then(shape_at) {
+                    picked = index;
+                    ui.data_mut(|data| data.insert_temp(picked_id, picked));
+                }
+            }
+            let mut menu = ContextMenu::new(surface.id.with("menu")).label("Shape actions");
+            if let Some(anchor) = place(picked) {
+                menu = menu.anchor(anchor);
+            }
+            let chosen = menu.show(
+                &surface,
+                |asked| {
+                    Some(if asked.keyboard {
+                        Some(picked)
+                    } else {
+                        shape_at(asked.position)
+                    })
+                },
+                |menu, shape: &Option<usize>| {
+                    let name = shape
+                        .and_then(|index| SHAPES.get(index))
+                        .map(|shape| shape.0);
+                    menu.section(name.unwrap_or("Paper"));
+                    let entries: &[&str] = if name.is_some() {
+                        &["Bring to front", "Delete"]
+                    } else {
+                        &["Paste", "Select all"]
+                    };
+                    let mut chosen = None;
+                    for entry in entries {
+                        if menu.item(*entry).clicked() {
+                            chosen = Some(format!("{entry}: {}", name.unwrap_or("paper")));
+                        }
+                    }
+                    chosen
+                },
+            );
+            if let Some(Some(chosen)) = chosen {
+                log(ui, chosen);
+            }
+            let open_for: Option<Option<usize>> = menu.target(ui.ctx());
+            let corner = rusty_components::theme::radius(theme.tokens.radius);
+            let line = egui::Stroke::new(1.0, theme.border());
+            let edge = if surface.has_focus() {
+                egui::Stroke::new(1.0, theme.accent())
+            } else {
+                line
+            };
+            ui.painter().rect(
+                rect,
+                corner,
+                theme.surface(),
+                edge,
+                egui::StrokeKind::Inside,
+            );
+            for (index, (name, _, _)) in SHAPES.iter().enumerate() {
+                let Some(shape) = place(index) else {
+                    continue;
+                };
+                let fill = if index == picked {
+                    theme.selected()
+                } else {
+                    theme.raised()
+                };
+                let line = if open_for == Some(Some(index)) {
+                    egui::Stroke::new(2.0, theme.accent())
+                } else {
+                    line
+                };
+                ui.painter()
+                    .rect(shape, corner, fill, line, egui::StrokeKind::Inside);
+                ui.painter().text(
+                    shape.center(),
+                    egui::Align2::CENTER_CENTER,
+                    *name,
+                    theme.font(theme.tokens.font_size_sm, Weight::Regular),
+                    theme.text(),
+                );
+            }
+        },
+    );
 }
 
 pub fn menubar(ui: &mut Ui, state: &mut BasicState) {
@@ -984,6 +1126,7 @@ pub fn progress(ui: &mut Ui, state: &mut BasicState) {
             ui.add_space(8.0);
         }
     });
+    crate::seek_bar_lab::show(ui, &mut state.seek);
 }
 
 pub fn shortcut(ui: &mut Ui) {

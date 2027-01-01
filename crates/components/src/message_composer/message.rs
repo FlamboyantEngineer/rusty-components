@@ -138,6 +138,17 @@ impl ComposerMessage {
         }
     }
 
+    /// The message with a reference pill over each web address written in it as plain text, its id
+    /// and label the address as written (RC-MESSAGE-COMPOSER-4.15): not in links, code, math or
+    /// HTML of its Markdown, nor under a pill that is there. The text stays as it is.
+    #[must_use]
+    pub fn with_web_links(mut self) -> Self {
+        if let Some(tokens) = crate::web_links::with_addresses(&self.text, &self.tokens, true) {
+            self.tokens = tokens;
+        }
+        self
+    }
+
     /// Whether there is nothing to send: blank text and no reference (a message of references
     /// alone is not blank, RC-MESSAGE-COMPOSER-4.8).
     pub fn is_blank(&self) -> bool {

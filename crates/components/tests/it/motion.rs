@@ -10,7 +10,7 @@ use rusty_theme::Theme;
 
 use super::drawing::{painted_rects, paths, rects, texts};
 use super::overlay_drawing::alpha_of;
-use super::support::{Drive as _, page_of, window};
+use super::support::{Drive as _, page_of, press_at, window};
 
 /// Every filled rectangle drawn this frame, in `color`.
 fn filled_rects(shapes: &[ClippedShape], color: Color32) -> Vec<Rect> {
@@ -169,6 +169,27 @@ fn banner_fades_in_as_it_appears() {
     );
     harness.run();
     assert_eq!(filled_rects(&harness.output().shapes, surface).len(), 1);
+}
+
+// RC-MOTION-1.5: a press that starts while a banner slides in and ends once it stands counts.
+#[test]
+fn a_press_during_an_entrance_counts() {
+    let mut harness = moving((false, 0), |ui, (shown, presses): &mut (bool, usize)| {
+        if *shown {
+            let banner = rusty_components::Banner::new("saved")
+                .title("Changes saved")
+                .action(rusty_components::FeedbackAction::new("undo", "Undo"));
+            *presses += usize::from(banner.show(ui).action.is_some());
+        }
+    });
+    harness.state_mut().0 = true;
+    harness.step();
+    let at = harness.rect_of(Role::Button, "Undo").center();
+    press_at(&mut harness, at, true);
+    harness.run();
+    press_at(&mut harness, at, false);
+    harness.run();
+    assert_eq!(harness.state().1, 1);
 }
 
 // RC-PROGRESS-2.3: a new value eases the fill's width.

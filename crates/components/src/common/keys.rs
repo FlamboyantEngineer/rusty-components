@@ -32,6 +32,42 @@ pub(crate) fn lines_focused(ctx: &Context) -> bool {
     focused.is_some() && focused == super::memory::load(ctx, lines_id())
 }
 
+/// Where the text of one line that last had focus is kept.
+fn line_id() -> Id {
+    Id::unique("rusty-components/focused-line")
+}
+
+/// Notes that `response` is a text of one line that leaves Enter to what holds it.
+pub(crate) fn note_line(response: &egui::Response) {
+    if response.has_focus() {
+        super::memory::store(&response.ctx, line_id(), response.id);
+    }
+}
+
+/// Whether [`note_line`] noted `text`.
+pub(crate) fn is_line(ctx: &Context, text: Id) -> bool {
+    super::memory::load(ctx, line_id()) == Some(text)
+}
+
+/// The pass and layer in which a field took Enter for what holds it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Entered(u64, egui::LayerId);
+
+fn entered_id() -> Id {
+    Id::unique("rusty-components/entered-field")
+}
+
+/// Notes that a single-line field drawn in `ui` took Enter to submit what holds it.
+pub(crate) fn note_entered(ui: &Ui) {
+    let entered = Entered(ui.ctx().cumulative_pass_nr(), ui.layer_id());
+    super::memory::store(ui.ctx(), entered_id(), entered);
+}
+
+/// Whether a field in `layer` took Enter in this pass to submit what holds it.
+pub(crate) fn entered(ctx: &Context, layer: egui::LayerId) -> bool {
+    super::memory::load(ctx, entered_id()) == Some(Entered(ctx.cumulative_pass_nr(), layer))
+}
+
 /// Takes `key` from the input when it was pressed with exactly `modifiers`. egui's `consume_key`
 /// lets extra Shift and Alt pass, so asking for the bare key first also takes Shift with it, and a
 /// shortcut of the host's with Alt (RC-FOCUS-1.8).
@@ -94,7 +130,7 @@ pub(crate) fn has_or_had_focus(ctx: &Context, id: Id) -> bool {
 /// Without focus the field takes no key and composes nothing: an input method reports no end of a
 /// composition that a press elsewhere cut off (RC-FIELD-6.2).
 pub(crate) fn commit_keys(
-    ui: &Ui,
+    ctx: &Context,
     focused: bool,
     composing: &mut bool,
     rule: CommitRule,
@@ -103,7 +139,7 @@ pub(crate) fn commit_keys(
         *composing = false;
         return CommitKeys::default();
     }
-    ui.input(|input| read_commit_keys(&input.events, composing, rule))
+    ctx.input(|input| read_commit_keys(&input.events, composing, rule))
 }
 
 #[expect(

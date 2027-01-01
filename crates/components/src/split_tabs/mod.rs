@@ -13,7 +13,7 @@ use rusty_theme::{Size, Theme, Weight};
 pub use layout::{SplitTabsDrop, SplitTabsGroup, SplitTabsMove, SplitTabsNode, SplitTabsSplit};
 
 use crate::{
-    DropPosition, Orientation, Pane, SplitView, Tabs,
+    DropPosition, Orientation, Pane, SplitView, StatusDot, Tabs,
     common::{
         access, focus_visible, galley,
         layer::{interact_pos, painter_over},
@@ -39,6 +39,9 @@ pub struct SplitTabsResponse<T> {
     pub removed: Vec<T>,
 }
 
+/// What a tab's dot says, by key.
+type StatusOf<'a, T> = dyn Fn(&T) -> Option<StatusDot> + 'a;
+
 /// Tabs in views side by side or stacked, over a [`SplitTabsNode`] layout the caller keeps
 /// (RC-SPLIT-TABS-1).
 #[must_use = "call `show` to lay the views out"]
@@ -49,6 +52,7 @@ pub struct SplitTabs<'a, T> {
     size: Size,
     closable: bool,
     empty: Option<WidgetText>,
+    status: Option<Box<StatusOf<'a, T>>>,
 }
 
 /// What the views asked for this frame, applied once they are drawn.
@@ -109,6 +113,7 @@ struct Pass<'p, T> {
     closable: bool,
     label: Option<&'p str>,
     empty: Option<&'p WidgetText>,
+    status: Option<&'p StatusOf<'p, T>>,
     groups: Vec<String>,
     tab_label: &'p dyn Fn(&T) -> WidgetText,
     panel: &'p mut dyn FnMut(&mut Ui, &T),
@@ -134,6 +139,7 @@ impl<'a, T: PartialEq + Clone + Send + Sync + 'static> SplitTabs<'a, T> {
             size: Size::Md,
             closable: false,
             empty: None,
+            status: None,
         }
     }
 
@@ -143,11 +149,14 @@ impl<'a, T: PartialEq + Clone + Send + Sync + 'static> SplitTabs<'a, T> {
         label(label: impl Into<String>) = Some(label.into());
         /// Every view's tab size (`size`, RC-SPLIT-TABS-2.5).
         size(size: Size) = size;
-        /// Tabs close by their close mark, Delete and their menu, reported in
+        /// Tabs close by their close mark, a middle click, Delete and their menu, reported in
         /// [`SplitTabsResponse::removed`] (`onRemove`, RC-SPLIT-TABS-2.4). Off by default.
         closable(closable: bool) = closable;
         /// Shown in a view without tabs (`emptyState`, RC-SPLIT-TABS-2.4).
         empty(text: impl Into<WidgetText>) = Some(text.into());
+        /// The dot on each tab that `status` gives one, such as one for unsaved changes
+        /// (RC-TABS-1.13).
+        status(status: impl Fn(&T) -> Option<StatusDot> + 'a) = Some(Box::new(status));
     }
 
     /// Draws the views in the available space: each tab labelled by `tab_label`, the selected
@@ -175,6 +184,7 @@ impl<'a, T: PartialEq + Clone + Send + Sync + 'static> SplitTabs<'a, T> {
             size,
             closable,
             empty,
+            status,
         } = self;
         let rect = finite_area(ui);
         let mut response = ui.allocate_rect(rect, Sense::hover());
@@ -186,6 +196,7 @@ impl<'a, T: PartialEq + Clone + Send + Sync + 'static> SplitTabs<'a, T> {
             closable,
             label: label.as_deref(),
             empty: empty.as_ref(),
+            status: status.as_deref(),
             groups: drawn
                 .groups()
                 .iter()
@@ -413,7 +424,12 @@ impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
                 .collect();
             let moves = self.menu_moves(group);
             let mut asked = None;
+            let statuses = self
+                .status
+                .map(|status| group.tabs.iter().map(status).collect())
+                .unwrap_or_default();
             let out = Tabs::new(&mut current, items)
+                .statuses(statuses)
                 .size(self.size)
                 .reorder(true)
                 .closable(self.closable)

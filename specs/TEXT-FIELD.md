@@ -58,6 +58,10 @@ rule (no regular expressions in the library: a caller checks a format with `vali
   the dirty color. With `show_restore_button`, a dirty field shows a restore button (`Restore
   <label>`, the arrow-path glyph) inside the end of its frame, which puts the committed value back
   and returns focus to the text. Tab from the text reaches the button without committing.
+- **2.5** A press outside the field takes the focus and commits in the same pass, before the button
+  is released. A click that removes the editor, or shows another record in it, finds the text
+  committed to the record it was typed in. Only a press and a release that arrive in one frame are
+  too fast for that, where the clicked widget is drawn before the field.
 
 ## RC-TEXT-FIELD-3 Frame and helpers
 

@@ -8,8 +8,9 @@ use egui::load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint};
 use egui::{Color32, ColorImage, Context, Ui, vec2};
 use rusty_components::{
     BarSize, Button, ColumnAlign, Image, ImageStatus, LoadMore, Markdown, MatchOptions, Pagination,
-    ProseColumn, ProseRow, ProseTable, Segment, SegmentShape, SegmentedBar, SegmentedChoice, Size,
-    Switch, TextMatch, TextMatchQuery, Tone, with_text_match,
+    PictureError, ProseColumn, ProseRow, ProseTable, Segment, SegmentShape, SegmentedBar,
+    SegmentedChoice, Size, Switch, TextMatch, TextMatchQuery, Tone, install_picture_decoder,
+    with_text_match,
 };
 
 use crate::section::{Later, caption, cycled, log, row, section};
@@ -510,6 +511,18 @@ pub(crate) fn install_lab_images(ctx: &Context) {
     }
 }
 
+/// A picture in the lab's own format: its colors from left to right.
+const COLORS: &[u8] = b"colors\n#1d2b53\n#7e2553\n#d1495b\n#edae49\n#f6e7b4\n";
+
+/// Reads [`COLORS`]' format after its first line.
+fn decode_colors(list: &[u8]) -> Option<ColorImage> {
+    let lines = std::str::from_utf8(list).ok()?.lines();
+    let pixels: Vec<_> = lines
+        .map(|line| Color32::from_hex(line).ok())
+        .collect::<Option<_>>()?;
+    Some(ColorImage::new([pixels.len(), 1], pixels))
+}
+
 /// Images: loaded, loading with a placeholder, a backup address, a failure with a retry.
 pub fn image(ui: &mut Ui) {
     install_lab_images(ui.ctx());
@@ -542,6 +555,25 @@ pub fn image(ui: &mut Ui) {
                     caption(ui, &format!("Backup: {}", status_name(response.status)));
                 });
             });
+        },
+    );
+    section(
+        ui,
+        "A format of the application's own",
+        "The picture loader asks the application's decoder for what it does not know: here a list of colors, one a line.",
+        |ui| {
+            install_picture_decoder(ui.ctx(), |source| {
+                let list = source.bytes.strip_prefix(b"colors\n")?;
+                Some(
+                    decode_colors(list).ok_or_else(|| {
+                        PictureError::Damaged("a line is no #rrggbb color".to_owned())
+                    }),
+                )
+            });
+            ui.ctx().include_bytes("bytes://sky.colors", COLORS);
+            let _ = Image::new("own-format", "bytes://sky.colors", "The colors of a sunset")
+                .size(vec2(240.0, 60.0))
+                .show(ui);
         },
     );
     section(

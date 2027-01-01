@@ -72,6 +72,8 @@ pub struct CommentText<'a> {
     math_renderer: Option<crate::MathRenderer<'a>>,
     tokens: &'a [MessageToken],
     references: Option<crate::MessageReferenceResolver<'a>>,
+    link_schemes: &'a [&'a str],
+    web_links: bool,
 }
 
 /// What [`CommentText::show`] reports.
@@ -99,6 +101,8 @@ impl<'a> CommentText<'a> {
             math_renderer: None,
             tokens: &[],
             references: None,
+            link_schemes: &[],
+            web_links: false,
         }
     }
 
@@ -110,6 +114,14 @@ impl<'a> CommentText<'a> {
         /// Draws the reference tokens among [`Self::tokens`] as record chips with what `resolve`
         /// returns, with their links, as [`Markdown::references`] does (RC-COMMENT-THREAD-3.9).
         references(resolve: crate::MessageReferenceResolver<'a>) = Some(resolve);
+        /// Links the host's own `schemes` too in Markdown text, such as `["item"]` for
+        /// `[Item 12](item:12)` (RC-COMMENT-THREAD-3.10): a followed one is only reported in
+        /// `clicked_link` and never opened. `javascript`, `vbscript`, `data` and `file` stay
+        /// refused.
+        link_schemes(schemes: &'a [&'a str]) = schemes;
+        /// Makes web addresses written as plain text in Markdown text links
+        /// (RC-COMMENT-THREAD-3.10); off by default.
+        web_links(web_links: bool) = web_links;
         /// Shows the images the text names (`![alt|size](source)`, RC-COMMENT-THREAD-3.6): each
         /// loads from the address `resolve` gives its source, alone or in a row on a line of images
         /// only, at the text's height inside a sentence, and opens the media viewer on a press. A
@@ -440,7 +452,13 @@ impl Widget for CommentText<'_> {
 
 impl CommentText<'_> {
     /// Draws the text and reports the link followed in it.
-    pub fn show(mut self, ui: &mut Ui) -> CommentTextResponse {
+    pub fn show(self, ui: &mut Ui) -> CommentTextResponse {
+        crate::link_rules::LinkRules::new(self.link_schemes, self.web_links)
+            .within(ui, |ui| self.show_text(ui))
+    }
+
+    /// [`Self::show`] with the links' rules in force.
+    fn show_text(mut self, ui: &mut Ui) -> CommentTextResponse {
         crate::install_color_emoji(ui.ctx());
         let mut clicked_link = None;
         let salt = self

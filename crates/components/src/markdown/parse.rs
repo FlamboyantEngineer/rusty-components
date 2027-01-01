@@ -10,6 +10,7 @@ use pulldown_cmark::{
 };
 
 use super::headings::{HeadingIds, markdown_plain_text};
+use crate::link_rules::LinkRules;
 use crate::safe_url::{DEFAULT_URL_SCHEMES, is_safe_url};
 
 /// Column alignment from a table's divider row (`:---`, `:---:`, `---:`).
@@ -326,6 +327,8 @@ struct TableState {
 /// Reads the events into the tree.
 struct Builder<'s> {
     source: &'s str,
+    /// The host's own schemes, whose links stay.
+    rules: &'s LinkRules,
     /// Reads an address, a title or an image's text.
     literal: &'s dyn Fn(&str) -> String,
     /// How many more empty cells the parse may pad short table rows with.
@@ -352,9 +355,10 @@ enum Leaf {
 }
 
 impl<'s> Builder<'s> {
-    fn new(source: &'s str, literal: &'s dyn Fn(&str) -> String) -> Self {
+    fn new(source: &'s str, rules: &'s LinkRules, literal: &'s dyn Fn(&str) -> String) -> Self {
         Self {
             source,
+            rules,
             literal,
             padding: source.len().max(MIN_PADDED_CELLS),
             stack: vec![Open::Document(Vec::new())],
@@ -540,7 +544,8 @@ impl<'s> Builder<'s> {
                     dest_url.to_string()
                 };
                 let href = (self.literal)(&href);
-                let href = is_safe_url(&href, &DEFAULT_URL_SCHEMES).then_some(href);
+                let kept = is_safe_url(&href, &DEFAULT_URL_SCHEMES) || self.rules.hosts(&href);
+                let href = kept.then_some(href);
                 self.inline_frame(InlineFrame::Link {
                     href,
                     title: (!title.is_empty()).then(|| (self.literal)(&title)),
@@ -742,17 +747,18 @@ fn to_align(align: Alignment) -> Option<MarkdownAlign> {
 /// destination is not relative or `http`, `https`, `mailto` or `tel` are replaced by their
 /// content, and images whose source is not relative or `http` or `https` by their alt text.
 pub fn parse_markdown(source: &str) -> MarkdownDocument {
-    parse_markdown_with(source, &str::to_owned)
+    parse_markdown_with(source, &LinkRules::default(), &str::to_owned)
 }
 
-/// [`parse_markdown`], reading each address, title and image text through `literal` first.
+/// [`parse_markdown`] by the `rules` of its links, reading each address, title and image text through `literal` first.
 pub(super) fn parse_markdown_with(
     source: &str,
+    rules: &LinkRules,
     literal: &dyn Fn(&str) -> String,
 ) -> MarkdownDocument {
     let options =
         Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_STRIKETHROUGH;
-    let mut builder = Builder::new(source, literal);
+    let mut builder = Builder::new(source, rules, literal);
     for (event, range) in Parser::new_ext(source, options).into_offset_iter() {
         builder.event(event, range);
     }

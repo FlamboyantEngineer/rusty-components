@@ -428,3 +428,12 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   nested row has the key, `Filtered` when the search box or a column filter hides it, `Paged` when
   it is on another page, and `Collapsed` when a collapsed row or row group holds it. Revealing
   never expands, filters, pages or asks for more rows; the owner does and reveals again.
+
+## RC-TABLE-20 Context menu
+
+- **20.1** `menu` gives the table one [context menu](MENU.md) (RC-MENU-6.4). A secondary click anywhere
+  on the grid opens it at the pointer: on a cell, the header, a notice, the summary or the space
+  below the rows of a table that fills its height. Its rows are drawn for the row it was opened
+  on, or for none outside the rows, whatever the pointer does then; opening it selects nothing.
+- **20.2** Shift+F10 and the Menu key open it below the row or cell that has the focus, which gets the
+  focus back. It closes when its row leaves the table. Its rows are as small as the table's.

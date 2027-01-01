@@ -781,3 +781,78 @@ fn header_content_and_the_search_box_share_the_line() {
         assert!(search.right() <= width, "{search:?}");
     }
 }
+
+/// A panel that fills its window, on the values of a chosen subject.
+struct Page {
+    subject: &'static str,
+    to_top: bool,
+}
+
+fn filling(page: Page) -> Harness<'static, Page> {
+    let mut harness = window_of(egui::vec2(360.0, 300.0), page, |ui, page: &mut Page| {
+        let _ = PropertyPanel::new("page")
+            .label("Properties")
+            .title(page.subject)
+            .header(|ui| {
+                ui.add(Button::new("Duplicate"));
+            })
+            .fill(true)
+            .scroll_to_top(std::mem::take(&mut page.to_top))
+            .show(ui, |ui| {
+                let _ = PropertySection::new("Values").show(ui, |ui| {
+                    for index in 0..30 {
+                        let name = format!("Value {index}");
+                        let _ = PropertyRow::new(&name)
+                            .show(ui, |ui| ui.add(Button::new(format!("Set {index}"))));
+                    }
+                });
+            });
+    });
+    harness.run();
+    harness
+}
+
+// RC-PROPERTY-PANEL-1.4, RC-PROPERTY-PANEL-1.5, RC-PROPERTY-PANEL-1.6: the title and the actions stay
+// while the parts scroll; the place is kept for other values and goes to the top when asked.
+#[test]
+fn a_filling_panel_scrolls_under_its_header() {
+    let mut harness = filling(Page {
+        subject: "Red chair",
+        to_top: false,
+    });
+    let top = |harness: &Harness<'_, Page>, name: &str| harness.rect_of(Role::Button, name).top();
+    let title = harness.get_by_role_and_label(Role::Heading, "Red chair");
+    assert_eq!(title.accesskit_node().level(), Some(1), "counted from 0");
+    let title = title.rect();
+    assert!(harness.rect_of(Role::Region, "Properties").bottom() <= 300.0);
+    let (action, first) = (top(&harness, "Duplicate"), top(&harness, "Set 0"));
+    assert!(title.bottom() <= action && action < first);
+
+    harness.event(egui::Event::PointerMoved(egui::pos2(100.0, 200.0)));
+    harness.run();
+    harness.event(super::support::wheel_event(egui::vec2(0.0, -200.0)));
+    harness.run();
+    let scrolled = top(&harness, "Set 5");
+    assert!(top(&harness, "Set 5") < first + 5.0 * 32.0, "{scrolled}");
+    assert_eq!(harness.rect_of(Role::Heading, "Red chair"), title);
+    assert!((top(&harness, "Duplicate") - action).abs() < 0.5);
+
+    harness.state_mut().subject = "Blue chair";
+    harness.run();
+    assert!((top(&harness, "Set 5") - scrolled).abs() < 0.5);
+    harness.state_mut().to_top = true;
+    harness.run();
+    assert!((top(&harness, "Set 0") - first).abs() < 0.5);
+}
+
+// RC-PROPERTY-PANEL-1.4: a title too long for its line is cut and still names the heading.
+#[test]
+fn a_long_panel_title_stays_on_one_line() {
+    let long = "A chair with a name far too long for the narrow panel that shows its values";
+    let harness = filling(Page {
+        subject: long,
+        to_top: false,
+    });
+    let title = harness.rect_of(Role::Heading, long);
+    assert!(title.width() <= 360.0 && title.height() < 40.0, "{title:?}");
+}

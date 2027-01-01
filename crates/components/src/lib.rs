@@ -33,14 +33,15 @@
 //! | Family | Start with |
 //! | --- | --- |
 //! | Actions and menus | [`Button`], [`ToggleButton`], [`DropdownMenu`], [`context_menu`], [`Menubar`], [`ActionRow`], [`CommandPalette`] |
-//! | Text and choice fields | [`TextField`], [`Textarea`], [`NumberField`], [`SearchField`], [`SelectField`], [`ComboboxField`], [`BooleanField`], [`ChoiceGroup`] |
+//! | Text and choice fields | [`TextField`], [`Textarea`], [`NumberField`], [`SearchField`], [`SelectField`], [`ValueSelect`], [`ComboboxField`], [`BooleanField`], [`ChoiceGroup`] |
 //! | Pickers | [`DateTimeField`], [`PeriodField`], [`ColorField`], [`PeoplePicker`], [`FileUpload`], [`EmojiPicker`] |
 //! | Forms | [`Form`], [`FormLayout`], [`PropertyPanel`], [`SettingsDialog`], [`Wizard`], [`Questionnaire`]; any control of yours in a [`Field`] |
 //! | Layout | [`Stack`], [`Cluster`], [`Grid`], [`ToolbarRow`], [`StatusBar`], [`SplitView`], [`SplitTabs`], [`DockPanel`], [`ScrollRegion`] |
 //! | Navigation | [`Tabs`], [`Breadcrumb`], [`NavigationMenu`], [`NavigationRail`], [`Outline`], [`Pagination`] |
-//! | Lists and trees | [`ListRow`], [`ListView`], [`Tree`], [`Card`], [`CardGrid`], [`StepListEditor`] |
+//! | Lists and trees | [`ListRow`], [`ListView`], [`MeasuredList`], [`Tree`], [`Card`], [`CardGrid`], [`StepListEditor`] |
 //! | Display and feedback | [`Badge`], [`Avatar`], [`Banner`], [`EmptyState`], [`ProgressBar`], [`Steps`], [`Skeleton`] |
 //! | Overlays | [`Popover`], [`HoverCard`], [`Dialog`], [`ConfirmDialog`], [`Drawer`], [`ToastQueue`], [`Tour`], [`tooltip()`] |
+//! | Over a view | [`ViewOverlay`], [`ToolCard`], [`Legend`] |
 //! | Charts (`charts`) | [`BarChart`], [`LineChart`], [`ScatterChart`], [`DonutChart`], [`EventChart`], [`LinkedLineChart`], [`CalendarHeatmap`], [`Sparkline`], [`ColorLegend`] |
 //! | Data views (`data-views`) | [`Table`], [`PivotTable`], [`Timeline`], [`CalendarView`], [`Board`], [`DashboardGrid`], [`FilterBar`], [`ConditionBuilder`] |
 //! | Canvases (`canvas`) | [`DiagramCanvas`], [`StateMachineGraph`], [`AnnotationLayer`], [`ImageHotspots`], [`SignaturePad`] |
@@ -221,8 +222,11 @@ mod input_group;
 mod json;
 mod layered_layout;
 mod layout;
+mod legend;
 #[cfg(any(feature = "compare", feature = "pdf"))]
 mod link_address;
+#[cfg(feature = "conversation")]
+mod link_rules;
 mod list_row;
 mod list_view;
 mod load_more;
@@ -231,6 +235,7 @@ mod markdown;
 mod masked_text_field;
 #[cfg(feature = "math")]
 mod math_preview;
+mod measured_list;
 mod media_viewer;
 mod menu;
 mod menu_entries;
@@ -304,6 +309,7 @@ mod split;
 mod split_tabs;
 #[cfg(feature = "canvas")]
 mod state_machine_view;
+mod status_dot;
 mod step_list_editor;
 mod steps;
 pub mod strings;
@@ -331,6 +337,7 @@ mod time_zone_field;
 #[cfg(feature = "data-views")]
 mod timeline;
 mod token_text;
+mod tool_card;
 mod tooltip;
 mod trace;
 #[cfg(feature = "data-views")]
@@ -338,7 +345,10 @@ mod transfer_list;
 mod tree;
 #[cfg(feature = "compare")]
 mod tree_compare;
+mod view_overlay;
 mod voice_orb;
+#[cfg(feature = "conversation")]
+mod web_links;
 mod wizard;
 mod zoom_control;
 mod zoom_view;
@@ -569,7 +579,7 @@ pub use condition_builder::{
     ConditionBuilder, ConditionBuilderResponse, ConditionCombinator, ConditionGroup,
     ConditionMatcher, ConditionNode, ConditionRule,
 };
-pub use content::{Label, Marker, MarkerVariant, MetaItem, MetaLine, format_meta_line};
+pub use content::{Label, LabelStyle, Marker, MarkerVariant, MetaItem, MetaLine, format_meta_line};
 pub use conversation::{
     Bubble, BubbleVariant, Message, MessageAlign, ReactionSide, bubble_group, message_group,
 };
@@ -633,10 +643,10 @@ pub use field::{
 pub use field_value::PickResponse;
 pub use file_field::{FileField, FileFieldItem, FileFieldResponse, restore_file_item};
 pub use file_upload::{
-    FileDrawing, FileDropResponse, FileDropZone, FileRejection, FileStatus, FileUpload,
-    FileUploadItem, FileUploadMove, FileUploadResponse, FileUploadVariant, FileValidator,
-    FileVerdict, MultipleFileBehavior, OfferedFile, RejectionReason, file_drop_taken, file_glyph,
-    format_bytes, is_file_type_accepted,
+    FileDrawing, FileDropOverlay, FileDropOverlayResponse, FileDropResponse, FileDropZone,
+    FileRejection, FileStatus, FileUpload, FileUploadItem, FileUploadMove, FileUploadResponse,
+    FileUploadVariant, FileValidator, FileVerdict, MultipleFileBehavior, OfferedFile,
+    RejectionReason, file_drop_taken, file_glyph, format_bytes, is_file_type_accepted,
 };
 #[cfg(feature = "data-views")]
 pub use filter::{
@@ -690,6 +700,7 @@ pub use layout::{
     BarUi, Cluster, Columns, Grid, GridUi, Space, Stack, StatusBar, ToolbarItem, ToolbarOverflow,
     ToolbarRow, toolbar_separator,
 };
+pub use legend::{Legend, LegendItem, LegendLayout};
 pub use list_row::{
     Leading, LeadingVariant, List, ListLoading, ListResponse, ListRow, ListRowContent, ListUi,
     RowVariant,
@@ -712,8 +723,12 @@ pub use math_preview::{
     MathPreview, MathPreviewResponse, MathRenderer, MathStatus, MathTypeset, math_markup,
     render_latex_math, sanitize_math_markup,
 };
+pub use measured_list::{MeasuredItem, MeasuredList, MeasuredListResponse};
 pub use media_viewer::{MediaItem, MediaRenderer, MediaStatus, MediaViewer, MediaViewerResponse};
-pub use menu::{DropdownMenu, Menu, MenuItem, Menubar, MenubarUi, Select, context_menu};
+pub use menu::{
+    ContextMenu, ContextMenuRequest, DropdownMenu, Menu, MenuItem, Menubar, MenubarUi, Select,
+    context_menu,
+};
 pub use menu_entries::{MenuEntry, MenuEntryItem};
 #[cfg(feature = "compare")]
 pub use merge_view::{
@@ -725,8 +740,8 @@ pub use message_composer::{
     ComposerAction, ComposerControls, ComposerInsertion, ComposerInsertions, ComposerMenuEvent,
     ComposerMenuItem, ComposerMenuSection, ComposerMessage, ComposerOption, ComposerPaste,
     ComposerSelect, ComposerShortcuts, ComposerSuggestion, ComposerToggle, ComposerTrigger,
-    InsertOutcome, MessageComposer, MessageComposerResponse, MessageToken, PasteAnswer, TokenKind,
-    TokenTrigger, TriggerAnswer,
+    InsertOutcome, MessageComposer, MessageComposerResponse, MessageToken, PasteAnswer,
+    PastedElsewhere, TokenKind, TokenTrigger, TriggerAnswer, paste_files,
 };
 #[cfg(feature = "conversation")]
 pub use message_reference::{
@@ -744,7 +759,9 @@ pub use navigation_rail::{
     NavigationRail, NavigationRailResponse, RailItem, RailUi, rail_count_text,
 };
 pub use number_field::{
-    CommitBehavior, Decimal, DecimalError, NumberField, NumberFieldResponse, Rounding, Stepper,
+    ANGLE_UNITS, CommitBehavior, Decimal, DecimalError, LENGTH_UNITS, NumberExpressionError,
+    NumberExpressionProblem, NumberField, NumberFieldResponse, NumberReader, NumberUnit,
+    NumberValue, Rounding, Stepper, read_number_expression,
 };
 pub use outline::{
     CurrentReason, NumberOptions, NumberStyle, Outline, OutlineHeading, OutlineResponse,
@@ -783,12 +800,14 @@ pub use people::{
 pub use people_picker::{PeoplePicker, PeoplePickerResponse, PickerPerson};
 pub use period_field::{PeriodField, PeriodFieldResponse, PeriodGranularity};
 pub use picker::tree::ValueDisplay;
+pub use picker::values::{ValueOption, ValueSelect, ValueSelectResponse};
 pub use picker::{
     PickValue, PickerEntry, PickerOption, PickerSection, filter_picker_entries, picker_options,
 };
 #[cfg(feature = "picture-loader")]
 pub use picture_loader::{
-    PICTURE_MAX_BYTES, PICTURE_MAX_SIDE, PictureError, decode_picture, install_picture_loader,
+    PICTURE_MAX_BYTES, PICTURE_MAX_SIDE, PictureError, PictureSource, decode_picture,
+    install_picture_decoder, install_picture_loader,
 };
 pub use pin_input::{PinInput, PinInputResponse, PinInputType};
 #[cfg(feature = "data-views")]
@@ -885,6 +904,7 @@ pub use state_machine_view::{
     StateMachineSequenceResponse, StateMachineState, StateMachineTransition,
     StateMachineTransitionRequest,
 };
+pub use status_dot::StatusDot;
 pub use step_list_editor::{
     EditorStep, StepColumn, StepListEditor, StepListResponse, StepMove, is_step_dirty,
     is_step_list_dirty, move_step, resolve_step_drop, resolve_step_move,
@@ -926,6 +946,7 @@ pub use timeline::{
     Timeline, TimelineChange, TimelineChangeKind, TimelineDependency, TimelineItem,
     TimelineItemKind, TimelineResponse, TimelineRow, TimelineScale, TimelineView,
 };
+pub use tool_card::{ToolCard, ToolCardResponse};
 pub use tooltip::{TooltipExt, TooltipVariant, tooltip, tooltip_with};
 pub use trace::{Trace, TraceCollapsibleResponse, TraceIcon, TraceLine, TraceStatus, TraceUi};
 #[cfg(feature = "data-views")]
@@ -934,13 +955,14 @@ pub use transfer_list::{
     can_step_chosen_keys, drop_chosen_keys, step_chosen_keys, step_shown_keys, transfer_count_text,
 };
 pub use tree::{
-    CurrentMark, ExpandGlyph, LoadReason, RevealMiss, SelectedMark, Tree, TreeLabelPainter,
-    TreeNode, TreeResponse, TreeRowLabel, TreeState,
+    CurrentMark, ExpandGlyph, LoadReason, RevealMiss, SelectedMark, Tree, TreeDraft,
+    TreeDraftAction, TreeLabelPainter, TreeNode, TreeResponse, TreeRowLabel, TreeState,
 };
 #[cfg(feature = "compare")]
 pub use tree_compare::{
     TreeCompare, TreeCompareEqual, TreeCompareLabel, TreeCompareResponse, TreeCompareSide,
 };
+pub use view_overlay::{ViewOverlay, ViewOverlayItem};
 pub use voice_orb::{
     AudioLevel, AudioLevelOptions, VoiceOrb, VoiceOrbPattern, VoiceOrbSize, VoiceOrbState,
     measure_level,

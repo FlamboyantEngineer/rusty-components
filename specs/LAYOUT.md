@@ -59,6 +59,9 @@ transparent wrappers are not ported: an egui `Ui` already gives what they add to
   with one salt apart. `SplitView`, `DockPanel`, `SplitTabs`, `FloatingToolbar`, `MediaViewer` and
   `ChatMessageActions` take their ids from the salt alone, whatever they stand in, so their
   salt is unique in the whole application, and two shown at once with one salt are one.
+- **2.8** `ToolbarRow::edge(true)` draws the row as a strip along the top edge of the view under it:
+  `--ref-surface` from side to side with 4 px by 8 px padding and a line below, and the view starts
+  right under it. `size(Size::Sm)` makes a row as high as small controls; `Md` is the default.
 
 ## RC-LAYOUT-3 Direction
 
