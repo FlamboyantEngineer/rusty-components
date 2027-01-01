@@ -84,6 +84,11 @@ another pass.
   stack over their controls in the small size, rows get 4 pixels above and below and actions
   centre on both lines. `wide(true)` puts a row's label above a control that spans the row,
   6 pixels down.
+- **4.5** `details(name, content)` keeps more about the value under the row, such as where it comes
+  from: a small ghost button with a chevron, after the other `actions`, reads "Show" and the name, or
+  "Hide" and the name while it is open, and says whether it is expanded. The content spans the row, 12
+  pixels in, 2 under it and 8 over the next. It starts closed, and a row keeps whether it is open while
+  rows of the same label take its place.
 
 ## RC-PROPERTY-PANEL-5 Filtering
 

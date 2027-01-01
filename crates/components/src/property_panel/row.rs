@@ -11,7 +11,10 @@ use rusty_theme::{Size, Theme, Weight};
 
 use super::{Actions, DynOnce, Part, Tally, panel_info, raise_grid, report, scope, space_before};
 use crate::common::memory;
-use crate::common::{access::name_node, setters};
+use crate::common::{
+    access::{accesskit_node, name_node},
+    setters,
+};
 use crate::{
     Button, Glyph, TextMatch, Variant,
     common::{galley, row_with_trail},
@@ -62,11 +65,18 @@ pub struct PropertyRow<'a> {
     hint: Option<String>,
     description: Option<String>,
     actions: Option<Actions<'a>>,
+    details: Option<Details<'a>>,
     overridden: bool,
     inherited: Option<PropertyInheritance>,
     resettable: bool,
     required: bool,
     wide: bool,
+}
+
+/// What a row shows under it once the reader opens it.
+struct Details<'a> {
+    name: String,
+    content: Actions<'a>,
 }
 
 impl fmt::Debug for PropertyRow<'_> {
@@ -111,6 +121,7 @@ impl<'a> PropertyRow<'a> {
             hint: None,
             description: None,
             actions: None,
+            details: None,
             overridden: false,
             inherited: None,
             resettable: false,
@@ -149,6 +160,17 @@ impl<'a> PropertyRow<'a> {
         wide(wide: bool) = wide;
     }
 
+    /// More about the value, such as where it comes from, which the reader opens under the row
+    /// with a button at its end (RC-PROPERTY-PANEL-4.5). `name` says what it is: the button reads
+    /// "Show" or "Hide" and the name.
+    pub fn details(mut self, name: impl Into<String>, content: impl FnOnce(&mut Ui) + 'a) -> Self {
+        self.details = Some(Details {
+            name: name.into(),
+            content: Box::new(content),
+        });
+        self
+    }
+
     /// Draws the row; `control` draws its value or editable field.
     pub fn show<R>(
         self,
@@ -167,7 +189,7 @@ impl<'a> PropertyRow<'a> {
 
     /// The body of [`Self::show`], compiled once: returns the row's response, whether reset was
     /// pressed and whether the row matched.
-    fn show_dyn(self, ui: &mut Ui, control: &mut dyn FnMut(&mut Ui)) -> (Response, bool, bool) {
+    fn show_dyn(mut self, ui: &mut Ui, control: &mut dyn FnMut(&mut Ui)) -> (Response, bool, bool) {
         let scope = scope(ui);
         let panel = panel_info(ui);
         let id = crate::common::memory::own_id(ui, ("property-row", &self.label));
@@ -207,6 +229,33 @@ impl<'a> PropertyRow<'a> {
         } else {
             self.natural_label_width(ui, stacked)
         };
+        let details = self.details.take().map(|details| {
+            let open_id = id.with("details-open");
+            let open = memory::load::<bool>(ui.ctx(), open_id).unwrap_or(false);
+            let (glyph, verb) = if open {
+                (Glyph::ChevronDown, strings::HIDE_DETAILS)
+            } else {
+                (Glyph::ChevronRight, strings::SHOW_DETAILS)
+            };
+            let label = format!("{verb} {}", details.name);
+            let others = self.actions.take();
+            self.actions = Some(Box::new(move |ui: &mut Ui| {
+                if let Some(others) = others {
+                    others(ui);
+                }
+                let toggle = ui.add(
+                    Button::icon(glyph, label)
+                        .variant(Variant::Ghost)
+                        .size(Size::Sm),
+                );
+                accesskit_node(ui.ctx(), toggle.id, &mut |node| node.set_expanded(open));
+                if toggle.clicked() {
+                    memory::store(ui.ctx(), open_id, !open);
+                    ui.ctx().request_repaint();
+                }
+            }));
+            (open, details.content)
+        });
         let (rect, reset, trail_width) = self.layout(
             ui,
             id,
@@ -218,6 +267,20 @@ impl<'a> PropertyRow<'a> {
         );
         if let Some(grid) = &grid {
             raise_grid(ui, grid, label, trail_width);
+        }
+        if let Some((true, content)) = details {
+            // As far in as the texts under a card's header, and clear of the next row.
+            egui::Frame::NONE
+                .inner_margin(egui::Margin {
+                    left: 12,
+                    right: 0,
+                    top: 2,
+                    bottom: 8,
+                })
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    content(ui);
+                });
         }
         // The reset button goes with the override; the control takes its focus.
         crate::focus::recover(ui, id, rect, None);

@@ -1754,3 +1754,31 @@ fn rc_chart_4_1_later_series_cycle_the_colors() {
     distinct.dedup();
     assert_eq!(distinct.len(), 8, "the first eight differ: {first:?}");
 }
+
+// RC-CHART-5.4: a distribution counts the finite values in equal ranges, the highest in the last,
+// each named by its middle; values that are all the same make one bar.
+#[test]
+fn a_distribution_counts_values_in_ranges() {
+    let names = |values: Vec<f64>| {
+        value_names(move |ui| {
+            BarChart::new("weights", "Weights")
+                .distribution("apples", "Apples", values.clone(), 4, |at| {
+                    format!("{at} g")
+                })
+                .show(ui);
+        })
+    };
+    let spread = vec![0.0, 1.0, 1.5, f64::NAN, 2.0, 8.0, f64::INFINITY, 7.0];
+    assert_eq!(
+        names(spread),
+        [
+            "Apples, 1 g: 3",
+            "Apples, 3 g: 1",
+            "Apples, 5 g: 0",
+            "Apples, 7 g: 2"
+        ]
+    );
+    assert_eq!(names(vec![5.0; 3]), ["Apples, 5 g: 3"]);
+    assert_eq!(names(Vec::new()), Vec::<String>::new());
+    assert_eq!(names(vec![f64::MIN, f64::MAX]).len(), 4);
+}

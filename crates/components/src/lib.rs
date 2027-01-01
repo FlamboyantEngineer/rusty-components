@@ -33,7 +33,7 @@
 //! | Family | Start with |
 //! | --- | --- |
 //! | Actions and menus | [`Button`], [`ToggleButton`], [`DropdownMenu`], [`context_menu`], [`Menubar`], [`ActionRow`], [`CommandPalette`] |
-//! | Text and choice fields | [`TextField`], [`Textarea`], [`NumberField`], [`SearchField`], [`SelectField`], [`ValueSelect`], [`ComboboxField`], [`BooleanField`], [`ChoiceGroup`] |
+//! | Text and choice fields | [`TextField`], [`Textarea`], [`NumberField`], [`SearchField`], [`SelectField`], [`ValueSelect`], [`ComboboxField`], [`BooleanField`], [`ChoiceGroup`], [`CheckboxMatrix`] |
 //! | Pickers | [`DateTimeField`], [`PeriodField`], [`ColorField`], [`PeoplePicker`], [`FileUpload`], [`EmojiPicker`] |
 //! | Forms | [`Form`], [`FormLayout`], [`PropertyPanel`], [`SettingsDialog`], [`Wizard`], [`Questionnaire`]; any control of yours in a [`Field`] |
 //! | Layout | [`Stack`], [`Cluster`], [`Grid`], [`ToolbarRow`], [`StatusBar`], [`SplitView`], [`SplitTabs`], [`DockPanel`], [`ScrollRegion`] |
@@ -124,6 +124,7 @@ mod chat_tool_call;
 mod chat_transcript;
 #[cfg(feature = "conversation")]
 mod chat_voice;
+mod checkbox_matrix;
 mod choice;
 mod choice_group;
 #[cfg(feature = "code")]
@@ -503,6 +504,7 @@ pub use chat_voice::{
     ChatVoiceRole, ChatVoiceSetup, ChatVoiceStart, ChatVoiceState, ChatVoiceStatus,
     ChatVoiceSupport, ChatVoiceTurn, ChatVoiceView,
 };
+pub use checkbox_matrix::{CheckboxMatrix, CheckboxMatrixResponse, CheckboxMatrixUi};
 pub use choice::{Checkbox, Radio, SegmentedChoice, Switch};
 pub use choice_group::{Choice, ChoiceGroup, ChoiceOrientation, MultiChoiceGroup, RadioGroup};
 #[cfg(feature = "code")]
@@ -706,8 +708,8 @@ pub use layout::{
 };
 pub use legend::{Legend, LegendItem, LegendLayout};
 pub use list_row::{
-    Leading, LeadingVariant, List, ListLoading, ListResponse, ListRow, ListRowContent, ListUi,
-    RowVariant,
+    Leading, LeadingVariant, List, ListColumn, ListLoading, ListResponse, ListRow, ListRowContent,
+    ListUi, RowVariant,
 };
 pub use list_view::{
     DragTrigger, DropPosition, ListMove, ListView, ListViewEntry, ListViewItem, ListViewResponse,
@@ -780,6 +782,7 @@ pub use overlay::{
         DialogControl, DialogFocus, DialogResponse, DialogSize,
     },
     disclosure::{Accordion, AccordionUi, Disclosure, DisclosureResponse, IndicatorPosition},
+    draft::ask_about_draft,
     drawer::{Drawer, DrawerResponse, DrawerSize},
     hover_card::{HOVER_CARD_CLOSE_DELAY, HOVER_CARD_DELAY, HoverCard, HoverCardResponse},
     loading::{LoadingCard, LoadingPresentation, LoadingRegion, loading_overlay},

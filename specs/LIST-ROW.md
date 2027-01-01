@@ -61,6 +61,12 @@ acts on, reorders, searches by typing or scrolls through at length.
   before: for what is in the list but out of sight, such as the other parts while one is shown
   alone.
 
+- **2.15** `columns` draws short texts (sm, muted) at the end of the primary control, 8 px apart, each
+  in a column of the width it is given, at its start or with `align_end` at its end, so that they line
+  up from row to row; an ellipsis cuts one that is too long, and an empty one keeps its room. They are
+  part of the control: a press on one presses the row, and they follow the title and the meta line in
+  its name.
+
 ## RC-LIST-ROW-3 List view
 
 - **3.1** `ListView` draws rows (`ListViewItem`, keyed) and sections from `entries`, each row a

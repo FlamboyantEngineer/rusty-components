@@ -209,6 +209,26 @@ pub fn chart(ui: &mut Ui, state: &mut ChartState) {
     );
     section(
         ui,
+        "Distribution",
+        "How often each weight occurs: the chart makes the ranges from the values.",
+        |ui| {
+            // Two waves of different lengths: a spread with a middle and no pattern to the eye.
+            let weights = (0..240_u32).map(|at| {
+                let at = f64::from(at);
+                150.0 + 9.0 * (at * 0.71).sin() + 6.0 * (at * 2.37).sin()
+            });
+            let response = BarChart::new("weights", "Weights of 240 apples")
+                .distribution("apples", "Apples", weights, 12, |grams| {
+                    format!("{grams:.0} g")
+                })
+                .category_label("Weight")
+                .height(200.0)
+                .show(ui);
+            report(ui, "Weights", &response);
+        },
+    );
+    section(
+        ui,
         "Line chart",
         "Dates make a calendar axis. A missing value breaks the line; a neutral series is dashed. References mark a target and a band.",
         |ui| {

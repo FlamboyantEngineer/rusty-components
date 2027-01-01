@@ -14,8 +14,8 @@ use rusty_components::{
     FilterFieldType, FilterMatcher, FilterOperator, FilterOption, FilterRecordValue, FilterValue,
     FindBar, FindBarResponse, FindOption, FloatingToolbar, Form, FormLayout, FormLayoutDesigner,
     FormLayoutMode, FormLayoutNode, FormLayoutPaletteEntry, FormLayoutType, FormLayoutTypes,
-    FourSideLink, FourSidePropertyStrip, FourSideValueAlign, FourSides, Glyph, Input, Issue,
-    NumberBounds, PickerOption, Problem, ProblemList, PropertyCard, PropertyGroup,
+    FourSideLink, FourSidePropertyStrip, FourSideValueAlign, FourSides, Glyph, Input, Issue, Label,
+    LabelStyle, NumberBounds, PickerOption, Problem, ProblemList, PropertyCard, PropertyGroup,
     PropertyIconGroup, PropertyIconGroupVariant, PropertyInheritance, PropertyPanel, PropertyRow,
     PropertySection, PropertyStrip, PropertyStripCell, Question, QuestionChoice, Questionnaire,
     ReplaceMode, SearchField, SearchPane, SearchPaneResponse, SearchResult, SearchStatus,
@@ -940,6 +940,13 @@ fn property_sections(ui: &mut Ui, values: &mut PropertyLabState) {
             .show(ui, |ui| property_input(ui, "Width", &mut values.width));
         let _ = PropertyRow::new("Height")
             .hint("auto follows the content.")
+            .details("where Height comes from", |ui| {
+                ui.add(
+                    Label::new("Set by the page layout, in its second row.")
+                        .style(LabelStyle::Muted)
+                        .wrap(true),
+                );
+            })
             .show(ui, |ui| property_input(ui, "Height", &mut values.height));
         let _ = PropertyRow::new("Offset")
             .keywords(["X", "Y"])

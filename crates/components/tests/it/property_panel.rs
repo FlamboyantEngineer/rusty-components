@@ -856,3 +856,38 @@ fn a_long_panel_title_stays_on_one_line() {
     let title = harness.rect_of(Role::Heading, long);
     assert!(title.width() <= 360.0 && title.height() < 40.0, "{title:?}");
 }
+
+// RC-PROPERTY-PANEL-4.5: a row keeps its details closed until the reader opens them with the button
+// at its end, which says so; they span the row under it.
+#[test]
+fn a_row_opens_its_details() {
+    let mut harness = page_of(0_u32, |ui, pressed| {
+        ui.set_width(400.0);
+        PropertyRow::new("Voltage")
+            .actions(|ui| {
+                if ui.add(Button::icon(Glyph::ArrowPath, "Edit")).clicked() {
+                    *pressed += 1;
+                }
+            })
+            .details("the source of Voltage", |ui| {
+                ui.label("From the data sheet");
+            })
+            .show(ui, |ui| ui.label("3.3 V"));
+        PropertyRow::new("Current").show(ui, |ui| ui.label("2 A"));
+    });
+    harness.run();
+    let (show, hide) = ("Show the source of Voltage", "Hide the source of Voltage");
+    assert_eq!(harness.is_expanded(Role::Button, show), Some(false));
+    assert!(!harness.shows_label("From the data sheet"));
+    let before = harness.rect_of_label("2 A");
+    harness.click(Role::Button, show).run();
+    assert_eq!(harness.is_expanded(Role::Button, hide), Some(true));
+    let details = harness.rect_of_label("From the data sheet");
+    assert!(details.top() >= harness.rect_of(Role::Button, hide).bottom());
+    assert!(harness.rect_of_label("2 A").top() > before.top() + details.height());
+    harness.click(Role::Button, "Edit").run();
+    assert_eq!(*harness.state(), 1, "the row's other buttons stay");
+    harness.click(Role::Button, hide).run();
+    assert!(!harness.shows_label("From the data sheet"));
+    assert_eq!(harness.rect_of_label("2 A"), before);
+}

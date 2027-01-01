@@ -1,0 +1,87 @@
+//! The question a dialog asks before what was typed in it is lost (RC-DIALOG-9).
+
+use egui::{Context, Id};
+
+use super::{
+    CloseReason,
+    dialog::{ConfirmDialog, ConfirmOutcome},
+};
+use crate::common::memory;
+use crate::{Tone, strings};
+
+/// The dialog that holds a draft, and the pass that showed it last.
+#[derive(Clone, Copy, Debug)]
+struct Open {
+    dialog: Id,
+    pass: u64,
+}
+
+/// The question of one dialog: why the dialog would have closed, and the pass that showed it last.
+#[derive(Clone, Copy, Debug)]
+struct Asking {
+    reason: CloseReason,
+    pass: u64,
+}
+
+fn open_id() -> Id {
+    Id::unique("rusty-components/open-draft")
+}
+
+fn asking_id(dialog: Id) -> Id {
+    dialog.with("discard-draft")
+}
+
+/// Has an open dialog that holds a draft ([`Dialog::draft`](crate::Dialog::draft)) ask whether to
+/// discard it, for a host about to close the window under it (RC-DIALOG-9.3). Returns whether
+/// there is one: the host then keeps the window, and the reader closes it again once they answered.
+pub fn ask_about_draft(ctx: &Context) -> bool {
+    let pass = ctx.cumulative_pass_nr();
+    let open = memory::load::<Open>(ctx, open_id()).filter(|open| open.pass + 1 >= pass);
+    if let Some(open) = open {
+        ask(ctx, open.dialog, CloseReason::CloseButton);
+    }
+    open.is_some()
+}
+
+/// Notes that `dialog` shows with a draft this pass.
+pub(super) fn hold(ctx: &Context, dialog: Id) {
+    let pass = ctx.cumulative_pass_nr();
+    memory::store(ctx, open_id(), Open { dialog, pass });
+}
+
+/// Starts the question of `dialog`, which would have closed for `reason`.
+pub(super) fn ask(ctx: &Context, dialog: Id, reason: CloseReason) {
+    let pass = ctx.cumulative_pass_nr();
+    memory::store(ctx, asking_id(dialog), Asking { reason, pass });
+    ctx.request_repaint();
+}
+
+/// Shows the question of `dialog` over it while it is asked; returns why the dialog closes once
+/// the reader discards the draft.
+pub(super) fn answer(ctx: &Context, dialog: Id) -> Option<CloseReason> {
+    let id = asking_id(dialog);
+    let pass = ctx.cumulative_pass_nr();
+    // A question that the last pass did not show belongs to an earlier opening.
+    let asking = memory::load::<Asking>(ctx, id).filter(|asking| asking.pass + 1 >= pass)?;
+    let mut open = true;
+    let outcome = ConfirmDialog::new(id, strings::DISCARD_DRAFT)
+        .message(strings::DISCARD_DRAFT_MESSAGE)
+        .tone(Tone::Danger)
+        .confirm_label(strings::DISCARD)
+        .cancel_label(Some(strings::KEEP_EDITING))
+        .show(ctx, &mut open);
+    match outcome {
+        None => {
+            memory::store(ctx, id, Asking { pass, ..asking });
+            None
+        }
+        Some(ConfirmOutcome::Cancel | ConfirmOutcome::Secondary) => {
+            ctx.data_mut(|data| data.remove::<Asking>(id));
+            None
+        }
+        Some(ConfirmOutcome::Confirm) => {
+            ctx.data_mut(|data| data.remove::<Asking>(id));
+            Some(asking.reason)
+        }
+    }
+}

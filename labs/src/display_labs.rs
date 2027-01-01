@@ -187,7 +187,7 @@ pub fn label(ui: &mut Ui) {
     section(
         ui,
         "Styles, wrapped and selectable",
-        "Body, muted and overline text; the texts wrap in the column and can be selected and copied.",
+        "Body, muted, strong, code and overline text, then news in the color of its tone; the texts wrap in the column and can be selected and copied.",
         |ui| {
             ui.allocate_ui_with_layout(
                 egui::vec2(240.0, 0.0),
@@ -197,6 +197,9 @@ pub fn label(ui: &mut Ui) {
                         let text =
                             format!("The {} style, over as many lines as it needs", style.name());
                         ui.add(Label::new(text).style(style).wrap(true).selectable(true));
+                    }
+                    for tone in Tone::ALL {
+                        ui.add(Label::new(format!("News of the {} tone", tone.name())).tone(tone));
                     }
                     ui.add(
                         Label::new("A muted text stays beside its glyph on every line")
