@@ -368,7 +368,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
   from any thread, `keep_last` and `keep_span` drop the oldest samples (a push to a full stream
   costs the same however many it keeps), `repaint_on_push`
   wakes the chart, `channel()` hands a snapshot to the chart. Each channel streams at its own
-  rate.
+  rate. The fitted y range follows the samples kept: it grows as samples arrive past it and fits
+  anew once the samples that reached its edges drop or the stream is cleared.
 - **18.2** With `live(span)`, the view follows the newest sample of all channels with the last
   `span` and a pressed Live toggle. A stream younger than `span` fills the window from the left
   before the window scrolls. Panning or zooming away pauses following: the view stays, and slides
