@@ -84,11 +84,22 @@ another pass.
   stack over their controls in the small size, rows get 4 pixels above and below and actions
   centre on both lines. `wide(true)` puts a row's label above a control that spans the row,
   6 pixels down.
-- **4.5** `details(name, content)` keeps more about the value under the row, such as where it comes
-  from: a small ghost button with a chevron, after the other `actions`, reads "Show" and the name, or
-  "Hide" and the name while it is open, and says whether it is expanded. The content spans the row, 12
-  pixels in, 2 under it and 8 over the next. It starts closed, and a row keeps whether it is open while
-  rows of the same label take its place.
+- **4.5** `details(name, content)` keeps more about the value, such as where it comes from, behind a
+  button named "Show" and the name. Where the details open under the row, the button reads "Hide" and
+  the name while they are open and says whether it is expanded; they start closed, end 8 pixels over the
+  next row, and stay open while rows of the same label take the row's place.
+- **4.6** `details_style` says how the details open:
+  - `Arrow` (the default) has a 12 pixel chevron 4 pixels after the label, which counts as part of the
+    label's width; the label and the chevron are the button. The details stand under the value, 12 pixels
+    right of a border line on the value's left edge, or on the row's left edge where the label is above.
+  - `Hint` has the hint as the button, in the accent ink with the chevron after its last line; without
+    a hint the button shows its own name. The details take a box across the panel in the hover color, 12
+    pixels in at the sides and 8 above and below.
+  - `Card` has a small ghost information button after the other `actions`, which opens the details in a
+    `Popover` titled with the label, so that no row moves.
+
+  With an arrow or a hint as the button, the label stands level with the value's first line, not with
+  the middle of the value and its hint.
 
 ## RC-PROPERTY-PANEL-5 Filtering
 

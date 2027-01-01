@@ -9,8 +9,8 @@ use egui_kittest::{
 
 use rusty_components::{
     BoxSide, Button, FourSideLink, FourSidePropertyStrip, FourSides, Glyph, Input, PropertyCard,
-    PropertyGroup, PropertyIconGroup, PropertyInheritance, PropertyPanel, PropertyRow,
-    PropertyScope, PropertySection, PropertyStrip, PropertyStripCell, Variant,
+    PropertyDetails, PropertyGroup, PropertyIconGroup, PropertyInheritance, PropertyPanel,
+    PropertyRow, PropertyScope, PropertySection, PropertyStrip, PropertyStripCell, Variant,
 };
 
 use super::drawing::texts;
@@ -857,13 +857,11 @@ fn a_long_panel_title_stays_on_one_line() {
     assert!(title.width() <= 360.0 && title.height() < 40.0, "{title:?}");
 }
 
-// RC-PROPERTY-PANEL-4.5: a row keeps its details closed until the reader opens them with the button
-// at its end, which says so; they span the row under it.
-#[test]
-fn a_row_opens_its_details() {
-    let mut harness = page_of(0_u32, |ui, pressed| {
+/// A row with a hint, another button and details, over a second row.
+fn detailed(style: PropertyDetails, hint: bool) -> Harness<'static, u32> {
+    let mut harness = page_of(0_u32, move |ui, pressed| {
         ui.set_width(400.0);
-        PropertyRow::new("Voltage")
+        let mut row = PropertyRow::new("Voltage")
             .actions(|ui| {
                 if ui.add(Button::icon(Glyph::ArrowPath, "Edit")).clicked() {
                     *pressed += 1;
@@ -872,22 +870,93 @@ fn a_row_opens_its_details() {
             .details("the source of Voltage", |ui| {
                 ui.label("From the data sheet");
             })
-            .show(ui, |ui| ui.label("3.3 V"));
+            .details_style(style);
+        if hint {
+            row = row.hint("Data sheet, page 4");
+        }
+        row.show(ui, |ui| ui.label("3.3 V"));
         PropertyRow::new("Current").show(ui, |ui| ui.label("2 A"));
     });
     harness.run();
-    let (show, hide) = ("Show the source of Voltage", "Hide the source of Voltage");
-    assert_eq!(harness.is_expanded(Role::Button, show), Some(false));
-    assert!(!harness.shows_label("From the data sheet"));
+    harness
+}
+
+const SHOW: &str = "Show the source of Voltage";
+const HIDE: &str = "Hide the source of Voltage";
+const DETAILS: &str = "From the data sheet";
+
+/// Opens and closes details that stand under the row; returns where they and their button were.
+fn open_under(harness: &mut Harness<'static, u32>) -> (egui::Rect, egui::Rect) {
+    assert_eq!(
+        harness.is_expanded(Role::Button, SHOW),
+        Some(false),
+        "it starts closed"
+    );
+    assert!(!harness.shows_label(DETAILS), "it starts closed");
     let before = harness.rect_of_label("2 A");
-    harness.click(Role::Button, show).run();
-    assert_eq!(harness.is_expanded(Role::Button, hide), Some(true));
-    let details = harness.rect_of_label("From the data sheet");
-    assert!(details.top() >= harness.rect_of(Role::Button, hide).bottom());
-    assert!(harness.rect_of_label("2 A").top() > before.top() + details.height());
+    harness.click(Role::Button, SHOW).run();
+    assert_eq!(
+        harness.is_expanded(Role::Button, HIDE),
+        Some(true),
+        "the press opens it"
+    );
+    let details = harness.rect_of_label(DETAILS);
+    let button = harness.rect_of(Role::Button, HIDE);
+    assert!(details.top() >= button.bottom(), "{details:?} {button:?}");
+    assert!(
+        harness.rect_of_label("2 A").top() > before.top() + details.height(),
+        "the next row makes room"
+    );
     harness.click(Role::Button, "Edit").run();
     assert_eq!(*harness.state(), 1, "the row's other buttons stay");
-    harness.click(Role::Button, hide).run();
-    assert!(!harness.shows_label("From the data sheet"));
+    harness.click(Role::Button, HIDE).run();
+    assert!(!harness.shows_label(DETAILS), "the second press closes it");
+    assert_eq!(harness.rect_of_label("2 A"), before, "the next row is back");
+    (details, button)
+}
+
+// RC-PROPERTY-PANEL-4.5, 4.6: the label with its arrow opens the details under the value, whose
+// first line it stands level with.
+#[test]
+fn the_label_of_a_row_opens_its_details() {
+    let mut harness = detailed(PropertyDetails::Arrow, true);
+    let value = harness.rect_of_label("3.3 V");
+    let (details, button) = open_under(&mut harness);
+    assert!(button.right() < value.left(), "{button:?} {value:?}");
+    assert!((button.center().y - value.center().y).abs() < 1.5);
+    assert!((details.left() - value.left() - 12.0).abs() < 1.5);
+}
+
+// RC-PROPERTY-PANEL-4.6: the hint is the button, and the details take a box across the panel. A row
+// without a hint shows the button's name there.
+#[test]
+fn the_hint_of_a_row_opens_its_details() {
+    let mut harness = detailed(PropertyDetails::Hint, true);
+    let value = harness.rect_of_label("3.3 V");
+    let (details, button) = open_under(&mut harness);
+    assert!(button.top() >= value.bottom(), "{button:?} {value:?}");
+    assert!((button.left() - value.left()).abs() < 1.5);
+    assert!(details.left() < value.left() - 50.0, "across the panel");
+
+    let harness = detailed(PropertyDetails::Hint, false);
+    let shapes = &harness.output().shapes;
+    assert!(texts(shapes).any(|text| text.galley.text() == SHOW));
+}
+
+// RC-PROPERTY-PANEL-4.6: a card opens over the panel and no row moves.
+#[test]
+fn a_button_of_a_row_opens_its_details_in_a_card() {
+    let mut harness = detailed(PropertyDetails::Card, true);
+    let edit = harness.rect_of(Role::Button, "Edit");
+    let button = harness.rect_of(Role::Button, SHOW);
+    assert!(button.left() >= edit.right(), "after the other actions");
+    let before = harness.rect_of_label("2 A");
+    harness.click(Role::Button, SHOW).run();
+    assert!(harness.shows_label(DETAILS));
     assert_eq!(harness.rect_of_label("2 A"), before);
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(!harness.shows_label(DETAILS));
+    harness.click(Role::Button, "Edit").run();
+    assert_eq!(*harness.state(), 1);
 }

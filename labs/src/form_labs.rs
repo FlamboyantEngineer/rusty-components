@@ -10,17 +10,18 @@ use egui::{Ui, text::LayoutJob};
 use rusty_components::{
     Answers, Arrangement, BooleanField, Button, Checkbox, Command, CommandEntry, CommandPalette,
     ConditionBuilder, ConditionCombinator, ConditionGroup, ConditionMatcher, ConditionNode,
-    ConditionRule, DateRange, Decimal, Disclosure, FilterBar, FilterCondition, FilterField,
-    FilterFieldType, FilterMatcher, FilterOperator, FilterOption, FilterRecordValue, FilterValue,
-    FindBar, FindBarResponse, FindOption, FloatingToolbar, Form, FormLayout, FormLayoutDesigner,
-    FormLayoutMode, FormLayoutNode, FormLayoutPaletteEntry, FormLayoutType, FormLayoutTypes,
-    FourSideLink, FourSidePropertyStrip, FourSideValueAlign, FourSides, Glyph, Input, Issue, Label,
-    LabelStyle, NumberBounds, PickerOption, Problem, ProblemList, PropertyCard, PropertyGroup,
-    PropertyIconGroup, PropertyIconGroupVariant, PropertyInheritance, PropertyPanel, PropertyRow,
-    PropertySection, PropertyStrip, PropertyStripCell, Question, QuestionChoice, Questionnaire,
-    ReplaceMode, SearchField, SearchPane, SearchPaneResponse, SearchResult, SearchStatus,
-    SelectField, Severity, Size, Switch, TextField, TextFieldType, Theme, ToggleButton, Tone,
-    ValidationMode, Variant, Wizard, WizardCheck, WizardStep, theme::Weight,
+    ConditionRule, DateRange, Decimal, DescriptionList, DescriptionRow, Disclosure, FilterBar,
+    FilterCondition, FilterField, FilterFieldType, FilterMatcher, FilterOperator, FilterOption,
+    FilterRecordValue, FilterValue, FindBar, FindBarResponse, FindOption, FloatingToolbar, Form,
+    FormLayout, FormLayoutDesigner, FormLayoutMode, FormLayoutNode, FormLayoutPaletteEntry,
+    FormLayoutType, FormLayoutTypes, FourSideLink, FourSidePropertyStrip, FourSideValueAlign,
+    FourSides, Glyph, Input, Issue, NumberBounds, PickerOption, Problem, ProblemList, PropertyCard,
+    PropertyDetails, PropertyGroup, PropertyIconGroup, PropertyIconGroupVariant,
+    PropertyInheritance, PropertyPanel, PropertyRow, PropertySection, PropertyStrip,
+    PropertyStripCell, Question, QuestionChoice, Questionnaire, ReplaceMode, SearchField,
+    SearchPane, SearchPaneResponse, SearchResult, SearchStatus, SelectField, Severity, Size,
+    Switch, TextField, TextFieldType, Theme, ToggleButton, Tone, ValidationMode, Variant, Wizard,
+    WizardCheck, WizardStep, theme::Weight,
 };
 
 use crate::picker_labs::lab_now;
@@ -940,13 +941,6 @@ fn property_sections(ui: &mut Ui, values: &mut PropertyLabState) {
             .show(ui, |ui| property_input(ui, "Width", &mut values.width));
         let _ = PropertyRow::new("Height")
             .hint("auto follows the content.")
-            .details("where Height comes from", |ui| {
-                ui.add(
-                    Label::new("Set by the page layout, in its second row.")
-                        .style(LabelStyle::Muted)
-                        .wrap(true),
-                );
-            })
             .show(ui, |ui| property_input(ui, "Height", &mut values.height));
         let _ = PropertyRow::new("Offset")
             .keywords(["X", "Y"])
@@ -1168,6 +1162,20 @@ pub fn property_panel(ui: &mut Ui, state: &mut FormState) {
     );
     section(
         ui,
+        "Details of a row",
+        "Where a value comes from, closed until it is asked for: behind an arrow at the label, behind the hint, or in a card that moves nothing.",
+        |ui| {
+            for (name, style) in [
+                ("Arrow", PropertyDetails::Arrow),
+                ("Hint", PropertyDetails::Hint),
+                ("Card", PropertyDetails::Card),
+            ] {
+                detailed_rows(ui, name, style);
+            }
+        },
+    );
+    section(
+        ui,
         "An accordion, disabled",
         "One section open at a time; a disabled panel keeps its triggers.",
         |ui| {
@@ -1196,6 +1204,40 @@ pub fn property_panel(ui: &mut Ui, state: &mut FormState) {
             });
         },
     );
+}
+
+/// Two values that open their details in `style`, and one without.
+fn detailed_rows(ui: &mut Ui, name: &str, style: PropertyDetails) {
+    at_width(ui, 360.0, |ui| {
+        let _ = PropertyPanel::new(name)
+            .label(format!("Details, {name}"))
+            .show(ui, |ui| {
+                let _ = PropertySection::new(name).show(ui, |ui| {
+                    for (label, value, source, page) in [
+                        ("Depth", "12 cm", "Product sheet", "4"),
+                        ("Weight", "1.8 kg", "Measured", "11"),
+                    ] {
+                        let _ = PropertyRow::new(label)
+                            .hint(format!("{source}, page {page}"))
+                            .details(format!("the source of {label}"), move |ui| {
+                                ui.add(
+                                    DescriptionList::new([
+                                        DescriptionRow::new("Source", source),
+                                        DescriptionRow::new("Page", page),
+                                        DescriptionRow::new("Checked", "March 4, 2026"),
+                                    ])
+                                    .quiet(true)
+                                    .selectable(true),
+                                );
+                            })
+                            .details_style(style)
+                            .show(ui, |ui| ui.label(value));
+                        ui.add_space(6.0);
+                    }
+                    let _ = PropertyRow::new("Material").show(ui, |ui| ui.label("Oak"));
+                });
+            });
+    });
 }
 
 /// The four-side property strip lab.

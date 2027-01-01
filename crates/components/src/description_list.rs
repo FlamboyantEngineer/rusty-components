@@ -1,6 +1,9 @@
 //! Description lists: read-only facts as label and value pairs (`specs/DESCRIPTION-LIST.md`).
 
-use egui::{Rect, Response, Role, Sense, Ui, UiBuilder, pos2, vec2};
+use egui::{
+    Rect, Response, Role, Sense, Stroke, Ui, UiBuilder, pos2, text_selection::LabelSelectionState,
+    vec2,
+};
 use rusty_theme::{Theme, Weight};
 
 use crate::common::setters;
@@ -61,6 +64,8 @@ pub struct DescriptionList {
     stacked: bool,
     columns: usize,
     name: Option<String>,
+    quiet: bool,
+    selectable: bool,
 }
 
 impl DescriptionList {
@@ -71,6 +76,8 @@ impl DescriptionList {
             stacked: false,
             columns: 1,
             name: None,
+            quiet: false,
+            selectable: false,
         }
     }
 
@@ -81,6 +88,11 @@ impl DescriptionList {
         columns(columns: usize) = columns.clamp(1, 4);
         /// Names the list, as `aria-label` does.
         name(name: impl Into<String>) = Some(name.into());
+        /// Muted labels in the regular weight, for a list that stands beside other content
+        /// (RC-DESCRIPTION-LIST-1.5).
+        quiet(quiet: bool) = quiet;
+        /// Lets the reader select the values to copy them (RC-DESCRIPTION-LIST-1.6).
+        selectable(selectable: bool) = selectable;
     }
 
     /// Places rows into lines of `columns`: each line's rows with their first column and span.
@@ -121,7 +133,12 @@ impl DescriptionList {
         // Below 44rem the list takes one column.
         let columns = if width < 704.0 { 1 } else { self.columns };
         let size = tokens.font_size_sm;
-        let label_font = theme.font(size, Weight::Strong);
+        let (weight, label_color) = if self.quiet {
+            (Weight::Regular, theme.muted())
+        } else {
+            (Weight::Strong, theme.text())
+        };
+        let label_font = theme.font(size, weight);
         let value_font = theme.font(size, Weight::Regular);
         let layout = |ui: &Ui, text: &str, font: egui::FontId, color, wrap: f32| {
             ui.fonts_mut(|fonts| fonts.layout(text.to_owned(), font, color, wrap.max(1.0)))
@@ -154,7 +171,7 @@ impl DescriptionList {
                             ui,
                             &row.label,
                             label_font.clone(),
-                            theme.text(),
+                            label_color,
                             label_wrap(track, track),
                         );
                         if let Some(width) = label_width.get_mut(*column) {
@@ -173,7 +190,7 @@ impl DescriptionList {
                         ui,
                         &row.label,
                         label_font.clone(),
-                        theme.text(),
+                        label_color,
                         label_wrap(track, cell),
                     );
                     let (value_x, value_y) = if self.stacked {
@@ -200,8 +217,11 @@ impl DescriptionList {
                     };
                     let mut end = value_y + value.size().y;
                     let painter = ui.painter();
-                    painter.galley(pos2(left, y), label, theme.text());
-                    painter.galley(pos2(value_x, value_y), value, theme.text());
+                    painter.galley(pos2(left, y), label, label_color);
+                    let value_at = pos2(value_x, value_y);
+                    if !self.selectable {
+                        painter.galley(value_at, value.clone(), theme.text());
+                    }
                     let secondary = (!row.secondary.is_empty()).then(|| {
                         let text = layout(
                             ui,
@@ -220,7 +240,23 @@ impl DescriptionList {
                     // One node per row: the label, then the definitions.
                     let rect = Rect::from_min_max(pos2(left, y), pos2(left + cell, end));
                     let id = ui.scope_id().with(("description-row", index, column));
-                    let response = ui.interact(rect, id, Sense::hover());
+                    let sense = if self.selectable {
+                        // Not a tab stop: the row does nothing.
+                        Sense::click_and_drag() - Sense::FOCUSABLE
+                    } else {
+                        Sense::hover()
+                    };
+                    let response = ui.interact(rect, id, sense);
+                    if self.selectable {
+                        LabelSelectionState::label_text_selection(
+                            ui,
+                            &response,
+                            value_at,
+                            value,
+                            theme.text(),
+                            Stroke::NONE,
+                        );
+                    }
                     let mut name = format!("{} {}", row.label, row.value);
                     if !row.secondary.is_empty() {
                         name = format!("{name} {}", row.secondary);

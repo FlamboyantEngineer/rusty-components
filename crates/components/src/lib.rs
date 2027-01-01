@@ -826,10 +826,10 @@ pub use pivot_table::{
 pub use problem_list::{ProblemList, ProblemListResponse};
 pub use progress::{ProgressBar, Spinner};
 pub use property_panel::{
-    PropertyCard, PropertyDisclosureResponse, PropertyFilter, PropertyGroup, PropertyIconGroup,
-    PropertyIconGroupVariant, PropertyInheritance, PropertyLabelLayout, PropertyPanel,
-    PropertyPanelResponse, PropertyRow, PropertyRowResponse, PropertyScope, PropertyScopeResponse,
-    PropertySection, PropertyStrip, PropertyStripCell,
+    PropertyCard, PropertyDetails, PropertyDisclosureResponse, PropertyFilter, PropertyGroup,
+    PropertyIconGroup, PropertyIconGroupVariant, PropertyInheritance, PropertyLabelLayout,
+    PropertyPanel, PropertyPanelResponse, PropertyRow, PropertyRowResponse, PropertyScope,
+    PropertyScopeResponse, PropertySection, PropertyStrip, PropertyStripCell,
 };
 pub use prose_table::{ColumnAlign, ProseColumn, ProseRow, ProseTable};
 #[cfg(feature = "codes")]

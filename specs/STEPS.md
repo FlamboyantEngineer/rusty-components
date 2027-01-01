@@ -44,6 +44,10 @@ Not ported: the description list formatting numbers, dates and ranges itself
   pointer rests on the row; the row's name keeps the whole value. A value that fits shows no
   tooltip. Off by default. In ui-components a row's value is a `Label` with `truncate`
   (UIC-LABEL-1.3), which shows the same truncation tooltip.
+- **1.5** `quiet(true)` draws the labels muted in the regular weight, for a list beside other content,
+  such as in the details of a property row.
+- **1.6** `selectable(true)` lets the reader select the values with the pointer and copy them; the rows
+  are still no tab stops.
 
 ## RC-RELATIVE-TIME-1 Words
 
