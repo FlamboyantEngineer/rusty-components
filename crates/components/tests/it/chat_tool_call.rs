@@ -482,3 +482,38 @@ fn a_call_to_approve_shows_all_of_a_long_command() {
     let approve = harness.rect_of(Role::Button, "Approve");
     assert!(args.rect.bottom() < approve.top(), "nothing of it is cut");
 }
+
+// RC-CHAT-TOOL-CALL-2.1: what waits for the reader's decision stands whole in the card, however
+// long; once decided it scrolls in a low box again.
+#[test]
+fn a_call_to_approve_has_no_scroll_box_of_its_own() {
+    let argument = |decided: bool| {
+        let mut harness = window(egui::vec2(480.0, 2400.0), move |ui| {
+            let mut call = asking();
+            call.args = Some(format!("{}and serve", "sift the flour; ".repeat(120)));
+            if decided {
+                call.approval = Some(ToolApproval {
+                    decision: Some(ApprovalDecision::Approved),
+                    ..ToolApproval::default()
+                });
+            }
+            let _ = ChatToolCall::new(&call)
+                .approvable(true)
+                .default_expanded(true)
+                .show(ui);
+        });
+        harness.run_steps(4);
+        let text = painted_texts(&harness)
+            .into_iter()
+            .find(|run| run.text.contains("and serve"))
+            .expect("the argument is drawn");
+        (text.rect, harness.rect_of(Role::Group, "Arguments"))
+    };
+    let (text, group) = argument(false);
+    assert!(
+        text.height() > 400.0 && group.contains_rect(text),
+        "{text:?} in {group:?}"
+    );
+    let (_, group) = argument(true);
+    assert!(group.height() < 250.0, "{group:?}");
+}
