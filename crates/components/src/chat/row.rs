@@ -145,6 +145,8 @@ pub(super) fn draw(
             .text_format(chat.text_format)
             .italic(message.spoken && !message.deleted)
             .math(chat.math)
+            .link_schemes(chat.link_schemes)
+            .web_links(chat.web_links)
             .images(chat.images)
             .approvable(chat.commands.approve && chat.drives_assistant())
             .deniable(chat.commands.deny && chat.drives_assistant())

@@ -531,7 +531,7 @@ impl<'a> PeriodField<'a> {
             }
         }
         if focus_trigger {
-            ui.memory_mut(|m| m.request_focus(trigger_id));
+            crate::common::focus_in_place(ui.ctx(), trigger_id);
         }
 
         // Validation (RC-PERIOD-FIELD-1.1, RC-PERIOD-FIELD-1.3).

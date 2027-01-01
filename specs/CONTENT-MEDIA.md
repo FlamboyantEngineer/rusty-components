@@ -81,4 +81,16 @@ feature (off by default):
   decoder that stops without a result fails its picture. An
   address that ends in `#` and a number is the host's own picture when there is one, else the first
   frame of the animation before it. It hands the pixels to the texture made of them and keeps no
-  copy; bytes in another format are left to the other loaders.
+  copy; bytes in another format, and an address that no bytes loader serves, are left to the
+  other loaders.
+- **1.4** The `picture-formats` feature adds TIFF (its first page), PNM and TGA to 1.1, decoded by the
+  library in a web page too, since browsers read none of them. A TGA has no signature: bytes count
+  as one only when every field of the header holds what the format allows and, for a picture that is
+  not compressed, all its pixels follow.
+- **1.5** `install_picture_decoder(&Context, decode)` installs the loader with a decoder of the host's
+  for other formats, such as SVG or a preview of another file. It is given the address, the media
+  type its bytes came with, the bytes and the longest side the renderer holds
+  (`PictureSource`), once for each address and only for bytes in none of the loader's formats, and
+  runs where the loader decodes. `None` leaves the bytes to the other loaders and an error fails
+  the picture; a picture larger than the bound of 1.2 is refused and a longer one scaled down. The
+  newest decoder of a context replaces the one before.

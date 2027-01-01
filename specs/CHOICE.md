@@ -111,6 +111,9 @@
   are 7 px lower than the control, 6 px padded (8 at `Lg`) in medium type, the text color at 60%, in
   full while hovered or selected; the selected one is a raised chip of the page's color, in dark 30%
   of the input color in its border. The focused one has the ring of a control.
+- **1.13** `.statuses` draws a [status dot](TEXT.md) (RC-STATUS-DOT-1) on a tab, by position, such as
+  one for unsaved changes: in the middle of the padding before its icon and label, so that a dot
+  that comes or goes moves nothing. What it says follows the tab's own description.
 
 ## RC-TABS-2 Reordering tabs (UIC-TABS-3.3, 3.4)
 
@@ -143,3 +146,6 @@
   in tab order. When it names the selected tab the selection moves to the next tab that stays,
   else the one before it, in the same pass; a removal from the keyboard or the menu moves focus
   to that tab. The owner removes the tabs.
+- **3.6** A middle click on a tab that can close, or on its mark, asks to close it as the mark does
+  (`Close`), without selecting it. Tabs that are pinned, disabled or not `.closable` leave the
+  middle click alone.

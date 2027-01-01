@@ -4,10 +4,10 @@
 
 use egui::Ui;
 use rusty_components::{
-    DrawnSignature, FileDropZone, FileField, FileFieldItem, FileFieldResponse, FileUpload,
-    FileUploadItem, FileUploadResponse, FileUploadVariant, FileVerdict, ImageSignature,
-    OfferedFile, SIGNATURE_SPACE, SignatureMode, SignaturePad, SignatureStroke, SignatureValue,
-    file_drop_taken,
+    DrawnSignature, FileDropOverlay, FileDropZone, FileField, FileFieldItem, FileFieldResponse,
+    FileUpload, FileUploadItem, FileUploadResponse, FileUploadVariant, FileVerdict, Glyph,
+    ImageSignature, OfferedFile, SIGNATURE_SPACE, SignatureMode, SignaturePad, SignatureStroke,
+    SignatureValue,
 };
 
 use crate::{
@@ -471,7 +471,7 @@ pub fn file_upload(ui: &mut Ui, state: &mut FileState) {
     section(
         ui,
         "Host panels that take files",
-        "Two plain panels of the host's own, which take files as the drop zone does: drop a file on one and only that one lists it. The window's own drop handler counts the drops no panel took.",
+        "Two plain panels of the host's own, which take files as the drop zone does: drop a file on one and only that one lists it. Archive takes one only when it was pointed at, and lists folders too. The window takes the drops no panel took and says so while files are dragged over it.",
         |ui| host_panels(ui, state),
     );
     section(
@@ -494,12 +494,17 @@ pub fn file_upload(ui: &mut Ui, state: &mut FileState) {
     crate::option_labs::file_upload(ui);
 }
 
-/// Two host panels that take files (RC-FILE-UPLOAD-4), and the window's own handler, which
-/// leaves the drops a panel took alone.
+/// Two host panels that take files (RC-FILE-UPLOAD-4), and the window, which takes the drops they
+/// leave (RC-FILE-UPLOAD-5).
 fn host_panels(ui: &mut Ui, state: &mut FileState) {
     ui.horizontal_top(|ui| {
         for (index, label) in ["Inbox", "Archive"].into_iter().enumerate() {
-            let shown = FileDropZone::new(label).label(label).show(ui, |ui| {
+            let archive = index == 1;
+            let zone = FileDropZone::new(label)
+                .label(label)
+                .only_when_pointed(archive)
+                .report_folders(archive);
+            let shown = zone.show(ui, |ui| {
                 ui.set_width(220.0);
                 ui.set_min_height(96.0);
                 ui.vertical(|ui| {
@@ -515,13 +520,16 @@ fn host_panels(ui: &mut Ui, state: &mut FileState) {
             });
             if let Some(names) = state.panels.get_mut(index) {
                 names.extend(shown.dropped.into_iter().map(|file| file.name));
+                let folders = shown.folders.iter();
+                names.extend(folders.map(|folder| folder.path().display().to_string()));
             }
         }
     });
-    let dropped = ui.input(|input| !input.raw.dropped_files.is_empty());
-    if dropped && !file_drop_taken(ui.ctx()) {
-        state.window_drops += 1;
-    }
+    let window = FileDropOverlay::new("Drop files to add them")
+        .description("On a panel to list them there, or anywhere else on the window")
+        .glyph(Glyph::ArrowUpTray)
+        .show(ui.ctx());
+    state.window_drops += usize::from(!window.dropped.is_empty());
     caption(
         ui,
         &format!("Drops the window's handler took: {}", state.window_drops),

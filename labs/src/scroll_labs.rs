@@ -1,6 +1,8 @@
 //! The scrolling and navigation collection labs: scroll regions, outlines, navigation rails and
 //! carousels.
 
+use std::{cell::Cell, collections::BTreeSet};
+
 use egui::{Ui, vec2};
 use rusty_components::{
     Button, Carousel, CarouselPagination, CurrentReason, Glyph, MountSlides, NavigationRail,
@@ -9,8 +11,8 @@ use rusty_components::{
     series_color,
 };
 use rusty_components::{
-    CurrentMark as TreeCurrentMark, ExpandGlyph, MenuEntry, SearchField, SelectedMark, Tree,
-    TreeNode, TreeState,
+    CurrentMark as TreeCurrentMark, ExpandGlyph, MenuEntry, SearchField, SelectedMark, StatusDot,
+    Tone, Tree, TreeDraft, TreeDraftAction, TreeNode, TreeState,
 };
 
 use crate::section::{caption, cycled, listed, log, section};
@@ -572,6 +574,13 @@ pub fn carousel(ui: &mut Ui, state: &mut ScrollState) {
 pub struct TreeLabState {
     files: Vec<TreeNode>,
     files_state: TreeState,
+    draft: Option<TreeDraft>,
+    layers: Vec<TreeNode>,
+    layers_state: TreeState,
+    /// The layers hidden, locked and picked.
+    hidden: BTreeSet<String>,
+    locked: BTreeSet<String>,
+    layer: Option<String>,
     current: Option<String>,
     query: String,
     checks: TreeState,
@@ -592,7 +601,8 @@ fn file_nodes() -> Vec<TreeNode> {
             .children(vec![
                 TreeNode::new("src/main", "main.rs")
                     .icon(Glyph::Document)
-                    .meta("2 KB"),
+                    .meta("2 KB")
+                    .status(Some(StatusDot::new(Tone::Warning, "Unsaved changes"))),
                 TreeNode::new("src/lib", "lib.rs")
                     .icon(Glyph::Document)
                     .meta("14 KB")
@@ -622,6 +632,47 @@ fn file_nodes() -> Vec<TreeNode> {
             .icon(Glyph::Document)
             .disabled(true),
     ]
+}
+
+fn layer_nodes() -> Vec<TreeNode> {
+    let trees = (1..=400).map(|n| TreeNode::new(format!("tree-{n}"), format!("Tree {n}")));
+    vec![
+        TreeNode::new("house", "House").children(vec![
+            TreeNode::new("roof", "Roof"),
+            TreeNode::new("door", "Door"),
+            TreeNode::new("windows", "Windows"),
+        ]),
+        TreeNode::new("forest", "Forest").children(trees.collect()),
+        TreeNode::new("ground", "Ground"),
+    ]
+}
+
+/// Adds the file named in the draft; the reason when there is one of that name.
+fn add_file(nodes: &mut Vec<TreeNode>, parent: Option<&str>, name: &str) -> Result<String, String> {
+    let id = parent.map_or_else(|| name.to_owned(), |parent| format!("{parent}/{name}"));
+    let mut folder = None;
+    let mut stack: Vec<&mut TreeNode> = Vec::new();
+    match parent {
+        None => folder = Some(nodes),
+        Some(_) => stack.extend(nodes.iter_mut()),
+    }
+    while let Some(node) = stack.pop() {
+        if Some(node.id.as_str()) == parent {
+            folder = Some(&mut node.children);
+            break;
+        }
+        stack.extend(node.children.iter_mut());
+    }
+    let Some(folder) = folder else {
+        return Err("The folder is gone.".to_owned());
+    };
+    if folder.iter().any(|node| node.label == name) {
+        return Err(format!(
+            "There is a file named {name} here already. Choose another name."
+        ));
+    }
+    folder.push(TreeNode::new(id.clone(), name).icon(Glyph::Document));
+    Ok(id)
 }
 
 fn check_nodes() -> Vec<TreeNode> {
@@ -697,6 +748,15 @@ impl Default for TreeLabState {
         Self {
             files: file_nodes(),
             files_state,
+            draft: None,
+            layers: layer_nodes(),
+            layers_state: TreeState {
+                expanded: BTreeSet::from(["house".to_owned()]),
+                ..TreeState::default()
+            },
+            hidden: BTreeSet::from(["door".to_owned()]),
+            locked: BTreeSet::from(["ground".to_owned()]),
+            layer: Some("roof".to_owned()),
             current: Some("src/lib".to_owned()),
             query: String::new(),
             checks,
@@ -735,6 +795,83 @@ fn expanded_list(state: &TreeState) -> String {
     listed(&state.expanded, "none")
 }
 
+/// The row a new file is named in.
+fn new_file() -> TreeDraft {
+    TreeDraft::new("File name")
+        .placeholder("notes.md")
+        .icon(Glyph::Document)
+        .buttons("Create file", "Cancel new file")
+}
+
+/// Layers with an eye and a lock before their names.
+fn layers(ui: &mut Ui, state: &mut TreeLabState) {
+    section(
+        ui,
+        "Controls before the name",
+        "The eye hides a layer and greys its name, the lock keeps a top layer in place; names of one level line up. The forest holds four hundred trees, of which only those in view are drawn. Right-click a row for a menu with a check.",
+        |ui| {
+            ui.vertical(|ui| {
+                ui.set_width(ui.available_width().min(320.0));
+                let asked = Cell::new(None);
+                let ask = |set: &'static str, id: &str| asked.set(Some((set, id.to_owned())));
+                let (hidden, locked) = (&state.hidden, &state.locked);
+                for node in &mut state.layers {
+                    node.dimmed = hidden.contains(&node.id);
+                    for child in &mut node.children {
+                        child.dimmed = node.dimmed || hidden.contains(&child.id);
+                    }
+                }
+                let response = Tree::new("layers", "Layers")
+                    .actions(true)
+                    .current(state.layer.as_deref())
+                    .max_height(240.0)
+                    .leading_controls(|ui, node| {
+                        let shown = !hidden.contains(&node.id);
+                        let glyph = if shown { Glyph::Eye } else { Glyph::EyeSlash };
+                        let small = |glyph, label: String| {
+                            Button::icon(glyph, label)
+                                .variant(rusty_components::Variant::Ghost)
+                                .size(Size::Xs)
+                        };
+                        let eye = small(glyph, format!("Show {}", node.label)).selected(shown);
+                        if ui.add(eye).clicked() {
+                            ask("hidden", &node.id);
+                        }
+                        if ["house", "forest", "ground"].contains(&node.id.as_str()) {
+                            let on = locked.contains(&node.id);
+                            let lock = small(Glyph::LockClosed, format!("Lock {}", node.label));
+                            if ui.add(lock.selected(on)).clicked() {
+                                ask("locked", &node.id);
+                            }
+                        }
+                    })
+                    .item_menu_with(|menu, node| {
+                        let mut shown = !hidden.contains(&node.id);
+                        if menu.checkbox(&mut shown, "Show").clicked() {
+                            ask("hidden", &node.id);
+                        }
+                    })
+                    .show(ui, &state.layers, &mut state.layers_state, |_, _| {});
+                if let Some(layer) = response.action {
+                    state.layer = Some(layer);
+                }
+                if let Some((set, id)) = asked.into_inner() {
+                    log(ui, format!("Toggled {set}: {id}"));
+                    let set = if set == "hidden" {
+                        &mut state.hidden
+                    } else {
+                        &mut state.locked
+                    };
+                    if !set.remove(&id) {
+                        set.insert(id);
+                    }
+                    ui.ctx().request_repaint();
+                }
+            });
+        },
+    );
+}
+
 /// Trees: files with actions, renaming and a filter; checkbox selection with propagation;
 /// children loaded on demand; marks and sections; a large virtualized tree.
 pub fn tree(ui: &mut Ui, scroll: &mut ScrollState) {
@@ -742,11 +879,14 @@ pub fn tree(ui: &mut Ui, scroll: &mut ScrollState) {
     section(
         ui,
         "Files",
-        "Icons, metadata, a new mark, a current row, row actions and menus that end with Expand all and Collapse all, F2 to rename, and a filter that keeps ancestors open (try \"cafe\").",
+        "Icons, metadata, a new mark, a current row, row actions and menus that end with Expand all and Collapse all, F2 to rename, and a filter that keeps ancestors open (try \"cafe\"). New file, in a folder's menu or over the tree, adds a row to name; README.md is refused at the top. A dot marks unsaved changes.",
         |ui| {
             let _ = SearchField::new("Filter", &mut state.query)
                 .width(240.0)
                 .show(ui);
+            if ui.add(Button::new("New file").size(Size::Sm)).clicked() {
+                state.draft = Some(new_file());
+            }
             ui.add_space(8.0);
             ui.vertical(|ui| {
                 ui.set_width(ui.available_width().min(420.0));
@@ -754,6 +894,7 @@ pub fn tree(ui: &mut Ui, scroll: &mut ScrollState) {
                     .actions(true)
                     .current(state.current.as_deref())
                     .renamable(true)
+                    .draft(state.draft.as_mut())
                     .filter(&state.query)
                     .empty_text("No matching files")
                     .item_menu_entries(|node| {
@@ -792,6 +933,22 @@ pub fn tree(ui: &mut Ui, scroll: &mut ScrollState) {
                 }
                 if let Some((id, entry)) = response.menu_action {
                     log(ui, format!("Menu {entry} on {id}"));
+                    if entry == "new" {
+                        state.draft = Some(new_file().parent(id));
+                    }
+                }
+                match (response.draft, &mut state.draft) {
+                    (Some(TreeDraftAction::Create(name)), Some(draft)) => {
+                        match add_file(&mut state.files, draft.parent.as_deref(), &name) {
+                            Ok(id) => {
+                                log(ui, format!("Created {id}"));
+                                state.draft = None;
+                            }
+                            Err(why) => draft.error = Some(why),
+                        }
+                    }
+                    (Some(TreeDraftAction::Cancel), draft) => *draft = None,
+                    (Some(TreeDraftAction::Create(_)) | None, _) => {}
                 }
                 if response.expanded_changed {
                     log(
@@ -802,6 +959,7 @@ pub fn tree(ui: &mut Ui, scroll: &mut ScrollState) {
             });
         },
     );
+    layers(ui, state);
     section(
         ui,
         "Checkbox selection with propagation",

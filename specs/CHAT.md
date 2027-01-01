@@ -86,6 +86,11 @@ the transcript overlay, hook classes and caller attributes.
   skip them, and the thinking line and the caret go by the latest part that shows. A standard chat
   leaves out a message that holds only an assistant's work besides them (1.6). The host's
   messages keep them, so `updates(true)` shows them again in their place.
+- **1.15** `link_schemes` keeps the links of the host's own schemes in the messages, which are only
+  reported in `clicked_link` (RC-LINK-3.1).
+- **1.16** `web_links(true)` makes web addresses written as plain text links in the messages
+  (RC-CHAT-PARTS-2.9) and in the composer (RC-MESSAGE-COMPOSER-4.15, 4.16): a sent address is a
+  chip in the reader's message. `clicked_link` reports one opened from the draft too.
 
 ## RC-CHAT-2 Message commands
 
@@ -230,6 +235,10 @@ the transcript overlay, hook classes and caller attributes.
   the choice, `enabled(false)` locks it, and none shows without levels. A choice is reported in
   `approval_level_changed` and shows once the host passes it back; a controller does so
   (RC-CHAT-CONTROLLER-5).
+- **4.16** `pastes_original_files(true)` reports files pasted in a web page as the browser gave them
+  (RC-MESSAGE-COMPOSER-3.13). `pasted_files` holds those of the conversation shown;
+  `pasted_elsewhere` those pasted in the draft of another just before the host switched, with its
+  id.
 
 ## RC-CHAT-5 Header
 

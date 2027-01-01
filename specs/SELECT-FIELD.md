@@ -63,7 +63,7 @@ presentation, the composed parts, form values and popup attributes; in the tree,
 - **3.6** Escape, a press outside the trigger and the list, the keyboard moving on or the trigger
   scrolling out of sight (RC-OVERLAY-1.7) closes the list without changing the value; Escape
   returns focus to the trigger. A printable key on the closed trigger opens the
-  filterable list with that text, or picks the next option starting with it; letters typed within
+  filterable list with that text and highlights the first match, or picks the next option starting with it; letters typed within
   a second add up, case and accents aside.
 - **3.7** A list of more than 100 rows (options and headings) draws, and hands to assistive
   technology, only the rows within a list's height of the view and the highlighted one; each
@@ -124,3 +124,21 @@ presentation, the composed parts, form values and popup attributes; in the tree,
   chips.
 - **10.3** With propagation the chips name each chosen node whose parent is not chosen; removing a
   chip removes that node with its descendants and ancestors.
+
+## RC-SELECT-FIELD-11 Values of any type
+
+An addition of this port, for a caller whose choices are values rather than ids.
+
+- **11.1** `ValueSelect` is a select field over any type that can be compared and cloned. An option is
+  a value with a label (`ValueOption`, or a pair of the two), and optionally a description, an icon, a
+  color, a section it stands under and whether it is disabled. The option equal to the value is the
+  chosen one; where none is, the trigger shows the placeholder. `response.changed()` tells a pick.
+- **11.2** `single` always holds a value, `optional` one or none (`clearable`, `empty_label`),
+  `multiple` several in the order picked. The search box, the keys, the long lists, the chips and the
+  field around it are those of the select field. `dirty` marks the field, whose committed value the
+  caller compares itself.
+- **11.3** `options_with` takes a closure that builds the options and one that gives the option of a
+  chosen value. The first is called only while the list is open, and in a pass whose press, key or
+  request of assistive technology can open it; hovering or focusing the field calls it never. A
+  chosen value that the built options lack keeps the name the second gives. The trigger is then as
+  wide as the chosen option, or with `full_width` as the field.

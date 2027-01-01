@@ -2,8 +2,8 @@
 //! with a search box for long lists and chips for several values (`specs/SELECT-FIELD.md`).
 
 use egui::{
-    EventFilter, Id, Key, Modifiers, Rect, Response, Sense, Shape, TextEdit, Ui, Vec2, WidgetInfo,
-    accesskit::Role, pos2, text_edit::TextEditState, vec2,
+    Color32, EventFilter, Id, Key, Modifiers, Rect, Response, Sense, Shape, TextEdit, Ui, Vec2,
+    WidgetInfo, accesskit::Role, pos2, text_edit::TextEditState, vec2,
 };
 use std::{borrow::Cow, collections::HashMap};
 
@@ -105,13 +105,56 @@ pub struct SelectField<'a> {
     selectable_branches: bool,
     value_display: ValueDisplay,
     also_named: &'a [(&'a str, &'a str)],
+    known: Known,
+    dirty: Option<bool>,
+}
+
+/// The options of the values chosen, for an owner that may not list its options now.
+#[derive(Debug, Default)]
+pub(crate) struct Known {
+    pub entries: Vec<PickerEntry>,
+    /// The trigger is as wide as these ask, since the others are not built while the list is closed.
+    pub sets_width: bool,
+}
+
+impl Known {
+    /// The options the trigger's width comes from, and how many could be chosen.
+    fn measured<'e>(
+        &'e self,
+        listed: &'e [PickerEntry],
+        count: usize,
+    ) -> (&'e [PickerEntry], usize) {
+        if self.sets_width {
+            (&self.entries, self.entries.len())
+        } else {
+            (listed, count)
+        }
+    }
+
+    /// The option of the id `chosen`: of those `listed`, else of these.
+    fn find<'e>(&'e self, listed: &'e [PickerEntry], chosen: &str) -> Option<&'e PickerOption> {
+        picker_options(listed)
+            .chain(picker_options(&self.entries))
+            .find(|option| option.id == chosen)
+    }
 }
 
 impl<'a> SelectField<'a> {
     field_option_setters!(no_restore);
 
+    /// The options of the chosen values that the options may lack (RC-SELECT-FIELD-11.3).
+    pub(crate) fn known(mut self, known: Known) -> Self {
+        self.known = known;
+        self
+    }
+
+    /// Whether the field is dirty, for an owner that compares the values itself.
+    pub(crate) fn dirty(mut self, dirty: bool) -> Self {
+        self.dirty = Some(dirty);
+        self
+    }
+
     /// Takes a wrapping field's props whole.
-    #[cfg(feature = "data-views")]
     pub(crate) fn with_options(mut self, options: FieldOptions) -> Self {
         self.options = options;
         self
@@ -136,6 +179,8 @@ impl<'a> SelectField<'a> {
             selectable_branches: false,
             value_display: ValueDisplay::Label,
             also_named: &[],
+            known: Known::default(),
+            dirty: None,
         }
     }
 
@@ -288,7 +333,8 @@ impl SelectField<'_> {
         if run.memory.open && (!editable || crate::overlay::left_open(ui.ctx(), memory_id)) {
             run.set_open(false);
         }
-        let find = |chosen: &str| picker_options(&lookup).find(|option| option.id == chosen);
+        let known = std::mem::take(&mut self.known);
+        let find = |chosen: &str| known.find(&lookup, chosen);
         let height = self.options.size.control_height(tokens);
         let font = theme.control_font(self.options.size, Weight::Regular);
         let placeholder = self
@@ -299,7 +345,8 @@ impl SelectField<'_> {
         let shown = TriggerText::of(&self.value, find, chip_ids.len(), &placeholder);
 
         // Beside the clear button, or around the chips.
-        let measured = (&*lookup, multiple.then_some(option_count));
+        let measured = known.measured(&lookup, option_count);
+        let measured = (measured.0, multiple.then_some(measured.1));
         let clear_shown = self.clearable && editable && !self.options.required && !ids.is_empty();
         let clear_side = height - 8.0;
         let inside = multiple && self.chip_placement == ChipPlacement::Inside;
@@ -422,7 +469,12 @@ impl SelectField<'_> {
         }
 
         // The open list.
-        if run.memory.highlight.is_none() && run.memory.open && !run.memory.filter.is_empty() {
+        // The rows of an opening pass are not filtered yet: the next one takes its first match.
+        if run.memory.highlight.is_none()
+            && run.memory.open
+            && !run.memory.filter.is_empty()
+            && run.open_changed != Some(true)
+        {
             run.memory.highlight = step_key(&navigable, None, 1);
         }
         if !crate::picker::lists_options(&rows) {
@@ -519,7 +571,7 @@ impl SelectField<'_> {
                 frame_rect,
                 FrameState {
                     focused: run.memory.open || (focus_visible(&trigger) && trigger.has_focus()),
-                    dirty: value != committed,
+                    dirty: self.dirty.unwrap_or(value != committed),
                     status: validation.status,
                     read_only: self.options.read_only,
                     disabled: !enabled,
@@ -849,7 +901,7 @@ impl Run {
 
     /// Opening highlights the chosen option, else the first (RC-SELECT-FIELD-3.1); a filtering
     /// list focuses its search box, which starts with a fresh caret, after any text typed on the
-    /// trigger.
+    /// trigger. Such text highlights its first match once it has filtered the list.
     fn highlight_on_open(
         &mut self,
         ui: &Ui,
@@ -861,7 +913,8 @@ impl Run {
             .first()
             .map(|chosen| RowKey::Option(chosen.clone()))
             .filter(|key| navigable.iter().any(|row| row.is_at(key)))
-            .or_else(|| step_key(navigable, None, 1));
+            .or_else(|| step_key(navigable, None, 1))
+            .filter(|_| self.memory.filter.is_empty());
         self.memory.scroll = true;
         self.memory.focus_search = search.is_some();
         if let Some(search_id) = search {
@@ -919,10 +972,12 @@ impl Run {
     fn follow_keyboard(&mut self, ui: &Ui, search_id: Id, trigger_id: Id) {
         let open = self.memory.open;
         let kept = self.memory.keyboard.filter(|_| open);
+        if self.focus_trigger {
+            crate::common::focus_in_place(ui.ctx(), trigger_id);
+        }
         ui.memory_mut(|m| {
-            if self.focus_trigger {
-                m.request_focus(trigger_id);
-            } else if let Some(kept) = kept
+            if !self.focus_trigger
+                && let Some(kept) = kept
                 && m.focused().is_none()
             {
                 m.request_focus(kept);
@@ -963,6 +1018,8 @@ struct TriggerText {
     text: String,
     /// The chosen option's icon.
     icon: Option<Glyph>,
+    /// The chosen option's color.
+    swatch: Option<Color32>,
     placeholder: bool,
     /// The value names no option.
     missing: bool,
@@ -990,6 +1047,7 @@ impl TriggerText {
         Self {
             text,
             icon: option.and_then(|option| option.icon),
+            swatch: option.and_then(|option| option.swatch),
             placeholder: chosen.is_none(),
             missing: chosen.is_some() && option.is_none() && !value.is_multiple(),
         }
@@ -1013,6 +1071,11 @@ impl TriggerText {
         if let Some(glyph) = self.icon {
             let spot = Rect::from_min_size(pos2(x, center - 8.0), Vec2::splat(16.0));
             glyph.paint(painter, spot, muted);
+            x += 16.0 + 6.0;
+        }
+        if let Some(color) = self.swatch {
+            let spot = Rect::from_min_size(pos2(x, center - 8.0), Vec2::splat(16.0));
+            picker::paint_swatch(painter, spot, color, &theme);
             x += 16.0 + 6.0;
         }
         let color = if self.placeholder {
@@ -1170,8 +1233,12 @@ fn natural_width(
     placeholder: &str,
     font: &egui::FontId,
 ) -> f32 {
-    let icons = picker_options(lookup).any(|option| option.icon.is_some());
-    let around = 8.0 + 32.0 + if icons { 16.0 + 6.0 } else { 0.0 };
+    let lead = |shows: fn(&PickerOption) -> bool| {
+        let shown = picker_options(lookup).any(shows);
+        if shown { 16.0 + 6.0 } else { 0.0 }
+    };
+    let around =
+        8.0 + 32.0 + lead(|option| option.icon.is_some()) + lead(|option| option.swatch.is_some());
     let key = {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();

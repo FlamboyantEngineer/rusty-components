@@ -8,6 +8,9 @@ use std::{cmp::Ordering, fmt, str::FromStr};
 /// The most digits a decimal holds: what fits an `i128` with room to align two of them.
 const MAX_DIGITS: usize = 36;
 
+/// The significant digits of a quotient that does not end.
+const QUOTIENT_DIGITS: u32 = 24;
+
 /// An exact decimal number, such as `9007199254740993` or `-0.125`.
 ///
 /// It reads plain decimal text (`-12.50`, `.5`, `7.`) with [`str::parse`] and writes its
@@ -72,7 +75,7 @@ impl Decimal {
     /// The decimal `units / 10^scale`: `from_scaled(1250, 3)` is `1.25`. Units past 36 digits, or
     /// a scale past 36, still compare and round exactly. Checked addition and subtraction need
     /// units that fit at a common scale and a result with at most 36 digits.
-    pub fn from_scaled(units: i128, scale: u32) -> Self {
+    pub const fn from_scaled(units: i128, scale: u32) -> Self {
         Self { units, scale }.normalized()
     }
 
@@ -92,15 +95,105 @@ impl Decimal {
     }
 
     /// The nearest `f64`, as reading its text gives.
-    pub(crate) fn to_f64(self) -> f64 {
-        // The exponent lets even a very fine step reach the accessibility tree in bounded space.
+    pub fn to_f64(self) -> f64 {
+        self.exponent_text().parse().unwrap_or(f64::NAN)
+    }
+
+    /// The text a float reads. The exponent lets even a very fine step reach the accessibility
+    /// tree in bounded space.
+    pub(super) fn exponent_text(self) -> String {
         format!("{}e-{}", self.units, self.scale)
+    }
+
+    /// The decimal of a float's shortest exponent text, such as `1.25e-3`: a sign, digits with at
+    /// most one point, and an exponent.
+    pub(super) fn from_exponent_text(text: &str) -> Result<Self, DecimalError> {
+        let (digits, exponent) = text.split_once('e').ok_or(DecimalError::Unreadable)?;
+        let digits: Self = digits.parse()?;
+        let exponent: i32 = exponent
             .parse()
-            .unwrap_or(f64::NAN)
+            .map_err(|_not_whole| DecimalError::Unreadable)?;
+        digits.shifted(exponent).ok_or(DecimalError::TooLong)
+    }
+
+    /// `self × 10^exponent`, or `None` past the digits a decimal holds.
+    pub(super) fn shifted(self, exponent: i32) -> Option<Self> {
+        let by = exponent.unsigned_abs();
+        if exponent < 0 {
+            return Some(Self::from_scaled(self.units, self.scale.checked_add(by)?));
+        }
+        if self.units == 0 {
+            return Some(Self::ZERO);
+        }
+        let kept = self.scale.checked_sub(by);
+        let units = self
+            .units
+            .checked_mul(pow10(by.saturating_sub(self.scale))?)?;
+        let shifted = Self::from_scaled(units, kept.unwrap_or(0));
+        shifted.fits().then_some(shifted)
+    }
+
+    /// The decimal rounded to `digits` significant digits, half away from zero. Only fraction
+    /// digits go: the whole part stays, however long.
+    #[must_use]
+    pub fn round_significant(self, digits: u32) -> Self {
+        let held = i64::try_from(digit_count(self.units)).unwrap_or(i64::MAX);
+        let whole = held - i64::from(self.scale);
+        let fraction = (i64::from(digits) - whole).max(0);
+        u32::try_from(fraction).map_or(self, |scale| self.round(scale, Rounding::HalfExpand))
+    }
+
+    /// `self × other`: exact where the digits fit, else to 19 significant digits of each. `None`
+    /// for a product too large to hold.
+    pub(super) fn multiplied(self, other: Self) -> Option<Self> {
+        let product = |a: Self, b: Self| {
+            let units = a.units.checked_mul(b.units)?;
+            Some(Self::from_scaled(units, a.scale.checked_add(b.scale)?))
+        };
+        product(self, other)
+            .or_else(|| product(self.round_significant(19), other.round_significant(19)))
+    }
+
+    /// `self / other`: exact where the quotient ends, else to [`QUOTIENT_DIGITS`] significant
+    /// digits. `None` for a division by zero and for a quotient too large to hold.
+    pub(super) fn divided(self, other: Self) -> Option<Self> {
+        let divisor = other.units.unsigned_abs();
+        let mut quotient = self.units.unsigned_abs().checked_div(divisor)?;
+        let mut rest = self.units.unsigned_abs() % divisor;
+        let mut added = 0_u32;
+        while rest != 0 && quotient < 10_u128.pow(QUOTIENT_DIGITS) {
+            let Some(next) = rest.checked_mul(10) else {
+                break;
+            };
+            quotient = quotient * 10 + next / divisor;
+            rest = next % divisor;
+            added += 1;
+        }
+        let negative = (self.units < 0) != (other.units < 0);
+        let units = i128::try_from(quotient).ok()?;
+        let units = if negative { -units } else { units };
+        let exponent = i64::from(other.scale) - i64::from(self.scale) - i64::from(added);
+        let quotient = Self::from_scaled(units, 0).shifted(i32::try_from(exponent).ok()?)?;
+        Some(if rest == 0 {
+            quotient
+        } else {
+            quotient.round_significant(QUOTIENT_DIGITS)
+        })
+    }
+
+    /// `self + other`, dropping fraction digits where both do not fit at one scale.
+    pub(super) fn added(self, other: Self) -> Option<Self> {
+        let at = |scale| {
+            let round = |value: Self| value.round(scale, Rounding::HalfExpand);
+            round(self).checked_add(round(other))
+        };
+        self.checked_add(other)
+            .or_else(|| at(24))
+            .or_else(|| at(18))
     }
 
     /// Without trailing fraction zeros.
-    fn normalized(mut self) -> Self {
+    const fn normalized(mut self) -> Self {
         if self.units == 0 {
             return Self::ZERO;
         }
@@ -327,24 +420,25 @@ impl std::hash::Hash for Decimal {
     }
 }
 
-impl From<i64> for Decimal {
-    fn from(value: i64) -> Self {
-        Self {
-            units: i128::from(value),
-            scale: 0,
+/// Every whole number of these types is a decimal.
+macro_rules! from_whole {
+    ($($whole:ty),*) => { $(
+        impl From<$whole> for Decimal {
+            fn from(value: $whole) -> Self {
+                Self::from_scaled(i128::from(value), 0)
+            }
         }
-    }
+    )* };
 }
+from_whole!(i8, i16, i32, i64, u8, u16, u32, u64);
 
-impl From<i32> for Decimal {
-    fn from(value: i32) -> Self {
-        Self::from(i64::from(value))
-    }
-}
+impl TryFrom<f64> for Decimal {
+    type Error = DecimalError;
 
-impl From<u32> for Decimal {
-    fn from(value: u32) -> Self {
-        Self::from(i64::from(value))
+    /// The shortest decimal that reads back as the same float: `0.1` is `0.1`, not the 55 digits a
+    /// float holds. An error for a float that is no number and for one past 36 digits.
+    fn try_from(value: f64) -> Result<Self, Self::Error> {
+        Self::from_exponent_text(&format!("{value:e}"))
     }
 }
 
@@ -448,6 +542,32 @@ mod tests {
         assert_eq!(d("1.25").to_scaled(3), Some(1250));
         assert_eq!(d("1.2345").to_scaled(3), None);
         assert_eq!(Decimal::from_scaled(-125, 2).to_string(), "-1.25");
+    }
+
+    // RC-NUMBER-FIELD-7.2: a float reads as its shortest decimal, and quotients end where they can.
+    #[test]
+    fn reads_floats_multiplies_and_divides() {
+        let float = |value: f64| Decimal::try_from(value);
+        assert_eq!(float(0.1), Ok(d("0.1")));
+        assert_eq!(float(-1e-14), Ok(d("-0.00000000000001")));
+        assert_eq!(float(5.8e7), Ok(d("58000000")));
+        assert_eq!(float(-0.0), Ok(Decimal::ZERO));
+        assert_eq!(float(f64::NAN), Err(DecimalError::Unreadable));
+        assert_eq!(float(f64::INFINITY), Err(DecimalError::Unreadable));
+        assert_eq!(float(1e300), Err(DecimalError::TooLong));
+        assert_eq!(float(1e-300).map(Decimal::to_f64), Ok(1e-300));
+        assert_eq!(d("0.00254").divided(d("0.0254")), Some(d("0.1")));
+        assert_eq!(d("-7").divided(d("2")), Some(d("-3.5")));
+        assert_eq!(d("1").divided(Decimal::ZERO), None);
+        let third = d("1").divided(d("3")).unwrap();
+        assert_eq!(third.to_string(), format!("0.{}", "3".repeat(24)));
+        assert_eq!(
+            third.multiplied(d("3")).unwrap().round_significant(18),
+            d("1")
+        );
+        assert_eq!(d("1234.5678").round_significant(6), d("1234.57"));
+        assert_eq!(d("0.00123456").round_significant(3), d("0.00123"));
+        assert_eq!(d("123456").round_significant(3), d("123456"));
     }
 
     // RC-NUMBER-FIELD-1.1: zero converts exactly even when the scale factor exceeds i128.

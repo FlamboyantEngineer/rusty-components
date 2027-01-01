@@ -272,6 +272,8 @@ pub(crate) struct ControlEvents {
     pub emoji: Option<String>,
     pub menu: Option<ComposerMenuEvent>,
     pub action: Option<ComposerAction>,
+    /// The web address of the draft that was opened.
+    pub opened_link: Option<String>,
 }
 
 /// The composer's controls, handed to the closures that lay its row out

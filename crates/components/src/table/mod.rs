@@ -9,6 +9,7 @@ mod filter;
 mod group;
 mod history;
 mod layout;
+mod menu;
 mod order;
 mod reorder;
 mod rows;
@@ -404,6 +405,7 @@ pub struct Table<'a, T> {
     revision: Option<u64>,
     live_footers: bool,
     now: Option<f64>,
+    menu: Option<menu::TableMenu<'a, T>>,
 }
 
 impl<'a, T> Table<'a, T> {
@@ -464,6 +466,7 @@ impl<'a, T> Table<'a, T> {
             revision: None,
             live_footers: false,
             now: None,
+            menu: None,
         }
     }
 
@@ -631,6 +634,12 @@ impl<'a, T> Table<'a, T> {
         reorder(trigger: Option<DragTrigger>) = trigger;
         /// Which rows may move; the others keep their place (`reorder.canMove`, RC-TABLE-5.2).
         can_move(can: impl Fn(&T) -> bool + 'a) = Some(Box::new(can));
+        /// One context menu for the whole table: a secondary click anywhere on the grid opens it at
+        /// the pointer, and Shift+F10 or the Menu key below the row or cell with the focus. `menu`
+        /// draws its rows, given the row it was opened on, or `None` on the header, a group's
+        /// header, a notice, the summary or the space below the rows. The cells' own controls must
+        /// have no context menu then (RC-TABLE-20).
+        menu(menu: impl FnMut(&mut crate::Menu<'_>, Option<&T>) + 'a) = Some(Box::new(menu));
         /// How each row stands out (`getRowAttributes`, RC-TABLE-1.5).
         row_mark(mark: impl Fn(&T) -> RowMark + 'a) = Some(Box::new(mark));
     }

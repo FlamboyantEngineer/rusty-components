@@ -1,12 +1,16 @@
 //! Split tabs: views side by side or stacked, tabs moved between them (`specs/SPLIT-TABS.md`).
 
 use egui::{Event, Key, Modifiers, Rect, Role, pos2};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
 use rusty_components::{
-    DropPosition, Orientation, SplitTabs, SplitTabsDrop, SplitTabsMove, SplitTabsNode,
+    DropPosition, Orientation, SplitTabs, SplitTabsDrop, SplitTabsMove, SplitTabsNode, StatusDot,
+    Tone,
 };
 
-use super::support::{Drive as _, drag, focused_label, primary, window_of};
+use super::support::{Drive as _, click_with, drag, focused_label, primary, window_of};
 
 type Layout = SplitTabsNode<&'static str>;
 
@@ -50,6 +54,9 @@ fn harness(layout: Layout) -> Harness<'static, Surface> {
                 .label("Notes")
                 .closable(true)
                 .empty("Nothing here")
+                .status(|tab| {
+                    (*tab == "Later").then(|| StatusDot::new(Tone::Warning, "Unsaved changes"))
+                })
                 .show(
                     ui,
                     |tab| (*tab).into(),
@@ -366,4 +373,32 @@ fn a_view_without_tabs_shows_its_empty_text() {
     full.run();
     let texts = crate::drawing::painted_texts(&full);
     assert!(texts.iter().all(|text| text.text != "Nothing here"));
+}
+
+// RC-SPLIT-TABS-2.7: a view's tabs show the dot the caller gives them, and close with a middle
+// click.
+#[test]
+fn tabs_in_views_show_a_status_and_close_with_a_middle_click() {
+    let mut harness = harness(two_views());
+    harness.run();
+    let description = |harness: &Harness<'_, Surface>, tab: &str| {
+        let node = harness.get_by_role_and_label(Role::Tab, tab);
+        node.accesskit_node()
+            .data()
+            .description()
+            .map(str::to_owned)
+    };
+    assert_eq!(
+        description(&harness, "Later").as_deref(),
+        Some("Unsaved changes")
+    );
+    assert_eq!(description(&harness, "Notes"), None);
+    let drafts = harness.rect_of(Role::Tab, "Drafts").left_center() + egui::vec2(20.0, 0.0);
+    click_with(&mut harness, egui::PointerButton::Middle, drafts);
+    harness.run_steps(6);
+    assert_eq!(harness.state().removed, ["Drafts"]);
+    assert_eq!(
+        tabs_of(&harness.state().layout),
+        [vec!["Notes", "Ideas"], vec!["Later"]]
+    );
 }

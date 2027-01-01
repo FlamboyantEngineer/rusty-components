@@ -305,3 +305,15 @@ fn the_picture_loader_is_a_feature_of_full() {
     let full = table.get("full").cloned().unwrap_or_default();
     assert!(full.iter().any(|feature| feature == "picture-loader"));
 }
+
+// RC-FEATURES-2.7: `picture-formats` brings the picture loader and is part of `full`.
+#[test]
+fn more_picture_formats_bring_the_loader() {
+    let table = features(&read("Cargo.toml"));
+    for feature in ["full", "picture-formats"] {
+        let brings = table.get(feature).cloned().unwrap_or_default();
+        assert!(brings.contains(&"picture-loader".to_owned()), "{feature}");
+    }
+    let full = table.get("full").cloned().unwrap_or_default();
+    assert!(full.contains(&"picture-formats".to_owned()));
+}

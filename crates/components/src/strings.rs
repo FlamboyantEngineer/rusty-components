@@ -60,6 +60,36 @@ pub const DECIMAL_UNREADABLE: &str = "Enter a decimal number.";
 /// A number field whose bounds, step and scale leave no value.
 pub const DECIMAL_NO_VALUES: &str = "No value fits the configured range, step and precision.";
 
+/// A number with more digits than a number field, or the type it edits, holds.
+pub const NUMBER_TOO_LONG: &str = "This number is too large.";
+/// A typed calculation that ends where a number has to follow.
+pub const EXPRESSION_UNFINISHED: &str = "Something is missing at the end.";
+/// A typed calculation with an open bracket.
+pub const EXPRESSION_UNCLOSED: &str = "A bracket is not closed.";
+/// A typed calculation nested too deep.
+pub const EXPRESSION_TOO_DEEP: &str = "This has too many brackets or signs.";
+/// A typed calculation that divides by zero.
+pub const EXPRESSION_DIVIDED_BY_ZERO: &str = "This divides by zero.";
+/// A typed calculation that divides a plain number by an amount with a unit.
+pub const EXPRESSION_DIVIDED_BY_UNIT: &str = "A number cannot be divided by one with a unit.";
+/// A typed calculation that multiplies two amounts with a unit.
+pub const EXPRESSION_UNIT_TWICE: &str = "Only one side of a product can have a unit.";
+
+/// A typed calculation with something in it that is not understood.
+pub fn expression_unexpected(word: &str) -> String {
+    format!("“{word}” is not understood here.")
+}
+
+/// A typed calculation with a word that is none of the `known` units.
+pub fn expression_unknown_unit(word: &str, known: &str) -> String {
+    format!("“{word}” is not a unit here. Use {known}.")
+}
+
+/// A typed calculation with a unit that cannot be added up, such as a temperature's.
+pub fn expression_unit_alone(unit: &str) -> String {
+    format!("A number in {unit} cannot be part of a calculation.")
+}
+
 /// `rangeUnderflow`: a number below its minimum, given the formatted minimum.
 pub fn range_underflow(minimum: &str) -> String {
     format!("Enter {minimum} or more.")
@@ -320,6 +350,11 @@ pub const REPLACE_ALL: &str = "Replace all";
 
 /// `close`.
 pub const CLOSE: &str = "Close";
+
+/// Names the close button of a card over a view by the card's title.
+pub fn close_named(title: &str) -> String {
+    format!("{CLOSE} {title}")
+}
 
 /// `searchPrompt`: a search pane without a query.
 pub const SEARCH_PROMPT: &str = "Type to search.";
@@ -1609,6 +1644,10 @@ pub const STOP: &str = "Stop";
 pub const ATTACH_FILES: &str = "Attach files";
 /// A message composer's emoji button.
 pub const INSERT_EMOJI: &str = "Insert emoji";
+/// A message composer's button that opens the draft's only link.
+pub const OPEN_DRAFT_LINK: &str = "Open link in draft";
+/// A message composer's button that lists the draft's links to open.
+pub const OPEN_DRAFT_LINKS: &str = "Open a link in draft";
 /// A message composer's "+" menu button.
 pub const COMPOSER_MENU: &str = "Add and more";
 

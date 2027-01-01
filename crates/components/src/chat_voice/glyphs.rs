@@ -1,16 +1,11 @@
 //! The voice controls' own glyphs, in the manner of the built-in ones.
 //!
-//! The microphone, the muted speaker and the phone with a cross are Heroicons 2.2.0 outline icons
+//! The muted speaker and the phone with a cross are Heroicons 2.2.0 outline icons
 //! (<https://github.com/tailwindlabs/heroicons>), Copyright (c) Tailwind Labs, Inc., under the MIT
-//! license, whose text is in `glyph/generated.rs`. The muted microphone strikes theirs through.
+//! license, whose text is in `glyph/generated.rs`. The muted microphone strikes
+//! [`Glyph::Microphone`] through.
 
 use crate::Glyph;
-
-/// A microphone.
-pub(crate) const MICROPHONE: Glyph = Glyph::outline(
-    "microphone",
-    "M12 18.75a6 6 0 0 0 6-6v-1.5m-6 7.5a6 6 0 0 1-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 0 1-3-3V4.5a3 3 0 1 1 6 0v8.25a3 3 0 0 1-3 3Z",
-);
 
 /// A microphone that hears nothing.
 pub(crate) const MICROPHONE_MUTED: Glyph = Glyph::outline(

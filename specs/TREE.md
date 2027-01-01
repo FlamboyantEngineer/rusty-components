@@ -15,7 +15,7 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
   selected rows are marked by a glyph, the icon, the label (truncated), the new mark, muted small
   metadata and the owner's trailing controls, 4 px apart, 6 px from the end. Rows are 23, 29 or
   35 px tall at `Sm`, `Md` and `Lg` (a line of text or the expand button, and 1, 4 or 7 px of
-  padding), or higher, all alike, where the trailing controls need it, with the radius; hover
+  padding), or higher, all alike, where the controls need it, with the radius; hover
   takes the hover fill, a press the pressed fill. The label has priority over metadata. Metadata truncates to the remaining space
   and disappears if even an ellipsis would overlap the trailing controls; it is part of the row's
   accessible description either way.
@@ -25,6 +25,14 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
   caller (`renderLabel`), who draws the label under the expand button in place of the icon,
   label, new mark and meta; `.indent(f32)` replaces the `indent` token, unless it is negative or not finite. The response's `focused`
   names the row that has focus.
+
+- **1.5** `leading_controls` draws the owner's controls at a row's start, after the expand button and
+  before the checkbox, marks, icon and label, 2 px apart: an eye that hides what the row is about, a
+  lock. They act on their own, and Tab reaches them after their row, as the trailing ones. The rows
+  of one level leave the room its widest controls take, so their labels start at one place whichever
+  of them have controls. A virtualized tree (RC-TREE-4.5) knows only the controls it draws: there
+  the room grows as wider ones come into view and does not shrink again while they leave it, so
+  labels hold still as it scrolls. `TreeRowLabel::leading` tells a label painter that room.
 
 ## RC-TREE-2 Expansion
 
@@ -86,6 +94,13 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
   the menu to the owner's entries.
 - **3.11** A `dimmed` row draws its icon and label in the disabled text color and works as before: for
   a node that is there but out of sight.
+- **3.12** `TreeNode::status` draws a [status dot](TEXT.md) (RC-STATUS-DOT-1) at the row's end, before the
+  trailing controls, such as one for unsaved changes. The label and metadata end before it, and what
+  it says ends the row's accessible description.
+- **3.13** `item_menu_with` draws the row's menu in place of entries as data, for checks, submenus made
+  only once they open and anything else a [menu](MENU.md) holds. It opens, closes, gives the focus
+  back and ends with Expand all and Collapse all as RC-TREE-3.9 and 3.10 say; the caller acts on
+  the choice, and `menu_action` stays empty.
 
 ## RC-TREE-4 States and options
 
@@ -138,9 +153,29 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
 ## RC-TREE-9 Revealing rows
 
 - **9.1** `reveal(id, focus)` scrolls the row into view and, with `focus`, focuses it; `reveal`
-  answers `Ok(())`.
+  answers `Ok(())`. A row that a virtualized tree does not draw yet scrolls into view too.
 - **9.2** A row not shown answers `Missing` (no loaded node), `Filtered` or `Collapsed`; revealing
   never expands rows or loads children.
+
+## RC-TREE-10 New items
+
+- **10.1** `draft` shows a row for an item that is not there yet while the owner holds a `TreeDraft`:
+  first under its `parent`, or without one first in the tree, also in an empty tree and under a row
+  that has no children yet. The row has the draft's icon where rows have theirs and a field for the
+  name (the rename field, RC-TREE-7.1), named and hinted by the draft. It is no tree item: the keys that
+  move between rows pass it.
+- **10.2** A new draft opens its parent and every row above it (`expanded_changed`), scrolls into view
+  and takes the focus, with its text selected, in a virtualized tree too and also when a menu that
+  started it gives the focus back to its row. Under a filter the way to it shows although nothing
+  there matches, and it stays as the filter changes or clears.
+- **10.3** Enter reports `TreeDraftAction::Create` with the trimmed name; a blank name reports nothing.
+  Escape reports `Cancel`, and so does a parent that closes or leaves the tree. `buttons` adds a check
+  and a cross that do the same; the check is disabled while the name is blank. Focus that leaves
+  the row ends nothing. When the owner drops the draft, the focus it had goes to the parent's row.
+- **10.4** An owner that refuses the name keeps the draft with an `error`: the message shows under the
+  field in the danger color over as many rows as it needs, as an alert, the field is marked
+  invalid and takes the focus again. Typing clears the message. Enter reports again even while it
+  shows, so that what failed for another reason can be tried again.
 
 ## Not ported
 

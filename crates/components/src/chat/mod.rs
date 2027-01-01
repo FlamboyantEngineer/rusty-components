@@ -97,6 +97,9 @@ pub struct ChatResponse {
     pub dropped: Vec<egui::DroppedFileHandle>,
     /// Files pasted into the draft, including bitmaps with [`egui::ColorImage`] data.
     pub pasted_files: Vec<crate::ChatFile>,
+    /// Files pasted while another conversation was shown, which belong to its draft
+    /// ([`Chat::pastes_original_files`], RC-CHAT-4.16).
+    pub pasted_elsewhere: Option<crate::PastedElsewhere>,
     /// A composer file whose remove button was pressed, by id (`onRemoveAttachment`,
     /// RC-CHAT-4.8).
     pub attachment_removed: Option<String>,
@@ -186,6 +189,7 @@ impl ChatResponse {
             attach: false,
             dropped: Vec::new(),
             pasted_files: Vec::new(),
+            pasted_elsewhere: None,
             attachment_removed: None,
             attachment_retried: None,
             voice: None,
@@ -576,6 +580,8 @@ pub struct Chat<'a> {
     updates: bool,
     text_format: ChatTextFormat,
     math: bool,
+    link_schemes: &'a [&'a str],
+    web_links: bool,
     images: crate::MarkupImagePolicy,
     #[cfg(feature = "math")]
     math_renderer: Option<crate::MathRenderer<'a>>,
@@ -602,6 +608,7 @@ pub struct Chat<'a> {
     slash_commands: &'a [ComposerSuggestion],
     accepts_files: bool,
     clipboard_files: Option<crate::message_composer::ClipboardFiles<'a>>,
+    pastes_original_files: bool,
     attachments: &'a [AttachmentData],
     min_rows: Option<usize>,
     max_rows: Option<usize>,
@@ -687,6 +694,8 @@ impl<'a> Chat<'a> {
             updates: true,
             text_format: ChatTextFormat::default(),
             math: true,
+            link_schemes: &[],
+            web_links: false,
             images: crate::MarkupImagePolicy::Show,
             #[cfg(feature = "math")]
             math_renderer: None,
@@ -713,6 +722,7 @@ impl<'a> Chat<'a> {
             slash_commands: &[],
             accepts_files: false,
             clipboard_files: None,
+            pastes_original_files: false,
             attachments: &[],
             min_rows: None,
             max_rows: None,
@@ -961,6 +971,14 @@ impl<'a> Chat<'a> {
         /// Typesets message math with `renderer` instead of [`crate::render_latex_math`].
         #[cfg(feature = "math")]
         math_renderer(renderer: crate::MathRenderer<'a>) = Some(renderer);
+        /// Links the host's own `schemes` too in messages, such as `["item"]` for
+        /// `[Item 12](item:12)` (RC-CHAT-1.15): a followed one is only reported in
+        /// [`ChatResponse::clicked_link`] and never opened. `javascript`, `vbscript`, `data` and
+        /// `file` stay refused.
+        link_schemes(schemes: &'a [&'a str]) = schemes;
+        /// Makes web addresses written as plain text links (RC-CHAT-1.16): in the messages, and in
+        /// the composer as [`MessageComposer::web_links`] does; off by default.
+        web_links(web_links: bool) = web_links;
         /// Whether reasoning and running steps open on their own (`expandsActivity`).
         expands_activity(expands: bool) = Some(expands);
         /// Unless false (the default is true), running tool calls show their kind's animated glyph
@@ -1270,6 +1288,9 @@ impl<'a> Chat<'a> {
         /// Return an empty list for text. [`ChatResponse::pasted_files`] also includes image pastes
         /// without a reader. Both require [`Self::accepts_files`].
         clipboard_files(read: impl FnMut() -> Vec<crate::ChatFile> + 'a) = Some(Box::new(read));
+        /// In a web page, reports pasted files as the browser gave them, in place of decoded
+        /// pictures (RC-CHAT-4.16, [`MessageComposer::pastes_original_files`]).
+        pastes_original_files(originals: bool) = originals;
         /// The files the host uploads for the next message, shown above the input with Remove and
         /// Retry; an uploaded one lets a message go without text (RC-CHAT-4.8).
         attachments(attachments: &'a [AttachmentData]) = attachments;
@@ -1891,6 +1912,9 @@ impl<'a> Chat<'a> {
             .mentions(&mentions)
             .commands(&commands)
             .accepts_files(self.accepts_files && editing.is_none())
+            .pastes_original_files(self.pastes_original_files)
+            .web_links(self.web_links)
+            .file_target(self.conversation.map(str::to_owned))
             .allows_empty_submit(uploaded || self.allows_empty_submit);
         if !files.is_empty() {
             let files = &files;
@@ -2018,6 +2042,10 @@ impl<'a> Chat<'a> {
         }
         out.dropped = shown.dropped;
         out.pasted_files = shown.pasted_files;
+        out.pasted_elsewhere = shown.pasted_elsewhere;
+        if shown.opened_link.is_some() {
+            out.clicked_link = shown.opened_link;
+        }
         out.insertions = shown.insertions;
         let escaped = shown.response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape));
         state.leave_reply(cancel_reply, escaped);

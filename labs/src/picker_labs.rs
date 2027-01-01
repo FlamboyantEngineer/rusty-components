@@ -1,12 +1,15 @@
 //! The picker labs: combobox, combobox field and select field.
 
-use egui::Ui;
+use std::cell::Cell;
+
+use egui::{Color32, Ui};
 use rusty_components::{
     CascaderField, CascaderOption, ChipPlacement, ColorField, ColorFormat, Combobox, ComboboxField,
     ComboboxVariant, Date, DatePreset, DateRange, DateTimeField, DateUnit, Glyph, Granularity,
     HourCycle, LabelLayout, MenuTrigger, MultiDateField, PeoplePicker, PeriodField, PickerEntry,
     PickerOption, PickerPerson, PickerSection, PresetValue, RelativeDateField, RelativePreset,
-    SelectField, Size, Switch, TimeZoneField, TreeNode, ValidationMode, ValueDisplay,
+    SelectField, Size, Switch, TimeZoneField, TreeNode, ValidationMode, ValueDisplay, ValueOption,
+    ValueSelect,
 };
 
 use crate::section::{Later, caption, chosen, log, row_top as row, section, texts};
@@ -51,6 +54,8 @@ pub struct PickerState {
     /// The lab's search: the query it answered, the query asked and when.
     people_answer: (String, Vec<PickerPerson>),
     people_asked: Later<String>,
+    paint: Color32,
+    place: Option<u32>,
 }
 
 impl Default for PickerState {
@@ -116,6 +121,8 @@ impl Default for PickerState {
             reviewers: texts(["u2", "g1"]),
             people_answer: (String::new(), Vec::new()),
             people_asked: Later::default(),
+            paint: Color32::from_rgb(92, 122, 66),
+            place: Some(1233),
             zones: chosen([
                 "Europe/Paris",
                 "",
@@ -564,6 +571,38 @@ pub fn select_field(ui: &mut Ui, state: &mut PickerState) {
                     .options(state.fruits.clone())
                     .full_width(true)
                     .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "Values of any type",
+        "Colors with a swatch, and an optional one of 5,000 places whose options are built only while the list is open or being opened. The caller holds values, not ids.",
+        |ui| {
+            row(ui, |ui| {
+                let paints = [
+                    ("Brick", Color32::from_rgb(178, 74, 58)),
+                    ("Moss", Color32::from_rgb(92, 122, 66)),
+                    ("Slate", Color32::from_rgb(84, 98, 117)),
+                ];
+                ValueSelect::single("Paint", &mut state.paint)
+                    .options(
+                        paints.map(|(name, color)| ValueOption::new(color, name).swatch(color)),
+                    )
+                    .show(ui);
+                let place = |at: &u32| ValueOption::new(*at, format!("Place {}", at + 1));
+                let built = Cell::new(false);
+                ValueSelect::optional("Place", &mut state.place)
+                    .options_with(place, || {
+                        built.set(true);
+                        (0..5000).map(|at| place(&at)).collect()
+                    })
+                    .full_width(true)
+                    .clearable(true)
+                    .description("5,000 options")
+                    .show(ui);
+                let built = if built.get() { "built" } else { "not built" };
+                caption(ui, &format!("Options {built} in this frame"));
             });
         },
     );

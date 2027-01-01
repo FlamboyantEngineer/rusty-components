@@ -13,7 +13,8 @@ use rusty_components::{
 
 use super::fingers::{swipe, tap};
 use super::support::{
-    Drive as _, assert_edge_scrolls_the_page, calendar_button, primary, window_of,
+    Drive as _, assert_edge_scrolls_the_page, calendar_button, focused_label, primary, right_click,
+    window_of,
 };
 
 #[derive(Clone)]
@@ -979,4 +980,69 @@ fn enter_replaces_the_selection() {
     assert_eq!(selected(&harness), ["a"]);
     key(&mut harness, Modifiers::NONE, Key::Enter);
     assert_eq!(selected(&harness), ["b"]);
+}
+
+/// A table with one menu, and what its menu was opened on, with the rows below the last.
+fn with_menu() -> Harness<'static, (Vec<Item>, Vec<Option<&'static str>>)> {
+    let mut harness = window_of(
+        vec2(400.0, 400.0),
+        (colors(), Vec::new()),
+        |ui, (rows, copied): &mut (Vec<Item>, Vec<Option<&'static str>>)| {
+            let columns = plain_columns();
+            let _ = Table::new("Items", rows, &columns, |row| row.id.to_owned())
+                .fill_height(true)
+                .menu(|menu, row| {
+                    if menu.item("Copy").clicked() {
+                        copied.push(row.map(|row| row.id));
+                    }
+                })
+                .show(ui, &mut TableState::default());
+        },
+    );
+    harness.run();
+    harness
+}
+
+// RC-TABLE-20.1: a secondary click on any cell, the header and the space under the rows opens the
+// table's one menu, for the row it was opened on.
+#[test]
+fn a_table_has_one_menu_for_every_cell() {
+    let mut harness = with_menu();
+    let header = harness.rect_of(Role::ColumnHeader, "Color").center();
+    let name = harness.rect_of(Role::RowHeader, "b").center();
+    let color = pos2(header.x, name.y);
+    let below = pos2(header.x, 380.0);
+    for at in [color, name, header, below] {
+        right_click(&mut harness, at);
+        harness.run_steps(10);
+        // The pointer elsewhere does not change what it was opened for.
+        harness.event(Event::PointerMoved(pos2(5.0, 395.0)));
+        harness.run_steps(4);
+        harness.click(Role::MenuItem, "Copy").run_steps(10);
+    }
+    assert_eq!(harness.state().1, [Some("b"), Some("b"), None, None]);
+    assert!(!harness.shows(Role::MenuItem, "Copy"));
+}
+
+// RC-TABLE-20.2: the keys open it below the focused cell and give the focus back; a row that leaves
+// closes it.
+#[test]
+fn keys_open_a_tables_menu_on_the_focused_row() {
+    let mut harness = with_menu();
+    harness.click(Role::RowHeader, "b").run_steps(4);
+    let cell = harness.rect_of(Role::RowHeader, "b");
+    let before = focused_label(&harness);
+    assert_eq!(before.as_deref(), Some("b"));
+    for (modifiers, key) in [(Modifiers::SHIFT, Key::F10), (Modifiers::NONE, Key::Menu)] {
+        harness.press_with(modifiers, key).run_steps(10);
+        let copy = harness.rect_of(Role::MenuItem, "Copy");
+        assert!(copy.top() >= cell.bottom() - 2.0 && copy.top() < cell.bottom() + 12.0);
+        harness.press(Key::Enter).run_steps(10);
+        assert_eq!(focused_label(&harness), before);
+    }
+    assert_eq!(harness.state().1, [Some("b"), Some("b")]);
+    harness.press(Key::Menu).run_steps(10);
+    harness.state_mut().0.retain(|row| row.id != "b");
+    harness.run_steps(10);
+    assert!(!harness.shows(Role::MenuItem, "Copy"));
 }

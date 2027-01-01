@@ -84,6 +84,7 @@ mod composer_hooks;
 mod composer_insertions;
 #[cfg(feature = "data-views")]
 mod condition_builder;
+mod context_menus;
 #[cfg(feature = "data-views")]
 mod dashboard_grid;
 mod date_time_field;
@@ -115,6 +116,8 @@ mod field_records;
 mod field_rows;
 #[cfg(feature = "conversation")]
 mod file_drops;
+#[cfg(feature = "conversation")]
+mod file_pastes;
 mod file_upload;
 #[cfg(feature = "data-views")]
 mod filter_bar;
@@ -136,12 +139,15 @@ mod image_hotspots;
 mod layout_corners;
 mod layouts;
 mod leaving;
+#[cfg(feature = "conversation")]
+mod link_schemes;
 mod lists;
 mod locked_fields;
 #[cfg(feature = "conversation")]
 mod markdown;
 #[cfg(feature = "math")]
 mod math_preview;
+mod measured_list;
 #[cfg(feature = "charts")]
 mod measurement_charts;
 mod media_viewer;
@@ -160,6 +166,7 @@ mod motion;
 mod multi_date_field;
 mod navigation;
 mod number_field;
+mod number_values;
 mod overlay_drawing;
 mod overlay_rules;
 mod overlays;
@@ -192,6 +199,7 @@ mod right_to_left;
 #[cfg(feature = "canvas")]
 mod scaled_canvas;
 mod scroll_collections;
+mod seek_bar;
 mod select_field;
 #[cfg(all(feature = "canvas", feature = "conversation", feature = "data-views"))]
 mod selection_fill;
@@ -230,9 +238,14 @@ mod transfer_list;
 mod tree;
 #[cfg(feature = "compare")]
 mod tree_compare;
+mod tree_rows;
 #[cfg(feature = "code")]
 mod typing;
+mod value_select;
+mod view_overlay;
 mod voice_orb;
+#[cfg(feature = "conversation")]
+mod web_links;
 mod widget_drawing;
 mod widgets;
 mod wizard;

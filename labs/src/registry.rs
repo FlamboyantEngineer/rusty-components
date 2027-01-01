@@ -10,9 +10,9 @@ use crate::{
     chat_approval_lab, chat_controller_lab, chat_reply_scroll_lab, chat_seen_lab, chat_voice_lab,
     code_editor_labs, code_labs, collection_labs, conversation_labs, data_view_labs, display_labs,
     editing_labs, emoji_labs, expression_labs, field_labs, file_labs, form_labs, git_graph_lab,
-    glyph_labs, labs, layout_labs, list_labs, motion_lab, navigation_labs, number_field_lab,
-    overlay_labs, pdf_labs, people_labs, picker_labs, rich_text_labs, scroll_labs, settings_labs,
-    simple_field_labs, text_labs, voice_orb_lab,
+    glyph_labs, labs, layout_labs, list_labs, measured_list_lab, motion_lab, navigation_labs,
+    number_field_lab, overlay_labs, pdf_labs, people_labs, picker_labs, rich_text_labs,
+    scroll_labs, settings_labs, simple_field_labs, text_labs, view_overlay_lab, voice_orb_lab,
 };
 
 /// Declares the labs: for each its variant, id, title, picker group and drawing, then one line on
@@ -400,7 +400,7 @@ labs! {
         "Exact decimals typed into a draft, read on Enter or on leaving, stepped by keys and buttons.";
 
     Progress "progress" "Spinner and progress bar" FeedbackAndStatus labs::progress(ui, &mut state.basic),
-        "The library spinner and determinate and indeterminate progress bars.";
+        "The library spinner, determinate and indeterminate progress bars, and the seek bar a reader moves.";
 
     VoiceOrb "voice-orb" "Voice orb" FeedbackAndStatus voice_orb_lab::voice_orb(ui, &mut state.voice_orb),
         "A flat disc of drifting clouds that draws in while the reader speaks and swells while the assistant speaks, in four patterns and four states, with colors a host sets.";
@@ -416,6 +416,12 @@ labs! {
 
     ToolbarRow "toolbar-row" "Toolbar row and status bar" Actions layout_labs::toolbar_row(ui, &mut state.layout),
         "Rows of controls with leading and trailing groups, and status bars.";
+
+    ViewOverlay "view-overlay" "View overlay and tool card" Overlays view_overlay_lab::view_overlay(ui, &mut state.view_overlay),
+        "Controls, notes and tool cards over a map that keep clear of one another, in two views at once.";
+
+    Legend "legend" "Legend" Display view_overlay_lab::legend(ui),
+        "What marks, colors and gestures mean, in rows with values or on one line.";
 
     SplitView "split-view" "Split view" Layout layout_labs::split_view(ui, &mut state.layout),
         "Panes resized by window splitters, by pointer and keyboard; fixed ratios; the handle on its own.";
@@ -476,6 +482,9 @@ labs! {
 
     ListView "list-view" "List view" Collections list_labs::list_view(ui, &mut state.list),
         "Rows to select, act on, reorder and search by typing, in sections or thousands long.";
+
+    MeasuredList "measured-list" "Measured list" Collections measured_list_lab::measured_list(ui, &mut state.measured),
+        "A long list of items of any height: only those near the view are drawn, and the place read holds.";
 
     Card "card" "Card" Display card_labs::card(ui, &mut state.card),
         "Framed content with a header, body and footer, a whole-card action, collapse and adaptive presentations.";

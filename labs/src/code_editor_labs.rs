@@ -415,7 +415,7 @@ pub fn code_editor(ui: &mut Ui, state: &mut CodeEditorState) {
     section(
         ui,
         "Sizes and states",
-        "Small, medium and large sizes; a read-only editor keeps its text selectable; a disabled \
+        "Small, medium and large sizes, the large one with a height of its own; a read-only editor keeps its text selectable; a disabled \
          one is dimmed.",
         |ui| {
             let _ = CodeEditor::new(&mut state.small)
@@ -429,6 +429,7 @@ pub fn code_editor(ui: &mut Ui, state: &mut CodeEditorState) {
                 .label("Large source")
                 .language("xml")
                 .size(Size::Lg)
+                .height(320.0)
                 .resize(CodeResize::Both)
                 .width(360.0)
                 .show(ui);

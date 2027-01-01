@@ -703,6 +703,28 @@ fn size_sets_the_starting_height() {
     }
 }
 
+// RC-CODE-EDITOR-1.14: the height given takes the place of the size's, down to 72, and the grip
+// starts from it.
+#[test]
+fn a_given_height_is_the_height_of_the_source() {
+    for (height, expected) in [(400.0, 400.0), (20.0, 72.0)] {
+        let mut harness = self::harness("let a = 1;", move |editor| {
+            editor
+                .height(height)
+                .resize(rusty_components::CodeResize::None)
+        });
+        harness.run();
+        let shown = surface(&harness).height();
+        assert!((shown - expected).abs() < 2.5, "{height} {shown}");
+    }
+    let mut harness = self::harness("let a = 1;", |editor| editor.height(200.0));
+    harness.run();
+    let grip = surface(&harness).max - egui::vec2(4.0, 4.0);
+    drag(&mut harness, grip, grip + egui::vec2(0.0, 60.0), 4);
+    let taller = surface(&harness).height();
+    assert!((taller - 260.0).abs() < 8.0, "{taller}");
+}
+
 // RC-CODE-EDITOR-1.5: the toolbar draws above the source.
 #[test]
 fn the_toolbar_draws_above_the_source() {

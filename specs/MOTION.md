@@ -20,7 +20,8 @@ Reference: ui-components `labs/reference/*.css` (every `transition` and `@keyfra
   keeps the 0.
 - **1.4** Durations are seconds, as egui takes them.
 - **1.5** An entrance (`[data-entering]` keyframes) plays when a part is drawn after a pass
-  without it: it fades in from transparent and may slide in from an offset; layout does not move.
+  without it: it fades in from transparent and may slide in from an offset; layout does not move,
+  and a press that starts during it and ends after it counts.
 - **1.6** A reveal eases a panel's height open and closed, its content clipped to it.
 - **1.7** A part that slides between the items of its parent (the tab bar, the segmented thumb)
   eases from one item to the next, not between pixel positions: it stands on its items as they are

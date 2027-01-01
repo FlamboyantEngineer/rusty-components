@@ -2226,3 +2226,121 @@ fn a_confirmation_takes_an_outside_press_when_allowed() {
     assert_eq!(confirmation(Some(true)), None);
     assert_eq!(confirmation(Some(false)), Some(ConfirmOutcome::Cancel));
 }
+
+/// What a dialog that submits on Enter saw.
+#[derive(Default)]
+struct Naming {
+    name: String,
+    note: String,
+    plain: String,
+    fruit: Option<String>,
+    count: Option<rusty_components::Decimal>,
+    ran: usize,
+    /// The name as the action ran.
+    named: String,
+    disabled: bool,
+    off: bool,
+    pressed: usize,
+}
+
+fn naming(ui: &mut egui::Ui, seen: &mut Naming) {
+    use rusty_components::{
+        Combobox, ComboboxField, NumberField, PickerOption, TextField, Textarea,
+    };
+    let response = Dialog::new("naming")
+        .title("Save as")
+        .show_close_button(true)
+        .submit_on_enter(!seen.off)
+        .primary_action(DialogAction::new("Save").enabled(!seen.disabled))
+        .show(ui.ctx(), &mut true, |ui, _| {
+            TextField::new("Name", &mut seen.name).show(ui);
+            ui.add(Textarea::new(&mut seen.note).label("Note"));
+            NumberField::new("Copies", &mut seen.count).show(ui);
+            let plain = ui.text_edit_singleline(&mut seen.plain);
+            plain.widget_info(|| egui::WidgetInfo::labeled(Role::TextInput, true, "Plain"));
+            let fruits = [("a", "Apple"), ("p", "Pear")]
+                .map(|(id, name)| PickerOption::new(id, name))
+                .to_vec();
+            let fruit = Combobox::single("fruit", &mut seen.fruit).default_items(fruits);
+            ComboboxField::new("Fruit", fruit).show(ui);
+            seen.pressed += usize::from(ui.add(Button::new("Browse")).clicked());
+        });
+    if response.action == Some(DialogActionKind::Primary) {
+        seen.ran += 1;
+        seen.named.clone_from(&seen.name);
+    }
+}
+
+fn naming_dialog(seen: Naming) -> Harness<'static, Naming> {
+    let mut harness = page_of(seen, naming);
+    harness.run_steps(PASSES);
+    harness
+}
+
+// RC-DIALOG-6.4, RC-DIALOG-3.1: the name can be typed at once, and Enter saves it; the field keeps
+// focus, and the keys of one held Enter save once.
+#[test]
+fn enter_in_a_field_runs_the_primary_action() {
+    let mut harness = naming_dialog(Naming::default());
+    assert!(harness.has_focus(Role::TextInput, "Name"));
+    harness.type_in(Role::TextInput, "Name", "Plan").run();
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().ran, 1);
+    assert_eq!(harness.state().named, "Plan");
+    assert!(harness.has_focus(Role::TextInput, "Name"));
+    for (role, label) in [(Role::SpinButton, "Copies"), (Role::TextInput, "Plain")] {
+        let before = harness.state().ran;
+        harness.focus(role, label).run();
+        harness.press(Key::Enter).run();
+        assert_eq!(harness.state().ran, before + 1, "{label}");
+        assert!(harness.has_focus(role, label), "{label}");
+    }
+}
+
+// RC-DIALOG-6.4: Enter does nothing by default, nor while the action cannot run.
+#[test]
+fn enter_in_a_field_needs_a_dialog_that_asks_and_an_action_that_can_run() {
+    for (off, disabled) in [(true, false), (false, true)] {
+        let mut harness = naming_dialog(Naming {
+            disabled,
+            off,
+            ..Naming::default()
+        });
+        harness.focus(Role::TextInput, "Name").run();
+        harness.press(Key::Enter).run();
+        assert_eq!(harness.state().ran, 0, "off {off}, disabled {disabled}");
+    }
+}
+
+// RC-DIALOG-6.4: Enter stays with a text of several lines, an open list, a button and an input
+// method.
+#[test]
+fn enter_that_belongs_to_a_control_runs_no_action() {
+    let mut harness = naming_dialog(Naming::default());
+    harness.focus(Role::MultilineTextInput, "Note").run();
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().note, "\n");
+    harness.focus(Role::Button, "Browse").run();
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().pressed, 1);
+    harness.focus(Role::EditableComboBox, "Fruit").run();
+    harness.type_in(Role::EditableComboBox, "Fruit", "pe").run();
+    harness.press(Key::ArrowDown).run();
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().fruit.as_deref(), Some("p"));
+    assert_eq!(harness.state().ran, 0);
+
+    for label in ["Name", "Plain"] {
+        let before = harness.state().ran;
+        harness.focus(Role::TextInput, label).run();
+        harness.event(super::support::preedit("ka"));
+        harness.run();
+        harness.press(Key::Enter).run();
+        assert_eq!(harness.state().ran, before, "{label} composes");
+        harness.focus(Role::TextInput, label).run();
+        harness.event(Event::Ime(egui::ImeEvent::Commit("ka".to_owned())));
+        harness.run();
+        harness.press(Key::Enter).run();
+        assert_eq!(harness.state().ran, before + 1, "{label} is composed");
+    }
+}

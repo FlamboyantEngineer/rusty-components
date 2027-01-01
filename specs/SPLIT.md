@@ -29,7 +29,8 @@ collapse and expand a pane), and separate reports of a collapse, an expansion (`
 
 - **2.1** `SplitView` lays out two or more panes, each identified by its id, with a resize handle
   between each pair, inside a 1 px border, and calls the caller once per pane with that pane's
-  `Ui`, clipped to the pane.
+  `Ui`, clipped to the pane. `bordered(false)` leaves the border out, for a split inside a panel
+  that has its own: the panes then reach the edges.
 - **2.2** A percent pane's size is a percentage of the space the pixel panes and separators leave;
   the percent panes share 100, and the last one takes what the others leave. A separator between
   percent panes moves both: its bounds are the pane before's own (10 to 90 by default) and the

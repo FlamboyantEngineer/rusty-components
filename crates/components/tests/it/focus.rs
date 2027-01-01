@@ -1462,3 +1462,62 @@ fn tabs_titles_states_and_chats_move_with_a_bare_arrow_only() {
         let _ = rusty_components::ChatList::new("chats", &chats).show(ui);
     });
 }
+
+/// A row of tools wider than its window, in a page that scrolls both ways, whose last tool is cut by
+/// the window's edge.
+fn cut_tools(ui: &mut egui::Ui, (value, offset): &mut (Option<String>, egui::Vec2)) {
+    use rusty_components::{DropdownMenu, PickerOption, SelectField};
+    let page = egui::ScrollArea::both().show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.add_space(210.0);
+            DropdownMenu::new("Playback speed").show(ui, |menu| {
+                menu.item("Double");
+            });
+        });
+        ui.horizontal(|ui| {
+            ui.add_space(210.0);
+            SelectField::single("Fruit", value)
+                .options([PickerOption::new("a", "Apple")])
+                .width(200.0)
+                .show(ui);
+        });
+        ui.allocate_space(vec2(600.0, 600.0));
+    });
+    *offset = page.state.clamped_offset();
+}
+
+// RC-FOCUS-1.3, RC-OVERLAY-3.3: focus that goes back to the trigger of a menu or a select as it closes
+// leaves the page where it is, also when the trigger is partly out of view.
+#[test]
+fn focus_that_goes_back_to_a_trigger_scrolls_nothing() {
+    for (role, label, item_role, item) in [
+        (Role::Button, "Playback speed", Role::MenuItem, "Double"),
+        (Role::ComboBox, "Fruit", Role::ListBoxOption, "Apple"),
+    ] {
+        for by_key in [false, true] {
+            let mut harness = window_of(vec2(300.0, 300.0), (None, vec2(0.0, 0.0)), cut_tools);
+            harness.run();
+            let case = format!("{label}, by key {by_key}");
+            let trigger = harness.rect_of(role, label);
+            assert!(trigger.right() > 300.0, "{case}: the trigger is cut");
+            harness.event(egui::Event::PointerMoved(egui::pos2(
+                trigger.left() + 10.0,
+                trigger.center().y,
+            )));
+            for pressed in [true, false] {
+                let at = egui::pos2(trigger.left() + 10.0, trigger.center().y);
+                harness.event(super::support::primary(at, pressed));
+                harness.run();
+            }
+            assert!(harness.shows(item_role, item), "{case}: it opened");
+            if by_key {
+                harness.press(Key::Escape).run();
+            } else {
+                harness.click(item_role, item).run();
+            }
+            assert!(!harness.shows(item_role, item), "{case}: it closed");
+            assert!(harness.has_focus(role, label), "{case}");
+            assert_eq!(harness.state().1, vec2(0.0, 0.0), "{case}");
+        }
+    }
+}

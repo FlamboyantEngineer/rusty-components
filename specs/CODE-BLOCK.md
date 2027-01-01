@@ -3,7 +3,8 @@
 Reference: ui-components `specs/CODE-BLOCK.md`, `labs/reference/code-block.css`.
 
 Not ported: drawing only the lines that changed (the lines in view are drawn each frame,
-RC-CODE-BLOCK-1.9), the line cache for streaming, selecting the code's text (Copy copies it), bold
+RC-CODE-BLOCK-1.9), the line cache for streaming, selecting the code's text (Copy copies it) but in
+a block with a height of its own (RC-CODE-BLOCK-4), bold
 keywords (egui's monospace font has one weight), right-to-left pages, composed blocks as separate
 parts (marks and a footer are options of the block instead), the Markdown override (with Markdown),
 caller attributes and hook classes.
@@ -61,3 +62,32 @@ caller attributes and hook classes.
 - **3.1** A `Terminal` block reads each line: one that is the prompt (`$`), or starts with it and a
   space, is a command, drawn after a muted prompt; a line after a command ending in an odd number
   of backslashes continues it; every other line is output, drawn muted. Tokens do not apply.
+
+## RC-CODE-BLOCK-4 A box that scrolls
+
+ui-components has no counterpart: a reader of long texts, such as a log.
+
+- **4.1** `view_height(height)` shows the code in a box that tall under the header, which scrolls both
+  ways. Only the lines in view are laid out, each as tall as the others, so a text of some
+  hundred thousand lines takes no longer to draw than a short one: the lines are found once while
+  the text stays the same, and text added at its end, as to a log, is read on from there. Lines do
+  not wrap. Numbers, marks, tokens, a published query and a terminal's prompts show as in any
+  block, the numbers staying put while the text scrolls sideways. A line of more than 4,096 bytes
+  is laid out only where it is in view, with its characters taken to be equally wide.
+- **4.2** The text is a tab stop with the focus ring inset. Up and Down scroll a line, Left and Right
+  40 px, Page Up and Page Down the box less a line, and Home and End to the start and the end of the
+  text. The wheel scrolls it, and so does a finger.
+- **4.3** A drag selects text, scrolling on past an edge, a double click a word and a triple click a
+  line with its line break; Shift with a press moves the end of the selection, a click clears it and
+  Ctrl+A (Cmd+A on a Mac) takes the whole text. Copying takes the text exactly as given, without
+  numbers. A context menu offers Copy, while text is selected, and Select all.
+  `CodeBlockResponse::selection` tells the selected bytes. Other text clears the selection; text
+  added at the end keeps it.
+- **4.4** It is a read-only document named by the title, whose value is the text of the lines in view:
+  an update of the accessibility tree does not carry the whole text.
+- **4.5** With `allows_search(true)`, Ctrl+F (Cmd+F) in the text opens a find bar
+  ([FIND-BAR](FIND-BAR.md)) over it, seeded with a selection on one line. It finds text ignoring
+  case, marks the matches as the code editor does, and selects and shows the current one. Closing it
+  gives the text focus.
+- **4.6** `bare(true)` leaves out the panel and the header, for a view with a title and a frame of its
+  own. The title still names the group.

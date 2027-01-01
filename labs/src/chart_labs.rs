@@ -50,6 +50,10 @@ fn report_view(ui: &Ui, chart: &str, response: &ViewResponse) {
 }
 
 fn report(ui: &Ui, chart: &str, response: &ChartResponse) {
+    if let Some(value) = &response.clicked {
+        let (series, index) = (&value.series, value.index);
+        log(ui, format!("{chart}: clicked: {series} {index}"));
+    }
     if response.hidden_changed {
         let hidden = listed(&response.hidden, "none");
         log(ui, format!("{chart}: hidden series: {hidden}"));
