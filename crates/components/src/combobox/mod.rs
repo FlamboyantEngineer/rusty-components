@@ -398,8 +398,8 @@ impl Run {
     }
 
     /// The keys while the input has focus (RC-COMBOBOX-2.4): arrows open the list or move its
-    /// highlight, Enter and Tab pick the highlighted row, Enter without one and `escape` close it.
-    /// Gives the row to pick and whether the list closes.
+    /// highlight, Enter and Tab pick the highlighted row, Enter without one picks the option the
+    /// text names, else it closes the list, as `escape` does. Gives the row to pick and whether the list closes.
     fn list_keys(&mut self, ui: &Ui, rows: &[Row<'_>], escape: bool) -> (Option<RowKey>, bool) {
         let (down, up, enter, tab) = ui.input_mut(|input| {
             (
@@ -418,7 +418,14 @@ impl Run {
             self.memory.highlight = crate::picker::step_key(rows, from.as_ref(), step).or(from);
             self.memory.scroll_to_highlight = true;
         }
-        let highlight = self.memory.highlight.clone().filter(|_| self.memory.open);
+        let mut highlight = self.memory.highlight.clone().filter(|_| self.memory.open);
+        if enter
+            && highlight.is_none()
+            && self.memory.open
+            && let Some(typed) = &self.memory.query
+        {
+            highlight = named_by(rows, typed).map(|option| RowKey::Option(option.id.clone()));
+        }
         let close = self.memory.open && (escape || enter && highlight.is_none());
         (highlight.filter(|_| enter || tab), close)
     }
@@ -1057,6 +1064,24 @@ impl Combobox<'_> {
 /// is chosen, so no label takes the text's place.
 fn holds_own_text(value: &ComboboxValue<'_>) -> bool {
     matches!(value, ComboboxValue::Single(None))
+}
+
+/// The option `typed` names: the one enabled option with it as its label, else the one that differs
+/// only in case or composition. None when several do.
+fn named_by<'e>(rows: &[Row<'e>], typed: &str) -> Option<&'e PickerOption> {
+    let typed = typed.trim();
+    if typed.is_empty() {
+        return None;
+    }
+    let only = |fits: &dyn Fn(&str) -> bool| {
+        let mut options = rows.iter().filter_map(|row| match row {
+            Row::Option(option) if !option.disabled && fits(&option.label) => Some(*option),
+            Row::Option(_) | Row::Header(_) | Row::Create(_) | Row::Message(_) => None,
+        });
+        options.next().filter(|_| options.next().is_none())
+    };
+    let folded = fold_case(typed);
+    only(&|label| label == typed).or_else(|| only(&|label| fold_case(label) == folded))
 }
 
 /// Whether a create row offers `text`: no option's label folds to it.

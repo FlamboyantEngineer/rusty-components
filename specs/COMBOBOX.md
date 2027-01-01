@@ -49,7 +49,9 @@ tooltips on options, the composed input/content parts, native form reset, the ty
   focus leaves the input.
 - **2.4** Arrow Down and Arrow Up move the highlight over enabled options; Enter or a press picks
   the option, writes its label to the input and closes the list; Escape closes it. Tab with a
-  highlighted option picks it.
+  highlighted option picks it. Enter without a highlight picks the option whose label is the typed
+  text, ignoring case and composition unless one label fits exactly, if it is the only one; else it
+  closes the list.
 - **2.5** With `allows_custom_value`, typed text stays when the input loses focus or Escape
   closes the list, and no option is chosen: a value whose label the text no longer is becomes
   `None`, reported as `Clear`. Text the host set stays the same way, and a value the host sets
