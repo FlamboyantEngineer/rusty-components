@@ -147,7 +147,8 @@ attributes.
 - **4.3** Pills: a pill draws as one atomic pill (the accent tinted subtly, medium weight), the
   caret steps over it whole, and an edit that cuts into it (Backspace right after it, Delete
   right before it) removes it whole and announces "Maria Santos removed" politely. Pills move
-  with edits before them. An undo, or a paste, that puts a removed pill's text back in one piece
+  with edits before them, an edit placed where the caret is after it: typing a pill's own first
+  character right before it keeps the pill. An undo, or a paste, that puts a removed pill's text back in one piece
   puts the pill back; its text typed out stays text. A pill's background covers only the rows its text reaches: a pill
   wrapped whole to the next row draws nothing at the end of the row before, and a pill broken
   across rows draws one piece a row.

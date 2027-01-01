@@ -45,7 +45,8 @@ use crate::{
     picker::{PickerAvatar, PickerOption},
     strings,
     token_text::{
-        Token, TokenLook, follow_tokens, pill_shapes, repair_announced, snap_caret, token_job,
+        Token, TokenLook, edit_caret, follow_tokens, pill_shapes, repair_announced, snap_caret,
+        token_job,
     },
 };
 use controls::{ActionState, ControlEvents};
@@ -1759,8 +1760,13 @@ fn follow_text_edit(
     (text_before, text, pills): (&str, &mut String, Vec<Token>),
 ) -> Vec<Token> {
     if *text != text_before {
-        if let Some(caret) = repair_announced(ui.ctx(), text_before, text, &pills, announcer) {
-            set_caret(ui, control_id, text, caret);
+        // The caret places the edit in a run of equal characters.
+        let mut caret = edit_caret(ui.ctx(), control_id, text);
+        if let Some(repaired) =
+            repair_announced(ui.ctx(), text_before, text, &pills, (announcer, caret))
+        {
+            set_caret(ui, control_id, text, repaired);
+            caret = Some(repaired);
         }
         if !message.tokens.is_empty() {
             let pilled = Arc::make_mut(&mut memory.pilled);
@@ -1769,7 +1775,7 @@ fn follow_text_edit(
             }
             pilled.push(message.clone());
         }
-        message.follow_edit(text);
+        message.follow_edit(text, caret);
         message.restore_pills(text_before, &memory.pilled);
     }
     // The pills follow an edit; unchanged text keeps last pass's.

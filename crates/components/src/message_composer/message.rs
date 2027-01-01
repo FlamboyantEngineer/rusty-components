@@ -228,9 +228,11 @@ impl ComposerMessage {
     }
 
     /// Follows an edit of the text by the text box: pills before it stay, pills after it move,
-    /// and pills it touched go.
-    pub(crate) fn follow_edit(&mut self, new_text: &str) {
-        let edit = MaskEdit::between(&self.text, new_text);
+    /// and pills it touched go. `caret`, the byte offset in `new_text` of the collapsed caret
+    /// after the edit, places it in a run of equal characters, so typing a pill's first character
+    /// just before it keeps the pill.
+    pub(crate) fn follow_edit(&mut self, new_text: &str, caret: Option<usize>) {
+        let edit = MaskEdit::around(&self.text, new_text, caret);
         let from = edit.before.len();
         let to = from + edit.removed.len();
         let end = from + edit.inserted.len();
@@ -351,14 +353,14 @@ mod tests {
             str_part(&message.text, message.tokens[0].range.clone()),
             "@Ana Lopez"
         );
-        message.follow_edit("Oh, hi @Ana Lopez there");
+        message.follow_edit("Oh, hi @Ana Lopez there", None);
         assert_eq!(
             str_part(&message.text, message.tokens[0].range.clone()),
             "@Ana Lopez"
         );
-        message.follow_edit("Oh, hi @Ana Lopez there!");
+        message.follow_edit("Oh, hi @Ana Lopez there!", None);
         assert_eq!(message.tokens.len(), 1);
-        message.follow_edit("Oh, hi @Ana Lope there!");
+        message.follow_edit("Oh, hi @Ana Lope there!", None);
         assert_eq!(message.tokens.len(), 0);
     }
 

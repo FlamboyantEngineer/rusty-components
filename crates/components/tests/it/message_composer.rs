@@ -618,6 +618,18 @@ fn typing_before_an_accented_pill_moves_it() {
     assert_eq!(draft.tokens[0].range, 1..7);
 }
 
+// RC-MESSAGE-COMPOSER-4.3: typing a pill's own first character right before it keeps the pill.
+#[test]
+fn typing_a_pills_first_character_before_it_keeps_it() {
+    let mut harness = mentioned("@Ana hi", "Ana", 0..4);
+    harness.event(egui::Event::Text("@".to_owned()));
+    harness.run();
+    let draft = &harness.state().draft;
+    assert_eq!(draft.text, "@@Ana hi");
+    assert_eq!(draft.tokens.len(), 1);
+    assert_eq!(draft.tokens[0].range, 1..5);
+}
+
 // RC-MESSAGE-COMPOSER-4.3: text in a script of several bytes a letter may replace a whole draft
 // that holds a pill.
 #[test]
