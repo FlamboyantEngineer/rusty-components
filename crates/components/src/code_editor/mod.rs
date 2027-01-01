@@ -346,6 +346,9 @@ impl<'a> CodeEditor<'a> {
             memory.escaped = false;
             None
         };
+        let page = (focused && self.multiline)
+            .then(|| keys::take_page(ui, &mut memory))
+            .flatten();
         let outcome = if focused && editable {
             self.typing_keys(ui, text_id, &mut memory)
         } else {
@@ -412,7 +415,9 @@ impl<'a> CodeEditor<'a> {
             Plan {
                 tokens: &tokens,
                 window: memory.window.clone(),
-                reveal: if outcome.changed {
+                reveal: if let Some(page) = page {
+                    Some(Reveal::Page(page))
+                } else if outcome.changed {
                     Some(Reveal::Caret)
                 } else {
                     reveal.map(Reveal::Range)
@@ -850,13 +855,18 @@ impl<'a> CodeEditor<'a> {
             } else {
                 &mut *value
             };
-            let output = look
+            let mut output = look
                 .apply(TextEdit::multiline(text))
                 .desired_rows(1)
                 .layouter(&mut layouter)
                 .show(ui);
             // The scroll area follows a reveal asked for in the same frame.
             let chars = match reveal {
+                Some(Reveal::Page(page)) => {
+                    let room = rect.height() - margin.sum().y;
+                    move_page(ui, text_id, &mut output, page, (line, room));
+                    None
+                }
                 Some(Reveal::Caret) => output
                     .state
                     .cursor
@@ -996,6 +1006,50 @@ enum Reveal {
     Caret,
     /// A range of bytes: a problem F8 selected or a match.
     Range(Range<usize>),
+    /// The caret once it has moved by a page, the view with it.
+    Page(keys::Page),
+}
+
+/// Moves the caret of a text area drawn this frame by the lines that fit in `room` less one, and
+/// scrolls as far (RC-CODE-EDITOR-6.7).
+fn move_page(
+    ui: &Ui,
+    text_id: Id,
+    output: &mut egui::text_edit::TextEditOutput,
+    page: keys::Page,
+    (line, room): (f32, f32),
+) {
+    let Some(from) = output.state.cursor.char_range() else {
+        return;
+    };
+    let lines = ((room / line).floor() - 1.0).max(1.0);
+    let travel = vec2(0.0, if page.down { lines } else { -lines } * line);
+    let caret = output.galley.pos_from_cursor(from.primary);
+    let column = from.h_pos.unwrap_or(caret.center().x);
+    let to = output
+        .galley
+        .cursor_from_pos(vec2(column, caret.center().y) + travel);
+    let range = CCursorRange {
+        primary: to,
+        secondary: if page.selects { from.secondary } else { to },
+        h_pos: Some(column),
+    };
+    output.state.cursor.set_char_range(Some(range));
+    output.state.clone().store(ui.ctx(), text_id);
+    output.cursor_range = Some(range);
+    // The view goes as far as the caret; a caret out of view comes back into it.
+    let moved = output.galley.pos_from_cursor(to);
+    let moved = moved.translate(output.galley_pos.to_vec2());
+    let view = Rect::from_x_y_ranges(moved.x_range(), ui.clip_rect().y_range()).translate(travel);
+    ui.scroll_to_rect(
+        if view.y_range().contains(moved.center().y) {
+            view
+        } else {
+            moved
+        },
+        None,
+    );
+    ui.ctx().request_repaint();
 }
 
 /// The hover tip: where it points, whether F8 pinned it, and when an unpinned tip goes.
