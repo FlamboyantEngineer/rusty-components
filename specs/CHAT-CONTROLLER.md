@@ -293,3 +293,22 @@ Not in ui-components. The controls are in [CHAT-VOICE.md](CHAT-VOICE.md).
   its id, which `send_spoken` takes. In every other case the send function gets it as before, so one
   message never starts two answers. What the session reported before the message counts first: its
   turns stand before it, and a session that has ended takes no text.
+
+## RC-CHAT-CONTROLLER-9 Session details
+
+ui-components: UIC-CHAT-12.17. The controller keeps what the conversation used, for the chat's
+information button (RC-CHAT-4.17).
+
+- **9.1** A `Model` event names the model that answers and, when known, its provider; `session_info()`
+  lists each distinct pair once, in the order they first answered, and ignores an empty name. A
+  `Tokens` event adds the input, thinking and output tokens one request to the model took. Neither
+  changes the reply.
+- **9.2** The work time runs on the controller's clock from a reply's start to its end, summed over
+  the replies. It stops while the reply waits for the reader (an awaited approval or question) and
+  goes on once nothing awaited is left. `working_since` is the start of the stretch that runs, and
+  `work_ms_at(now)` counts it in.
+- **9.3** `set_session_info` puts stored details back, or forgets them; a reply that runs goes on
+  counting from then. `reset_conversation` starts them over.
+- **9.4** The chat the controller sets up shows the information button only after
+  `show_session_info(true)`, which `set_shows_session_info` changes at any time; the details are
+  kept either way.

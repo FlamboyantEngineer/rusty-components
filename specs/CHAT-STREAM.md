@@ -63,4 +63,4 @@ reply unchanged: the controller, or the host, applies them with `set_message_rea
 - **2.10** Compaction: `Compaction` adds the mark of a compaction (RC-CHAT-PARTS-3.6), completing
   streaming text and reasoning, or moves the one with its id on, keeping the tokens the event leaves
   out. One still running when the reply ends becomes `Complete`, or `Stopped` when the reply was
-  stopped or failed. `Usage` leaves the reply unchanged (RC-CHAT-CONTROLLER-6.1).
+  stopped or failed. `Usage`, `Model` and `Tokens` leave the reply unchanged (RC-CHAT-CONTROLLER-6.1, 9.1).

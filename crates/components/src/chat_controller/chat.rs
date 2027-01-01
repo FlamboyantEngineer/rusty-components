@@ -35,6 +35,7 @@ impl ChatController {
             .approvals(true, true, true)
             .questions(true, true)
             .approval(self.approval())
+            .session_info(self.session.shown.then_some(&self.session.info))
             .accepts_files(self.upload_fn.is_some())
             .attachments(&self.attachments)
             .voice(self.voice_view())

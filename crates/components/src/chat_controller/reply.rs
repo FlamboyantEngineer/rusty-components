@@ -252,6 +252,8 @@ pub(super) fn event_request(event: &ChatStreamEvent) -> Option<(&str, bool, Resp
         | ChatStreamEvent::PlanStep { .. }
         | ChatStreamEvent::Compaction(_)
         | ChatStreamEvent::Usage(_)
+        | ChatStreamEvent::Model { .. }
+        | ChatStreamEvent::Tokens(_)
         | ChatStreamEvent::Source(_)
         | ChatStreamEvent::File(_)
         | ChatStreamEvent::Code(_)
