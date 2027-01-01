@@ -48,7 +48,8 @@ The shared behaviour of popovers, hover cards, dialogs, drawers and tours. ui-co
   or nowhere, as the overlay's initial focus says. An overlay opened by the pointer shows no focus
   ring on the stop it focused.
 - **3.2** A modal overlay traps focus: Tab and Shift+Tab cycle through its focus stops, and the
-  layers beneath it take no presses. The overlay itself, which takes focus as it opens, is no stop
+  layers beneath it take no presses. The newest modal overlay lies over every older one, also when a
+  press brought the older one to the top as it opened. The overlay itself, which takes focus as it opens, is no stop
   once focus has gone on to a control.
 - **3.3** Closing, by the reader or by the host, returns focus to the widget that opened it (the one
   the pointer clicked, or the one that had focus), when focus was inside the overlay or nowhere;
