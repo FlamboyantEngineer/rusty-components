@@ -7,6 +7,7 @@ use std::{ops::Range, sync::Arc};
 use super::indent::Edit;
 
 use super::edit::edit;
+use crate::find_bar::FindFocus;
 
 /// Where a match of `needle` (lowercase) starting at `start` ends, if one does.
 fn match_end(source: &str, start: usize, needle: &[char]) -> Option<usize> {
@@ -69,8 +70,10 @@ pub(crate) struct SearchMemory {
     pub(crate) replacement: String,
     /// The match the row is on.
     pub(crate) current: Option<usize>,
-    /// The find box takes focus next frame.
-    pub(crate) focus_query: bool,
+    /// The box that takes focus next frame.
+    pub(crate) focus: Option<FindFocus>,
+    /// The bar's boxes, last frame.
+    pub(crate) boxes: Vec<egui::Id>,
     /// The matches last searched for.
     pub(crate) found: Option<Found>,
 }

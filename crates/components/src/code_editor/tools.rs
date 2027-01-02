@@ -4,8 +4,8 @@
 use std::ops::Range;
 
 use egui::{
-    Align, Area, Color32, Galley, Id, Key, Layout, Modifiers, Order, Pos2, Rect, Ui, accesskit,
-    pos2, text::CCursor, vec2,
+    Align, Area, Color32, Event, Galley, Id, Key, Layout, Modifiers, Order, Pos2, Rect, Ui,
+    accesskit, pos2, text::CCursor, vec2,
 };
 use rusty_theme::Theme;
 
@@ -20,6 +20,7 @@ use crate::common::access::accesskit_node;
 use crate::common::keys::take_exact;
 use crate::common::part::str_part;
 use crate::common::text_edit::{byte_to_char, char_to_byte};
+use crate::find_bar::FindFocus;
 
 /// How long the hover tip stays after the pointer leaves the range and the tip, in seconds.
 const TIP_LINGER: f64 = 0.3;
@@ -30,14 +31,39 @@ pub(crate) fn select(ui: &Ui, text_id: Id, text: &str, range: &Range<usize>) {
     crate::common::text_edit::select_chars(ui, text_id, chars);
 }
 
+/// Whether Ctrl+H, Ctrl+K and Ctrl+U are shortcuts of an editor or its host, as on Windows and
+/// Linux, where egui's text area would delete text: on a Mac Control with them does just that.
+fn has_control_shortcuts(ui: &Ui) -> bool {
+    !ui.ctx().os().is_mac()
+}
+
+/// Keeps Ctrl+H, Ctrl+K and Ctrl+U from the text area `draw` shows, whose text they would delete,
+/// and leaves them to the host after it (RC-CODE-EDITOR-7.5).
+pub(super) fn without_deletions<R>(ui: &mut Ui, draw: impl FnOnce(&mut Ui) -> R) -> R {
+    if !has_control_shortcuts(ui) {
+        return draw(ui);
+    }
+    let held: Vec<Event> = ui.input_mut(|input| {
+        let deletes = |event: &mut Event| {
+            matches!(event, Event::Key { key: Key::H | Key::K | Key::U, modifiers, .. }
+                if modifiers.ctrl)
+        };
+        input.events.extract_if(.., deletes).collect()
+    });
+    let drawn = draw(ui);
+    ui.input_mut(|input| input.events.extend(held));
+    drawn
+}
+
 impl CodeEditor<'_> {
     /// The keys the focused editor takes before its text area: Escape over an open tip, F8 and
-    /// Shift+F8, and Ctrl+F. Answers a range to scroll into view.
+    /// Shift+F8, Ctrl+F and Ctrl+H. Answers a range to scroll into view.
     pub(super) fn editor_keys(
         &self,
         ui: &Ui,
         text_id: Id,
         marks: &[Mark],
+        editable: bool,
         memory: &mut Memory,
     ) -> Option<Range<usize>> {
         // RC-CODE-EDITOR-3.6: the Escape that closes a tip goes no further.
@@ -74,16 +100,24 @@ impl CodeEditor<'_> {
                 reveal = Some(mark.range.clone());
             }
         }
-        // RC-CODE-EDITOR-7.1: Ctrl+F opens the find row, seeded with a one-line selection.
-        if self.allows_search && ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::F))
-        {
+        // RC-CODE-EDITOR-7.1, 7.5: Ctrl+F and Ctrl+H open the find row, seeded with a one-line
+        // selection.
+        let pressed = |key| {
+            self.allows_search && ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, key))
+        };
+        let replaces = has_control_shortcuts(ui) && pressed(Key::H);
+        if replaces || pressed(Key::F) {
             let current = selection(ui, text_id, self.value).unwrap_or_default();
             let selected = str_part(self.value, current);
             if !selected.is_empty() && !selected.contains('\n') {
                 selected.clone_into(&mut memory.search.query);
             }
             memory.search.open = true;
-            memory.search.focus_query = true;
+            memory.search.focus = Some(if replaces && editable {
+                FindFocus::Replacement
+            } else {
+                FindFocus::Query
+            });
             memory.search.current = None;
         }
         reveal
@@ -107,13 +141,24 @@ impl CodeEditor<'_> {
             let caret = selection(ui, text_id, self.value).map_or(0, |range| range.start);
             search.current = search::first_from(&matches, caret);
         }
-        let focus_query = std::mem::take(&mut search.focus_query);
+        let mut focus = search.focus.take();
+        let in_bar = ui
+            .memory(egui::Memory::focused)
+            .is_some_and(|id| search.boxes.contains(&id));
+        if in_bar
+            && editable
+            && has_control_shortcuts(ui)
+            && ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::H))
+        {
+            focus = Some(FindFocus::Replacement);
+        }
         let none = matches.is_empty();
         let mut bar = FindBar::new(&mut search.query)
             .id_salt(text_id.with("find"))
             .matches(Some(matches.len()), search.current)
             .closable(true)
-            .focus_query(focus_query);
+            .focus_query(focus == Some(FindFocus::Query))
+            .focus_replacement(focus == Some(FindFocus::Replacement));
         if editable {
             bar = bar
                 .replacement(&mut search.replacement)
@@ -121,6 +166,10 @@ impl CodeEditor<'_> {
                 .replace_all_disabled(none);
         }
         let response = bar.show(ui);
+        search.boxes = [response.query_id]
+            .into_iter()
+            .chain(response.replacement_id)
+            .collect();
         let mut reveal = None;
         let mut replaced = false;
         if response.query_changed {

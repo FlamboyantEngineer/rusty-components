@@ -1533,3 +1533,45 @@ fn page_keys_move_the_caret_by_a_page() {
     assert_eq!(line(&harness), (99, 99));
     assert_eq!(harness.state().changes, 0);
 }
+
+// RC-CODE-EDITOR-7.5: Ctrl+H opens the find row at its replacement, also from the find box, and
+// takes nothing from the source; on a Mac it is the system's own key.
+#[test]
+fn ctrl_h_opens_the_replacement() {
+    let mut harness = harness(FRUIT, searchable());
+    focus(&mut harness, Role::MultilineTextInput);
+    harness.press_with(Modifiers::COMMAND, Key::H).run();
+    harness.run();
+    assert_eq!(harness.state().text, FRUIT);
+    assert!(harness.has_focus(Role::TextInput, "Replace with"));
+    harness.focus(Role::SearchInput, "Find").run();
+    type_letters(&mut harness, "plum");
+    harness.press_with(Modifiers::COMMAND, Key::H).run();
+    harness.run();
+    assert!(harness.has_focus(Role::TextInput, "Replace with"));
+    assert_eq!(
+        harness.value_of(Role::SearchInput, "Find").as_deref(),
+        Some("plum")
+    );
+}
+
+// RC-CODE-EDITOR-7.5: the keys a terminal deletes with are left to the page: they take no text.
+#[test]
+fn terminal_keys_delete_nothing() {
+    let mut harness = window_of(
+        egui::vec2(500.0, 400.0),
+        (FRUIT.to_owned(), 0),
+        |ui, (text, asked): &mut (String, usize)| {
+            let _ = CodeEditor::new(text).label("Source").show(ui);
+            if ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::K)) {
+                *asked += 1;
+            }
+        },
+    );
+    harness.focus(Role::MultilineTextInput, "Source").run();
+    harness.press_with(Modifiers::COMMAND, Key::End).run();
+    for key in [Key::H, Key::U, Key::K] {
+        harness.press_with(Modifiers::COMMAND, key).run();
+    }
+    assert_eq!(*harness.state(), (FRUIT.to_owned(), 1));
+}

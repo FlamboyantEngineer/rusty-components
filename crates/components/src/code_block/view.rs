@@ -17,6 +17,7 @@ use crate::common::keys::take_exact;
 use crate::common::memory::{self, recall, remember};
 use crate::common::part::{slice_part, str_part};
 use crate::common::{drag, focus_visible, paint_focus_inset};
+use crate::find_bar::FindFocus;
 use crate::{CodeToken, FindBar, MenuItem, TextMatchQuery, strings};
 
 /// A line of more bytes is laid out only where it is in view, its characters taken to be equally
@@ -482,7 +483,7 @@ impl<'v> View<'v> {
                 selected.clone_into(&mut reading.search.query);
             }
             reading.search.open = true;
-            reading.search.focus_query = true;
+            reading.search.focus = Some(FindFocus::Query);
             reading.search.current = None;
         }
         if !reading.search.open {
@@ -494,7 +495,7 @@ impl<'v> View<'v> {
         if search.current.is_none() {
             search.current = first_from(&matches, from);
         }
-        let takes_focus = std::mem::take(&mut search.focus_query);
+        let takes_focus = search.focus.take() == Some(FindFocus::Query);
         let bar = FindBar::new(&mut search.query)
             .id_salt(text_id.with("find"))
             .matches(Some(matches.len()), search.current)
