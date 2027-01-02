@@ -15,7 +15,7 @@ a tool is in use. Its rows are those of a property panel (`labs/reference/proper
   leaves Escape to the tool.
 - **1.3** The card is as high as its content, at most as high as the room left at its anchor
   (RC-VIEW-OVERLAY-3.1), but keeps 96 points for the content in a view of any height. Past that the
-  content scrolls under the title.
+  content scrolls under the title, its bar in the padding beside it, never over it.
 - **1.4** A `PropertyRow` in the content puts its control beside its label, in a label column as
   wide as the card's longest label, up to 40% of the width. Anything else takes the full width;
   parts are 6 points apart.

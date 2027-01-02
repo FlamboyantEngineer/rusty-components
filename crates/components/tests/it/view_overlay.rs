@@ -517,3 +517,29 @@ fn a_repeated_layout_keeps_the_focus() {
     harness.run_steps(2);
     assert!(harness.has_focus(Role::Button, "Fit"));
 }
+
+// RC-TOOL-CARD-1.3: the scroll bar of a long card stands beside its rows, not on them.
+#[test]
+fn a_tool_cards_bar_covers_no_content() {
+    let mut harness = window_of(vec2(640.0, 440.0), (), |ui, ()| {
+        let over = over(ui);
+        let _ = ToolCard::new("long", "Long").show(ui, &over, |ui| {
+            for index in 0..60 {
+                let wide = vec2(ui.available_width(), 20.0);
+                ui.add_sized(wide, egui::Button::new(format!("Row {index}")));
+            }
+        });
+    });
+    harness.run();
+    let row = harness.rect_of(Role::Button, "Row 0");
+    harness.hover_at(row.center());
+    harness.run_steps(8);
+    let bars: Vec<Rect> = super::drawing::rects(&harness.output().shapes)
+        .map(|bar| bar.rect)
+        .filter(|bar| bar.width() < 12.0 && bar.height() > 40.0)
+        .collect();
+    assert!(!bars.is_empty(), "the card scrolls");
+    for bar in bars {
+        assert!(bar.left() >= row.right(), "{bar:?} on {row:?}");
+    }
+}

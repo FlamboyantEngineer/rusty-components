@@ -119,16 +119,26 @@ impl ToolCard {
             // The frame's lines and the padding under the title and at the end.
             let around = above + 2.0 + 2.0 * f32::from(PADDING);
             let most = (free.height() - around).max(LEAST);
-            egui::Frame::new().inner_margin(PADDING).show(ui, |ui| {
+            // The padding at the end is part of what scrolls, so the bar stands in it and not on the
+            // content (RC-TOOL-CARD-1.3).
+            let margin = Margin {
+                right: 0,
+                ..Margin::same(PADDING)
+            };
+            egui::Frame::new().inner_margin(margin).show(ui, |ui| {
                 ui.set_width(ui.available_width());
+                let bar = &mut ui.spacing_mut().scroll.bar_width;
+                *bar = bar.min(f32::from(PADDING) - 1.0);
                 ScrollArea::vertical()
                     .id_salt("tool-card-body")
+                    .auto_shrink([false, true])
                     .max_height(most)
                     // The area remembers the height the card had: it may grow past it.
                     .min_scrolled_height(most)
                     .show_revealing(ui, |ui| {
                         // Between the rows of a card.
                         ui.spacing_mut().item_spacing.y = 6.0;
+                        ui.set_max_width(ui.available_width() - f32::from(PADDING));
                         let columns = Columns::Own(ui.available_width());
                         let level = Level::begin(ui, id, None, columns);
                         level.draw(ui, id.with("rows"), true, content);
