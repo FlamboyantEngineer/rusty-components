@@ -1082,6 +1082,16 @@ pub(crate) fn counted(count: impl std::fmt::Display, one: &str, many: &str) -> S
 /// `attachmentList`: names a list of attachments.
 pub const ATTACHMENT_LIST: &str = "Attachments";
 
+/// Names the button at the end of a composer's row of files that shows the next of those past its
+/// end (not in ui-components).
+pub fn more_attachments(count: usize) -> String {
+    if count == 1 {
+        "1 more file".to_owned()
+    } else {
+        format!("{} more files", grouped(count))
+    }
+}
+
 /// `viewAttachment`: names an image attachment's preview button.
 pub fn view_attachment(name: &str) -> String {
     format!("View {name}")

@@ -77,7 +77,9 @@ fetch), caller attributes and hook classes.
 - **2.6** In a message composer's attachments (RC-MESSAGE-COMPOSER-1.5) a list keeps its
   attachments in one row: its chips share the room its pictures leave, from 220 down to 180 points
   wide, cutting their names and sizes short, and past that the row scrolls sideways instead of
-  wrapping, showing the control that takes focus.
+  wrapping, showing the control that takes focus. While files reach past its end a button after it
+  says how many (`+3`, named "3 more files") and scrolls on to them (not in ui-components), a thin bar shows
+  where the row stands, and the wheel over it turns the row, not what is behind.
 
 ## RC-ATTACHMENT-3 Composed attachments
 
