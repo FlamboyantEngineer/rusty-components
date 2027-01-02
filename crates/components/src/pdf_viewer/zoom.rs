@@ -8,7 +8,7 @@ use egui::Vec2;
 pub enum PdfZoom {
     /// This percentage, where 100% shows a page at its printed size.
     Percent(f64),
-    /// The widest page fills the page column's width, kept between 50% and 200%.
+    /// The widest page fills the page column's width, at 200% at most.
     #[default]
     PageWidth,
     /// The largest page shows whole in the page column.
@@ -18,10 +18,11 @@ pub enum PdfZoom {
 /// Points on screen per PDF point at 100%: a page shows at its printed size, 96 points an inch.
 pub const POINTS_PER_PDF_POINT: f64 = 96.0 / 72.0;
 
-// Fitting the width keeps text readable: a narrow pane does not shrink it to a quarter of its
-// size and a wide one does not blow it up.
-const MIN_FIT_WIDTH: f64 = 50.0;
+// A wide pane does not blow the text up.
 const MAX_FIT_WIDTH: f64 = 200.0;
+// A fit shows all it names, also where that is below the lowest level: a drawing sheet in a narrow
+// pane.
+const MIN_FIT: f64 = 5.0;
 
 /// The default zoom ladder: a 25% grid from 25% to 1000%.
 pub fn pdf_zoom_levels() -> Vec<f64> {
@@ -47,7 +48,7 @@ pub fn resolve_zoom_levels(levels: Option<&[f64]>) -> Vec<f64> {
 
 /// The percentage `zoom` applies on `levels` (kept between the lowest and the highest finite one;
 /// a percentage that is no number applies 100), fitting `page` (points) into `available`
-/// (screen points) for the fit modes.
+/// (screen points) for the fit modes, which go below the lowest level where the page needs it.
 pub fn resolve_zoom_percent(
     zoom: PdfZoom,
     levels: &[f64],
@@ -68,12 +69,13 @@ pub fn resolve_zoom_percent(
     if page.x <= 0.0 || page.y <= 0.0 {
         return clamp(100.0);
     }
+    let clamp_fit = |value: f64| value.clamp(MIN_FIT.min(min), max);
     let width = f64::from(available.x) / (f64::from(page.x) * POINTS_PER_PDF_POINT) * 100.0;
     if fit == PdfZoom::PageWidth {
-        return clamp(width.clamp(MIN_FIT_WIDTH, MAX_FIT_WIDTH));
+        return clamp_fit(width.min(MAX_FIT_WIDTH));
     }
     let height = f64::from(available.y) / (f64::from(page.y) * POINTS_PER_PDF_POINT) * 100.0;
-    clamp(width.min(height))
+    clamp_fit(width.min(height))
 }
 
 /// Screen points per PDF point at a zoom in percent.

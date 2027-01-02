@@ -68,7 +68,8 @@ elsewhere, hook classes and caller attributes.
 - **2.2** Each page's text is read once from its glyphs, in the order the page draws them, on
   the engine's worker: a glyph's box spans its advance and the font's usual descent and ascent;
   a glyph on another baseline starts a new line, and a gap wider than 0.15 of the text's height
-  between two glyphs reads as a space. Pages near the view are read for the selection, and every
+  between two glyphs reads as a space. Text that runs upright or at any other angle reads along its
+  own line in the same way, so it is found, selected and copied as words. Pages near the view are read for the selection, and every
   page while the find has a query, at most four at a time so drawing keeps going. A page whose
   text fails to read is asked for again by the next new query (RC-PDF-VIEWER-5.10).
 - **2.4** The document's link annotations are links over their pages, reached by Tab after the
@@ -112,8 +113,9 @@ elsewhere, hook classes and caller attributes.
   whenever the applied zoom changes otherwise (a fit resolved again), once a document is open.
   `.zoom(&mut PdfZoom)` holds the zoom for the caller: requests write it.
 - **3.2** "Fit page width" and "Fit whole page" toggle buttons sit after the zoom control,
-  selected while their mode applies. Fitting the width fits the widest page into the page column
-  and keeps the zoom between 50% and 200%; fitting the page fits the largest page whole. The
+  selected while their mode applies. Fitting the width fits the widest page into the page column,
+  at 200% at most; fitting the page fits the largest page whole. Both go below the lowest level,
+  down to 5%, where a large sheet needs it (ui-components stops the width's at 50%, which cut it off). The
   column is the view less its 12 px padding; a fit resolves again when the view resizes.
   `.default_zoom(…)` (fit page width by default) is the zoom the viewer opens at.
 - **3.3** A zoom change keeps the reader's place: the page at the top of the view, the depth
