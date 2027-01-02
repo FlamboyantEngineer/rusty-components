@@ -84,7 +84,8 @@ marked `custom_page` instead of a callback per section.
   changed draft the dialog stays and asks in a danger confirmation titled "Unsaved changes"
   ("Your changes are not saved. Leave and discard them?") whose Discard closes the dialog and
   drops the draft and whose Stay returns to it; an outside press does nothing. A changed draft counts
-  as a dialog's (RC-DIALOG-9.3): `has_draft` says so, and `ask_about_draft` asks this question.
+  as a dialog's (RC-DIALOG-9.3): `has_draft` says so, `ask_about_draft` asks this question and
+  `is_draft_asked_about` says while it waits.
 - **4.3** `.validate(|draft| -> Result<(), SettingsError>)` checks the draft when Save is pressed
   and may tidy it first. `Err(SettingsError { section, message })` refuses the Save: the dialog
   stays open with its draft, the values stay as they were, `saved` is false and `refused` holds

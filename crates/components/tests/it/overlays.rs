@@ -2598,3 +2598,23 @@ fn a_list_in_a_dialog_lies_over_it_each_time() {
         assert_eq!(harness.state().1, id);
     }
 }
+
+// RC-DIALOG-9.3: after its question the host learns whether the draft was kept or discarded.
+#[test]
+fn the_host_learns_how_its_question_about_a_draft_ended() {
+    for (answer, kept) in [("Keep editing", true), ("Discard", false)] {
+        let mut harness = note();
+        harness
+            .type_in(Role::TextInput, "Note", "Water the beds")
+            .run();
+        harness.state_mut().asked = Some(false);
+        harness.step();
+        harness.state_mut().asked = None;
+        harness.run();
+        assert!(harness.shows(Role::AlertDialog, QUESTION));
+        assert!(rusty_components::is_draft_asked_about(&harness.ctx));
+        harness.click(Role::Button, answer).run();
+        assert!(!rusty_components::is_draft_asked_about(&harness.ctx));
+        assert_eq!(rusty_components::has_draft(&harness.ctx), kept, "{answer}");
+    }
+}

@@ -288,10 +288,15 @@ struct ComposerFiles {
     files: Vec<AttachmentData>,
 }
 
-/// The message a saved draft replies to, kept beside the draft (RC-CHAT-2.3).
-#[derive(Clone, Debug)]
+/// The message a saved draft replies to, kept beside the draft (RC-CHAT-2.3). The host may list the
+/// message under another id in a later run, so what its quote says is kept too.
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "persistence", derive(serde::Serialize, serde::Deserialize))]
-struct SavedReply(String);
+struct SavedReply {
+    message: String,
+    author: Option<String>,
+    excerpt: String,
+}
 
 /// The key of the composer's draft in `conversation`.
 fn draft_key(conversation: &str) -> String {
@@ -309,8 +314,8 @@ struct State {
     conversation: u64,
     reply_to: Option<String>,
     /// The reply as it is saved, and the one of an earlier run whose message is not listed yet.
-    saved_reply: Option<String>,
-    returning_reply: Option<String>,
+    saved_reply: Option<SavedReply>,
+    returning_reply: Option<SavedReply>,
     editing: Option<String>,
     awaiting: Option<Awaiting>,
     expansions: HashMap<String, ChatPartsExpansion>,
@@ -402,25 +407,12 @@ impl State {
 
     /// A new state with the reply that was saved for `conversation`.
     fn with_saved_reply(ctx: &egui::Context, conversation: Option<&str>) -> Self {
-        let saved = conversation.and_then(|key| load_draft(ctx, reply_id(key), true));
-        let saved = saved.map(|SavedReply(message)| message);
+        let saved: Option<SavedReply> =
+            conversation.and_then(|key| load_draft(ctx, reply_id(key), true));
         Self {
             saved_reply: saved.clone(),
             returning_reply: saved,
             ..Self::default()
-        }
-    }
-
-    /// Saves the reply beside the draft when it is another one than the saved.
-    fn save_reply(&mut self, ctx: &egui::Context, conversation: Option<&str>) {
-        let Some(conversation) = conversation else {
-            return;
-        };
-        let now = self.reply_to.as_ref().or(self.returning_reply.as_ref());
-        if now != self.saved_reply.as_ref() {
-            self.saved_reply = now.cloned();
-            let saved = self.saved_reply.clone().map(SavedReply);
-            store_draft(ctx, reply_id(conversation), true, saved);
         }
     }
 
@@ -1484,7 +1476,7 @@ impl<'a> Chat<'a> {
             self.sends_now = false;
         }
         let now = ui.input(|i| i.time);
-        self.settle(&mut state, now);
+        self.settle(ui.ctx(), &mut state, now);
         let assistant = self.is_assistant();
         let total = self.height.unwrap_or_else(|| ui.available_height());
         let width = ui.available_width();
@@ -1647,13 +1639,54 @@ impl<'a> Chat<'a> {
         if state.editing_queued != queued_edit_before {
             out.queued_edit_changed = Some(state.editing_queued.clone());
         }
-        state.save_reply(ui.ctx(), self.conversation);
+        self.save_reply(ui.ctx(), &mut state);
         memory::store(ui.ctx(), state_id, state);
         out
     }
 
+    /// The reply to `message` as it is saved.
+    fn reply_as_saved(&self, ctx: &egui::Context, message: &ChatMessageData) -> SavedReply {
+        SavedReply {
+            message: message.id.clone(),
+            author: message.author_id.clone(),
+            excerpt: message_excerpt(ctx, message, self.text_format, self.updates),
+        }
+    }
+
+    /// Saves the reply beside the draft when it is another one than the saved.
+    fn save_reply(&self, ctx: &egui::Context, state: &mut State) {
+        let Some(conversation) = self.conversation else {
+            return;
+        };
+        let now = match &state.reply_to {
+            Some(id) => (self.messages.iter())
+                .find(|m| &m.id == id)
+                .map(|m| self.reply_as_saved(ctx, m)),
+            None => state.returning_reply.clone(),
+        };
+        if now != state.saved_reply {
+            state.saved_reply.clone_from(&now);
+            store_draft(ctx, reply_id(conversation), true, now);
+        }
+    }
+
+    /// The listed message that a `saved` reply quotes: the one of its id, else the last one of its
+    /// author whose quote says the same.
+    fn find_replied(&self, ctx: &egui::Context, saved: &SavedReply) -> Option<String> {
+        let mut listed = self.messages.iter().filter(|m| !m.deleted);
+        let says_it = |m: &&ChatMessageData| {
+            m.author_id == saved.author
+                && message_excerpt(ctx, m, self.text_format, self.updates) == saved.excerpt
+        };
+        let found = listed
+            .clone()
+            .find(|m| m.id == saved.message)
+            .or_else(|| listed.rfind(|m| !saved.excerpt.is_empty() && says_it(m)))?;
+        Some(found.id.clone())
+    }
+
     /// Ends the reply or the edit once the host accepts what was sent; keeps them when it fails.
-    fn settle(&self, state: &mut State, now: f64) {
+    fn settle(&self, ctx: &egui::Context, state: &mut State, now: f64) {
         if self.submission != Submission::Pending
             && let Some(awaiting) = state.awaiting.take()
             && self.submission == Submission::Idle
@@ -1671,8 +1704,12 @@ impl<'a> Chat<'a> {
         // A reply or an edit whose message left or was deleted ends at once (RC-CHAT-2.3).
         let present = |id: &String| self.messages.iter().any(|m| &m.id == id && !m.deleted);
         // One from an earlier run comes back once its message is listed.
-        if self.composer && state.returning_reply.as_ref().is_some_and(present) {
-            state.reply_to = state.returning_reply.take();
+        if self.composer
+            && let Some(saved) = &state.returning_reply
+            && let Some(id) = self.find_replied(ctx, saved)
+        {
+            state.reply_to = Some(id);
+            state.returning_reply = None;
         }
         if state.reply_to.as_ref().is_some_and(|id| !present(id)) {
             state.reply_to = None;

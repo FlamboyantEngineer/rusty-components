@@ -682,8 +682,11 @@ fn changed_settings_are_a_draft_to_the_host() {
     use std::{cell::Cell, rc::Rc};
     let (ask, holds) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(false)));
     let (asks, held) = (Rc::clone(&ask), Rc::clone(&holds));
+    let waits = Rc::new(Cell::new(false));
+    let waiting = Rc::clone(&waits);
     let mut harness = opened(roomy(), sections(), move |ui, lab| {
         held.set(rusty_components::has_draft(ui.ctx()));
+        waiting.set(rusty_components::is_draft_asked_about(ui.ctx()));
         if asks.take() {
             assert!(rusty_components::ask_about_draft(ui.ctx()));
         }
@@ -699,6 +702,12 @@ fn changed_settings_are_a_draft_to_the_host() {
     ask.set(true);
     harness.run();
     assert!(harness.state().state.open && harness.state().state.asking());
+    assert!(waits.get());
     harness.click(Role::Button, "Stay").run();
     assert!(harness.state().state.open && !harness.state().state.asking());
+    assert!(!waits.get() && holds.get(), "the draft stays");
+    ask.set(true);
+    harness.run();
+    harness.click(Role::Button, "Discard").run();
+    assert!(!waits.get() && !holds.get(), "the host can go on");
 }

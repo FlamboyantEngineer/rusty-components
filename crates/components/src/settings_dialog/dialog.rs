@@ -278,6 +278,9 @@ impl<'a, V: Clone + PartialEq> SettingsDialog<'a, V> {
                 .show(ctx, &mut state.asking);
             if answer == Some(ConfirmOutcome::Confirm) {
                 state.open = false;
+                draft::note_discarded(ctx);
+            } else if state.asking {
+                draft::note_question(ctx);
             }
         }
         if !state.open {

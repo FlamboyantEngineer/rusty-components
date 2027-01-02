@@ -152,7 +152,7 @@ pub struct ChatParts<'a> {
     renderers: Vec<(String, ToolReplaces, ToolRenderFn<'a>)>,
     render_part: Option<RenderPartFn<'a>>,
     expansion: Option<&'a mut ChatPartsExpansion>,
-    questions: Questions,
+    questions: Questions<'a>,
     references: Option<MessageReferenceResolver<'a>>,
     group_labels: Option<ToolGroupLabelsFn<'a>>,
     math: bool,
@@ -166,7 +166,8 @@ pub struct ChatParts<'a> {
 
 /// How question parts take answers.
 #[derive(Clone, Default)]
-struct Questions {
+struct Questions<'a> {
+    drafts: Option<&'a str>,
     answerable: bool,
     dismissible: bool,
     mark: AnsweredMark,
@@ -223,6 +224,9 @@ impl<'a> ChatParts<'a> {
         dismisses_questions(dismissible: bool) => questions.dismissible = dismissible;
         /// What marks an answered question's tab (`questionAnsweredMark`).
         question_answered_mark(mark: AnsweredMark) => questions.mark = mark;
+        /// Keeps what the reader chose and wrote in question parts under `key`, the conversation's,
+        /// until they are sent ([`ChatQuestion::persist_key`]).
+        question_drafts(key: Option<&'a str>) => questions.drafts = key;
     }
 
     /// Where the host's handling of question part `part_id`'s last answer or dismissal stands.
@@ -488,7 +492,11 @@ impl Drawer<'_, '_> {
                     .find(|(id, _)| *id == question.id)
                     .map(|(_, request)| request.clone())
                     .unwrap_or_default();
-                let response = ChatQuestion::new(question)
+                let mut card = ChatQuestion::new(question);
+                if let Some(key) = self.view.questions.drafts {
+                    card = card.persist_key(key);
+                }
+                let response = card
                     .answerable(self.view.questions.answerable)
                     .dismissible(self.view.questions.dismissible)
                     .answered_mark(self.view.questions.mark)

@@ -156,6 +156,7 @@ pub(super) fn draw(
             .dismisses_questions(chat.commands.dismiss && chat.drives_assistant())
             .animated_tool_glyphs(chat.animated_tool_glyphs)
             .question_answered_mark(chat.question_mark)
+            .question_drafts(chat.conversation)
             .expansion(expansion);
         if let Some(labels) = chat.tool_group_labels {
             part_view = part_view.tool_group_labels(labels);
