@@ -1571,7 +1571,9 @@ fn terminal_keys_delete_nothing() {
     harness.focus(Role::MultilineTextInput, "Source").run();
     harness.press_with(Modifiers::COMMAND, Key::End).run();
     for key in [Key::H, Key::U, Key::K] {
-        harness.press_with(Modifiers::COMMAND, key).run();
+        harness
+            .press_with(Modifiers::CTRL | Modifiers::COMMAND, key)
+            .run();
     }
     assert_eq!(*harness.state(), (FRUIT.to_owned(), 1));
 }

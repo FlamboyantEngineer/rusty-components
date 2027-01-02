@@ -2576,17 +2576,24 @@ fn a_list_in_a_dialog_lies_over_it_each_time() {
         let at = harness.rect_of(role, name).center();
         harness.event(Event::PointerMoved(at));
         harness.run();
-        harness.event(primary(at, true));
-        harness.event(primary(at, false));
+        // Both in one frame: `event` would show a frame after each.
+        let press = [primary(at, true), primary(at, false)];
+        harness.input_mut().events.extend(press);
         harness.run();
     };
     for (fruit, id) in [("Pear", "b"), ("Apple", "a"), ("Pear", "b")] {
-        click(&mut harness, Role::ComboBox, "Fruit");
+        // Closed by its field, whose press lifts the dialog, and opened again.
+        for _ in 0..3 {
+            click(&mut harness, Role::ComboBox, "Fruit");
+        }
         click(&mut harness, Role::ListBoxOption, fruit);
         assert_eq!(harness.state().0.as_deref(), Some(id));
     }
     for (kind, id) in [("Late", 2), ("Early", 1), ("Late", 2)] {
-        click(&mut harness, Role::ComboBox, "Kind");
+        // Closed by its field, whose press lifts the dialog, and opened again.
+        for _ in 0..3 {
+            click(&mut harness, Role::ComboBox, "Kind");
+        }
         click(&mut harness, Role::ListBoxOption, kind);
         assert_eq!(harness.state().1, id);
     }
