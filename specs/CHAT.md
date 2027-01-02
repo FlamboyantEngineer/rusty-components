@@ -111,7 +111,8 @@ the transcript overlay, hook classes and caller attributes.
   else the names of its files.
   Sending reports `sent` with `reply_to`; the reply ends once the host accepts the send (not
   `Pending`, not `Failed`). Cancel reply, or Escape in the composer, ends it; so does the
-  message leaving or being deleted. Reply moves focus to the composer, also from a menu that
+  message leaving or being deleted. With a `conversation` the reply is saved with the draft
+  (RC-CHAT-4.1) and comes back with it, in a later run too, once its message is listed. Reply moves focus to the composer, also from a menu that
   hands focus back to its button.
 - **2.4** Edit, or Up in the empty composer between people (the reader's last message with
   text), puts the composer in edit mode with the message's first text part under "Editing your

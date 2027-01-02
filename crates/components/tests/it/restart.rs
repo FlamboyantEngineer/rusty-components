@@ -2,7 +2,7 @@
 //! writes it, and read into a new context. The `verify` gate runs these with `persistence`.
 
 use egui::{Key, Role, vec2};
-use egui_kittest::Harness;
+use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     DockPane, DockPanel, DockPosition, DockState, Pane, SplitState, SplitView, Tour, TourStep,
 };
@@ -130,4 +130,52 @@ fn a_finished_tour_stays_finished() {
     restore_memory(&first.ctx, &again);
     assert!(Tour::completed(&again, "intro"));
     assert!(!Tour::completed(&again, "another tour"));
+}
+
+// RC-CHAT-2.3: the message a draft replies to comes back with the draft after a restart, once the
+// message is listed; a cancelled reply does not.
+#[cfg(feature = "conversation")]
+#[test]
+fn a_reply_comes_back_with_its_draft() {
+    use super::support::window_of;
+    use rusty_components::{Chat, ChatMessageData, ChatParticipant, ChatPreset};
+
+    let open = |loaded: bool| {
+        window_of(vec2(700.0, 600.0), loaded, |ui, loaded: &mut bool| {
+            let people = [
+                ChatParticipant::new("me", "Sam Rivera"),
+                ChatParticipant::new("ana", "Ana Lopez"),
+            ];
+            let text = super::chat::text("Meet at nine?");
+            let message =
+                ChatMessageData::new("1", Some("ana"), "2025-12-15T10:00:00Z", vec![text]);
+            let messages = if *loaded { vec![message] } else { Vec::new() };
+            Chat::new("restart", &messages, &people, "me")
+                .preset(ChatPreset::Standard)
+                .composer(true)
+                .replies(true)
+                .conversation("trip")
+                .show(ui);
+        })
+    };
+    let mut first = open(true);
+    first.run_steps(4);
+    first.get_by_label("Meet at nine?").hover();
+    first.run_steps(4);
+    first.click(Role::Button, "Reply").run_steps(4);
+    assert!(first.shows_label("Replying to"));
+
+    let mut again = open(false);
+    restore_memory(&first.ctx, &again.ctx);
+    again.run_steps(4);
+    assert!(!again.shows_label("Replying to"), "its message is not here");
+    *again.state_mut() = true;
+    again.run_steps(4);
+    assert!(again.shows_label("Replying to"));
+
+    again.click(Role::Button, "Cancel reply").run_steps(4);
+    let mut third = open(true);
+    restore_memory(&again.ctx, &third.ctx);
+    third.run_steps(4);
+    assert!(!third.shows_label("Replying to"));
 }

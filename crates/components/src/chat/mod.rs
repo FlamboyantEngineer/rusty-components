@@ -29,6 +29,7 @@ pub(crate) use model::{read_prompt, to_uploaded};
 
 use crate::common::access::accesskit_node;
 use crate::common::memory;
+use crate::composer_drafts::{load_draft, store_draft};
 use crate::{
     AppliedCode, AttachmentData, AttachmentList, ChatApprovalLevel, ChatApprovalPicker,
     ChatFeedback, ChatMessageData, ChatPartsExpansion, ChatQuestionAnswer, ChatQuote,
@@ -287,11 +288,29 @@ struct ComposerFiles {
     files: Vec<AttachmentData>,
 }
 
+/// The message a saved draft replies to, kept beside the draft (RC-CHAT-2.3).
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "persistence", derive(serde::Serialize, serde::Deserialize))]
+struct SavedReply(String);
+
+/// The key of the composer's draft in `conversation`.
+fn draft_key(conversation: &str) -> String {
+    format!("chat-draft:{conversation}")
+}
+
+/// Where the reply of the draft in `conversation` is saved.
+fn reply_id(conversation: &str) -> egui::Id {
+    egui::Id::unique(("rusty-components/chat-reply", draft_key(conversation)))
+}
+
 /// What the chat keeps between frames, for one conversation.
 #[derive(Clone, Debug, Default)]
 struct State {
     conversation: u64,
     reply_to: Option<String>,
+    /// The reply as it is saved, and the one of an earlier run whose message is not listed yet.
+    saved_reply: Option<String>,
+    returning_reply: Option<String>,
     editing: Option<String>,
     awaiting: Option<Awaiting>,
     expansions: HashMap<String, ChatPartsExpansion>,
@@ -376,8 +395,33 @@ impl State {
     fn leave(&mut self) {
         self.turn += 1;
         self.reply_to = None;
+        self.returning_reply = None;
         self.editing = None;
         self.editing_queued = None;
+    }
+
+    /// A new state with the reply that was saved for `conversation`.
+    fn with_saved_reply(ctx: &egui::Context, conversation: Option<&str>) -> Self {
+        let saved = conversation.and_then(|key| load_draft(ctx, reply_id(key), true));
+        let saved = saved.map(|SavedReply(message)| message);
+        Self {
+            saved_reply: saved.clone(),
+            returning_reply: saved,
+            ..Self::default()
+        }
+    }
+
+    /// Saves the reply beside the draft when it is another one than the saved.
+    fn save_reply(&mut self, ctx: &egui::Context, conversation: Option<&str>) {
+        let Some(conversation) = conversation else {
+            return;
+        };
+        let now = self.reply_to.as_ref().or(self.returning_reply.as_ref());
+        if now != self.saved_reply.as_ref() {
+            self.saved_reply = now.cloned();
+            let saved = self.saved_reply.clone().map(SavedReply);
+            store_draft(ctx, reply_id(conversation), true, saved);
+        }
     }
 
     /// The draft to hand the host: when the conversation loads and after each edit, but not an
@@ -1427,7 +1471,7 @@ impl<'a> Chat<'a> {
                 conversation,
                 bottom_height: state.bottom_height,
                 excess: state.excess,
-                ..State::default()
+                ..State::with_saved_reply(ui.ctx(), self.conversation)
             };
         }
         if !self.searchable {
@@ -1603,6 +1647,7 @@ impl<'a> Chat<'a> {
         if state.editing_queued != queued_edit_before {
             out.queued_edit_changed = Some(state.editing_queued.clone());
         }
+        state.save_reply(ui.ctx(), self.conversation);
         memory::store(ui.ctx(), state_id, state);
         out
     }
@@ -1616,12 +1661,19 @@ impl<'a> Chat<'a> {
             && awaiting.message == state.shown
         {
             match awaiting.sent {
-                Sent::Send => state.reply_to = None,
+                Sent::Send => {
+                    state.reply_to = None;
+                    state.returning_reply = None;
+                }
                 Sent::Save => state.leave(),
             }
         }
         // A reply or an edit whose message left or was deleted ends at once (RC-CHAT-2.3).
         let present = |id: &String| self.messages.iter().any(|m| &m.id == id && !m.deleted);
+        // One from an earlier run comes back once its message is listed.
+        if self.composer && state.returning_reply.as_ref().is_some_and(present) {
+            state.reply_to = state.returning_reply.take();
+        }
         if state.reply_to.as_ref().is_some_and(|id| !present(id)) {
             state.reply_to = None;
         }
@@ -1909,9 +1961,7 @@ impl<'a> Chat<'a> {
         let deciding = state.awaiting.is_some() && self.submission == Submission::Pending;
         let file_actions = self.enabled && !deciding;
         let mut listed = None;
-        let draft_key = self
-            .conversation
-            .map(|conversation| format!("chat-draft:{conversation}"));
+        let draft_key = self.conversation.map(draft_key);
         // `@` mentions the participants other than the reader (RC-CHAT-4.1).
         let mentions: Vec<ComposerSuggestion> = self
             .participants
