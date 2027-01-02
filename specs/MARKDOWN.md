@@ -6,7 +6,7 @@ Reference: ui-components `specs/MARKDOWN.md`, `labs/reference/markdown.css`.
 on, HTML output off) and turns its events into ui-components' node model; ui-components' own
 parser is not ported, so edge cases follow `pulldown-cmark`'s reading of CommonMark. Not ported:
 streaming (incomplete syntax, settled blocks, cached finished blocks), inline node overrides
-(`render_block` sees blocks only), formatting inside task labels (they draw their plain text),
+(`render_block` sees blocks only),
 images and display math on lines of their own inside table cells (RC-MARKDOWN-2.19), find
 highlighting, images inside a line of text (an image that shows draws on
 a line of its own), the code-reads-left-to-right isolation, caller attributes and hook classes.
@@ -78,8 +78,9 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
 - **2.5** Tables draw through Prose Table, aligned as the divider row says, scrolling sideways
   when wider than the document; the frame of such a table joins the tab order, named by the
   table's headings, and scrolls by key as code does.
-- **2.6** A task item draws a read-only checkbox labelled by its first paragraph, then its other
-  blocks.
+- **2.6** A task item draws a checkbox in the place of its bullet, or after its number, and its blocks
+  beside it as any item's: they wrap, with their emphasis, code and links. The box is read-only, named
+  by the item's first paragraph: no press, hover or Tab reaches it.
 - **2.8** `.render_block(&mut |ui, block| -> bool)` is called for every block before it is
   drawn; answering `true` means it drew it. The lab draws code blocks through Code Block this
   way.
@@ -103,7 +104,9 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
 - **2.17** A document, quote or list of more than 100 blocks or items draws, and hands to assistive
   technology, those within a view's height of the view, the one that holds focus and the nearest
   ones with links before and after it, so Tab goes on from link to link; the others keep the
-  height they had when last drawn. In a text of more than 100 links, those near the view, the
+  height they had when last drawn. A run of thousands is measured over its first frames, at most
+  1,000 blocks or items past the view in each, so it opens at once; the rest stands at the average
+  height until then. In a text of more than 100 links, those near the view, the
   focused one and their neighbours are link nodes.
 - **2.19** A table cell draws its emphasis, strong text, strikethrough, code spans, links and
   token pills and reference chips as a paragraph does; a link or a chip's link in a cell is

@@ -488,6 +488,30 @@ pub fn attachment(ui: &mut Ui, state: &mut TextState) {
                 }
                 state.attachment_event = Some(format!("Retry {id}"));
             }
+            let files = [
+                "Planting plan",
+                "Seed list",
+                "Soil survey",
+                "Rota",
+                "Minutes",
+            ];
+            let files = files.map(|name| {
+                file(
+                    name,
+                    &format!("{name} for the spring.pdf"),
+                    "application/pdf",
+                    48_000,
+                )
+            });
+            ui.add_space(8.0);
+            let _composer = rusty_components::MessageComposer::new("attachment-row")
+                .placeholder("Five files share one row")
+                .width(480.0)
+                .attachments(|ui| {
+                    let _ = AttachmentList::new(&files).removes(true).show(ui);
+                })
+                .show(ui);
+            ui.add_space(8.0);
             if ui.button("Reset").clicked() {
                 state.composer = composer_files();
             }
@@ -1052,7 +1076,10 @@ this page **bookmarked**: it changes with the *seasons*. Old rules are ~~struck 
    - south beds stay warm late
 
 - [x] Read the safety notes
-- [ ] Bring gloves
+- [ ] Bring gloves, a hat and water in summer: the south beds have no shade between noon and five, and the [club desk](https://example.com/desk) is closed then
+
+1. [x] Show the key at the gate
+2. [ ] Return the tools
 
 > A garden is a friend you can visit any time.
 > Keep the gate closed behind you.

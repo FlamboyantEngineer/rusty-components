@@ -15,6 +15,11 @@ use crate::{
 /// Up to this many blocks or items draw whole, so assistive technology reads all of them.
 const DRAWN_WHOLE: usize = 100;
 
+/// Up to this many parts past the view are measured in one pass: the rest of a longer run stands as
+/// high as the measured ones on average and is measured in the passes after, so a book opens at
+/// once.
+const MEASURED_AT_ONCE: usize = 1000;
+
 /// What one block or item took when it was last drawn.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Extent {
@@ -25,6 +30,8 @@ struct Extent {
     keys: usize,
     /// How many focusable parts it holds.
     stops: usize,
+    /// Whether it was drawn at all; its height is a guess until then.
+    measured: bool,
 }
 
 /// A run's extents as last drawn, and the part that held focus.
@@ -67,7 +74,7 @@ fn starts_alike<T: PartialEq>(a: &[T], b: &[T]) -> bool {
 /// Draws `count` parts top-down with `gap` above each but the first. Of a long run it draws the
 /// parts within a view's height of the view, the one that holds focus and the nearest ones with
 /// links before and after, so Tab goes on from link to link; the others keep the room they took
-/// when they were last drawn. `own` is the run of the document's own blocks, which keep their
+/// when they were last drawn, or a guess of it in the first passes of a very long run. `own` is the run of the document's own blocks, which keep their
 /// room while the text after them changes.
 pub(super) fn draw_run<'c, 'r>(
     ui: &mut Ui,
@@ -112,31 +119,56 @@ pub(super) fn draw_run<'c, 'r>(
     let mut focused = None;
     let mut had_focus = holds_focus(ui);
     let mut parts = Vec::with_capacity(count);
+    let far = ui.clip_rect().bottom() + ui.clip_rect().height();
+    // What may still be measured in this pass, and the parts measured so far with their height.
+    let mut left = MEASURED_AT_ONCE;
+    let (mut measured, mut total) = (0_usize, 0.0_f32);
     for index in 0..count {
         if index > 0 {
             ui.add_space(gap(index));
         }
-        if left_out.get(index) == Some(&true)
-            && let Some(&part) = known_parts.get(index)
-        {
+        let past = match (known_parts.get(index), left_out.get(index)) {
+            (Some(&part), Some(true)) => Some(part),
+            (None, _) if context.scroll_to.is_none() && ui.cursor().top() > far => Some(Extent {
+                height: total / measured.max(1) as f32,
+                width: 0.0,
+                keys: 0,
+                stops: 0,
+                measured: false,
+            }),
+            _ => None,
+        };
+        let to_measure = past.is_some_and(|part| !part.measured) && left > 0;
+        if let Some(part) = past.filter(|_| !to_measure) {
+            if part.measured {
+                measured += 1;
+                total += part.height;
+            }
             ui.allocate_space(vec2(part.width, part.height));
             context.next += part.keys;
             context.stops += part.stops;
             parts.push(part);
             continue;
         }
+        left = left.saturating_sub(usize::from(to_measure));
         let (top, keys, stops) = (ui.cursor().top(), context.next, context.stops);
         draw(ui, context, index);
+        measured += 1;
+        total += ui.cursor().top() - top;
         parts.push(Extent {
             height: ui.cursor().top() - top,
             width: ui.min_rect().right() - ui.max_rect().left(),
             keys: context.next - keys,
             stops: context.stops - stops,
+            measured: true,
         });
         if !had_focus && holds_focus(ui) {
             had_focus = true;
             focused = Some(index);
         }
+    }
+    if parts.iter().any(|part| !part.measured) {
+        ui.ctx().request_repaint();
     }
     let same = known.as_ref().is_some_and(|known| {
         Arc::ptr_eq(&known.document, context.document)
