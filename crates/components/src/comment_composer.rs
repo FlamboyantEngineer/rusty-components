@@ -241,6 +241,18 @@ impl<'a> CommentComposer<'a> {
         width(width: f32) = crate::layout::bound(width);
     }
 
+    /// Whether the composer, drawn next in `ui`, holds a text or the keyboard's focus.
+    pub(crate) fn is_used(&self, ui: &Ui) -> bool {
+        let id = ui.make_persistent_id(self.id_salt);
+        let memory: Memory = memory::load(ui.ctx(), id.with("memory")).unwrap_or_default();
+        let draft = memory
+            .draft
+            .or_else(|| load_draft(ui.ctx(), id.with("draft"), self.persist));
+        let pass = ui.ctx().cumulative_pass_nr();
+        let was_drawn = memory.drawn.is_some_and(|last| last + 1 >= pass);
+        draft.is_some_and(|draft| !draft.trim().is_empty()) || was_drawn && memory.focus_within
+    }
+
     /// Draws the composer.
     pub fn show(mut self, ui: &mut Ui) -> CommentComposerResponse {
         crate::install_color_emoji(ui.ctx());

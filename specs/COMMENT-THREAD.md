@@ -31,7 +31,9 @@ caller attributes.
   Pressed, it keeps its focus as it turns into Reopen; when it goes, and when Retry or Cancel of
   an activity row goes, focus moves to the nearest control of the thread (RC-FOCUS-1.5).
 - **1.4** A resolved thread is drawn on the canvas color, shows a success "Resolved" badge before
-  Resolve and draws no composer.
+  Resolve and draws no composer. One that holds a text, or the focus, as the thread is resolved
+  (by somebody else, say) stays until that is sent, cancelled or emptied, and so does one whose saved
+  draft comes back. `keeps_composer(true)` keeps the host's own composer the same way.
 - **1.5** `visible_replies(n)` shows the opening comment and the last `n` replies, with a ghost
   "Show N more replies" button between them that reveals the rest for good and focuses the first
   revealed reply. A reply that is being edited, confirmed or highlighted is never hidden.
@@ -64,6 +66,7 @@ caller attributes.
   `expanded(&mut bool)` holds the state for the host, else `default_expanded` (true) seeds the
   thread's own; `expanded` in the response reports a toggle. A press on the quote toggles too, for
   the pointer only: the toggle beside it is the one tab stop, and Tab goes on to the comments.
+  Folded, a press anywhere on the card but its controls opens it.
 - **1.20** Folded, the quote keeps to one line, cut with an ellipsis, and shows whole in a tooltip
   while it is cut; expanded, it wraps. (ui-components' quote wraps either way.)
 - **1.21** `composer` draws the host's own composer in place of the reply box (`composer`), under
