@@ -42,6 +42,34 @@ impl Keys {
     }
 }
 
+/// How long after a decision on one call the others wait for theirs, in seconds: the second press
+/// of a double click belongs to the first card, also where the next one took its place.
+const SETTLE: f64 = 0.7;
+
+/// The last decision on any call: whose it was, and when.
+#[derive(Clone, Copy)]
+struct Decided {
+    call: Id,
+    at: f64,
+}
+
+fn decided_id() -> Id {
+    Id::unique("rusty-components/tool-call-decided")
+}
+
+/// Whether the call `id` waits for the press that decided another to be over
+/// (RC-CHAT-TOOL-CALL-4.6).
+fn is_settling(ui: &Ui, id: Id) -> bool {
+    let now = ui.input(|input| input.time);
+    let left = memory::load::<Decided>(ui.ctx(), decided_id())
+        .filter(|decided| decided.call != id)
+        .map_or(0.0, |decided| decided.at + SETTLE - now);
+    if left > 0.0 {
+        ui.ctx().request_repaint_after_secs(left as f32);
+    }
+    left > 0.0
+}
+
 /// Where the call `id` keeps the id of its Deny button.
 fn deny_id(id: Id) -> Id {
     id.with("deny")
@@ -75,6 +103,7 @@ pub(super) fn show(
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let pending = data.approval_pending();
+    let settling = pending && is_settling(ui, id);
     let deny_id = deny_id(id);
     let reason_id = id.with("reason");
     let mut shown = Shown {
@@ -85,7 +114,7 @@ pub(super) fn show(
     };
     // Keys first: they act on last frame's state.
     if pending {
-        if keys.submit {
+        if keys.submit && !settling {
             match kept.reason.take() {
                 Some(reason) => {
                     shown.denied = Some(super::Denial {
@@ -183,7 +212,7 @@ pub(super) fn show(
                 .layout(egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true));
             ui.scope_builder(row, |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                let enabled = pending;
+                let enabled = pending && !settling;
                 if actions.approve {
                     let keys = crate::common::keys::submit_label(ui.ctx());
                     let button = ui.add(
@@ -277,6 +306,10 @@ pub(super) fn show(
     }
     if !pending {
         kept.reason = None;
+    }
+    if shown.approved || shown.always || shown.denied.is_some() {
+        let at = ui.input(|input| input.time);
+        memory::store(ui.ctx(), decided_id(), Decided { call: id, at });
     }
     shown.rect = rect;
     shown

@@ -517,3 +517,48 @@ fn a_call_to_approve_has_no_scroll_box_of_its_own() {
     let (_, group) = argument(true);
     assert!(group.height() < 250.0, "{group:?}");
 }
+
+// RC-CHAT-TOOL-CALL-4.6: the second press of a double click on Approve does not decide the call that
+// took the first one's place; a moment later it can be decided, and so by Ctrl+Enter.
+#[test]
+fn a_double_click_approves_one_call() {
+    let mut next = asking();
+    next.id = "c3".to_owned();
+    let size = egui::vec2(640.0, 700.0);
+    let mut harness = Harness::builder()
+        .with_size(size)
+        .with_step_dt(0.05)
+        .build_ui_state(
+            |ui, calls: &mut Vec<ToolCallData>| {
+                let waiting = calls.first().cloned();
+                if let Some(call) = waiting
+                    && ChatToolCall::new(&call)
+                        .approvable(true)
+                        .deniable(true)
+                        .show(ui)
+                        .approved
+                {
+                    calls.remove(0);
+                }
+            },
+            vec![asking(), next],
+        );
+    harness.run_steps(4);
+    let approve = harness.rect_of(Role::Button, "Approve").center();
+    let click = |harness: &mut Harness<'_, Vec<ToolCallData>>| {
+        harness.event(egui::Event::PointerMoved(approve));
+        harness.event(super::support::primary(approve, true));
+        harness.event(super::support::primary(approve, false));
+        harness.step();
+    };
+    click(&mut harness);
+    assert_eq!(harness.state().len(), 1);
+    harness.step();
+    assert!(harness.is_disabled(Role::Button, "Approve"));
+    click(&mut harness);
+    assert_eq!(harness.state().len(), 1, "the second call still asks");
+    harness.run_steps(16);
+    assert!(!harness.is_disabled(Role::Button, "Approve"));
+    click(&mut harness);
+    assert_eq!(harness.state().len(), 0);
+}
