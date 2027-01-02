@@ -1444,3 +1444,34 @@ fn a_double_click_reports_its_row() {
     assert!(!harness.state().state.expanded.contains("fruit"));
     assert_eq!(harness.state().expanded_changes, 2);
 }
+
+// RC-TREE-1.6: a name that is cut short shows whole in a tooltip under the pointer; one that fits
+// shows none, and neither does a row the arrows reached.
+#[test]
+fn a_cut_name_shows_whole_under_the_pointer() {
+    const LONG: &str = "Notes on the two cold frames behind the shed, second version";
+    let mut harness = window_of(
+        egui::vec2(220.0, 300.0),
+        TreeState::default(),
+        |ui, state| {
+            let nodes = [TreeNode::new("long", LONG), TreeNode::new("short", "Seeds")];
+            Tree::new("files", "Files").show(ui, &nodes, state, |_, _| {});
+        },
+    );
+    harness.run();
+    let hint = |harness: &Harness<'_, TreeState>| {
+        texts(&harness.output().shapes)
+            .filter(|text| text.galley.text().contains("second version"))
+            .count()
+    };
+    let drawn = hint(&harness);
+    for (row, more) in [(LONG, 1), ("Seeds", 0)] {
+        harness.get_by_role_and_label(Role::TreeItem, row).hover();
+        harness.run_steps(8);
+        assert_eq!(hint(&harness), drawn + more, "{row}");
+    }
+    harness.hover_at(egui::pos2(210.0, 290.0));
+    harness.focus(Role::TreeItem, "Seeds").run();
+    harness.press(Key::ArrowUp).run_steps(8);
+    assert_eq!(hint(&harness), drawn);
+}

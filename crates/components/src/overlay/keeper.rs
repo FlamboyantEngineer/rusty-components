@@ -126,6 +126,13 @@ pub(super) fn give_back_near(ctx: &Context, opener: Id, neighbours: Vec<Id>) {
     });
 }
 
+/// Whether an overlay that closed is giving focus back to `widget`: the reader did not go there.
+pub(crate) fn gives_back(ctx: &Context, widget: Id) -> bool {
+    memory::load::<Kept>(ctx, kept_id(ctx))
+        .and_then(|kept| kept.back)
+        .is_some_and(|back| back.opener == widget)
+}
+
 /// Notes that `layer` blocks what is beneath it in this pass.
 pub(super) fn modal(ctx: &Context, layer: LayerId) {
     install(ctx);

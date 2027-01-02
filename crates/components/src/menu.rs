@@ -26,7 +26,7 @@ use crate::{
     common::{focus_visible, galley, overlay_frame, paint_focus_inset, rove},
     fit::{TYPEAHEAD_PAUSE, Typeahead},
     overlay::keeper,
-    overlay::{focus_moved_out, out_of_sight},
+    overlay::{focus_moved_out, keep_over, out_of_sight},
 };
 
 /// The width of the leading check or glyph column, with its gap.
@@ -1304,6 +1304,9 @@ fn show_popup(
         body(ui);
     });
     let shown = shown.map(|inner| inner.response);
+    if let Some(menu) = &shown {
+        keep_over(&ctx, menu.layer_id, trigger.response.layer_id);
+    }
     #[cfg(feature = "conversation")]
     if opens && shown.is_some() {
         memory::store(&ctx, opened_id(), Opened(ctx.cumulative_frame_nr()));
@@ -1827,6 +1830,7 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
             crate::common::click_sense(ui.is_enabled()),
         );
         let mut response = crate::common::press::once(response);
+        let mut cut = false;
         widget_info(&response, &|| {
             let mut info = WidgetInfo::labeled(
                 Role::ComboBox,
@@ -1856,7 +1860,15 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
             painter.rect_filled(rect, corner, fade(fill));
             let stroke = egui::Stroke::new(1.0, fade(border));
             crate::choice::paint_border(painter, rect, corner, stroke, self.read_only);
-            let text = galley(ui, shown, font);
+            // Up to the arrow, with the 6 px of its widest text before it (RC-SELECT-1.6).
+            let room = (rect.width() - padding * 2.0 - icon - 6.0).max(0.0);
+            let text = WidgetText::from(shown).into_galley(
+                ui,
+                Some(egui::TextWrapMode::Truncate),
+                room,
+                egui::FontSelection::FontId(font),
+            );
+            cut = text.elided;
             let color = if selected.is_some() {
                 theme.text()
             } else {
@@ -1865,9 +1877,7 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
             let pos = Align2::LEFT_CENTER
                 .anchor_size(pos2(rect.min.x + padding, rect.center().y), text.size())
                 .min;
-            painter
-                .with_clip_rect(rect.shrink2(vec2(padding, 0.0)))
-                .galley(pos, text, fade(color));
+            painter.galley(pos, text, fade(color));
             let glyph_rect = Rect::from_center_size(
                 pos2(rect.max.x - padding - icon / 2.0, rect.center().y),
                 Vec2::splat(icon),
@@ -1883,6 +1893,9 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
             return response;
         }
         close_out_of_sight(&response);
+        if cut && !open {
+            response = crate::tooltip(response, shown);
+        }
         let size = self.size;
         let trigger = Trigger {
             checked: true,

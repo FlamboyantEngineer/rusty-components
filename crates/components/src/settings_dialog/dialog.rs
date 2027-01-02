@@ -8,7 +8,10 @@ use crate::{
     BodyLayout, ConfirmDialog, ConfirmOutcome, Dialog, DialogAction, DialogActionKind, DialogSize,
     Tone, strings,
 };
-use crate::{common::setters, overlay::take_escape};
+use crate::{
+    common::setters,
+    overlay::{draft, take_escape},
+};
 
 /// `.ui-settings-dialog .ui-dialog__panel { height: min(40rem, 85vh) }`.
 const PANEL_HEIGHT: f32 = 640.0;
@@ -208,6 +211,11 @@ impl<'a, V: Clone + PartialEq> SettingsDialog<'a, V> {
         } else {
             dialog.show_close_button(true).cancel_action(None)
         };
+        if dirty {
+            // A host about to close the window asks the dialog's own question (RC-DIALOG-9.3).
+            draft::hold(ctx, dialog_id);
+            state.asking |= draft::take_asked(ctx, dialog_id);
+        }
         let sections = self.sections;
         let view_id = self.id.with("view");
         // The draft a refusal speaks of, only while one shows: a custom page reports no change.

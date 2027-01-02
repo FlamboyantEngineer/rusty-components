@@ -764,16 +764,20 @@ fn blocking_layer_dyn(
     (inner.response, clicked)
 }
 
-/// Lifts the newest overlay's blocking layer `own` over an older overlay that lies on it. egui keeps
-/// the order of two layers that come to the top in one pass: the dialog a press went to, and the
-/// question that opens over it again at that press (RC-OVERLAY-3.2).
+/// Lifts the newest overlay's layer `own` over an older overlay that lies on it. egui keeps the
+/// order of two layers that come to the top in one pass: the dialog a press went to, and the
+/// question or the list that opens over it again at that press (RC-OVERLAY-3.2).
 fn raise_newest(ctx: &Context, own: LayerId) {
+    // A dialog draws on a layer of its own id, a floating panel on the overlay's.
+    let layers = |id: Id| [id, id.with("layer")].map(|id| LayerId::new(own.order, id));
     let others: Vec<LayerId> = ctx.data(|data| {
         let stack = data.get_temp::<Stack>(stack_id()).unwrap_or_default();
-        let layer = |id: Id| LayerId::new(own.order, id.with("layer"));
         let ids = || stack.entries.iter().map(|(id, _, _)| *id);
-        if ids().any(|id| layer(id) == own && stack.is_top(id)) {
-            ids().map(layer).filter(|other| *other != own).collect()
+        if ids().any(|id| layers(id).contains(&own) && stack.is_top(id)) {
+            ids()
+                .flat_map(layers)
+                .filter(|other| *other != own)
+                .collect()
         } else {
             Vec::new()
         }
@@ -787,6 +791,22 @@ fn raise_newest(ctx: &Context, own: LayerId) {
         });
     if covered {
         ctx.move_to_top(own);
+        ctx.request_repaint();
+    }
+}
+
+/// Lifts the layer `menu` over the one that holds its trigger, which a press on the trigger brought
+/// to the top in the pass the menu opened in ([`raise_newest`], RC-MENU-1.3).
+pub(crate) fn keep_over(ctx: &Context, menu: LayerId, trigger: LayerId) {
+    if menu == trigger || menu.order != trigger.order {
+        return;
+    }
+    let under = over(ctx, trigger, menu);
+    // A press lifts what it lands on, perhaps what holds the trigger: the menu goes up with it.
+    if under || ctx.input(|input| input.pointer.any_pressed()) {
+        ctx.move_to_top(menu);
+    }
+    if under {
         ctx.request_repaint();
     }
 }
@@ -1011,6 +1031,7 @@ impl Float {
             ui.expand_to_include_rect(drawn);
             drawn
         });
+        raise_newest(ctx, layer);
         (inner.inner, side, layer)
     }
 }

@@ -1108,3 +1108,55 @@ fn the_highlighted_and_the_chosen_row_stand_out() {
     assert_eq!(look("Banana"), (false, Some(theme.accent_ink())), "chosen");
     assert_eq!(look("Cherry"), (true, Some(theme.text())), "highlighted");
 }
+
+const LONG: &str = "A very long name for a kind of apple that no list has room for";
+
+/// The elided texts drawn, each with its right end.
+fn cut_texts<S>(harness: &Harness<'_, S>) -> Vec<f32> {
+    super::drawing::texts(&harness.output().shapes)
+        .filter(|text| text.galley.elided)
+        .map(|text| text.pos.x + text.galley.rect.right())
+        .collect()
+}
+
+// RC-SELECT-FIELD-2.1, RC-SELECT-1.6: a chosen name too long for the field ends in an ellipsis before the
+// arrow, and the pointer shows it whole.
+#[test]
+fn a_long_choice_ends_in_an_ellipsis() {
+    let mut harness = window_of(
+        egui::vec2(260.0, 400.0),
+        Some("long".to_owned()),
+        |ui, value: &mut Option<String>| {
+            ui.set_max_width(180.0);
+            let options = [PickerOption::new("long", LONG)];
+            SelectField::single("Fruit", value)
+                .options(options)
+                .show(ui);
+            let mut pick = 1;
+            ui.add(
+                rusty_components::Select::new(&mut pick, [(1, LONG)])
+                    .label("Kind")
+                    .width(180.0),
+            );
+        },
+    );
+    harness.run();
+    let ends = cut_texts(&harness);
+    assert_eq!(ends.len(), 2, "both are cut");
+    for name in ["Fruit", "Kind"] {
+        let field = harness.rect_of(Role::ComboBox, name);
+        assert!(
+            ends.iter().all(|end| *end <= field.right() - 22.0),
+            "{ends:?} {field:?}"
+        );
+        harness.hover_at(field.center());
+        harness.run_steps(8);
+        let whole = harness.output().shapes.iter().any(|clipped| {
+            matches!(&clipped.shape, egui::Shape::Text(text)
+                if text.galley.text() == LONG && !text.galley.elided)
+        });
+        assert!(whole, "{name}");
+        harness.hover_at(egui::pos2(250.0, 390.0));
+        harness.run_steps(8);
+    }
+}

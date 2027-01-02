@@ -9,8 +9,9 @@ use egui_kittest::{
 use rusty_components::{
     Accordion, Announcer, Button, CloseReason, ConfirmDialog, ConfirmOutcome, Dialog, DialogAction,
     DialogActionKind, DialogSize, Disclosure, Drawer, HoverCard, LeaveCheck, LeaveDecision,
-    LoadingCard, LoadingRegion, Politeness, Popover, ToastContent, ToastKey, ToastOptions,
-    ToastQueue, ToastRegion, Tone, Tour, TourStep, TourTarget, UnsavedChangesGuard, UnsavedEditor,
+    LoadingCard, LoadingRegion, PickerOption, Politeness, Popover, SelectField, ToastContent,
+    ToastKey, ToastOptions, ToastQueue, ToastRegion, Tone, Tour, TourStep, TourTarget,
+    UnsavedChangesGuard, UnsavedEditor,
 };
 
 use super::drawing::{assert_painted, fills_in, rects, texts};
@@ -2547,4 +2548,46 @@ fn a_host_has_the_draft_asked_about() {
     harness.click(Role::Button, "Discard").run();
     assert!(!harness.state().open);
     assert_eq!(ask(&mut harness), Some(false));
+}
+
+// RC-OVERLAY-3.2, RC-MENU-1.3: a list opened in a dialog by a press and release in one frame lies over
+// the dialog each time, so its options take the press.
+#[test]
+fn a_list_in_a_dialog_lies_over_it_each_time() {
+    let mut harness = harness(
+        (Some("a".to_owned()), 1),
+        |ui, (value, kind): &mut (Option<String>, i32)| {
+            Dialog::new("pick")
+                .title("Pick")
+                .show(ui.ctx(), &mut true, |ui, _| {
+                    let options = [("a", "Apple"), ("b", "Pear")];
+                    let options = options.map(|(id, name)| PickerOption::new(id, name));
+                    SelectField::single("Fruit", value)
+                        .options(options)
+                        .show(ui);
+                    let kinds = [(1, "Early"), (2, "Late")];
+                    ui.add(rusty_components::Select::new(kind, kinds).label("Kind"));
+                    ui.add_space(160.0);
+                });
+        },
+    );
+    harness.run();
+    let click = |harness: &mut Harness<'_, _>, role: Role, name: &str| {
+        let at = harness.rect_of(role, name).center();
+        harness.event(Event::PointerMoved(at));
+        harness.run();
+        harness.event(primary(at, true));
+        harness.event(primary(at, false));
+        harness.run();
+    };
+    for (fruit, id) in [("Pear", "b"), ("Apple", "a"), ("Pear", "b")] {
+        click(&mut harness, Role::ComboBox, "Fruit");
+        click(&mut harness, Role::ListBoxOption, fruit);
+        assert_eq!(harness.state().0.as_deref(), Some(id));
+    }
+    for (kind, id) in [("Late", 2), ("Early", 1), ("Late", 2)] {
+        click(&mut harness, Role::ComboBox, "Kind");
+        click(&mut harness, Role::ListBoxOption, kind);
+        assert_eq!(harness.state().1, id);
+    }
 }

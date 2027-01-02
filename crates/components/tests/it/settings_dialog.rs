@@ -674,3 +674,31 @@ fn the_question_opens_over_its_dialog_again() {
         "the press reached the question"
     );
 }
+
+// RC-SETTINGS-DIALOG-4.2: a host that is about to close learns of changed settings as of any draft,
+// and asks about them in the dialog's own words.
+#[test]
+fn changed_settings_are_a_draft_to_the_host() {
+    use std::{cell::Cell, rc::Rc};
+    let (ask, holds) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(false)));
+    let (asks, held) = (Rc::clone(&ask), Rc::clone(&holds));
+    let mut harness = opened(roomy(), sections(), move |ui, lab| {
+        held.set(rusty_components::has_draft(ui.ctx()));
+        if asks.take() {
+            assert!(rusty_components::ask_about_draft(ui.ctx()));
+        }
+        SettingsDialog::new("host", &lab.sections)
+            .apply_mode(SettingsApplyMode::Save)
+            .show(ui.ctx(), &mut lab.state, &mut lab.values, control)
+    });
+    harness.run();
+    assert!(!holds.get(), "nothing changed yet");
+    harness.click(Role::Switch, "Wi-Fi").run();
+    harness.run();
+    assert!(holds.get());
+    ask.set(true);
+    harness.run();
+    assert!(harness.state().state.open && harness.state().state.asking());
+    harness.click(Role::Button, "Stay").run();
+    assert!(harness.state().state.open && !harness.state().state.asking());
+}

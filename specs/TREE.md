@@ -33,6 +33,10 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
   of them have controls. A virtualized tree (RC-TREE-4.5) knows only the controls it draws: there
   the room grows as wider ones come into view and does not shrink again while they leave it, so
   labels hold still as it scrolls. `TreeRowLabel::leading` tells a label painter that room.
+- **1.6** Not in ui-components: a row whose label or metadata is cut short shows it whole in a tooltip
+  (RC-TOOLTIP) while the pointer rests on it, never for the keyboard's focus, where the tooltip would
+  cover the row before. A row that shows all of both has none, and neither has one drawn by a
+  label painter.
 
 ## RC-TREE-2 Expansion
 

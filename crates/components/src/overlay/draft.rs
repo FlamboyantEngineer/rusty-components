@@ -54,7 +54,7 @@ fn open_draft(ctx: &Context) -> Option<Open> {
 }
 
 /// Notes that `dialog` shows with a draft this pass.
-pub(super) fn hold(ctx: &Context, dialog: Id) {
+pub(crate) fn hold(ctx: &Context, dialog: Id) {
     let pass = ctx.cumulative_pass_nr();
     memory::store(ctx, open_id(), Open { dialog, pass });
 }
@@ -64,6 +64,17 @@ pub(super) fn ask(ctx: &Context, dialog: Id, reason: CloseReason) {
     let pass = ctx.cumulative_pass_nr();
     memory::store(ctx, asking_id(dialog), Asking { reason, pass });
     ctx.request_repaint();
+}
+
+/// Whether a host asked about the draft of `dialog` since the last pass ([`ask_about_draft`]), for a
+/// dialog that asks in its own words: it takes the question over.
+pub(crate) fn take_asked(ctx: &Context, dialog: Id) -> bool {
+    let pass = ctx.cumulative_pass_nr();
+    let asked = memory::load::<Asking>(ctx, asking_id(dialog));
+    if asked.is_some() {
+        ctx.data_mut(|data| data.remove::<Asking>(asking_id(dialog)));
+    }
+    asked.is_some_and(|asked| asked.pass + 1 >= pass)
 }
 
 /// Shows the question of `dialog` over it while it is asked; returns why the dialog closes once
