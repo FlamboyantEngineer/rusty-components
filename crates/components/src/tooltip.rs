@@ -1,6 +1,7 @@
 //! Tooltip (`specs/TOOLTIP.md`).
 
 use crate::common::memory;
+use crate::overlay::{keeper, out_of_sight};
 
 use egui::{
     Context, Frame, Id, Key, Margin, Response, WidgetText, containers::Tooltip as EguiTooltip,
@@ -23,12 +24,23 @@ pub fn tooltip(response: Response, text: impl Into<WidgetText>) -> Response {
     tooltip_with(response, text, TooltipVariant::Label)
 }
 
+/// The whole of a text that `response` shows cut short, in a tooltip while `cut`.
+pub(crate) fn whole_text(response: &Response, cut: bool, text: &str) {
+    if cut {
+        let _ = tooltip(response.clone(), text);
+    }
+}
+
 /// [`tooltip`] in a chosen variant.
 pub fn tooltip_with(
     response: Response,
     text: impl Into<WidgetText>,
     variant: TooltipVariant,
 ) -> Response {
+    if out_of_sight(&response) {
+        // Scrolled away, its hint would stand at the edge of what shows (RC-TOOLTIP-1.6).
+        return response;
+    }
     let text = text.into();
     let keyboard_focus = crate::common::focus_visible(&response);
     // RC-TOOLTIP-1.3: a press of the widget (`shouldCloseOnPress`) or Escape hides the hint until
@@ -38,6 +50,16 @@ pub fn tooltip_with(
     let escape = keyboard_focus && response.ctx.input(|input| input.key_pressed(Key::Escape));
     let pressed = response.clicked() || response.is_pointer_button_down_on();
     let mut hidden = memory::load::<bool>(&response.ctx, hidden_id).unwrap_or(false);
+    // The pointer still shows the hint of a widget that focus went back to.
+    let back_id = response.id.with("rusty-tooltip-back");
+    let mut given_back = memory::load::<bool>(&response.ctx, back_id).unwrap_or(false);
+    if keyboard_focus && !given_back && keeper::gives_back(&response.ctx, response.id) {
+        memory::store(&response.ctx, back_id, true);
+        given_back = true;
+    } else if given_back && !response.has_focus() {
+        response.ctx.data_mut(|data| data.remove::<bool>(back_id));
+        given_back = false;
+    }
     if pressed || escape {
         if !hidden {
             memory::store(&response.ctx, hidden_id, true);
@@ -51,7 +73,7 @@ pub fn tooltip_with(
     if hidden {
         return response;
     }
-    if !keyboard_focus && !EguiTooltip::should_show_tooltip(&response, false) {
+    if (!keyboard_focus || given_back) && !EguiTooltip::should_show_tooltip(&response, false) {
         return response;
     }
     only_open(&response.ctx, hidden_id);

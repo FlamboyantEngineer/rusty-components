@@ -781,6 +781,76 @@ struct ListMemory {
     focused: Option<String>,
     /// The gallery's open viewer: the image it shows, and that image's place in the gallery.
     gallery: Option<(String, usize)>,
+    /// Where a composer's row scrolls to in the next pass.
+    turn_to: Option<f32>,
+}
+
+/// The room under a composer's row that is wider than the composer, for its scroll bar.
+const BAR_ROOM: f32 = 7.0;
+
+/// A composer's row wider than the composer: the width of the button for the files past its end, as
+/// last drawn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Past {
+    button: f32,
+}
+
+/// Shows how many attachments of a composer's `row`, which end at `ends`, go past its end, in a
+/// button that brings the next of them into view: answers where the row scrolls to
+/// (RC-ATTACHMENT-2.6).
+fn show_past<R>(
+    ui: &mut Ui,
+    id: Id,
+    row: &egui::scroll_area::ScrollAreaOutput<R>,
+    ends: &[f32],
+    past: Option<Past>,
+) -> Option<f32> {
+    let view = row.inner_rect;
+    // The row is as high as its files, whatever height was left for it.
+    let middle = view.top() + row.content_size.y / 2.0 - past.map_or(0.0, |_| BAR_ROOM / 2.0);
+    let full = view.width() + past.map_or(0.0, |past| past.button + LIST_GAP);
+    let overflows = row.content_size.x > full + 0.5;
+    let hidden = ends.iter().filter(|end| **end > view.right() + 2.0).count();
+    let mut turn_to = None;
+    let now = overflows.then(|| {
+        let kept = past.map_or(0.0, |past| past.button);
+        if hidden == 0 {
+            return Past { button: kept };
+        }
+        let name = strings::more_attachments(hidden);
+        let button = Button::new(format!("+{hidden}"))
+            .variant(Variant::Ghost)
+            .size(Size::Sm)
+            .tooltip(name.as_str());
+        let height = Size::Sm.control_height(Theme::of(ui).tokens);
+        let place = Rect::from_min_size(
+            pos2(view.right() + LIST_GAP, middle - height / 2.0),
+            vec2(kept.max(1.0), height),
+        );
+        let mut beside = ui.new_child(crate::common::row_in(place).id_salt(id.with("past-button")));
+        let pressed = beside.add(button);
+        crate::common::access::info_labeled(&pressed, Role::Button, true, &name);
+        if pressed.clicked() {
+            // On by a row, less the one cut at its end.
+            let most = (row.content_size.x - view.width()).max(0.0);
+            let on = (view.width() - MIN_CHIP_WIDTH / 2.0).max(MIN_CHIP_WIDTH / 2.0);
+            turn_to = Some((row.state.clamped_offset().x + on).min(most));
+            ui.ctx().request_repaint();
+        }
+        Past {
+            button: pressed.rect.width(),
+        }
+    });
+    if now != past {
+        match now {
+            Some(now) => memory::store(ui.ctx(), id.with("past"), now),
+            None => ui
+                .ctx()
+                .data_mut(|data| data.remove::<Past>(id.with("past"))),
+        }
+        crate::common::lay_out_again(ui.ctx(), past.is_none(), "a composer's files");
+    }
+    turn_to
 }
 
 /// A list of more attachments than this draws only those in view (RC-ATTACHMENT-2.5).
@@ -895,6 +965,9 @@ impl<'a> AttachmentList<'a> {
         let members = crate::common::access::Members::of(ui);
         // RC-ATTACHMENT-2.6: a composer's files stand in one row that scrolls sideways.
         let one_row = in_composer(ui);
+        let past = memory::load::<Past>(ui.ctx(), id.with("past")).filter(|_| one_row);
+        // The button for the files past the row's end stands beside them.
+        let room = ui.available_width() - past.map_or(0.0, |past| past.button + LIST_GAP);
         let chip_width = if one_row {
             row_chip_width(ui.ctx(), id, self.attachments, ui.available_width())
         } else {
@@ -907,6 +980,9 @@ impl<'a> AttachmentList<'a> {
             self.retries,
             self.schemes,
         ));
+        let turn_to = memory.turn_to.take();
+        // Where each attachment of a row ends.
+        let mut ends = Vec::new();
         let body = |ui: &mut Ui| {
             ui.spacing_mut().item_spacing = vec2(LIST_GAP, LIST_GAP);
             for (index, data) in self.attachments.iter().enumerate() {
@@ -942,6 +1018,7 @@ impl<'a> AttachmentList<'a> {
                     let rect = Rect::from_min_size(ui.cursor().min, last.size);
                     if !ui.clip_rect().expand(last.size.y).intersects(rect) {
                         ui.allocate_space(last.size);
+                        ends.push(rect.right());
                         // The viewer pages through every image, in view or not.
                         if last.thumbnail {
                             gallery.push(data);
@@ -956,6 +1033,7 @@ impl<'a> AttachmentList<'a> {
                     thumbnail: shown.thumbnail,
                 };
                 keep_drawn(ui.ctx(), drawn_id, drawn);
+                ends.push(shown.response.rect.right());
                 if crate::focus::inside(ui, Some(shown.response.rect)) {
                     memory.focused = Some(data.id.clone());
                 }
@@ -978,10 +1056,31 @@ impl<'a> AttachmentList<'a> {
             }
         };
         let area = if one_row {
-            egui::ScrollArea::horizontal()
-                .id_salt(id.with("row"))
-                .show_revealing(ui, |ui| ui.horizontal_top(body))
-                .inner_rect
+            let shown = ui
+                .scope(|ui| {
+                    crate::common::keep_bars_shown(&mut ui.spacing_mut().scroll);
+                    // The wheel turns the row, as it has no other way to go.
+                    ui.style_mut().always_scroll_the_only_direction = true;
+                    let mut row = egui::ScrollArea::horizontal()
+                        .id_salt(id.with("row"))
+                        .max_width(room.max(MIN_CHIP_WIDTH));
+                    if let Some(offset) = turn_to {
+                        row = row.horizontal_scroll_offset(offset);
+                    }
+                    row.show_revealing(ui, |ui| {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 0.0;
+                            ui.horizontal_top(body);
+                            if past.is_some() {
+                                ui.add_space(BAR_ROOM);
+                            }
+                        })
+                    })
+                })
+                .inner;
+            crate::common::hold_strip_wheel(ui, &shown, 0);
+            memory.turn_to = show_past(ui, id, &shown, &ends, past);
+            shown.inner_rect
         } else {
             ui.allocate_ui_with_layout(
                 vec2(ui.available_width(), 0.0),
@@ -1032,7 +1131,11 @@ impl<'a> AttachmentList<'a> {
         ) {
             out.downloaded = Some(downloaded);
         }
-        if memory.focused.is_some() || memory.focused_remove.is_some() || memory.gallery.is_some() {
+        if memory.focused.is_some()
+            || memory.focused_remove.is_some()
+            || memory.gallery.is_some()
+            || memory.turn_to.is_some()
+        {
             memory::store(ui.ctx(), id, memory);
         }
         out

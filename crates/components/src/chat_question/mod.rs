@@ -23,6 +23,7 @@ use crate::common::{
     memory::{self, memo},
     setters,
 };
+use crate::composer_drafts::{load_draft, store_draft};
 use crate::markdown::document_plain_text;
 use crate::{
     Announcer, Button, Glyph, InlineError, MarkdownBlock, MarkdownDocument, Politeness, Tabs,
@@ -71,6 +72,8 @@ pub struct ChatQuestionResponse {
 #[derive(Clone, Default)]
 struct Kept {
     drafts: BTreeMap<String, QuestionDraft>,
+    /// The drafts as they are saved, by question id.
+    saved: BTreeMap<String, QuestionDraft>,
     /// The shown question's id.
     step: Option<String>,
     /// The link followed this frame.
@@ -95,6 +98,35 @@ struct Kept {
 }
 
 impl Kept {
+    /// What a card keeps when it first shows, with the drafts that were saved under `place`.
+    fn restored(ctx: &Context, place: Option<Id>) -> Self {
+        let saved: BTreeMap<String, QuestionDraft> = place
+            .and_then(|place| load_draft(ctx, place, true))
+            .unwrap_or_default();
+        Self {
+            drafts: saved.clone(),
+            saved,
+            ..Self::default()
+        }
+    }
+
+    /// Saves the drafts of a `pending` card under `place` when they changed; a settled card keeps
+    /// none (RC-CHAT-QUESTION-2.10).
+    fn save(&mut self, ctx: &Context, place: Id, pending: bool) {
+        let begun = |(id, draft): (&String, &QuestionDraft)| {
+            (!draft.is_empty()).then(|| (id.clone(), draft.clone()))
+        };
+        let now: BTreeMap<_, _> = if pending {
+            self.drafts.iter().filter_map(begun).collect()
+        } else {
+            BTreeMap::new()
+        };
+        if now != self.saved {
+            self.saved.clone_from(&now);
+            store_draft(ctx, place, true, (!now.is_empty()).then_some(now));
+        }
+    }
+
     /// Notes a link the reader followed in the card.
     fn follow(&mut self, link: Option<String>) {
         if link.is_some() {
@@ -163,6 +195,7 @@ pub struct ChatQuestion<'a> {
     mark: AnsweredMark,
     request: QuestionRequest,
     images: crate::MarkupImagePolicy,
+    persist_key: Option<&'a str>,
 }
 
 impl<'a> ChatQuestion<'a> {
@@ -175,6 +208,7 @@ impl<'a> ChatQuestion<'a> {
             mark: AnsweredMark::Icon,
             request: QuestionRequest::Idle,
             images: crate::MarkupImagePolicy::Show,
+            persist_key: None,
         }
     }
 
@@ -192,14 +226,22 @@ impl<'a> ChatQuestion<'a> {
         answered_mark(mark: AnsweredMark) => mark = mark;
         /// Where the host's handling of the last Submit or Dismiss stands.
         request(request: QuestionRequest) = request;
+        /// Keeps what the reader chose and wrote under `key` (the conversation's) and the card's id
+        /// until the card settles, in egui's memory, persisted with the `persistence` feature
+        /// (RC-CHAT-QUESTION-2.10).
+        persist_key(key: &'a str) = Some(key);
     }
 
     /// Draws the card.
     pub fn show(self, ui: &mut Ui) -> ChatQuestionResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
-        let id = ui.make_persistent_id(("rusty-chat-question", &self.data.id));
-        let mut kept: Kept = memory::load(ui.ctx(), id).unwrap_or_default();
+        let id = ui.make_persistent_id(("rusty-chat-question", self.persist_key, &self.data.id));
+        let place = self
+            .persist_key
+            .map(|key| Id::unique(("rusty-components/chat-question", key, self.data.id.as_str())));
+        let mut kept: Kept =
+            memory::load(ui.ctx(), id).unwrap_or_else(|| Kept::restored(ui.ctx(), place));
         let pending = self.data.status == ChatQuestionStatus::Pending;
         let mut out = ChatQuestionResponse {
             response: ui.response(),
@@ -262,6 +304,9 @@ impl<'a> ChatQuestion<'a> {
         Announcer::new(id.with("announce")).show(ui);
         kept.was_pending = pending;
         kept.focus_inside = crate::focus::inside(ui, Some(rect));
+        if let Some(place) = place {
+            kept.save(ui.ctx(), place, pending);
+        }
         memory::store(ui.ctx(), id, kept);
         out.response = root;
         out

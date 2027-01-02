@@ -13,7 +13,7 @@ use rusty_components::{
 };
 
 use super::drawing::{fill_around, rects, segments, texts};
-use super::support::{Drive as _, focused_label, window, window_of};
+use super::support::{Drive as _, focused_label, primary, window, window_of};
 
 /// A host that applies every reported change at once.
 struct Host {
@@ -1164,4 +1164,46 @@ fn a_comment_editor_mentions_people() {
         harness.query_by_label_contains("Ana Lopez").is_some(),
         "the suggestion shows"
     );
+}
+
+// RC-COMMENT-THREAD-1.19: a press anywhere on a folded card opens it, beside its title too.
+#[test]
+fn a_press_on_a_folded_card_opens_it() {
+    let mut harness = folding_harness(false);
+    harness.run();
+    let title = harness.rect_of_label(LONG_TITLE);
+    let beside = egui::pos2(title.center().x, title.bottom() + 6.0);
+    harness.hover_at(beside);
+    harness.run();
+    for pressed in [true, false] {
+        harness.event(primary(beside, pressed));
+        harness.run();
+    }
+    assert!(*harness.state(), "opened from {beside:?}, below {title:?}");
+}
+
+// RC-COMMENT-THREAD-1.4: resolving a thread keeps the reply that is being written, on screen, until
+// it is posted.
+#[test]
+fn resolving_keeps_a_typed_reply() {
+    let mut harness = harness(Host::default());
+    harness.run();
+    harness.focus(Role::MultilineTextInput, "Reply").run();
+    harness
+        .type_in(Role::MultilineTextInput, "Reply", "Not yet")
+        .run();
+    harness.click(Role::Button, "Resolve").run();
+    assert!(harness.state().resolved);
+    assert_eq!(
+        harness
+            .value_of(Role::MultilineTextInput, "Reply")
+            .as_deref(),
+        Some("Not yet")
+    );
+    harness.focus(Role::MultilineTextInput, "Reply").run();
+    harness.press_with(Modifiers::COMMAND, Key::Enter).run();
+    harness.run();
+    assert_eq!(harness.state().replies, ["Not yet"]);
+    harness.click(Role::Button, "Comment actions").run();
+    assert!(!harness.shows(Role::MultilineTextInput, "Reply"));
 }

@@ -31,8 +31,9 @@ pub use parse::{
     MarkdownTable, parse_markdown,
 };
 
+use crate::choice::{CheckMark, paint_checkbox_mark};
 use crate::common::access::{accesskit_node, widget_info};
-use crate::common::part::{slice_part, str_part};
+use crate::common::part::str_part;
 use crate::common::touch::drag_sense;
 use crate::common::{access::Describe as _, setters};
 use crate::common::{focus_visible, paint_focus_inset};
@@ -40,8 +41,8 @@ use crate::prose_table::{CellAt, Part, TableCells};
 use crate::sideways_scroll::scroll_area;
 use crate::text_match::{TextMatchQuery, mark_job, published_query};
 use crate::{
-    ChatSource, Checkbox, ColumnAlign, Image, MessageReferenceResolver, MessageToken, ProseColumn,
-    ProseRow, ProseTable, Separator, TokenKind,
+    ChatSource, ColumnAlign, Image, MessageReferenceResolver, MessageToken, ProseColumn, ProseRow,
+    ProseTable, Separator, TokenKind,
     chat_parts::resolve_reference,
     chat_sources::{CitationPiece, citation_card, split_citation_markers},
     chat_text_tokens::{
@@ -712,6 +713,40 @@ fn draw_code_block(ui: &mut Ui, context: &mut Context<'_, '_>, text: &str) {
     }
 }
 
+/// The room between a task's box and its text.
+const TASK_GAP: f32 = 5.0;
+
+/// Draws the box of a task `item` at `mark`: an image of its state, which takes no press.
+fn task_box(
+    ui: &Ui,
+    context: &mut Context<'_, '_>,
+    item: &MarkdownListItem,
+    mark: Rect,
+    checked: bool,
+) {
+    let response = ui.interact(mark, context.key(), Sense::hover());
+    widget_info(&response, &|| {
+        let name = match item.children.first() {
+            Some(MarkdownBlock::Paragraph(children)) => {
+                words(children, &context.pills, &context.marker).replace('\n', " ")
+            }
+            _ => String::new(),
+        };
+        WidgetInfo::selected(Role::CheckBox, true, checked, name)
+    });
+    accesskit_node(
+        ui.ctx(),
+        response.id,
+        &mut egui::accesskit::Node::set_read_only,
+    );
+    let state = CheckMark {
+        checked,
+        enabled: true,
+        ..CheckMark::default()
+    };
+    paint_checkbox_mark(ui, mark, state, context.theme);
+}
+
 /// A list: each item after its marker (a bullet, its number or a read-only task checkbox) in a
 /// `1.5em` gutter (`padding-inline-start: 1.5em`).
 fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, depth: usize) {
@@ -735,63 +770,48 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
             return;
         };
         let item_top = list_ui.cursor().min.y;
+        let line = context.size * context.line;
+        let middle = item_top + line / 2.0;
+        let color = running_color(list_ui, theme);
+        // The room before the item's text: the gutter, and a numbered task's box after it.
+        let mut before = gutter;
+        if list.ordered {
+            let number = format!("{}.", list.start.saturating_add(index as u64));
+            let font = theme.font(context.size, Weight::Regular);
+            let galley = list_ui.painter().layout_no_wrap(number, font, color);
+            let x = left + gutter - 6.0 - galley.size().x;
+            let y = middle - galley.size().y / 2.0;
+            list_ui.painter().galley(pos2(x, y), galley, color);
+        } else if item.checked.is_none() {
+            // A browser's marker: 0.35em across, 1em before the words, at half the height of
+            // their small letters.
+            let em = context.size;
+            let at = pos2(left + gutter - 0.825 * em, middle + 0.08 * em);
+            let size = (0.175 * em, 0.35 * em);
+            let bullet = crate::common::list_bullet(at, size, context.lists, color);
+            list_ui.painter().add(bullet);
+        }
+        if let Some(checked) = item.checked {
+            // `.ui-markdown__task`: a read-only checkbox named by the first paragraph, which wraps
+            // beside it as any item's does (RC-MARKDOWN-2.6).
+            let edge = theme.tokens.mark_size_md.min(gutter - TASK_GAP);
+            let box_left = if list.ordered { left + gutter } else { left };
+            if list.ordered {
+                before += edge + TASK_GAP;
+            }
+            let mark = Rect::from_min_size(pos2(box_left, middle - edge / 2.0), vec2(edge, edge));
+            task_box(list_ui, context, item, mark, checked);
+        }
         let mut item_ui = list_ui.new_child(
             crate::common::column_in(Rect::from_min_size(
-                pos2(left + gutter, item_top),
-                vec2((width - gutter).max(16.0), 1.0e5),
+                pos2(left + before, item_top),
+                vec2((width - before).max(16.0), 1.0e5),
             ))
             .accessibility_role(Role::ListItem),
         );
         item_ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-        let line = context.size * context.line;
-        let mut blocks: &[MarkdownBlock] = &item.children;
-        if let Some(checked) = item.checked {
-            // `.ui-markdown__task`: a read-only checkbox labelled by the first paragraph.
-            let label = match blocks.first() {
-                Some(MarkdownBlock::Paragraph(children)) => {
-                    blocks = slice_part(blocks, 1..);
-                    words(children, &context.pills, &context.marker).replace('\n', " ")
-                }
-                _ => String::new(),
-            };
-            context.stops += 1;
-            let mut shown = checked;
-            let mut row = item_ui.new_child(crate::common::row_in(Rect::from_min_size(
-                pos2(left, item_top),
-                vec2(width, line),
-            )));
-            let response = row.add(Checkbox::new(&mut shown, label));
-            accesskit_node(
-                row.ctx(),
-                response.id,
-                &mut egui::accesskit::Node::set_read_only,
-            );
-            let used = row.min_rect();
-            drop(row);
-            let taken = (used.right() - left - gutter).max(1.0);
-            item_ui.allocate_exact_size(vec2(taken, used.height()), Sense::hover());
-        } else {
-            let color = running_color(list_ui, theme);
-            let middle = item_top + line / 2.0;
-            if list.ordered {
-                let number = format!("{}.", list.start.saturating_add(index as u64));
-                let font = theme.font(context.size, Weight::Regular);
-                let galley = list_ui.painter().layout_no_wrap(number, font, color);
-                let x = left + gutter - 6.0 - galley.size().x;
-                let y = middle - galley.size().y / 2.0;
-                list_ui.painter().galley(pos2(x, y), galley, color);
-            } else {
-                // A browser's marker: 0.35em across, 1em before the words, at half the height of
-                // their small letters.
-                let em = context.size;
-                let at = pos2(left + gutter - 0.825 * em, middle + 0.08 * em);
-                let size = (0.175 * em, 0.35 * em);
-                let bullet = crate::common::list_bullet(at, size, context.lists, color);
-                list_ui.painter().add(bullet);
-            }
-        }
         context.lists += 1;
-        draw_blocks(&mut item_ui, context, blocks, list.tight, depth + 1);
+        draw_blocks(&mut item_ui, context, &item.children, list.tight, depth + 1);
         context.lists -= 1;
         let used = item_ui.min_rect();
         let bottom = used.bottom().max(item_top + line);

@@ -12,6 +12,8 @@ Reference: ui-components `specs/MENU.md`, `DROPDOWN-MENU.md`, `CONTEXT-MENU.md`,
   auto }`), keeping 8 px clear of the window's edge, so every row can be reached. While it scrolls,
   a thin bar at its edge shows so, also away from the pointer. Its place and height do not change
   while it is open.
+- **1.3** A menu lies over the layer of its trigger from the start, also when the press that opens it
+  brings that layer, such as a dialog's, to the top in the same frame.
 
 ## RC-MENU-2 Rows
 
@@ -134,3 +136,5 @@ gives.
   (RC-MENU-3.9).
 - **1.5** `label` names it for assistive technology, which reads the current option as its value; by
   default the option is the name too. It says whether its list is open.
+- **1.6** In a button narrower than its option, the option is cut with an ellipsis before the chevron
+  and shows whole in a tooltip while the list is closed.

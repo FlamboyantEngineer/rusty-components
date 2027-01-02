@@ -18,7 +18,7 @@ use rusty_components::{
 
 use super::menus::{PASSES, click, focus, press, settle, sized};
 use super::support::{
-    Drive as _, calendar_button, focused_label, page_of, wheel_event, zoomed_scene,
+    Drive as _, calendar_button, focused_label, page_of, wheel_event, window_of, zoomed_scene,
 };
 
 fn harness<S>(state: S, app: impl FnMut(&mut egui::Ui, &mut S) + 'static) -> Harness<'static, S> {
@@ -2302,4 +2302,57 @@ fn tab_from_the_trigger_moves_into_an_open_hover_card() {
     }
     assert_eq!(stops.last().map(String::as_str), Some("Write to Ada"));
     assert!(!stops.iter().any(|stop| stop == "Next"), "{stops:?}");
+}
+
+// RC-TOOLTIP-1.3: the focus that a closed dialog gives back shows no hint of the button that opened
+// it; the pointer does. RC-TOOLTIP-1.6: one that is scrolled away shows none.
+#[test]
+fn focus_given_back_shows_no_hint() {
+    let mut harness = window_of(egui::vec2(600.0, 400.0), false, |ui, open: &mut bool| {
+        if ui.add(Button::new("Add").tooltip("Adds a note")).clicked() {
+            *open = true;
+        }
+        Dialog::new("add")
+            .title("Add a note")
+            .show(ui.ctx(), open, |ui, _| {
+                ui.label("Note");
+            });
+    });
+    let hint = |harness: &Harness<'_, bool>| {
+        super::drawing::texts(&harness.output().shapes)
+            .any(|text| text.galley.text() == "Adds a note")
+    };
+    harness.press(Key::Tab).run_steps(4);
+    assert!(hint(&harness), "the keyboard came by itself");
+    harness.press(Key::Enter).run_steps(6);
+    assert!(harness.shows(Role::Dialog, "Add a note"));
+    harness.press(Key::Escape).run_steps(8);
+    assert!(!harness.shows(Role::Dialog, "Add a note"));
+    assert!(harness.has_focus(Role::Button, "Add"));
+    assert!(!hint(&harness));
+    harness.get_by_role_and_label(Role::Button, "Add").hover();
+    harness.run_steps(8);
+    assert!(hint(&harness));
+}
+
+// RC-TOOLTIP-1.6: a focused button that is scrolled away shows no hint at the edge.
+#[test]
+fn a_button_scrolled_away_shows_no_hint() {
+    let mut harness = window_of(egui::vec2(400.0, 300.0), 0.0, |ui, offset: &mut f32| {
+        egui::ScrollArea::vertical()
+            .vertical_scroll_offset(*offset)
+            .show(ui, |ui| {
+                ui.add(Button::new("Add").tooltip("Adds a note"));
+                ui.add_space(900.0);
+            });
+    });
+    let hint = |harness: &Harness<'_, f32>| {
+        super::drawing::texts(&harness.output().shapes)
+            .any(|text| text.galley.text() == "Adds a note")
+    };
+    harness.press(Key::Tab).run_steps(4);
+    assert!(hint(&harness));
+    *harness.state_mut() = 200.0;
+    harness.run_steps(4);
+    assert!(!hint(&harness));
 }

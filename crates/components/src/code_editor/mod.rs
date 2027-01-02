@@ -341,7 +341,7 @@ impl<'a> CodeEditor<'a> {
         let mut marks = self.marks(ui, id, hash);
         let mut search_replaced = false;
         let mut reveal = if focused {
-            self.editor_keys(ui, text_id, &marks, &mut memory)
+            self.editor_keys(ui, text_id, &marks, editable, &mut memory)
         } else {
             memory.escaped = false;
             None
@@ -406,24 +406,20 @@ impl<'a> CodeEditor<'a> {
         );
         let behind = ui.painter().add(Shape::Noop);
 
-        let (output, scroll_clip) = self.text_edit(
-            ui,
-            text_id,
-            code_rect,
-            &metrics,
-            &theme,
-            Plan {
-                tokens: &tokens,
-                window: memory.window.clone(),
-                reveal: if let Some(page) = page {
-                    Some(Reveal::Page(page))
-                } else if outcome.changed {
-                    Some(Reveal::Caret)
-                } else {
-                    reveal.map(Reveal::Range)
-                },
+        let plan = Plan {
+            tokens: &tokens,
+            window: memory.window.clone(),
+            reveal: if let Some(page) = page {
+                Some(Reveal::Page(page))
+            } else if outcome.changed {
+                Some(Reveal::Caret)
+            } else {
+                reveal.map(Reveal::Range)
             },
-        );
+        };
+        let (output, scroll_clip) = tools::without_deletions(ui, |ui| {
+            self.text_edit(ui, text_id, code_rect, &metrics, &theme, plan)
+        });
         let galley = output.galley.clone();
         let galley_pos = output.galley_pos;
         let mut response = output.response.response.clone();

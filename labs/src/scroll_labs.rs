@@ -618,6 +618,10 @@ fn file_nodes() -> Vec<TreeNode> {
         TreeNode::new("docs", "docs")
             .icon(Glyph::Folder)
             .children(vec![
+                TreeNode::new(
+                    "docs/long",
+                    "Notes on the two cold frames behind the shed and what grew in them, second version.md",
+                ).icon(Glyph::Document),
                 TreeNode::new("docs/guide", "Getting started")
                     .icon(Glyph::BookOpen)
                     .meta("installation-and-configuration-guide.md"),

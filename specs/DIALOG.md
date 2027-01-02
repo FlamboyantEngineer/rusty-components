@@ -90,6 +90,8 @@
   had focus. "Discard" closes the dialog, which reports the way the reader had tried to close it.
 - **9.3** `ask_about_draft` has the open dialog with a draft ask the same, for a host whose window is
   about to close, and returns whether there is one. `has_draft` only says whether there is one.
+  `is_draft_asked_about` says while the question waits for its answer. Once it was answered,
+  `has_draft` is false at once when the draft was discarded, so that the host can go on closing.
 
 ## RC-DIALOG-21 Confirmation
 

@@ -334,9 +334,9 @@ fn rc_pdf_viewer_3_1_3_7_ladder_and_fits_resolve() {
     assert!((zoom_scale(100.0) - 4.0 / 3.0).abs() < 1e-6);
     let width = resolve_zoom_percent(PdfZoom::PageWidth, &levels, page, Some(vec2(560.0, 300.0)));
     assert!((width - 100.0).abs() < 1e-9);
-    // Fitting the width stays between 50% and 200%.
+    // Fitting the width shows the whole width, also below the lowest level, at 200% at most.
     let narrow = resolve_zoom_percent(PdfZoom::PageWidth, &levels, page, Some(vec2(100.0, 300.0)));
-    assert!((narrow - 50.0).abs() < 1e-9);
+    assert!((narrow - 100.0 / 5.6).abs() < 1e-3, "{narrow}");
     let wide = resolve_zoom_percent(PdfZoom::PageWidth, &levels, page, Some(vec2(5000.0, 300.0)));
     assert!((wide - 200.0).abs() < 1e-9);
     // Fitting the page takes the tighter side.

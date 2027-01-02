@@ -141,10 +141,18 @@ pub struct ChatQuestionData {
 
 /// What the reader has chosen and typed for one question so far.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "persistence", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct QuestionDraft {
     pub(crate) option_ids: Vec<String>,
     pub(crate) other: bool,
     pub(crate) other_text: String,
+}
+
+impl QuestionDraft {
+    /// Nothing was chosen or written.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.option_ids.is_empty() && !self.other && self.other_text.is_empty()
+    }
 }
 
 fn has_text(text: Option<&str>) -> bool {

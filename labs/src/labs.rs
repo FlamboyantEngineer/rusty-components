@@ -1117,6 +1117,16 @@ pub fn select(ui: &mut Ui, state: &mut BasicState) {
             });
         },
     );
+    section(
+        ui,
+        "A name too long for the button",
+        "It ends in an ellipsis before the arrow; hover the button to read it whole.",
+        |ui| {
+            let mut pick = 0;
+            let long = [(0, "Early apple from the south orchard, second harvest")];
+            let _ = ui.add(Select::new(&mut pick, long).width(200.0));
+        },
+    );
     section(ui, "Placeholder and disabled", "", |ui| {
         row(ui, |ui| {
             let mut none: Option<&str> = None;

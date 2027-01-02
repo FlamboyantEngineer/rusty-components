@@ -359,6 +359,7 @@ pub struct CommentThread<'a> {
     label: Option<String>,
     quote: Option<String>,
     resolved: bool,
+    keeps_composer: bool,
     resolvable: bool,
     resolve_pending: bool,
     resolve_icon_only: bool,
@@ -414,6 +415,7 @@ impl<'a> CommentThread<'a> {
             label: None,
             quote: None,
             resolved: false,
+            keeps_composer: false,
             resolvable: false,
             resolve_pending: false,
             resolve_icon_only: false,
@@ -482,8 +484,12 @@ impl<'a> CommentThread<'a> {
         label(label: impl Into<String>) = Some(label.into());
         /// The text the thread is about, quoted in the header.
         quote(quote: impl Into<String>) = Some(quote.into());
-        /// Whether the thread is resolved: a Resolved badge, and no composer (RC-COMMENT-THREAD-1.4).
+        /// Whether the thread is resolved: a Resolved badge, and no composer but one that holds a
+        /// text already (RC-COMMENT-THREAD-1.4).
         resolved(resolved: bool) = resolved;
+        /// Draws the composer of a resolved thread too, as while the host's own
+        /// ([`Self::composer`]) holds a text; the reply box tells that by itself.
+        keeps_composer(keeps: bool) = keeps;
         /// Offers Resolve or Reopen; a press reports [`CommentThreadResponse::resolve`].
         resolvable(resolvable: bool) = resolvable;
         /// Holds Resolve or Reopen pending while the host changes the state.
@@ -761,6 +767,13 @@ impl<'a> CommentThread<'a> {
         };
         let lead_width = (full - trailing_width - 8.0).max(full * 0.4);
         let top = ui.cursor().min;
+        if self.collapsible && !*expanded {
+            // Under the header's controls, so they keep their own presses (RC-COMMENT-THREAD-1.19).
+            let card = Rect::from_min_size(top, vec2(full, row_height)).expand(PADDING);
+            if ui.interact(card, id.with("unfold"), Sense::CLICK).clicked() {
+                *expanded = true;
+            }
+        }
         // The lead: the toggle and the quote, wrapping in their part of the row.
         let lead = ui.new_child(
             UiBuilder::new()
@@ -1087,15 +1100,14 @@ impl<'a> CommentThread<'a> {
             InlineError::new(error).show(ui);
         }
 
-        let open = !self.resolved
-            && !self.read_only
+        let open = !self.read_only
             && self
                 .reply
                 .as_ref()
                 .is_none_or(|reply| !reply.only_when_selected || self.selected);
         // The host's composer (RC-COMMENT-THREAD-1.21).
         if let Some(composer) = self.composer.take() {
-            if open {
+            if open && (!self.resolved || self.keeps_composer) {
                 composer_divider(ui, &theme);
                 composer(ui);
             }
@@ -1104,7 +1116,6 @@ impl<'a> CommentThread<'a> {
 
         // The composer (RC-COMMENT-THREAD-1.2, 1.9, 1.18).
         if open && let Some(reply) = self.reply.clone() {
-            composer_divider(ui, &theme);
             let new_thread = self.comments.is_empty();
             let label = reply.label.clone().unwrap_or_else(|| {
                 if new_thread {
@@ -1141,6 +1152,11 @@ impl<'a> CommentThread<'a> {
                 &mut self.insert,
                 &ThreadComposerKey::Reply,
             );
+            // A resolved thread takes no new reply, but keeps one under way (RC-COMMENT-THREAD-1.4).
+            if self.resolved && !self.keeps_composer && !composer.is_used(ui) {
+                return;
+            }
+            composer_divider(ui, &theme);
             let shown = composer.show(ui);
             out.replied = shown.submitted;
             take_image_events(out, ThreadComposerKey::Reply, shown.images);

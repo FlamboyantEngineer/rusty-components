@@ -562,6 +562,7 @@ impl SelectField<'_> {
             self.error.as_ref(),
         );
 
+        let mut cut = false;
         // Painting the trigger: the chips of a disabled field keep their strength.
         crate::common::text_control(ui, enabled, |ui| {
             set_control_frame(
@@ -578,8 +579,9 @@ impl SelectField<'_> {
                 },
             );
             let line = Rect::from_min_size(frame_rect.min, vec2(frame_rect.width(), height));
-            shown.paint(ui, line, font, (!enabled, !inside || named.is_empty()));
+            cut = shown.paint(ui, line, font, (!enabled, !inside || named.is_empty()));
         });
+        crate::tooltip::whole_text(&trigger, cut && !run.memory.open, &shown.text);
         if let Some(clear) = &clear {
             paint_clear(ui, clear, self.options.size);
         }
@@ -1055,8 +1057,14 @@ impl TriggerText {
 
     /// Paints the chevron at the end of the `line` and, when `texts`, the text before it after
     /// the icon: muted for the placeholder and while disabled, in italics for a value no option
-    /// names.
-    fn paint(&self, ui: &Ui, line: Rect, font: egui::FontId, (disabled, texts): (bool, bool)) {
+    /// names. Answers whether the text is cut short.
+    fn paint(
+        &self,
+        ui: &Ui,
+        line: Rect,
+        font: egui::FontId,
+        (disabled, texts): (bool, bool),
+    ) -> bool {
         let theme = Theme::of(ui);
         let painter = ui.painter();
         let muted = theme.muted();
@@ -1065,7 +1073,7 @@ impl TriggerText {
             Rect::from_center_size(pos2(line.right() - 8.0 - 8.0, center), Vec2::splat(16.0));
         Glyph::ChevronDown.paint(painter, chevron, muted);
         if !texts {
-            return;
+            return false;
         }
         let mut x = line.left() + 8.0;
         if let Some(glyph) = self.icon {
@@ -1085,14 +1093,17 @@ impl TriggerText {
         };
         // `.ui-select-field__value[data-missing] { font-style: italic }`.
         let text = crate::common::rich(&theme, self.text.as_str(), font.clone());
-        let text = galley(ui, if self.missing { text.italics() } else { text }, font);
-        let clip = Rect::from_min_max(
-            pos2(x, line.top()),
-            pos2(chevron.left() - 6.0, line.bottom()),
+        let text = egui::WidgetText::from(if self.missing { text.italics() } else { text });
+        let room = (chevron.left() - 6.0 - x).max(0.0);
+        let text = text.into_galley(
+            ui,
+            Some(egui::TextWrapMode::Truncate),
+            room,
+            egui::FontSelection::FontId(font),
         );
-        painter
-            .with_clip_rect(clip)
-            .galley(pos2(x, center - text.size().y / 2.0), text, color);
+        let cut = text.elided;
+        painter.galley(pos2(x, center - text.size().y / 2.0), text, color);
+        cut
     }
 }
 

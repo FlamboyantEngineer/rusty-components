@@ -202,6 +202,9 @@ paragraphs that changed).
   of them.
 - **7.4** Escape in the bar, or its Close button, closes it and returns focus to the text area
   with the current match selected.
+- **7.5** On Windows and Linux Ctrl+H, in the text area or in the bar, opens it at the replacement box of an
+  editable editor (at the find box of another). Ctrl+H, Ctrl+K and Ctrl+U, with which egui's text
+  areas delete text there, change nothing in the source and stay for the host.
 
 ## RC-CODE-EDITOR-8 Field
 

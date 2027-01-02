@@ -100,3 +100,6 @@ busy instead), the scroll region's focusable viewport, hook classes and caller a
   "Denied: <reason>" or "Always allowed"; the group is named by it.
 - **4.5** Focus across changes: when the approval resolves while focus is inside it, its buttons
   stay, disabled but focusable and the pressed one still focused, until focus leaves the approval.
+- **4.6** One decision a press (not in ui-components): for 0.7 seconds after the reader decided one call, the buttons of every
+  other are disabled and Ctrl+Enter decides none, so a double click on Approve does not approve
+  the call that takes its place, which the reader has not seen.

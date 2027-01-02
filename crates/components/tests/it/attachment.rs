@@ -808,5 +808,39 @@ fn a_composers_files_share_one_row() {
         .fold((0.0_f32, f32::INFINITY), |(end, clip), (right, edge)| {
             (end.max(right), clip.min(edge))
         });
-    assert!(row_end.0 > 420.0 && row_end.1 <= 430.0, "{row_end:?}");
+    assert!(row_end.1 <= 430.0, "{row_end:?}");
+    assert!(remove(&five, 4).left() > 420.0, "the last ones out of view");
+}
+
+// RC-ATTACHMENT-2.6: a button after a composer's row says how many files are out of view and turns
+// the row to them, until the last one shows.
+#[cfg(feature = "conversation")]
+#[test]
+fn a_composers_row_tells_of_the_files_past_its_end() {
+    let mut harness = composer_with_files(420.0, 5);
+    harness.run_steps(6);
+    let (more, file) = (
+        harness.rect_of(Role::Button, "3 more files"),
+        harness.rect_of(Role::Button, "Remove Wiring diagram 0.pdf"),
+    );
+    assert!(
+        (more.center().y - file.center().y).abs() < 2.0,
+        "{more:?} {file:?}"
+    );
+    harness.click(Role::Button, "3 more files").run_steps(12);
+    assert!(!harness.shows(Role::Button, "3 more files"));
+    for _ in 0..4 {
+        let more = ["2 more files", "1 more file"]
+            .into_iter()
+            .find(|more| harness.shows(Role::Button, more));
+        if let Some(more) = more {
+            harness.click(Role::Button, more).run_steps(12);
+        }
+    }
+    let last = harness.rect_of(Role::Button, "Remove Wiring diagram 4.pdf");
+    assert!(last.right() < 440.0, "{last:?}");
+    assert!(!harness.shows(Role::Button, "1 more file"));
+    let mut two = composer_with_files(420.0, 2);
+    two.run_steps(6);
+    assert!(!two.shows(Role::Button, "1 more file"));
 }

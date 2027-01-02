@@ -78,6 +78,9 @@ and caller attributes.
   completed." after Dismiss) before the actions, and the choices and words stay.
 - **2.9** Read-only: without `.answerable(true)` the options and fields take no changes and there
   is no Submit; a stepped card still offers Next to read each question.
+- **2.10** Drafts kept: with a `persist_key`, the conversation's, the options chosen and the words
+  written are saved under it and the card's id, and the card shows them again in a later run. They
+  are removed once the card leaves pending. A chat with a `conversation` keeps those of its cards.
 
 ## RC-CHAT-QUESTION-3 Several questions
 

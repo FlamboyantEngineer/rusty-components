@@ -1251,6 +1251,8 @@ impl<'a> Tree<'a> {
         }
         let reason = "a tree row's trailing width";
         crate::common::keep_size(ui, trail_key, trail_width, measured, reason);
+        // What is cut short, for the tooltip.
+        let mut cut: Vec<&str> = Vec::new();
         let mut text_right = right - trail_width - if trail_width > 0.0 { 4.0 } else { 0.0 };
         if let Some(status) = &node.status {
             let half = StatusDot::SIDE / 2.0;
@@ -1292,6 +1294,7 @@ impl<'a> Tree<'a> {
                 );
                 let top = center - text.size().y / 2.0;
                 let width = text.size().x;
+                cut.extend(text.elided.then_some(node.label.as_str()));
                 painter.galley(pos2(x, top), text, text_color);
                 if current && self.current_mark == CurrentMark::Underline {
                     let y = top + self.label_size(theme) + 3.0; // text-underline-offset: 3px
@@ -1311,15 +1314,15 @@ impl<'a> Tree<'a> {
             let meta_left = label_end + 4.0;
             if let Some(meta) = node.meta.as_deref()
                 && !meta.is_empty()
-                && meta_left < text_right
             {
-                let room = text_right - meta_left;
+                let room = (text_right - meta_left).max(0.0);
                 let text = WidgetText::from(meta).into_galley(
                     ui,
                     Some(TextWrapMode::Truncate),
                     room,
                     FontSelection::FontId(theme.font(tokens.font_size_sm, Weight::Regular)),
                 );
+                cut.extend(text.elided.then_some(meta));
                 // Even an ellipsis can be wider than the remaining space.
                 if text.size().x <= room {
                     painter.galley(
@@ -1354,6 +1357,10 @@ impl<'a> Tree<'a> {
             }
         }
         self.row_menu(ui, pass, node, &row);
+        // The pointer alone asks for the hint: with the arrows it would cover the row before
+        // (RC-TREE-1.6).
+        let hinted = row.hovered() && !cut.is_empty();
+        crate::tooltip::whole_text(&row, hinted, &cut.join("\n"));
     }
 
     /// The leading controls of a row from `at` to the row's `bottom`; gives the width they and

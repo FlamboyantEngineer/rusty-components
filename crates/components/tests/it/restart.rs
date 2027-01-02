@@ -2,7 +2,7 @@
 //! writes it, and read into a new context. The `verify` gate runs these with `persistence`.
 
 use egui::{Key, Role, vec2};
-use egui_kittest::Harness;
+use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     DockPane, DockPanel, DockPosition, DockState, Pane, SplitState, SplitView, Tour, TourStep,
 };
@@ -130,4 +130,169 @@ fn a_finished_tour_stays_finished() {
     restore_memory(&first.ctx, &again);
     assert!(Tour::completed(&again, "intro"));
     assert!(!Tour::completed(&again, "another tour"));
+}
+
+// RC-CHAT-2.3: the message a draft replies to comes back with the draft after a restart, once the
+// message is listed; a cancelled reply does not.
+#[cfg(feature = "conversation")]
+#[test]
+fn a_reply_comes_back_with_its_draft() {
+    use super::support::window_of;
+    use rusty_components::{Chat, ChatMessageData, ChatParticipant, ChatPreset};
+
+    let open = |loaded: bool| {
+        window_of(vec2(700.0, 600.0), loaded, |ui, loaded: &mut bool| {
+            let people = [
+                ChatParticipant::new("me", "Sam Rivera"),
+                ChatParticipant::new("ana", "Ana Lopez"),
+            ];
+            let text = super::chat::text("Meet at nine?");
+            let message =
+                ChatMessageData::new("1", Some("ana"), "2025-12-15T10:00:00Z", vec![text]);
+            let messages = if *loaded { vec![message] } else { Vec::new() };
+            Chat::new("restart", &messages, &people, "me")
+                .preset(ChatPreset::Standard)
+                .composer(true)
+                .replies(true)
+                .conversation("trip")
+                .show(ui);
+        })
+    };
+    let mut first = open(true);
+    first.run_steps(4);
+    first.get_by_label("Meet at nine?").hover();
+    first.run_steps(4);
+    first.click(Role::Button, "Reply").run_steps(4);
+    assert!(first.shows_label("Replying to"));
+
+    let mut again = open(false);
+    restore_memory(&first.ctx, &again.ctx);
+    again.run_steps(4);
+    assert!(!again.shows_label("Replying to"), "its message is not here");
+    *again.state_mut() = true;
+    again.run_steps(4);
+    assert!(again.shows_label("Replying to"));
+
+    again.click(Role::Button, "Cancel reply").run_steps(4);
+    let mut third = open(true);
+    restore_memory(&again.ctx, &third.ctx);
+    third.run_steps(4);
+    assert!(!third.shows_label("Replying to"));
+}
+
+// RC-CHAT-2.3: a host that lists the message under another id in the next run still gets the reply
+// back, on the last message of that author that says the same.
+#[cfg(feature = "conversation")]
+#[test]
+fn a_reply_finds_its_message_under_another_id() {
+    use super::support::window_of;
+    use rusty_components::{Chat, ChatMessageData, ChatParticipant, ChatPreset};
+
+    let open = |rows: &'static [(&'static str, &'static str, &'static str)]| {
+        window_of(vec2(700.0, 600.0), (), move |ui, (): &mut ()| {
+            let people = [
+                ChatParticipant::new("me", "Sam Rivera"),
+                ChatParticipant::new("ana", "Ana Lopez"),
+            ];
+            let row = |(id, author, said): &(&str, &str, &str)| {
+                let text = super::chat::text(said);
+                ChatMessageData::new(*id, Some(*author), "2025-12-15T10:00:00Z", vec![text])
+            };
+            let messages: Vec<_> = rows.iter().map(row).collect();
+            Chat::new("restart-ids", &messages, &people, "me")
+                .preset(ChatPreset::Standard)
+                .composer(true)
+                .replies(true)
+                .conversation("trip")
+                .show(ui);
+        })
+    };
+    let mut first = open(&[("live-1", "ana", "Meet at **nine**?")]);
+    first.run_steps(4);
+    first.get_by_label("Meet at nine?").hover();
+    first.run_steps(4);
+    first.click(Role::Button, "Reply").run_steps(4);
+    assert!(first.shows_label("Replying to"));
+
+    let mut other = open(&[
+        ("m0", "ana", "Meet at ten?"),
+        ("m1", "me", "Meet at **nine**?"),
+    ]);
+    restore_memory(&first.ctx, &other.ctx);
+    other.run_steps(4);
+    assert!(
+        !other.shows_label("Replying to"),
+        "no message of Ana says it"
+    );
+
+    let mut again = open(&[
+        ("m0", "ana", "Meet at **nine**?"),
+        ("m1", "me", "Meet at **nine**?"),
+    ]);
+    restore_memory(&first.ctx, &again.ctx);
+    again.run_steps(4);
+    assert!(again.shows_label("Replying to"));
+}
+
+// RC-CHAT-QUESTION-2.10: what the reader chose and wrote in a card of questions comes back after a
+// restart, for that conversation alone, and is gone once the card is settled.
+#[cfg(feature = "conversation")]
+#[test]
+fn a_begun_answer_comes_back() {
+    use super::support::window_of;
+    use rusty_components::{
+        ChatQuestion, ChatQuestionData, ChatQuestionItem, ChatQuestionOption, ChatQuestionStatus,
+        QuestionSelection,
+    };
+
+    let open = |key: &'static str, status: ChatQuestionStatus| {
+        window_of(vec2(700.0, 600.0), (), move |ui, (): &mut ()| {
+            let card = ChatQuestionData {
+                id: "q1".to_owned(),
+                questions: vec![ChatQuestionItem {
+                    options: vec![ChatQuestionOption::new("rye", "Rye")],
+                    allows_other: true,
+                    ..ChatQuestionItem::new("bread", "Which loaf?", QuestionSelection::Single)
+                }],
+                status,
+                answers: Vec::new(),
+            };
+            ChatQuestion::new(&card)
+                .answerable(true)
+                .persist_key(key)
+                .show(ui);
+        })
+    };
+    let words = |window: &Harness<'_>| {
+        let field = window.query_by_role(Role::MultilineTextInput);
+        field.and_then(|field| field.value())
+    };
+    let mut first = open("trip", ChatQuestionStatus::Pending);
+    first.run_steps(4);
+    first.click(Role::RadioButton, "Other").run_steps(4);
+    first
+        .type_in(
+            Role::MultilineTextInput,
+            "Other answer",
+            "The one with seeds",
+        )
+        .run_steps(4);
+
+    let mut again = open("trip", ChatQuestionStatus::Pending);
+    restore_memory(&first.ctx, &again.ctx);
+    again.run_steps(4);
+    assert_eq!(words(&again).as_deref(), Some("The one with seeds"));
+
+    let mut other = open("work", ChatQuestionStatus::Pending);
+    restore_memory(&again.ctx, &other.ctx);
+    other.run_steps(4);
+    assert_eq!(words(&other), None);
+
+    let mut settled = open("trip", ChatQuestionStatus::Dismissed);
+    restore_memory(&again.ctx, &settled.ctx);
+    settled.run_steps(4);
+    let mut after = open("trip", ChatQuestionStatus::Pending);
+    restore_memory(&settled.ctx, &after.ctx);
+    after.run_steps(4);
+    assert_eq!(words(&after), None);
 }

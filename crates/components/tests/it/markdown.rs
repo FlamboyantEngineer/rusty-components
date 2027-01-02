@@ -220,7 +220,7 @@ fn rc_markdown_2_draws_native_semantics() {
     let heading = harness.get_by_role_and_label(Role::Heading, "Setup");
     assert_eq!(heading.accesskit_node().level(), Some(1));
     assert!(harness.query_by_role(Role::List).is_some());
-    let task = harness.get_by_label("Water the beds");
+    let task = harness.get_by_role_and_label(Role::CheckBox, "Water the beds");
     assert!(task.accesskit_node().is_read_only());
     assert_eq!(harness.query_all_by_role(Role::ListItem).count(), 2);
     harness.click(Role::Link, "setup").run();
@@ -997,4 +997,85 @@ fn rc_markdown_2_24_line_breaks_draw_as_typed() {
         };
         assert_eq!(line("Bread") && line("Figs"), breaks);
     }
+}
+
+const TASKS: &str = "- [ ] Water the beds along the south wall before nine in the morning, as the [plan](#plan) says, and close the tap\n\n1. [x] Order the seeds for the spring beds and the two cold frames behind the shed\n";
+
+// RC-MARKDOWN-2.6: the text of a task wraps beside its box as any item's does and keeps its links;
+// a numbered task has its box after the number.
+#[test]
+fn a_long_task_wraps_beside_its_box() {
+    let mut harness = window_of(egui::vec2(316.0, 500.0), None, |ui, clicked| {
+        let response = Markdown::new("tasks", TASKS).show(ui);
+        if response.clicked_link.is_some() {
+            *clicked = response.clicked_link;
+        }
+    });
+    harness.run();
+    let boxes: Vec<egui::Rect> = harness
+        .query_all_by_role(Role::CheckBox)
+        .map(|task| task.rect())
+        .collect();
+    assert_eq!(boxes.len(), 2);
+    let lines: Vec<(egui::Rect, usize)> = super::drawing::texts(&harness.output().shapes)
+        .map(|text| {
+            let rect = text.galley.rect.translate(text.pos.to_vec2());
+            (rect, text.galley.rows.len())
+        })
+        .collect();
+    assert!(lines.iter().any(|(_, rows)| *rows > 2), "{lines:?}");
+    for (rect, _) in &lines {
+        assert!(rect.right() <= 312.0, "{rect:?} is cut");
+    }
+    for mark in &boxes {
+        assert!(
+            lines.iter().any(|(rect, rows)| *rows > 1
+                && rect.left() >= mark.right()
+                && rect.y_range().contains(mark.center().y)),
+            "{mark:?} {lines:?}"
+        );
+    }
+    harness.click(Role::Link, "plan").run();
+    assert_eq!(harness.state().as_deref(), Some("#plan"));
+}
+
+// RC-MARKDOWN-2.17: a text of thousands of blocks opens without laying all of them out in one
+// frame, and has its whole length a few frames later.
+#[test]
+fn a_very_long_document_is_measured_over_its_first_frames() {
+    let source: String = (0..6_000)
+        .map(|n| format!("# part {n}\n\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let frame = || {
+        let mut height = 0.0;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(600.0, 400.0),
+            )),
+            ..egui::RawInput::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                Markdown::new("book", &source).show(ui);
+                height = ui.min_rect().height();
+            });
+        });
+        output.textures_delta.clear();
+        let nodes = output.platform_output.accesskit_update;
+        (nodes.map_or(0, |update| update.nodes.len()), height)
+    };
+    let (nodes, guess) = frame();
+    // A heading is two nodes: itself and its text.
+    assert!((3..2_200).contains(&nodes), "{nodes} drawn at once");
+    for _ in 0..8 {
+        frame();
+    }
+    let (nodes, height) = frame();
+    assert!((3..200).contains(&nodes), "{nodes} near the view");
+    assert!((guess - height).abs() < height * 0.05, "{guess} {height}");
+    assert!((frame().1 - height).abs() < 1.0, "the length stays");
 }
